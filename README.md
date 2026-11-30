@@ -266,7 +266,7 @@ What it does not give yet: `work/` and code-quality problems.
 
 The registry is the nearest folder above the document that holds `designc.json`, else `--registry <dir>`, else `DESIGNC_REGISTRY`, else `initializationOptions.registry`, else the first workspace folder with a `designc.json` or `model/workspace.dsl`. Open the registry folder (or set `--registry`); the app need not run.
 
-**Claude Code.** A local plugin with a `.lsp.json` at its root (the `lspServers` fields are `command`, `args`, `extensionToLanguage`, and more; checked against the plugin reference, code.claude.com/docs/en/plugins-reference):
+**Claude Code.** A local plugin with a `.lsp.json` at its root (the `lspServers` fields are `command`, `args`, `extensionToLanguage`, and more; checked against the plugin docs, code.claude.com/docs/en/plugins/manifest-reference#lspservers):
 
 ```json
 {
@@ -278,7 +278,7 @@ The registry is the nearest folder above the document that holds `designc.json`,
 }
 ```
 
-Unverified: whether a standalone `.lsp.json` is a bare name-to-config map (as above) or wrapped in `"lspServers"`; the reference documents the inline `lspServers` form in `plugin.json`. Run `claude plugin validate <plugin dir>` and adjust. Not run in the session that wrote this.
+The bare name-to-config form above is confirmed against the Claude Code docs (`lspServers` is the wrapper key only when declared inline in `plugin.json`). `claude plugin validate` does not check `.lsp.json`; an invalid entry makes the whole file skipped, shown in the `/plugin` Errors tab. Each file extension gets one server (the first registered wins), and the example claims `.yaml` and `.yml`. No live Claude Code session was run with it.
 
 **VS Code.** VS Code needs an extension to talk to any server. Use a generic LSP client extension pointed at `node /path/to/Designc/app/lsp/server.js --stdio`, with a document selector for `**/*.dsl`, `**/*.yaml` and `**/ledger/*.jsonl`. A designc VS Code extension is not shipped.
 
