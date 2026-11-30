@@ -177,6 +177,27 @@ test('user can see the UI graph of a screen @critical', async () => {
   await expect(special.getByRole('row').filter({ hasText: 'Add tag' })).toContainText('recorded');
 });
 
+test('user can extract the code map of a legacy reference for agents', async () => {
+  // The sample .NET codebase stands in for the legacy repo; the registry's own codebase is never read.
+  const { reg } = copyRegistry('sample-registry', { codebase: true });
+  const cfgPath = path.join(reg, 'designc.json'), cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, references: { legacy: { kind: 'legacy', path: '../designc-sample-codebase' } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  const row = page.locator('#sbBody [data-ref-row="legacy"]');
+  await expect(row).toContainText('not extracted');
+  await row.getByRole('button', { name: 'Extract legacy code map' }).click();
+  await expect(page.getByText(/^Mapped legacy: /)).toBeVisible();
+  await expect(row).toContainText('extracted');
+  const doc = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts-legacy.json'), 'utf8'));
+  expect(doc.schema).toBe('designc.reference.map/1');
+  expect(doc.reference).toBe('legacy');
+  expect(doc.elements.map(e => e.name)).toContain('Fares.Api');
+  // The reference never becomes the codebase's map: nothing else under asbuilt/ was written.
+  expect(fs.existsSync(path.join(reg, 'asbuilt/facts.json'))).toBe(false);
+});
+
 test('user can remove a requirement and a bound decision made by mistake', async () => {
   const { reg } = copyRegistry('sample-registry');
   fs.writeFileSync(path.join(reg, 'requirements/FAKE-1.yaml'), 'id: FAKE-1\ntitle: Made by mistake\nversion: 1\nelements: []\n');

@@ -100,6 +100,8 @@ Matching to the design is by normalised name (`Escalation.Worker` matches `Escal
 
 With no design yet, "Start the design from this map" turns the as-built model into `model/workspace.dsl`, which is the quickest way into a legacy codebase.
 
+**References (legacy repos).** Each read-only reference in `designc.json` `references` (Set up, Read-only references) gets a row under **References** in the Code map sidebar. **Extract `<key>` code map** runs the same deterministic extraction on that folder and writes `asbuilt/facts-<key>.json` (`designc.reference.map/1`). It never changes the canvas, drift, code areas or the gate, and `designc.json` `extract` settings do not apply to it. Agents read it with `get_code_map` and `reference: "<key>"`: elements, dependencies with evidence, HTTP endpoints with their handlers, and unresolved items, so Grill-me's parity diagnosis and a coding agent can compare the legacy structure with the new one instead of searching files. The headless MCP server serves the same answer.
+
 ### Languages
 
 .NET (`.csproj`, `.fsproj`) is the deepest: stores, HTTP and Service Bus edges, routes. JS/TS packages (SPA, Node API, library) and Express routes, and outbound `fetch`/`axios`, SignalR and Service Bus calls are read too. Types and methods (below) are read for C#, TS/JS and F#.

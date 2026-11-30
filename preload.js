@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('host', {
   readImportFolder: p => ipcRenderer.invoke('import:read', p),
   extract: p => ipcRenderer.invoke('codebase:extract', p),
   extractReferenceUi: key => ipcRenderer.invoke('reference:extractUi', key),
+  extractReference: key => ipcRenderer.invoke('reference:extract', key),
   readCode: (p, rel) => ipcRenderer.invoke('codebase:read', p, rel),
   telemetry: () => ipcRenderer.invoke('telemetry:fetch'),
   startLangfuse: runId => ipcRenderer.invoke('langfuse:start', runId),
