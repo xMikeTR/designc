@@ -1334,3 +1334,34 @@ test('user can see the feature map in Work and what is wrong with a feature file
   await expect(page.locator('[data-feature-bad="features/broken.yaml"]')).toContainText('cannot be read');
   await expect(panel.locator('.pfile', { hasText: 'features/broken.yaml' })).toBeVisible();
 });
+
+test('a narrow Problems panel keeps the message readable and its actions off it', async () => {
+  test.setTimeout(90000);
+  const { reg } = copyRegistry('sample-registry');
+  fs.rmSync(path.join(reg, 'model'), { recursive: true });
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/include-model'), path.join(reg, 'model'), { recursive: true });
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: /^Problems/ }).click();
+  const panel = page.locator('#panelBody');
+  const row = panel.locator('.prow', { hasText: 'DC004' }).first();
+  await expect(row).toBeVisible();
+  // Squeeze the panel to what it is with the agent side panel open on a small window.
+  await page.evaluate(() => { document.getElementById('panelBody').style.width = '340px'; });
+  await row.hover();
+  const boxes = await row.evaluate(el => {
+    const r = x => { const b = x.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width }; };
+    return { row: r(el), m: r(el.querySelector('.m')), acts: [...el.querySelectorAll('.lnk')].map(r) };
+  });
+  expect(boxes.acts.length).toBeGreaterThan(0);
+  expect(boxes.m.w).toBeGreaterThanOrEqual(boxes.row.w * 0.5);
+  for (const a of boxes.acts) {
+    const apart = a.l >= boxes.m.r || a.r <= boxes.m.l || a.t >= boxes.m.b || a.b <= boxes.m.t;
+    expect(apart, 'an action link overlaps the message').toBe(true);
+  }
+  // A click in the middle of the message opens the file at the line; it never lands on an action.
+  const hit = await row.evaluate(el => { const b = el.querySelector('.m').getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e.closest('.m'); });
+  expect(hit).toBe(true);
+  await row.locator('.m').click();
+  await expect(page.locator('#tabs .tab.active')).toContainText(/\.dsl/);
+});
