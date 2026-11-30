@@ -353,7 +353,7 @@ export { expect };
   // pipeline, no time and no person, so the same content always gives the same text.
   // focus: the element names the requirements and bound decisions name (a whole handover only); they become "Build these"
   // and every other code area is context the agent may write only when the change needs it.
-  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, landings = [], evidence = [] }) {
+  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, landings = [], evidence = [], features = false }) {
     const code = s => '`' + s + '`';
     const list = (xs, f = code) => xs.map(x => `- ${f(x)}`).join('\n');
     const coded = e => e.code && e.code.length;
@@ -420,6 +420,7 @@ export { expect };
     if (scenarioTests && scenarioTests.copies.length) out.push(`${++n}. ${code('scenarios.json')} lists the scenario tests designc generated from the bound test scenarios. Never edit ${code('ui-contract/tests/*.scenarios.page.test.tsx')}: they are how the screen's requests are judged.`);
     if (dependencies) out.push(`${++n}. ${code('dependencies.json')} lists, per element, the other elements its code may depend on (from the design's relationships). Do not add a project reference, namespace use or import between two elements it does not allow: that needs a relationship in the design, which is a new handover.`);
     if (scenarioTests && scenarioTests.hasApi) out.push(`${++n}. ${code('scenarios.json')} ${code('api')} lists example rows: ${code('given')} rows are seeded, the operation is called, ${code('then')} rows are expected after it (only the listed fields). The Factory generates API tests from them. Never edit those tests; implement the repo's seed/query adapter once.`);
+    if (features) out.push(`${++n}. ${code('features/')} lists the user journeys that prove the work; do not edit them.`);
     out.push('');
     if (decisions.length) out.push('## Decisions', '', list(decisions.map(f => f.path)), '');
     out.push('## Done means', '');
@@ -586,7 +587,40 @@ export { expect };
     return out;
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item = null, focus = [], domain = [], references = [], contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [] }) {
+  // Feature files (features/*.yaml, docs/feature-map-contract.md) travel byte for byte under features/<file>. Selection: with a work item,
+  // a feature is frozen when ANY of: (a) one of its `elements` (id or name) is an element of this handover, (b) one of its `requirements`
+  // is a requirement this handover carries, (c) one of its `screens` is a ui spec this handover freezes. A whole-registry freeze takes
+  // every file, parseable or not. FM00x problems never block. Each screen of a frozen feature must have its spec in the handover: the ui
+  // part's own copy when it has one, else the spec file is copied under the same ui/specs/ path (the ui part's rules, which need an
+  // approved preview and a bound spec, are not widened); a screen with no spec in the registry is a note. Pure.
+  function handoverFeatures({ files, item, elementsDoc, requirementIds, uiPart, specs }) {
+    const none = { copies: [], paths: [], notes: [] };
+    if (!files || !files.length) return none;
+    const FM = typeof FeatureMap !== 'undefined' ? FeatureMap : require('./featuremap.js');
+    const yamlLoad = typeof jsyaml !== 'undefined' ? jsyaml.load : require('js-yaml').load;
+    const names = new Set(elementsDoc.elements.filter(e => e.in_scope === undefined || e.in_scope).flatMap(e => [e.id, e.name]));
+    const reqs = new Set(requirementIds), uiScreens = new Set(uiPart ? uiPart.screens : []);
+    const strs = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => x.trim()) : []);
+    const have = new Map((specs || []).map(f => [f.path, f]));
+    const inUi = new Set(uiPart ? uiPart.copies.map(c => c.path) : []);
+    const copies = [], notes = [], seen = new Set();
+    for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+      const { record } = FM.parseFile(f.path, f.text, yamlLoad);
+      const screens = record ? strs(record.screens) : [];
+      if (item && !(record && (strs(record.elements).some(x => names.has(x)) || strs(record.requirements).some(x => reqs.has(x)) || screens.some(x => uiScreens.has(x))))) continue;
+      copies.push({ path: 'features/' + f.path.split('/').pop(), text: f.text });
+      for (const s of screens) {
+        const sp = `ui/specs/${s}.json`;
+        if (inUi.has(sp) || seen.has(sp)) continue;
+        seen.add(sp);
+        if (have.has(sp)) copies.push({ path: sp, text: have.get(sp).text });
+        else notes.push(`Feature ${record.id || f.path} names screen ${s}, which has no spec in ui/specs/, so the handover carries none.`);
+      }
+    }
+    return { copies, paths: copies.filter(c => c.path.startsWith('features/')).map(c => c.path).sort(), notes };
+  }
+
+  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item = null, focus = [], domain = [], references = [], contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
     const apiContracts = apiIn || [];
     let acceptance = acceptanceIn;
     // A reference is a name and a kind, never a path: paths are machine-local, and they must not change the id of a handover.
@@ -601,6 +635,7 @@ export { expect };
     acceptance = acc.files;
     const uiPart = handoverUi({ model: parsedModel, ui: uiIn, inScope: item ? item.elements : null, holdoutCases: acc.holdouts });
     const scn = handoverScenarioTests({ files: testScenarios, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [], apiContracts: apiIn || [], packs: domain || [] });
+    const feat = handoverFeatures({ files: features, item, elementsDoc, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [] });
     const depsDoc = handoverDependencies(src, elementsDoc);
     const dom = handoverDomain(src, domain, { item, focus }, elementsDoc);
     // The test map (D6) is derived from the as-built facts, which are not copied: their hash joins the id, so new facts are a new handover.
@@ -611,7 +646,7 @@ export { expect };
     const landingItems = (landings || []).filter(l => l && l.record && l.hash).sort((a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0));
     const evidenceDoc = handoverEvidence(evidence);
     const evidenceFile = evidenceDoc.length ? { path: 'evidence.json', text: JSON.stringify({ schema: 'designc.handover.evidence/1', evidence: evidenceDoc }, null, 2) + '\n' } : null;
-    const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : [])].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item ? [`work_item\0${item.id}`] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${l.requirement}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
     const dir = `handovers/${id}/`;
     const elements = { path: 'elements.json', text: JSON.stringify(elementsDoc, null, 2) + '\n' };
@@ -619,7 +654,7 @@ export { expect };
     const reqProfile = requirementProfile(requirements);
     const agentsDoc = handoverAgents(src);
     const agents = agentsDoc.agents.length ? { path: 'agents.json', text: JSON.stringify(agentsDoc, null, 2) + '\n' } : null;
-    const build = { path: 'BUILD.md', text: buildBrief({ id, elements: JSON.parse(elements.text), item, focus, requirements: requirements.map(f => idOf(f)), decisions, scenarios, evals, acceptance, tokens, specs, domain: !!dom, references: refs, ui: uiPart, tests: testsDoc, scenarioTests: scn, dependencies: !!depsDoc, landings: landingItems, evidence: evidenceDoc }) };
+    const build = { path: 'BUILD.md', text: buildBrief({ id, elements: JSON.parse(elements.text), item, focus, requirements: requirements.map(f => idOf(f)), decisions, scenarios, evals, acceptance, tokens, specs, domain: !!dom, references: refs, ui: uiPart, tests: testsDoc, scenarioTests: scn, dependencies: !!depsDoc, landings: landingItems, evidence: evidenceDoc, features: feat.paths.length > 0 }) };
     const depsFile = depsDoc ? { path: 'dependencies.json', text: JSON.stringify(depsDoc, null, 2) + '\n' } : null;
     const testsFile = testsDoc ? { path: 'tests.json', text: JSON.stringify(testsDoc, null, 2) + '\n' } : null;
     const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: 'designc.handover.landing/1', landings: landingItems.map(l => ({ requirement: l.requirement, hash: l.hash, author: l.record.author, corrected: !!l.corrected, entry: l.record.entry || null, path: l.record.path || [], changes: l.record.changes || [], principle: l.record.principle || null, effects: l.effects || null })) }, null, 2) + '\n' } : null;
@@ -636,10 +671,10 @@ ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ re
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
-${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}files:
+${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 `;
-    return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [] };
+    return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: feat.notes };
   }
 
   // The allow list (R3a, designc.handover.dependencies/1, docs/handover-dependencies.schema.json): for every element with a code area,
