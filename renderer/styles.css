@@ -170,11 +170,11 @@ select.inline{border:1px solid var(--edge);background:var(--editor);border-radiu
 .panel-body{flex:1;overflow:auto;min-height:0;user-select:text}
 .pfile{display:flex;align-items:center;gap:6px;height:22px;padding:0 12px;font-weight:600;cursor:pointer}
 .pfile .desc{color:var(--fg3);font-weight:400}
-.prow{display:flex;align-items:baseline;gap:8px;padding:2px 12px 2px 30px;cursor:pointer;min-height:22px}
+.prow{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:2px 12px 2px 30px;cursor:pointer;min-height:22px}
 .prow:hover{background:var(--hover)}
 .prow .ic{width:14px;flex:none;font-weight:700;text-align:center}
 .prow .ic.error{color:var(--err)} .prow .ic.warning{color:var(--warn)} .prow .ic.note{color:var(--info)}
-.prow .m{flex:1;min-width:0}
+.prow .m{flex:1 1 220px;min-width:0}
 .prow .src{color:var(--fg3);white-space:nowrap;font-size:12px}
 .prow .fix{visibility:hidden}
 .prow:hover .fix{visibility:visible}
