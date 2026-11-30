@@ -106,9 +106,9 @@ Before the first journey, and again after any journey that failed in a way the F
 
 As built: `ready(session, cfg)` acts `goto`, checks `expect` (`{role, name}` or `{role, text}`) in the captured tree, and, when `api` is set, calls `session.request({method, path})` and needs a 2xx status. `api.method` must be `GET` or `HEAD`, otherwise the probe fails without calling. No `verify.ready`, or an `api` check on a session with no `request`, is a failed probe with a message that says why: never a pass.
 
-### Handover (not built)
+### Handover (built)
 
-An item handover adds `features: [{id, path, sha256}]`: every feature that names one of the item's `in_scope` elements or screens, frozen by hash like specs. The pipeline reads, never writes, `features/`. Adding a journey is a design change, made in designc.
+**In a handover.** Feature files are frozen byte for byte as `features/<file>` and listed in `handover.yaml` as `features: [<paths, sorted>]` (only when there are any; hashed in `files:` and part of the id like any copy). With a work item, a feature is frozen when ANY of these holds: (a) one of its `elements` (id or name) is an element of the handover, (b) one of its `requirements` is a requirement the handover carries, (c) one of its `screens` is a ui spec the handover freezes. A whole-registry freeze takes every file. A file that does not parse, or has none of those fields, is frozen only in a whole-registry freeze. **Specs travel:** each `screens` entry of a frozen feature has its spec in the handover under the same `ui/specs/<screen>.json` path (the ui part's copy when it has one, else a plain copy of the spec file); a screen with no spec in the registry is named in the freeze confirmation, never a refusal. **FM001 to FM004 never block a freeze**: they are not checked then. `BUILD.md` says the files are not to be edited. The pipeline reads, never writes, `features/`. Adding a journey is a design change, made in designc. A handover folder resolves as `--registry` for `scripts/feature-run.js` (it reads `features/`); it carries no `verify.ready`, so the runner's caller supplies `designc.json` beside it.
 
 ### The Factory side (executor built; Factory parts not built)
 
