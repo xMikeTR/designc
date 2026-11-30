@@ -57,7 +57,7 @@ const TOOLS = {
   get_gate: { d: 'Definition-of-ready verdict and every blocking clause.', p: obj({}) },
   list_decisions: { d: 'All decisions with status, effect, bindings, checks and latest check result; also requirements.', p: obj({}) },
   read_registry_file: { d: 'Read a file in the registry folder, e.g. decisions/D-0001.yaml or behaviour/bookings-writes.p.', p: obj({ path: { type: 'string' } }, ['path']) },
-  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items.', p: obj({}) },
+  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: obj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
   search_codebase: { d: 'Case-insensitive text search across the codebase (read-only). Returns file:line matches.', p: obj({ query: { type: 'string' } }, ['query']) },
   read_code: { d: 'Read a file from the codebase (read-only), optionally a line range.', p: obj({ path: { type: 'string' }, from: { type: 'integer' }, to: { type: 'integer' } }, ['path']) },
   get_forecast: { d: 'What freezing the model on disk would cost against the newest handover (expected and high tokens and cost, per changed element, with how many have history) and the budget in designc.json, if any. Use it to plan scope against a budget; it only reads.', p: obj({}) },
@@ -174,7 +174,8 @@ const READERS = {
     return r.error || cap(`Page ${r.name} for ${r.req.id} (${r.req.title}):\n\n${r.text}`);
   },
   read_registry_file: async a => { const d = Policy.readVerdict(AG.role, a.path); if (!d.ok) return d.error; const t = await readText(a.path); return t == null ? `No file ${a.path} in the registry.` : cap(numbered(t)); },
-  get_code_map: () => {
+  get_code_map: async a => {
+    if (a && a.reference) { const key = String(a.reference); const r = RefMap.answer({ refs: Dispatch.references(A.cfg.references), key, text: RefMap.pathOf(key) ? await readText(RefMap.pathOf(key)) : null }); return r.text ? cap(r.text) : r.msg; }
     if (!A.facts) return A.cfg.codebase ? 'The codebase has not been extracted yet. Ask the user to run Extract Code Map.' : 'No codebase is configured.';
     const d = A.drift;
     return cap(JSON.stringify({

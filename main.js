@@ -29,6 +29,7 @@ const { spawn, fork } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi } = require('./extract');
 const Dispatch = require('./renderer/dispatch.js');
+const RefMap = require('./renderer/refmap.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
 const { AcpHub } = require('./acp');
 const http = require('http');
@@ -358,6 +359,27 @@ handle('reference:extractUi', async key => {
   await fsp.mkdir(path.dirname(abs), { recursive: true });
   await fsp.writeFile(abs, JSON.stringify(r.ui, null, 2) + '\n', 'utf8');
   return { ui: r.ui, path: rel };
+});
+// The code map of a references repo: the same deterministic extraction as the codebase, read-only, only a key designc.json
+// references lists, written to asbuilt/facts-<key>.json (RefMap.document). Never drift, code areas or a gate input: agents
+// read it through get_code_map {reference} as evidence for parity. No ledger row, like reference:extractUi.
+handle('reference:extract', async key => {
+  if (!root) return { error: 'No folder is open' };
+  const s = readSettings(), refs = Dispatch.references(s.references);
+  if (!refs) return { error: 'designc.json has no references. Add one, for example "references": {"legacy": {"kind": "legacy", "path": "../legacy-app"}}.' };
+  if (refs.error) return { error: refs.error };
+  const ref = refs.refs.find(r => r.key === key);
+  if (!ref) return { error: `${key} is not listed in designc.json references` };
+  const dir = path.resolve(root, ref.path);
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Reference ${key} folder not found: ${dir}. Check its path in designc.json references.` };
+  let r;
+  // extract.coverage and extract.intent describe the codebase, never a reference, so none of designc.json extract applies.
+  try { r = await extract(dir, {}); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+  if (r.error) return { error: String(r.error).replace(/set "codebase" in designc\.json/, `set references.${key}.path in designc.json`) };
+  const rel = RefMap.pathOf(key), abs = inside(rel);
+  await fsp.mkdir(path.dirname(abs), { recursive: true });
+  await fsp.writeFile(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n', 'utf8');
+  return { stats: r.stats, path: rel };
 });
 handle('codebase:read', async (p, relIn) => {
   const { base, rel } = codeTarget(p, relIn), abs = path.resolve(base, rel);

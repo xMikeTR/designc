@@ -522,6 +522,10 @@ async function loadAsbuilt() {
     const t = await readText(`asbuilt/ui-${key}.json`);
     try { if (t) A.uiRefs[key] = JSON.parse(t); } catch { /* unreadable: shown as not read yet */ }
   }
+  // Code maps of references repos (legacy), read only to say which are extracted; agents read them through get_code_map.
+  A.refMaps = new Set();
+  const refs = Dispatch.references(A.cfg.references);
+  for (const r of refs && refs.refs ? refs.refs : []) if (await readText(RefMap.pathOf(r.key)) != null) A.refMaps.add(r.key);
   if (A.cmSel && (!A.asbuilt || !A.asbuilt.elements.has(A.cmSel))) A.cmSel = null;
   if (A.cmScope && !(A.asbuiltFull && A.asbuiltFull.elements.has(A.cmScope))) A.cmScope = null;
   if (A.cmLevel === 'component' && !cmHasComponents()) { A.cmLevel = 'container'; A.cmScope = null; }
@@ -2513,6 +2517,7 @@ document.addEventListener('click', async e => {
   if (a === 'design') return setActivity('design');
   if (a === 'extract') return extractCodebase();
   if (a === 'extractrefui') return extractReferenceUi(d.key);
+  if (a === 'extractref') return extractReference(d.key);
   if (a === 'choosecode') { if (await chooseCodebase()) return extractCodebase(); return; }
   if (a === 'addrepo') return addRepo();
   if (a === 'removerepo') return removeRepo(d.key);

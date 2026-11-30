@@ -97,6 +97,11 @@ function codemapSidebar() {
        <div style="padding:0 20px 8px"><button class="lnk" data-a="choosecode">Change folder</button> · <button class="lnk" data-a="addrepo">Add a second repo</button></div>`
     : `<div class="hint">Point designc at a repository to map what exists today. It only reads the folder.</div><button class="btn primary block" data-a="choosecode">Choose codebase folder</button>
        <div style="padding:6px 20px 8px"><button class="lnk" data-a="addrepo">Or add several repos (for example Api and Ui)</button></div>`);
+  const refRows = RefMap.rows(Dispatch.references(A.cfg.references), A.refMaps);
+  if (refRows.length) h += section('cbrefs', 'References', `<div class="hint">Read-only legacy repos. Their map is for agents doing parity (get_code_map with a reference), never compared with the design.</div>${refRows.map(r => {
+    const busy = A.extractingRefMap === r.key;
+    return `<div style="padding:0 20px 6px" data-ref-row="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="note">${r.extracted ? 'extracted' : 'not extracted'}</span> <button class="lnk" data-a="extractref" data-key="${esc(r.key)}" ${busy ? 'disabled' : ''} aria-label="Extract ${esc(r.key)} code map">${busy ? 'Extracting…' : `${r.extracted ? 'Re-extract' : 'Extract'} ${esc(r.key)} code map`}</button></div>`;
+  }).join('')}`);
   if (f) h += section('cbstats', 'Found', `<div class="hint">${plural(f.projects.length, 'project')}: ${plural(f.projects.filter(p => ['web', 'worker', 'app'].includes(p.kind)).length, 'deployable')}, ${plural(f.projects.filter(p => p.kind === 'library').length, 'library')}, ${plural(f.projects.filter(p => p.kind === 'test').length, 'test project')} (not mapped). ${plural(f.edges.length, 'dependency', )} with evidence.</div>`);
   if (A.asbuilt && !A.model.elements.size) h += `<button class="btn primary block" data-a="adopt">Start the design from this map</button>`;
   if (d) {
@@ -322,6 +327,17 @@ async function extractReferenceUi(key) {
   const n = r.ui.controls.length;
   toast(`Read ${plural(r.ui.screens.length, 'screen')} and ${plural(n, 'control')} from ${key} into ${r.path}${r.ui.unresolved.length ? `; ${r.ui.unresolved.length} could not be resolved` : ''}.`);
   cmGo('ui');
+}
+// The code map of a references repo (legacy): main writes asbuilt/facts-<key>.json; nothing on the canvas changes.
+async function extractReference(key) {
+  if (A.extractingRefMap) return;
+  A.extractingRefMap = key; renderSidebar();
+  const r = await host.extractReference(key);
+  A.extractingRefMap = null;
+  if (r.error) { toast(r.error, 'error'); return renderSidebar(); }
+  (A.refMaps || (A.refMaps = new Set())).add(key);
+  renderSidebar();
+  toast(`Mapped ${key}: ${plural(r.stats.deployables, 'deployable')}, ${plural(r.stats.edges, 'dependency')} from ${plural(r.stats.projects, 'project')} into ${r.path}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}. Agents read it with get_code_map.`);
 }
 // Rows of a references repo open its files, not the codebase's.
 function cmUiTagRef() {
