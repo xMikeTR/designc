@@ -1350,6 +1350,12 @@ async function freezeOnce(item) {
   const factsRaw = await readText('asbuilt/facts.json'), factsIn = factsRaw ? { text: factsRaw } : null;
   // An approved, unchanged landing of a requirement this handover carries travels in it (S5); Landing.approvalState judges, never the status.
   const lr = Landing.forHandover(A.landings, item ? Work.reqs(item) : A.requirements.map(r => String(r.id)), A.ledger);
+  // The agent view of each reference's code map (RefMap.summary), when it has been extracted; a reference without one is a note, never a blocker.
+  const referenceMaps = {};
+  for (const r of refs && refs.refs ? refs.refs : []) {
+    const t = await readText(RefMap.pathOf(r.key));
+    try { const d = t ? JSON.parse(t) : null; if (d && d.schema === RefMap.SCHEMA && d.reference === r.key) referenceMaps[r.key] = RefMap.summary(d); } catch { /* unreadable: treated as no map */ }
+  }
   let plan;
   try {
     plan = Core.handoverPlan({
@@ -1357,7 +1363,7 @@ async function freezeOnce(item) {
       features: await read('features', ['.yaml', '.yml']),
       landings: lr.items, ui: uiIn, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
-      references: refs ? refs.refs : [], contracts,
+      references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
       apiContracts: await read('contracts/openapi', ['.yaml', '.yml']),
       item: item ? { id: item.id, requirement: Work.reqs(item), elements: item.elements || [] } : null,
@@ -1386,8 +1392,8 @@ async function freezeOnce(item) {
     : `Freeze a handover of ${A.cfg.model}?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
   const uncovered = plan.testsUnmapped && plan.testsUnmapped.length ? `\n\nNo existing test covers: ${plan.testsUnmapped.map(u => u.element).join(', ')}. The tests the agent writes are their only cover (tests.json).` : '';
   const unlanded = lr.skipped.length ? `\n\n${lr.skipped.map(s => `Landing ${s.requirement} is not approved (${s.reason}), so the handover does not carry its landing.`).join(' ')}` : '';
-  const notes = plan.notes && plan.notes.length ? `\n\n${plan.notes.join(' ')}` : '';
-  if (!confirm(ask + uncovered + unlanded + notes)) return;
+  const noted = (plan.notes || []).length ? `\n\n${plan.notes.join(' ')}` : '';
+  if (!confirm(ask + uncovered + unlanded + noted)) return;
   // Preview pictures are binary: the main process copies them first, re-hashing every one against the id and writing nothing
   // unless all still match (a picture changed since approval refuses the freeze before any file is written).
   if ((plan.binaryCopies || []).length) {
