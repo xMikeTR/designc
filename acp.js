@@ -4,7 +4,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
-const { confine, childEnv } = require('./paths');
+const { confine, childEnv, writeAtomic } = require('./paths');
 const Policy = require('./renderer/policy.js');
 const fsp = fs.promises;
 
@@ -123,7 +123,7 @@ class AcpHub {
       if (!file) throw Object.assign(new Error(`designc only lets agents write inside the registry, not ${p.path}`), { code: -32001 });
       if (!r || !r.ok) throw Object.assign(new Error(r && r.error ? r.error : 'The user declined this write.'), { code: -32002 });
       await fsp.mkdir(path.dirname(file), { recursive: true });
-      await fsp.writeFile(file, p.content, 'utf8');
+      await writeAtomic(file, p.content);
       return null;
     }
     if (method === 'session/request_permission') {

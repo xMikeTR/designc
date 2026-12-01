@@ -183,4 +183,24 @@ function copyPreviews(root, entries) {
   return plan.length;
 }
 
-module.exports = { importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };
+// Writes a registry file so no reader ever sees it half written: the text goes to a temp file beside it, which is then renamed
+// over the target (rename is atomic on one filesystem). A plain writeFile empties the file first, so a reader in that moment
+// (the agent, the app's own watcher reload, a test polling the file) reads "" and a YAML parse returns undefined. The temp name
+// is recognisable (isTempWrite) so the folder watcher never reports it. On Windows a rename can fail while another process holds
+// the target open (EPERM, EACCES, EBUSY); it is retried briefly, then the file is written in place as before.
+const TEMP_WRITE = /\.designc-[0-9a-f]{12}\.tmp$/;
+const isTempWrite = rel => TEMP_WRITE.test(String(rel));
+async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
+  const fsp = fs.promises;
+  const tmp = `${abs}.designc-${require('crypto').randomBytes(6).toString('hex')}.tmp`;
+  await fsp.writeFile(tmp, text, { encoding, flag: 'wx' });
+  for (let attempt = 0; ; attempt++) {
+    try { await fsp.rename(tmp, abs); return; } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) { await fsp.rm(tmp, { force: true }); throw e; }
+      if (attempt >= 4) { await fsp.rm(tmp, { force: true }); await fsp.writeFile(abs, text, { encoding }); return; }
+      await new Promise(r => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
+module.exports = { writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };

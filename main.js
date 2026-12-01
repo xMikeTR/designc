@@ -57,7 +57,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -99,7 +99,7 @@ function setRoot(dir) {
     watcher = fs.watch(root, { recursive: true }, (_ev, file) => {
       if (!file) return;
       const rel = String(file).split(path.sep).join('/');
-      if (rel.split('/').some(s => SKIP.has(s))) return;
+      if (rel.split('/').some(s => SKIP.has(s)) || isTempWrite(rel)) return;
       changed.add(rel);
       clearTimeout(watchTimer);
       watchTimer = setTimeout(() => { const list = [...changed]; changed.clear(); win && win.webContents.send('fs:changed', list); }, 200);
@@ -252,7 +252,8 @@ handle('fs:remove', async rel => {
 handle('fs:write', async (rel, text) => {
   const abs = inside(rel), frozen = /^handovers\//.test(toRel(abs));
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  try { await fsp.writeFile(abs, text, { encoding: 'utf8', flag: frozen ? 'wx' : 'w' }); } catch (e) {
+  // A frozen handover file is created once and exclusively; every other file is replaced atomically (writeAtomic).
+  try { if (frozen) await fsp.writeFile(abs, text, { encoding: 'utf8', flag: 'wx' }); else await writeAtomic(abs, text); } catch (e) {
     if (e.code === 'EEXIST') throw new Error(`${toRel(abs)} is part of a frozen handover and cannot be changed`);
     throw e;
   }
@@ -362,7 +363,7 @@ handle('reference:extractUi', async key => {
   if (r.error) return r;
   const rel = `asbuilt/ui-${key}.json`, abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  await fsp.writeFile(abs, JSON.stringify(r.ui, null, 2) + '\n', 'utf8');
+  await writeAtomic(abs, JSON.stringify(r.ui, null, 2) + '\n');
   return { ui: r.ui, path: rel };
 });
 // The code map of a references repo: the same deterministic extraction as the codebase, read-only, only a key designc.json
@@ -383,7 +384,7 @@ handle('reference:extract', async key => {
   if (r.error) return { error: String(r.error).replace(/set "codebase" in designc\.json/, `set references.${key}.path in designc.json`) };
   const rel = RefMap.pathOf(key), abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  await fsp.writeFile(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n', 'utf8');
+  await writeAtomic(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n');
   return { stats: r.stats, path: rel };
 });
 handle('codebase:read', async (p, relIn) => {
