@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('host', {
   readImportFolder: p => ipcRenderer.invoke('import:read', p),
   importAsset: (p, page, name) => ipcRenderer.invoke('import:asset', p, page, name),
   importRemembered: () => ipcRenderer.invoke('import:remembered'),
+  importUse: rel => ipcRenderer.invoke('import:use', rel),
   extract: p => ipcRenderer.invoke('codebase:extract', p),
   extractReferenceUi: key => ipcRenderer.invoke('reference:extractUi', key),
   extractReference: key => ipcRenderer.invoke('reference:extract', key),

@@ -426,9 +426,17 @@ A team's domain model (aggregates, value objects, events, invariants as text) li
 
 ### From requirement to work item
 
+Set up offers the recommended folders (`requirements/`, `decisions/`, `acceptance/`, `test-scenarios/`, `landings/`, `work/` and `pages/`). `pages/` holds the exported requirement pages and their images, is git-ignored (page text may be confidential), and is the import folder by default, so Import requirements reads it with no dialog (Another folder… in the review picks a different one).
+
 Each requirement in the Design sidebar shows where it is on the way from page to built (mapped, where it lands approved, test scenarios, acceptance criteria where it has a UI element, work item, frozen, done) and one **Next** button that runs that step: Map to elements, Extract the code map, Propose or Review where it lands, Draft test scenarios, Draft acceptance criteria, New work item, or open the item in Work. Cards and dialogs still ask you wherever a decision is yours. A requirement a parity scenario proves also shows its parity line.
 
 **New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` when the landing is approved, and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
+
+### Bugs and other work no requirement asks for
+
+A repo item does not need a requirement. A bug, a performance fix or a debugging finding names the elements it changes and says why: `reason:` (one line) or `evidence:`. **New bug** in Work asks what is wrong, what you expected and what happened (in your own words, no customer data: it travels to the coding agent), then which requirement it breaks or, for none, which part of the design it is in, and writes the item with `evidence: [{ bug, expected, actual }]`. A Jira bug from the Inbox (Fix as repo item) works the same way with `{ jira }`.
+
+On a bug item, **Why did this happen?** asks Grill-me to read the bug against the design (the requirement and its page, acceptance criteria, test scenarios, decisions, landings, the gate and the code) and propose, as a card: the origin (spec gap, design error, translation error, gate gap, catalogue gap), the stage that should have caught it, why, the files that show it, and the lowest check that would have stopped it (a lint rule, a test, a feature journey or a designc rule). A cited file that does not exist refuses the card. Approved, it is written as the item's `cause:`, and the card offers a work item for the countermeasure. At Done, one confirm records the escape and its classification from the approved cause, so Improve needs no hand classification for it.
 
 ### Dispatching a handover to a coding agent
 

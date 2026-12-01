@@ -995,7 +995,7 @@ async function newRequirement() {
 }
 // Requirement import (slice 36): a folder of exported pages becomes requirements/*.yaml stubs. Only id, title,
 // source and version are written; page text never reaches the registry. A changed page needs the person's yes.
-function importReview(plan, skipped) {
+function importReview(plan, skipped, dir) {
   return new Promise(resolve => {
     const el = document.createElement('div'); el.className = 'askbox';
     const row = i => `<div class="item"><div class="l1"><span class="id">${esc(i.id || i.file)}</span><span class="tag ${i.status === 'invalid' ? 'open' : ''}">${esc(i.status)}</span></div>`
@@ -1003,9 +1003,9 @@ function importReview(plan, skipped) {
     const s = plan.summary;
     const um = plan.unmappedNames ? `<div class="hint">${esc(`${plan.unmappedNames} unmapped label or component name${plan.unmappedNames === 1 ? '' : 's'}: kept as they are under jira: (add them to jira-mapping.yaml to map them).`)}</div>` : '';
     const sk = skipped.length ? `<div class="hint">Skipped: ${esc(skipped.map(k => `${k.name} (${k.reason})`).join(', '))}</div>` : '';
-    el.innerHTML = `<div class="askcard" style="width:620px"><label>${esc(`${s.new} new, ${s.changed} changed, ${s.unchanged} unchanged, ${s.invalid} not importable.`)}</label>`
+    el.innerHTML = `<div class="askcard" style="width:620px"><label>${esc(`${s.new} new, ${s.changed} changed, ${s.unchanged} unchanged, ${s.invalid} not importable.`)}</label>${dir ? `<div class="hint">From ${esc(dir)}</div>` : ''}`
       + `<div style="max-height:46vh;overflow:auto">${plan.items.filter(i => i.status !== 'unchanged').map(row).join('') || '<div class="hint">Nothing to import.</div>'}</div>${um}${sk}`
-      + `<div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button>`
+      + `<div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn" data-go="pick">Another folder…</button>`
       + (s.changed ? `<button type="button" class="btn" data-go="new" ${s.new ? '' : 'disabled'}>Import ${s.new} new only</button>` : '')
       + `<button type="button" class="btn primary" data-go="all" ${s.new + s.changed ? '' : 'disabled'}>${s.changed ? `Import ${s.new} new and update ${s.changed}` : `Import ${s.new} new`}</button></div></div>`;
     const done = v => { el.remove(); resolve(v); };
@@ -1056,15 +1056,19 @@ function flowNext(action, req, item) {
   if (action === 'item') return workFromRequirement(req);
   if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
 }
-async function importRequirements() {
-  const dir = await host.chooseImportFolder(); if (!dir) return;
+// Imports from the folder designc knows for this registry (the last one chosen, else the registry's pages/), with no dialog; the
+// review offers Another folder…, which opens it. With none known, the dialog opens first.
+async function importRequirements(pick = false) {
+  const known = !pick && A.importDir;
+  const dir = known ? A.importDir : await host.chooseImportFolder(); if (!dir) return;
   A.importDir = dir;
   const r = await host.readImportFolder(dir);
-  if (r.error) return toast(r.error, 'warning');
-  if (!r.pages.length) return toast('That folder has no .html or .md files. Export the pages as HTML, or convert them first (docs/requirement-import.md).', 'warning');
+  if (r.error) return toast(r.error, 'warning', known ? [{ label: 'Choose a folder', run: () => importRequirements(true) }] : []);
+  if (!r.pages.length) return toast(`${known ? dir : 'That folder'} has no .html or .md files. Export the pages there (scripts/fetch-confluence.py or fetch-jira.py), or convert them first (docs/requirement-import.md).`, 'warning', known ? [{ label: 'Choose another folder', run: () => importRequirements(true) }] : []);
   const existing = A.requirements.map(q => ({ id: q.id, version: q.version, source: q.source }));
   const plan = RequirementImport.plan(r.pages, { existing, mapping: await loadJiraMapping() });
-  const choice = await importReview(plan, r.skipped || []); if (!choice) return;
+  const choice = await importReview(plan, r.skipped || [], dir); if (!choice) return;
+  if (choice === 'pick') return importRequirements(true);
   let n = 0;
   for (const i of plan.items) {
     if (i.status === 'new' || (i.status === 'changed' && choice === 'all')) {

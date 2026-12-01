@@ -225,7 +225,31 @@ const Setup = (() => {
 
   const exportLine = n => (ENV_NAME.test(n) ? `export ${n}="<your key>"` : null);
 
-  const m = { ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  // The recommended registry layout (Set up offers it; nothing requires it). pages/ holds the exported requirement pages and their
+  // images: it is the default import folder and is git-ignored, because page text (Confluence, Jira) may be confidential and the
+  // registry is committed. Returns {create: [{path, text}], gitignore: new .gitignore text or null when nothing changes}.
+  const LAYOUT = [
+    ['requirements', 'one file per requirement, written by Import requirements'],
+    ['decisions', 'design decisions with the checks that prove them'],
+    ['acceptance', 'acceptance criteria per UI element'],
+    ['test-scenarios', 'test scenarios drafted from the requirement pages'],
+    ['landings', 'change layers: where a change lands in the code'],
+    ['work', 'work items: requirements, bugs and other changes'],
+    ['pages', 'exported requirement pages and their images (<page>.assets/); not committed'],
+  ];
+  const PAGES_README = 'Requirement pages\n\nExported Confluence or Jira pages (.html, .md) and their images in `<page>.assets/`, as the fetch scripts\nwrite them (`python3 scripts/fetch-confluence.py ... pages`, `python3 scripts/fetch-jira.py ... pages`). designc imports from here by\ndefault. This folder is git-ignored: page text may be confidential, and the registry keeps only each requirement\'s id, title,\nsource, version and images.\n';
+  function layoutPlan({ exists = () => false, gitignore = null } = {}) {
+    const create = [];
+    for (const [dir] of LAYOUT) {
+      if (exists(dir)) continue;
+      create.push(dir === 'pages' ? { path: 'pages/README.txt', text: PAGES_README } : { path: `${dir}/.gitkeep`, text: '' });
+    }
+    const lines = String(gitignore || '').split(/\r?\n/).map(l => l.trim());
+    const ignored = lines.some(l => /^\/?pages\/?(\*\*)?$/.test(l));
+    const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
+    return { create, gitignore: next };
+  }
+  const m = { LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

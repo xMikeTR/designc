@@ -56,3 +56,21 @@ test('work item from a requirement: what the model does not settle stays for the
   assert.equal(item.repo, undefined, 'no repo picked when the elements disagree');
   assert.deepEqual(item.done_when, [{ gate: 'TODO a command that exits 0 when this is done' }], 'the TODO gate stays when there is no configured one');
 });
+
+// ---- the recommended registry layout (Set up)
+const Setup = require('../renderer/setup.js');
+const RP = require('../paths');
+test('layout: missing folders get a placeholder, pages/ a README the importer never reads, and .gitignore keeps pages/ out once', () => {
+  const p = Setup.layoutPlan({ exists: d => d === 'decisions', gitignore: 'node_modules/' });
+  assert.deepEqual(p.create.map(f => f.path), ['requirements/.gitkeep', 'acceptance/.gitkeep', 'test-scenarios/.gitkeep', 'landings/.gitkeep', 'work/.gitkeep', 'pages/README.txt']);
+  assert.equal(p.gitignore, 'node_modules/\n# requirement pages: may be confidential (designc Set up)\n/pages/\n');
+  assert.equal(Setup.layoutPlan({ exists: () => true, gitignore: 'x\npages/\n' }).gitignore, null, 'already ignored: .gitignore untouched');
+  assert.deepEqual(Setup.layoutPlan({ exists: () => true, gitignore: '/pages/' }), { create: [], gitignore: null });
+  assert.match(Setup.layoutPlan({}).gitignore, /^# requirement pages/);
+  // The README in pages/ is not a page: the importer reads .html and .md only.
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-'));
+  const readme = p.create.find(f => f.path === 'pages/README.txt');
+  fs.writeFileSync(path.join(d, 'README.txt'), readme.text);
+  assert.deepEqual(RP.readPages(d).pages, []);
+});

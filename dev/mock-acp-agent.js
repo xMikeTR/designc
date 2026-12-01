@@ -83,6 +83,20 @@ async function scenariosTurn() {
   return 'end_turn';
 }
 
+// MOCK_SCRIPT=cause: Grill-me explains the bug of the first work item it is asked about: first citing a file that does not exist
+// (refused, no card), then the requirement and the model, which do.
+async function causeTurn(prompt) {
+  const raw = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); return r.content[0].text; };
+  const item = (/work item (\S+) happen/.exec(String(prompt || '')) || [])[1] || 'unknown';
+  const cause = { item, origin: 'spec_gap', caught_by: 'acceptance', why: 'QT-1 never says what happens to a booking with no traveller, and no acceptance case covers it.',
+    evidence: [{ file: 'requirements/QT-1.yaml', says: 'names Bookings API, no rule for an empty traveller list' }, { file: 'model/workspace.dsl', says: 'Bookings API has no validation property' }],
+    countermeasure: { kind: 'test', name: 'rejects a booking with no traveller', what: 'POST /bookings with no traveller returns 400' } };
+  await tool('c1', 'designc: propose_cause (made-up file)', 'other', () => raw('propose_cause', { ...cause, evidence: [{ file: 'docs/nowhere.md', says: 'x' }] }));
+  await tool('c2', 'designc: propose_cause', 'other', () => raw('propose_cause', cause));
+  await say('I proposed the cause.');
+  return 'end_turn';
+}
+
 // MOCK_SCRIPT=images: Grill-me reads ORD-1's page with its mock-up (ORD-1.assets/), says how many pictures came back over MCP,
 // then drafts an acceptance criterion whose locators and cited image come from the mock-up. A wrong role is refused first.
 async function imagesTurn() {
@@ -100,8 +114,9 @@ async function imagesTurn() {
   return 'end_turn';
 }
 
-async function turn() {
+async function turn(prompt) {
   cancelled = false;
+  if (process.env.MOCK_SCRIPT === 'cause') return causeTurn(prompt);
   if (process.env.MOCK_SCRIPT === 'images') return imagesTurn();
   if (process.env.MOCK_SCRIPT === 'compose') return composeTurn();
   if (process.env.MOCK_SCRIPT === 'legacy') return legacyTurn();
@@ -171,7 +186,7 @@ process.stdin.on('data', async d => {
       const spec = (m.params.mcpServers || []).find(s => s.name === 'designc');
       mcp = startMcp(spec); await mcp.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mock-agent' } });
       out({ id: m.id, result: { sessionId } });
-    } else if (m.method === 'session/prompt') { const stopReason = await turn(); out({ id: m.id, result: { stopReason } }); }
+    } else if (m.method === 'session/prompt') { const stopReason = await turn(((m.params && m.params.prompt) || []).map(x => x.text || '').join('\n')); out({ id: m.id, result: { stopReason } }); }
     else if (m.method === 'session/cancel') cancelled = true;
     else if (m.id != null) out({ id: m.id, error: { code: -32601, message: 'not supported' } });
   }

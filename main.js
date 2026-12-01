@@ -327,6 +327,8 @@ function restoreImportDir() {
   const d = root && state.importDirs && typeof state.importDirs[root] === 'string' ? state.importDirs[root] : null;
   let ok = false; try { ok = !!d && fs.statSync(d).isDirectory(); } catch { /* gone */ }
   importDir = ok ? d : null;
+  // No folder remembered: the registry's own pages/ (the recommended layout, git-ignored) is the default.
+  if (!importDir && root) { const p = path.join(root, 'pages'); try { if (fs.statSync(p).isDirectory()) importDir = p; } catch { /* none */ } }
 }
 handle('import:choose', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose the folder of exported pages', properties: ['openDirectory'], ...(importDir ? { defaultPath: importDir } : {}) });
@@ -336,6 +338,13 @@ handle('import:choose', async () => {
   return importDir;
 });
 handle('import:remembered', async () => importDir);
+// Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.
+handle('import:use', async rel => {
+  if (!root || rel !== 'pages') return null;
+  const p = path.join(root, 'pages'); try { if (!fs.statSync(p).isDirectory()) return null; } catch { return null; }
+  importDir = p; state.importDirs = { ...(state.importDirs || {}), [root]: p }; saveState();
+  return importDir;
+});
 handle('import:read', async p => {
   if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
   try { return readPages(importDir); } catch (e) { return { error: `Could not read ${importDir}: ${e.message}` }; }

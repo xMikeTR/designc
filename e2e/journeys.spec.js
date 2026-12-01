@@ -698,6 +698,83 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
 });
 
+test('Set up creates the recommended folders, keeps pages/ out of git, and imports from pages/ with no dialog', async () => {
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.evaluate(() => openSetup());
+  const box = page.getByRole('checkbox', { name: /Create the recommended folders/ });
+  await expect(box).toBeChecked();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => ['work/.gitkeep', 'landings/.gitkeep', 'pages/README.txt'].every(f => fs.existsSync(path.join(reg, f)))).toBe(true);
+  expect(fs.readFileSync(path.join(reg, '.gitignore'), 'utf8')).toMatch(/^\/pages\/$/m);
+  // A page dropped into pages/ (as the fetch scripts would) is imported with no folder dialog.
+  fs.writeFileSync(path.join(reg, 'pages/ORD-9.md'), '---\nid: ORD-9\ntitle: Export orders\nversion: 1\n---\n# Export orders\n\nA clerk can export the list.\n');
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => { throw new Error('the folder dialog must not open'); }; });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('[data-a="importreq"]').click();
+  const review = page.locator('.askcard');
+  await expect(review).toContainText(`From ${path.join(reg, 'pages')}`);
+  await review.getByRole('button', { name: 'Import 1 new' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'requirements/ORD-9.yaml'))).toBe(true);
+});
+
+test('a bug QA reports becomes an item; Grill-me explains why it happened; Done records the escape classified from the approved cause', async () => {
+  test.setTimeout(120000);
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const { reg, dir } = copyRegistry('e2e/fixtures/ready-registry');
+  const repo = path.join(dir, 'repo');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo); git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'fix\n'); git('add', '-A'); git('commit', '-q', '-m', 'the fix');
+  const commit = git('rev-parse', 'HEAD');
+  const cfg = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'cause' } } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  // New bug: what is wrong, expected, actual, then where (no requirement: the part of the design).
+  await page.locator('#special [data-work="newbug"]').click();
+  const ask = page.locator('.askcard');
+  await ask.locator('input').fill('A booking with no traveller is accepted'); await ask.getByRole('button', { name: 'OK' }).click();
+  await ask.locator('input').fill('it is refused'); await ask.getByRole('button', { name: 'OK' }).click();
+  await ask.locator('input').fill('it is saved with no traveller'); await ask.getByRole('button', { name: 'OK' }).click();
+  await page.locator('.askbox').getByRole('button', { name: 'None: it is not about one requirement' }).click();
+  await page.locator('.askbox').getByRole('button', { name: 'Bookings API' }).click();
+  await ask.getByRole('button', { name: 'OK' }).click(); // the title, prefilled with what is wrong
+  const wdir = path.join(reg, 'work');
+  await expect.poll(() => fs.existsSync(wdir) && fs.readdirSync(wdir).length).toBe(1);
+  const file = path.join(wdir, fs.readdirSync(wdir)[0]);
+  let item = yaml.load(fs.readFileSync(file, 'utf8'));
+  expect([item.requirement, item.elements, item.evidence]).toEqual([undefined, ['Bookings API'], [{ bug: 'A booking with no traveller is accepted', expected: 'it is refused', actual: 'it is saved with no traveller' }]]);
+  // The person checks the scope (repo and gate), as the item file asks.
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^# repo: .*$/m, 'repo: ../repo').replace('gate: "TODO a command that exits 0 when this is done"', 'gate: "true"'));
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.evaluate(() => openSpecial('special:work')); // back to the Work tab (New item opened the file beside it)
+  const card = page.locator(`#special [data-workitem="${item.id}"]`);
+  await card.getByRole('button', { name: 'Why did this happen?' }).click();
+  // A cause citing a file that does not exist is refused before any card; the real one comes as a card with the item diff.
+  await expect(page.locator('#agent')).toContainText('do not exist in the registry or the codebase: docs/nowhere.md');
+  const agcard = page.locator('#agent .agcard');
+  await expect(agcard).toContainText('Should have been caught by acceptance');
+  await agcard.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => (yaml.load(fs.readFileSync(file, 'utf8')).cause || {}).origin).toBe('spec_gap');
+  await expect(card).toContainText('cause: spec_gap');
+  // Start, gates, Done: one confirm records the escape and its classification from the approved cause.
+  await card.getByRole('button', { name: 'Start' }).click();
+  await card.getByRole('button', { name: 'Run gates' }).click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
+  await card.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.askcard input').fill(commit);
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'escape_classified').map(e => [e.caught_by, e.origin])).toEqual([['acceptance', 'spec_gap']]);
+  const esc = readLedger(reg, 'designc.jsonl').find(e => e.kind === 'escape');
+  expect([esc.payload.countermeasure, esc.payload.gate, esc.payload.reference, esc.ref]).toEqual(['test', 'rejects a booking with no traveller', item.id, undefined]);
+});
+
 test('a legacy spec is drafted by the agent and copied as a new spec by the person @critical', async () => {
   test.setTimeout(90000);
   const { reg } = copyRegistry('fixtures/ui-project');

@@ -6,7 +6,8 @@ from . import pathpattern
 
 KINDS = ('gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature')
 TARGETS = ('document', 'jira', 'investigation')
-EVIDENCE_KINDS = ('parity', 'jira', 'escape')
+EVIDENCE_KINDS = ('parity', 'jira', 'escape', 'bug')
+BUG_KEYS = ('expected', 'actual')
 JIRA_KEY = re.compile(r'[A-Z][A-Z0-9_]{0,30}-[0-9]{1,10}')
 
 
@@ -40,7 +41,11 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
     ids = reqs(item)
     has_req = len(ids) > 0
     has_target = item.get('target') is not None
-    if has_req == has_target: out.append(f'{iid}: name either a requirement (with elements) or a target, not both and not neither.')
+    reason, evl = item.get('reason'), item.get('evidence')
+    has_reason = (isinstance(reason, str) and reason.strip() != '') or (isinstance(evl, list) and len(evl) > 0)
+    if (has_req if has_target else (not has_req and not has_reason)):
+        out.append(f'{iid}: name either a requirement (with elements), or a reason or evidence for a change no requirement asks for (a bug, a performance fix), or a target; a target goes alone.')
+    if reason is not None and not isinstance(reason, str): out.append(f'{iid}: reason must be one line saying why this change is needed.')
     if has_target:
         t = item['target']
         keys = list(t.keys()) if isinstance(t, dict) else []
@@ -50,7 +55,6 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
         found = [next((r for r in requirements if _str(r.get('id')) == x), None) for x in ids]
         for x, r in zip(ids, found):
             if r is None: out.append(f'{iid}: requirement {x} does not exist in requirements/.')
-        if not _list(item.get('elements')): out.append(f'{iid}: a repo item needs elements, the design elements it changes.')
         if all(r is not None for r in found):
             named = [e for r in found for e in _list(r.get('elements'))]
             which = f'requirement {ids[0]}' if len(ids) == 1 else f"requirements {', '.join(ids)}"
@@ -58,6 +62,7 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
             for el in _list(item.get('elements')):
                 if el not in named:
                     out.append(f'{iid}: {_str(el)} is not an element of {which}. {fix}, or take it out of this item.')
+    if not has_target and not _list(item.get('elements')): out.append(f'{iid}: a repo item needs elements, the design elements it changes.')
     for d in _list(item.get('depends_on')):
         if _str(d) not in item_ids: out.append(f'{iid}: depends_on {_str(d)} is not a work item.')
     for w in _list(item.get('writes')):
@@ -65,16 +70,16 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
         if v is None: out.append(f'{iid}: writes entry is not a path pattern: {err}')
     ev = item.get('evidence')
     if ev is not None:
-        if not isinstance(ev, list): out.append(f'{iid}: evidence must be a list of entries, each {{ parity, step }}, {{ jira }} or {{ escape }}.')
+        if not isinstance(ev, list): out.append(f'{iid}: evidence must be a list of entries, each {{ parity, step }}, {{ jira }}, {{ escape }} or {{ bug, expected, actual }}.')
         elif ev and has_target: out.append(f'{iid}: evidence is allowed only on a repo item: it travels in the handover. Take it out, or make the item a repo item.')
         else:
             for i, e in enumerate(ev):
                 n = i + 1
                 ks = list(e.keys()) if isinstance(e, dict) else []
                 known = [k for k in ks if k in EVIDENCE_KINDS]
-                unknown = [k for k in ks if k not in EVIDENCE_KINDS and not (k == 'step' and 'parity' in known)]
-                if unknown: out.append(f"{iid}: evidence entry {n} has unknown key {', '.join(unknown)}; use parity (with step), jira or escape."); continue
-                if len(known) != 1: out.append(f'{iid}: evidence entry {n} must have exactly one of parity, jira or escape.'); continue
+                unknown = [k for k in ks if k not in EVIDENCE_KINDS and not (k == 'step' and 'parity' in known) and not (k in BUG_KEYS and 'bug' in known)]
+                if unknown: out.append(f"{iid}: evidence entry {n} has unknown key {', '.join(unknown)}; use parity (with step), jira, escape or bug (with expected and actual)."); continue
+                if len(known) != 1: out.append(f'{iid}: evidence entry {n} must have exactly one of parity, jira, escape or bug.'); continue
                 k = known[0]; v = _str(e[k]).strip()
                 if not v: out.append(f'{iid}: evidence entry {n} ({k}) is empty.'); continue
                 if k == 'parity':
@@ -84,6 +89,9 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
                     elif isinstance(scenarios, list) and v not in scenarios: out.append(f'{iid}: evidence entry {n} names parity scenario {v}, which is not in parity/scenarios/.')
                 elif k == 'jira' and not JIRA_KEY.fullmatch(v):
                     out.append(f'{iid}: evidence entry {n} (jira) is not a Jira key like ABC-123.')
+                elif k == 'bug':
+                    for b in BUG_KEYS:
+                        if e.get(b) is not None and not isinstance(e.get(b), str): out.append(f'{iid}: evidence entry {n} (bug) {b} must be text.')
     dw = _list(item.get('done_when'))
     if not dw: out.append(f'{iid}: done_when is empty; say what done means with at least one gate, checklist or review entry.')
     kinds = []
@@ -98,11 +106,11 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
         else:
             kinds.append(known[0])
             v = _str(e[known[0]]).strip()
-            if known[0] == 'parity' and not has_req:
+            if known[0] == 'parity' and has_target:
                 out.append(f'{iid}: done_when entry {n} (parity) is allowed only on a repo item: parity is judged at the commit that finished it.')
-            elif known[0] == 'ui' and not has_req:
+            elif known[0] == 'ui' and has_target:
                 out.append(f'{iid}: done_when entry {n} (ui) is allowed only on a repo item: ui is judged at the commit that finished it.')
-            elif known[0] == 'feature' and not has_req:
+            elif known[0] == 'feature' and has_target:
                 out.append(f'{iid}: done_when entry {n} (feature) is allowed only on a repo item: feature is judged at the commit that finished it.')
             elif known[0] == 'feature' and isinstance(features, list) and v not in features:
                 out.append(f'{iid}: done_when entry {n} names feature {v}, which is not in features/.')
@@ -112,7 +120,7 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
                 out.append(f'{iid}: done_when entry {n} names parity scenario {v}, which is not in parity/scenarios/.')
     if 'judge' in kinds and all(k == 'judge' for k in kinds):
         out.append(f'{iid}: a judge cannot be the only done_when entry; add a gate, checklist or review (a judge is a gradient, not a decision).')
-    if has_req and dw and 'gate' not in kinds and not (kinds and all(k == 'judge' for k in kinds)):
+    if not has_target and dw and 'gate' not in kinds and not (kinds and all(k == 'judge' for k in kinds)):
         out.append(f'{iid}: a repo item needs a gate in done_when (a command that passes at the commit).')
     return out
 

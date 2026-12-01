@@ -8,7 +8,9 @@ const Work = (() => {
   const LG = typeof Ledger !== 'undefined' ? Ledger : require('./ledger.js');
   const KINDS = ['gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature'];
   const TARGETS = ['document', 'jira', 'investigation'];
-  const EVIDENCE_KINDS = ['parity', 'jira', 'escape'];
+  const EVIDENCE_KINDS = ['parity', 'jira', 'escape', 'bug'];
+  // A bug entry is what QA (or anyone) saw, in their own words, when there is no Jira issue: one line, plus expected and actual.
+  const BUG_KEYS = ['expected', 'actual'];
   const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
 
   const isRepo = item => !item.target;
@@ -30,7 +32,10 @@ const Work = (() => {
     const ids = reqs(item);
     const hasReq = ids.length > 0;
     const hasTarget = item.target != null;
-    if (hasReq === hasTarget) out.push(`${id}: name either a requirement (with elements) or a target, not both and not neither.`);
+    // A repo item says why it changes code: a requirement, or (a bug, a performance fix, a debugging finding) a reason or evidence.
+    const hasReason = (typeof item.reason === 'string' && item.reason.trim() !== '') || (Array.isArray(item.evidence) && item.evidence.length > 0);
+    if (hasTarget ? hasReq : !hasReq && !hasReason) out.push(`${id}: name either a requirement (with elements), or a reason or evidence for a change no requirement asks for (a bug, a performance fix), or a target; a target goes alone.`);
+    if (item.reason != null && typeof item.reason !== 'string') out.push(`${id}: reason must be one line saying why this change is needed.`);
     if (hasTarget) {
       const keys = item.target && typeof item.target === 'object' ? Object.keys(item.target) : [];
       if (keys.length !== 1 || !TARGETS.includes(keys[0]) || !String(item.target[keys[0]] || '').trim()) {
@@ -40,7 +45,6 @@ const Work = (() => {
     if (hasReq) {
       const found = ids.map(r => requirements.find(x => x.id === r));
       ids.forEach((r, i) => { if (!found[i]) out.push(`${id}: requirement ${r} does not exist in requirements/.`); });
-      if (!list(item.elements).length) out.push(`${id}: a repo item needs elements, the design elements it changes.`);
       if (found.every(Boolean)) {
         const named = new Set(found.flatMap(r => list(r.elements)));
         const which = ids.length === 1 ? `requirement ${ids[0]}` : `requirements ${ids.join(', ')}`;
@@ -50,6 +54,7 @@ const Work = (() => {
         }
       }
     }
+    if (!hasTarget && !list(item.elements).length) out.push(`${id}: a repo item needs elements, the design elements it changes.`);
     for (const d of list(item.depends_on)) {
       if (!items.includes(d)) out.push(`${id}: depends_on ${d} is not a work item.`);
     }
@@ -59,20 +64,21 @@ const Work = (() => {
     }
     // evidence: what is wrong that this item fixes (a parity step, a Jira bug, an earlier escape). Repo items only: it travels in the handover.
     if (item.evidence != null) {
-      if (!Array.isArray(item.evidence)) out.push(`${id}: evidence must be a list of entries, each { parity, step }, { jira } or { escape }.`);
+      if (!Array.isArray(item.evidence)) out.push(`${id}: evidence must be a list of entries, each { parity, step }, { jira }, { escape } or { bug, expected, actual }.`);
       else if (item.evidence.length && hasTarget) out.push(`${id}: evidence is allowed only on a repo item: it travels in the handover. Take it out, or make the item a repo item.`);
       else item.evidence.forEach((e, i) => {
         const ks = e && typeof e === 'object' && !Array.isArray(e) ? Object.keys(e) : [];
         const known = ks.filter(k => EVIDENCE_KINDS.includes(k));
-        const unknown = ks.filter(k => !EVIDENCE_KINDS.includes(k) && !(k === 'step' && known.includes('parity')));
-        if (unknown.length) return out.push(`${id}: evidence entry ${i + 1} has unknown key ${unknown.join(', ')}; use parity (with step), jira or escape.`);
-        if (known.length !== 1) return out.push(`${id}: evidence entry ${i + 1} must have exactly one of parity, jira or escape.`);
+        const unknown = ks.filter(k => !EVIDENCE_KINDS.includes(k) && !(k === 'step' && known.includes('parity')) && !(BUG_KEYS.includes(k) && known.includes('bug')));
+        if (unknown.length) return out.push(`${id}: evidence entry ${i + 1} has unknown key ${unknown.join(', ')}; use parity (with step), jira, escape or bug (with expected and actual).`);
+        if (known.length !== 1) return out.push(`${id}: evidence entry ${i + 1} must have exactly one of parity, jira, escape or bug.`);
         const k = known[0], v = String(e[k] == null ? '' : e[k]).trim();
         if (!v) return out.push(`${id}: evidence entry ${i + 1} (${k}) is empty.`);
         if (k === 'parity') {
           if (typeof e.step !== 'number' || !Number.isInteger(e.step) || e.step < 1) out.push(`${id}: evidence entry ${i + 1} (parity) needs step, the step number of the failing step (1 or more).`);
           else if (Array.isArray(scenarios) && !scenarios.includes(v)) out.push(`${id}: evidence entry ${i + 1} names parity scenario ${v}, which is not in parity/scenarios/.`);
         } else if (k === 'jira' && !JIRA_KEY.test(v)) out.push(`${id}: evidence entry ${i + 1} (jira) is not a Jira key like ABC-123.`);
+        else if (k === 'bug') for (const b of BUG_KEYS) if (e[b] != null && typeof e[b] !== 'string') out.push(`${id}: evidence entry ${i + 1} (bug) ${b} must be text.`);
       });
     }
     const dw = list(item.done_when);
@@ -88,9 +94,9 @@ const Work = (() => {
       else {
         kinds.push(known[0]);
         const v = String(e[known[0]]).trim();
-        if (known[0] === 'parity' && !hasReq) out.push(`${id}: done_when entry ${i + 1} (parity) is allowed only on a repo item: parity is judged at the commit that finished it.`);
-        else if (known[0] === 'ui' && !hasReq) out.push(`${id}: done_when entry ${i + 1} (ui) is allowed only on a repo item: ui is judged at the commit that finished it.`);
-        else if (known[0] === 'feature' && !hasReq) out.push(`${id}: done_when entry ${i + 1} (feature) is allowed only on a repo item: feature is judged at the commit that finished it.`);
+        if (known[0] === 'parity' && hasTarget) out.push(`${id}: done_when entry ${i + 1} (parity) is allowed only on a repo item: parity is judged at the commit that finished it.`);
+        else if (known[0] === 'ui' && hasTarget) out.push(`${id}: done_when entry ${i + 1} (ui) is allowed only on a repo item: ui is judged at the commit that finished it.`);
+        else if (known[0] === 'feature' && hasTarget) out.push(`${id}: done_when entry ${i + 1} (feature) is allowed only on a repo item: feature is judged at the commit that finished it.`);
         else if (known[0] === 'feature' && Array.isArray(features) && !features.includes(v)) out.push(`${id}: done_when entry ${i + 1} names feature ${v}, which is not in features/.`);
         else if (known[0] === 'ui' && Array.isArray(screens) && !screens.includes(v)) out.push(`${id}: done_when entry ${i + 1} names ui screen ${v}, which has no spec in ui/specs/.`);
         else if (known[0] === 'parity' && Array.isArray(scenarios) && v !== 'all' && !scenarios.includes(v)) out.push(`${id}: done_when entry ${i + 1} names parity scenario ${v}, which is not in parity/scenarios/.`);
@@ -99,7 +105,7 @@ const Work = (() => {
     if (kinds.includes('judge') && kinds.every(k => k === 'judge')) {
       out.push(`${id}: a judge cannot be the only done_when entry; add a gate, checklist or review (a judge is a gradient, not a decision).`);
     }
-    if (hasReq && dw.length && !kinds.includes('gate') && !(kinds.length && kinds.every(k => k === 'judge'))) {
+    if (!hasTarget && dw.length && !kinds.includes('gate') && !(kinds.length && kinds.every(k => k === 'judge'))) {
       out.push(`${id}: a repo item needs a gate in done_when (a command that passes at the commit).`);
     }
     return out;
@@ -411,11 +417,13 @@ const Work = (() => {
   // The item template with its requirement and elements filled in (as the New item flow always did), an evidence block
   // before done_when and extra done_when entries after the TODO gate. evidence: [{ parity, step } | { jira } | { escape }];
   // doneWhen: [{ <kind>: value }]. Only ids, keys and step numbers: never a finding message or a Jira title.
-  function prefill(text, { requirement, elements, evidence = [], doneWhen = [], writes = [], repo = null, dropTodoGate = false } = {}) {
+  function prefill(text, { requirement, elements, evidence = [], doneWhen = [], writes = [], repo = null, dropTodoGate = false, reason = null } = {}) {
     const q = v => (/^[A-Za-z0-9._-]+$/.test(String(v)) ? String(v) : JSON.stringify(String(v)));
-    const ev = e => { const [k] = EVIDENCE_KINDS.filter(x => e[x] !== undefined); return `  - { ${k}: ${q(e[k])}${k === 'parity' ? `, step: ${Number(e.step)}` : ''} }`; };
-    let t = String(text).replace('requirement: TODO', () => `requirement: ${requirement}`).replace('elements: []', () => `elements: ${JSON.stringify(elements)}`);
+    const ev = e => { const [k] = EVIDENCE_KINDS.filter(x => e[x] !== undefined); return `  - { ${k}: ${k === 'bug' ? JSON.stringify(String(e[k])) : q(e[k])}${k === 'parity' ? `, step: ${Number(e.step)}` : ''}${k === 'bug' ? BUG_KEYS.filter(b => typeof e[b] === 'string' && e[b].trim()).map(b => `, ${b}: ${JSON.stringify(e[b].trim())}`).join('') : ''} }`; };
+    // No requirement (a bug or other change no requirement asks for): the line goes, and reason or evidence says why.
+    let t = (requirement == null ? String(text).replace(/^requirement: TODO\n/m, '') : String(text).replace('requirement: TODO', () => `requirement: ${Array.isArray(requirement) ? (requirement.length === 1 ? requirement[0] : JSON.stringify(requirement)) : requirement}`)).replace('elements: []', () => `elements: ${JSON.stringify(elements)}`);
     if (writes.length) t = t.replace(/^writes: \[\].*$/m, () => `writes: ${JSON.stringify(writes)}`);
+    if (typeof reason === 'string' && reason.trim()) t = t.replace(/^elements: /m, () => `reason: ${JSON.stringify(reason.trim())}\nelements: `);
     if (repo) t = t.replace(/^# repo: .*$/m, () => `repo: ${JSON.stringify(repo)}`);
     if (dropTodoGate) t = t.replace(/^  - gate: "TODO [^"]*"\n/m, '');
     const lines = t.split('\n');
@@ -464,10 +472,15 @@ const Work = (() => {
     const j = ((item && item.evidence) || []).find(e => e && typeof e.jira === 'string' && e.jira.trim());
     return j ? j.jira.trim() : null;
   }
+  // The first bug entry of a repo item's evidence ({bug, expected, actual}), or null.
+  function bugOf(item) {
+    const e = ((item && item.evidence) || []).find(x => x && typeof x.bug === 'string' && x.bug.trim());
+    return e ? { bug: e.bug.trim(), expected: typeof e.expected === 'string' ? e.expected.trim() : '', actual: typeof e.actual === 'string' ? e.actual.trim() : '' } : null;
+  }
   function escapeRow(item, { countermeasure, gate, strengthens } = {}, uuid) {
     const id = (item && item.id) || 'This item';
-    const key = jiraKey(item);
-    if (!key) return { error: `${id} has no Jira evidence, so there is no bug to record as an escape.` };
+    const key = jiraKey(item), bug = bugOf(item);
+    if (!key && !bug) return { error: `${id} has no Jira or bug evidence, so there is no bug to record as an escape.` };
     if (!COUNTERMEASURES.includes(countermeasure)) return { error: `The countermeasure is ${COUNTERMEASURES.slice(0, -1).join(', ')} or ${COUNTERMEASURES[COUNTERMEASURES.length - 1]}.` };
     const g = typeof gate === 'string' ? gate.trim() : '';
     if (!g) return { error: 'Name the check that now stops this: a lint rule id, a test name, a journey or a designc rule.' };
@@ -475,13 +488,40 @@ const Work = (() => {
     if (st && countermeasure !== 'journey') return { error: 'Only a journey can strengthen an existing one.' };
     const el = (item.elements || [])[0];
     return {
-      id: LG.escapeId(uuid), description: `${item.id}: ${typeof item.title === 'string' && item.title.trim() ? item.title : `fixed ${key}`}`, source: 'designc-done',
+      id: LG.escapeId(uuid), description: `${item.id}: ${typeof item.title === 'string' && item.title.trim() ? item.title : key ? `fixed ${key}` : `fixed: ${bug.bug}`}`, source: 'designc-done',
       ...(el ? { element: el } : {}),
-      ref: { kind: 'jira', id: key },
-      payload: { item: item.id, countermeasure, gate: g, ...(st ? { strengthens: st } : {}), reference: key },
+      ...(key ? { ref: { kind: 'jira', id: key } } : {}),
+      payload: { item: item.id, countermeasure, gate: g, ...(st ? { strengthens: st } : {}), reference: key || item.id },
     };
   }
 
-  return { COUNTERMEASURES, escapeRow, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  // Why a bug happened, as Grill-me proposes it and a person approves it (the item's `cause:`). origins and caughtBy are the ledger's
+  // lists (Ledger.ORIGINS, Ledger.CAUGHT_BY). Every problem, as sentences; [] when it may be shown.
+  // cause: {origin, caught_by, why, evidence: [{file, says}], countermeasure: {kind, name, what}}.
+  function causeProblems(cause, { origins = [], caughtBy = [] } = {}) {
+    const out = [], c = cause && typeof cause === 'object' ? cause : {};
+    if (!origins.includes(c.origin)) out.push(`origin must be one of ${origins.join(', ')}.`);
+    if (!caughtBy.includes(c.caught_by)) out.push(`caught_by (where it should have been stopped) must be one of ${caughtBy.join(', ')}.`);
+    if (typeof c.why !== 'string' || !c.why.trim()) out.push('why: say in a sentence or two how the bug got through.');
+    const ev = Array.isArray(c.evidence) ? c.evidence : [];
+    if (!ev.length) out.push('evidence: cite at least one file (registry or code) and what it says; a cause with no evidence is a guess.');
+    ev.forEach((e, i) => { if (!e || typeof e.file !== 'string' || !e.file.trim() || typeof e.says !== 'string' || !e.says.trim()) out.push(`evidence ${i + 1}: needs file and says.`); });
+    const m = c.countermeasure && typeof c.countermeasure === 'object' ? c.countermeasure : {};
+    if (!COUNTERMEASURES.includes(m.kind)) out.push(`countermeasure.kind must be ${COUNTERMEASURES.join(', ')} (the lowest that would have caught it).`);
+    if (typeof m.name !== 'string' || !m.name.trim()) out.push('countermeasure.name: the lint rule id, test name, journey or designc rule.');
+    if (typeof m.what !== 'string' || !m.what.trim()) out.push('countermeasure.what: what the check asserts, in one sentence.');
+    return out;
+  }
+  // The item file with its `cause:` block replaced (or added at the end), every other line kept. dump: js-yaml dump.
+  function setCause(text, cause, dump) {
+    const keep = ({ origin, caught_by, why, evidence, countermeasure }) => ({ origin, caught_by, why: why.trim(), evidence: evidence.map(e => ({ file: e.file.trim(), says: e.says.trim() })),
+      countermeasure: { kind: countermeasure.kind, name: countermeasure.name.trim(), what: countermeasure.what.trim() } });
+    const lines = String(text).replace(/\s*$/, '').split('\n');
+    const at = lines.findIndex(l => /^cause:/.test(l));
+    if (at >= 0) { let end = at + 1; while (end < lines.length && (/^\s/.test(lines[end]) || lines[end] === '')) end++; lines.splice(at, end - at); }
+    return `${lines.join('\n').replace(/\s*$/, '')}\n${dump({ cause: keep(cause) }, { lineWidth: -1, noRefs: true })}`;
+  }
+
+  return { COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

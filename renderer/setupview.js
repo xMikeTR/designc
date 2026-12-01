@@ -46,7 +46,16 @@ async function openSetup() {
   openSpecial('special:setup');
 }
 
-async function setupCheckModel() { SU.modelExists = !!SU.draft.model && Setup.validate({ model: SU.draft.model }).length === 0 && await host.exists(SU.draft.model.trim()); }
+async function setupCheckModel() {
+  SU.modelExists = !!SU.draft.model && Setup.validate({ model: SU.draft.model }).length === 0 && await host.exists(SU.draft.model.trim());
+  SU.layoutPlan = await setupLayoutPlan();
+}
+// The recommended folders still missing here, and the .gitignore line for pages/ (Setup.layoutPlan).
+async function setupLayoutPlan() {
+  const have = new Set(); for (const [d] of Setup.LAYOUT) if (await host.exists(d)) have.add(d);
+  const gi = (await host.exists('.gitignore')) ? await host.read('.gitignore') : null;
+  return Setup.layoutPlan({ exists: d => have.has(d), gitignore: gi });
+}
 async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
@@ -94,6 +103,7 @@ function setupModelHtml(modelErr) {
   return `    <div class="block su-sec"><h3>Model</h3><div class="note">The Structurizr DSL file that holds the design.</div><div class="su-body">
       <label class="su-row${modelErr ? ' bad' : ''}"><span>Model file</span><input data-su="model" ${modelErr ? 'aria-invalid="true"' : ''} value="${esc(SU.draft.model)}" placeholder="model/workspace.dsl" spellcheck="false"><small>${esc(modelErr ? modelErr.msg : SU.modelExists ? 'This file exists.' : 'This file does not exist yet.')}</small></label>
       ${SU.modelExists ? '' : `<label class="su-check"><input type="checkbox" data-su-starter ${SU.starter ? 'checked' : ''}> Create it with a small starter model</label>`}
+      ${SU.layoutPlan && (SU.layoutPlan.create.length || SU.layoutPlan.gitignore) ? `<label class="su-check"><input type="checkbox" data-su-layout ${SU.layout !== false ? 'checked' : ''}> Create the recommended folders (${esc(SU.layoutPlan.create.map(f => f.path.split('/')[0]).join(', ') || 'none missing')})${SU.layoutPlan.gitignore ? ', and keep pages/ out of git' : ''}</label><small class="su-note">pages/ holds the exported requirement pages and their images, and is where designc imports from. It is git-ignored because page text may be confidential.</small>` : ''}
     </div></div>`;
 }
 // Read-only references (a legacy app to read, never write): a name and a folder per row. Saved under references in designc.json.
@@ -179,6 +189,9 @@ async function setupSave() {
     const merged = Setup.merge(SU.current, d);
     const createModel = !['study', 'domain', 'ui'].includes(d.kind) && !SU.modelExists && SU.starter;
     if (createModel) await host.write(merged.model, Setup.STARTER_MODEL);
+    const lay = !['study', 'domain', 'ui'].includes(d.kind) && SU.layout !== false && SU.layoutPlan ? SU.layoutPlan : null;
+    if (lay) { for (const f of lay.create) await host.write(f.path, f.text); if (lay.gitignore) await host.write('.gitignore', lay.gitignore); }
+    if (lay && lay.create.some(f => f.path.startsWith('pages/'))) A.importDir = (await host.importUse('pages')) || A.importDir;
     await host.write('designc.json', JSON.stringify(merged, null, 2) + '\n');
     SU.current = merged; SU.exists = true; SU.busy = '';
     A.tree = await host.tree();
@@ -207,6 +220,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.matches('[data-su-starter]')) { SU.starter = t.checked; return; }
+  if (t.matches('[data-su-layout]')) { SU.layout = t.checked; return; }
   if (t.matches('[data-su-kind]')) { SU.draft.kind = t.dataset.suKind; return renderSetup(); }
   if (t.matches('[data-su-skip]')) { SU.skip[t.dataset.suSkip] = t.checked; return renderSetup(); }
   if (!t.matches('[data-su]') || !SU.draft) return;

@@ -378,6 +378,7 @@ export { expect };
         } else if (e.kind === 'jira') {
           out.push(e.title == null && e.type == null && e.link == null ? `- Jira ${e.key}: only the key is known (no inbox entry for it).` : `- Jira ${e.key}${e.type ? `, ${e.type}` : ''}${e.title != null ? `, ${JSON.stringify(e.title)}` : ''}${e.link ? `, ${e.link}` : ''}`);
         } else if (e.kind === 'escape') out.push(`- Escape ${code(e.id)}: it is recorded in the ledger.`);
+        else if (e.kind === 'bug') out.push(`- Bug: ${JSON.stringify(e.summary)}${e.expected ? `. Expected: ${JSON.stringify(e.expected)}` : ''}${e.actual ? `. Actual: ${JSON.stringify(e.actual)}` : ''}. Reproduce it first; then make the fix and a test that fails without it.`);
       }
       out.push('', `${code('evidence.json')} holds this. It names kinds and keys, never values: reproduce the problem on the apps (or read the issue) rather than guessing from it. The work is done when the item's ${code('done_when')} passes.`, '');
     }
@@ -583,6 +584,8 @@ export { expect };
         const i = e.inbox && typeof e.inbox === 'object' ? e.inbox : null, str = v => (typeof v === 'string' ? v : null);
         out.push({ kind: 'jira', key: String(e.jira), title: i ? str(i.title) : null, type: i && i.jira && typeof i.jira === 'object' ? str(i.jira.type) : null, link: i ? str(i.link) : null });
       } else if (e.escape != null) out.push({ kind: 'escape', id: String(e.escape) });
+      // A bug in the reporter's own words (no Jira issue): one line, and what was expected and what happened, when given.
+      else if (e.bug != null) { const t = v => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ') : null); out.push({ kind: 'bug', summary: String(e.bug).trim().replace(/\s+/g, ' '), expected: t(e.expected), actual: t(e.actual) }); }
     }
     return out;
   }

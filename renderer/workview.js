@@ -77,6 +77,7 @@ async function freezeEvidence(item) {
       out.push({ parity: e.parity, step: e.step, report });
     } else if (e.jira != null) out.push({ jira: e.jira, inbox: (A.inbox || []).find(x => Work.inboxKey(x) === String(e.jira)) || null });
     else if (e.escape != null) out.push({ escape: e.escape });
+    else if (e.bug != null) out.push({ bug: e.bug, expected: e.expected, actual: e.actual });
   }
   return out;
 }
@@ -462,6 +463,8 @@ function workItemHtml(it, st, active) {
     : `<button class="btn" data-work="dispatch" data-id="${esc(it.id)}" title="${esc(dispatchTitle(ds, froze.handover))}">${esc(ds.label)}</button>`);
   if (sg && state !== 'done') btn.unshift(`<button class="btn" data-work="freeze" data-id="${esc(it.id)}" ${sg.ready ? '' : 'disabled title="Clear the blocking items below first"'}>${froze ? 'Freeze again' : 'Freeze item'}</button>`);
   if (state === 'backlog') btn.unshift(`<button class="btn primary" data-work="start" data-id="${esc(it.id)}" ${problems.length ? 'disabled title="Fix the problems in the file first"' : ''}>Start</button>`);
+  // A bug item (Jira or a reported bug) not yet explained: Grill-me proposes why it got through and what check would have stopped it.
+  if (state !== 'done' && Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) btn.push(it.cause ? `<span class="tag pass" title="${esc(`${it.cause.origin || ''}: ${it.cause.why || ''}`)}">cause: ${esc(it.cause.origin || 'recorded')}</span>` : `<button class="btn" data-work="why" data-id="${esc(it.id)}" title="Grill-me reads the bug against the design and proposes how it got through and the check that would have stopped it; you approve">Why did this happen?</button>`);
   if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}">Done</button>`);
   return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span><span class="tag">${esc(state)}</span></h3>
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
@@ -492,7 +495,7 @@ function renderWork() {
     const active = A.work.filter(i => st[i.id] === 'active');
     return `<h2>${esc(title)} (${items.length})</h2>${items.map(i => workItemHtml(i, st, active)).join('') || '<div class="note">None.</div>'}`;
   };
-  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn primary" data-work="new">New item</button></h3>
+  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn primary" data-work="new">New item</button></h3>
     <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Done is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
     ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Done')}</div>`;
   refreshRecheck();
@@ -659,13 +662,49 @@ async function workDone(id) {
     ...((it.done_when || []).some(e => Work.landed(it, e, landings) && !ticks.includes(Work.entryKey(e))) ? Work.landingEvidence(it, landings) : [])];
   await recordEvent('item_done', { item: id, commit: repo ? commit : null, evidence });
   toast(`${id} is done.`, 'info');
-  if (Work.isRepo(it) && Work.jiraKey(it)) await workRecordEscape(it);
+  if (Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) await workRecordEscape(it);
 }
 
 // S8: a fixed Jira bug leaves a record of the check that now stops it. Each prompt can be cancelled; nothing is written until the last answer.
 const COUNTERMEASURE_LABELS = { lint: 'Repo lint rule', test: 'Test', journey: 'Feature-map journey', designc_rule: 'designc rule' };
+// A bug in the reporter's own words: what is wrong, expected and actual, then where it is (a requirement and its elements, or elements alone).
+async function workNewBug() {
+  const bug = await askText('What is wrong? One line, in your words. Leave customer data out: this travels to the coding agent.'); if (bug == null || !bug.trim()) return;
+  const expected = await askText('What did you expect? (optional)', ''); if (expected == null) return;
+  const actual = await askText('What happened instead? (optional)', ''); if (actual == null) return;
+  const rs = A.requirements || [];
+  const req = rs.length ? await askChoice('Which requirement does it break?', [...rs.map(r => ({ label: `${r.id}${r.title ? `: ${trunc(r.title, 50)}` : ''}`, value: r.id })), { label: 'None: it is not about one requirement', value: '-' }]) : '-';
+  if (req == null) return;
+  let elements;
+  if (req !== '-') { elements = await pickElements(req); if (!elements) return; }
+  else {
+    const names = A.model ? [...A.model.elements.values()].filter(e => e.kind === 'container' || e.kind === 'component').map(e => e.name) : [];
+    if (!names.length) return toast('The model has no containers yet: the bug item names the elements it changes.', 'warning');
+    const one = await askChoice('Which part of the design is it in?', names.map(n => ({ label: n, value: n }))); if (!one) return;
+    elements = [one];
+  }
+  await workNew({ requirement: req === '-' ? null : req, elements, evidence: [{ bug: bug.trim(), expected: expected.trim(), actual: actual.trim() }], title: bug.trim() });
+}
+// Grill-me explains one bug item: how it got through the design and the checks, and the cheapest check that would have stopped it.
+function workWhy(id) {
+  const it = (A.work || []).find(i => i.id === id); if (!it) return;
+  const b = Work.bugOf(it), key = Work.jiraKey(it);
+  const text = `Why did the bug of work item ${id} happen? ${b ? `It was reported as: ${JSON.stringify(b.bug)}${b.expected ? `; expected ${JSON.stringify(b.expected)}` : ''}${b.actual ? `; actual ${JSON.stringify(b.actual)}` : ''}.` : `It is Jira ${key}.`} Read ${it._path}, then the design it touches: its requirements (${Work.reqs(it).join(', ') || 'none'}) and their pages if imported, the acceptance criteria, test scenarios, decisions and landings of its elements (${(it.elements || []).join(', ')}), the gate, and the code. Work out where it got through: a requirement that never said it (spec_gap), a design that was wrong (design_error), code that did not follow the design (translation_error), a check that should have caught it and did not exist or did not look (gate_gap), or a missing catalogue component (catalogue_gap); which stage should have caught it; and the lowest check that would have (a lint rule, then a test, then a feature journey, then a designc rule). Cite every file you rely on and what it says. Then call propose_cause once. If the evidence does not settle it, say what is missing instead of guessing.`;
+  if (!grillInPanel(text)) toast('Why did this happen? needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+}
 async function workRecordEscape(it) {
-  const key = Work.jiraKey(it);
+  const key = Work.jiraKey(it) || `the bug of ${it.id}`;
+  // An approved cause (Why did this happen?) already says the countermeasure and how it got through: one confirm records both.
+  const c = it.cause && typeof it.cause === 'object' && !Work.causeProblems(it.cause, { origins: Ledger.ORIGINS, caughtBy: Ledger.CAUGHT_BY }).length ? it.cause : null;
+  if (c) {
+    if (!confirm(`Record ${key} as an escape, as its approved cause says?\n\nOrigin: ${c.origin}. Should have been caught by: ${c.caught_by}.\nCountermeasure: ${COUNTERMEASURE_LABELS[c.countermeasure.kind]} "${c.countermeasure.name}".`)) return;
+    const row = Work.escapeRow(it, { countermeasure: c.countermeasure.kind, gate: c.countermeasure.name }, crypto.randomUUID());
+    if (row.error) { toast(row.error, 'error'); return; }
+    await recordEvent('escape', row);
+    await recordEvent('escape_classified', { escape: row.id, caught_by: c.caught_by, origin: c.origin });
+    toast(`Recorded ${row.id}, classified from the approved cause.`, 'info');
+    return;
+  }
   if (!confirm(`Record ${key} as an escape? It says which check now stops this kind of bug.`)) return;
   const countermeasure = await askChoice('Pick the lowest one that would have caught it.', Work.COUNTERMEASURES.map((c, i) => ({ label: COUNTERMEASURE_LABELS[c], value: c, primary: i === 0 })));
   if (!countermeasure) return;
@@ -687,6 +726,8 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-work]'); if (!t || t.disabled) return;
   const id = t.dataset.id;
   if (t.dataset.work === 'new') workNew();
+  else if (t.dataset.work === 'newbug') workNewBug();
+  else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'gates') workRunGates(id);
   else if (t.dataset.work === 'done') workDone(id);
