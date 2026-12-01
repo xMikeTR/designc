@@ -1351,6 +1351,13 @@ function draftTestScenarios(id, commit = false, run = 'a') {
   const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
   if (!grillInPanel(text)) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
+// Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
+function draftAcceptance(id) {
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
+  const r = A.requirements.find(x => x.id === id); if (!r) return;
+  const text = `Draft acceptance criteria for requirement ${id} ("${r.title || id}"). Read its page and images with read_import_page and read the model, then call mint_acceptance once for each of its elements tagged UI (${(r.elements || []).join(', ') || 'none mapped'}): one case per state, locators for the controls the page or its images show, and the image and region a case comes from. This requirement only.`;
+  if (!grillInPanel(text)) toast('Draft acceptance criteria needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+}
 // C5: a fresh Grill-me extracts the page again with the next run tag; disagreements with the earlier run become questions.
 function checkVariance(id) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return; }

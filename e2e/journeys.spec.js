@@ -668,6 +668,36 @@ test('the import folder and the chosen agent are remembered for a registry acros
   await expect(page.getByText('Choose the folder the pages came from first')).toBeVisible();
 });
 
+test('a requirement shows where it is and its one next step; New work item is derived from the model', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  const cfg = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), work: { gate: 'dotnet test' } }, null, 2));
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-3.yaml'), 'id: FARE-3\ntitle: Not mapped yet\nversion: 1\nelements: []\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = id => page.locator(`#sbBody .reqflow:has([data-req="${id}"])`);
+  // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
+  await expect(flow('FARE-3')).toContainText('0 of 7');
+  await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
+  await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
+  // A mapped one with no code map: next is extracting it, so the landing can be drawn.
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
+  // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
+  await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
+  const ask = page.locator('.askcard');
+  await expect(ask.locator('input')).toHaveValue('Filter fares by discount code');
+  await ask.getByRole('button', { name: 'OK' }).click();
+  const dir = path.join(reg, 'work');
+  await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
+  const item = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+  expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }]]);
+  await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
+});
+
 test('a legacy spec is drafted by the agent and copied as a new spec by the person @critical', async () => {
   test.setTimeout(90000);
   const { reg } = copyRegistry('fixtures/ui-project');

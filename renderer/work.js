@@ -411,10 +411,14 @@ const Work = (() => {
   // The item template with its requirement and elements filled in (as the New item flow always did), an evidence block
   // before done_when and extra done_when entries after the TODO gate. evidence: [{ parity, step } | { jira } | { escape }];
   // doneWhen: [{ <kind>: value }]. Only ids, keys and step numbers: never a finding message or a Jira title.
-  function prefill(text, { requirement, elements, evidence = [], doneWhen = [] } = {}) {
+  function prefill(text, { requirement, elements, evidence = [], doneWhen = [], writes = [], repo = null, dropTodoGate = false } = {}) {
     const q = v => (/^[A-Za-z0-9._-]+$/.test(String(v)) ? String(v) : JSON.stringify(String(v)));
     const ev = e => { const [k] = EVIDENCE_KINDS.filter(x => e[x] !== undefined); return `  - { ${k}: ${q(e[k])}${k === 'parity' ? `, step: ${Number(e.step)}` : ''} }`; };
-    const lines = String(text).replace('requirement: TODO', () => `requirement: ${requirement}`).replace('elements: []', () => `elements: ${JSON.stringify(elements)}`).split('\n');
+    let t = String(text).replace('requirement: TODO', () => `requirement: ${requirement}`).replace('elements: []', () => `elements: ${JSON.stringify(elements)}`);
+    if (writes.length) t = t.replace(/^writes: \[\].*$/m, () => `writes: ${JSON.stringify(writes)}`);
+    if (repo) t = t.replace(/^# repo: .*$/m, () => `repo: ${JSON.stringify(repo)}`);
+    if (dropTodoGate) t = t.replace(/^  - gate: "TODO [^"]*"\n/m, '');
+    const lines = t.split('\n');
     const at = lines.findIndex(l => l.startsWith('done_when:'));
     if (at >= 0 && doneWhen.length) {
       let end = at + 1;
@@ -423,6 +427,32 @@ const Work = (() => {
     }
     if (at >= 0 && evidence.length) lines.splice(at, 0, 'evidence:', ...evidence.map(ev));
     return lines.join('\n');
+  }
+
+  // A repo item derived from the model for one requirement (the person checks the scope and saves). Pure.
+  // req {id, title, elements}; elements: [{name, code: [pattern] | null, repo: key | null}] for the requirement's elements as the model
+  // has them (absent ones are reported, never guessed); screens: [{screen, component}] (ui specs); landing: an approved, unchanged
+  // landing exists for req; repos: designc.json repos {key: path} or null; gate: designc.json work.gate or null.
+  // Returns {title, prefill (for prefill()), notes: [what the person still has to decide]}.
+  function fromRequirement({ req, elements = [], screens = [], landing = false, repos = null, gate = null }) {
+    const names = list(req && req.elements);
+    const known = new Map(elements.map(e => [e.name, e]));
+    const notes = [];
+    const missing = names.filter(n => !known.has(n));
+    if (missing.length) notes.push(`Not in the model: ${missing.join(', ')}. Map the requirement again, or fix the model.`);
+    const writes = [...new Set(names.flatMap(n => (known.get(n) && Array.isArray(known.get(n).code) ? known.get(n).code : [])))];
+    const noCode = names.filter(n => known.has(n) && !(Array.isArray(known.get(n).code) && known.get(n).code.length));
+    if (noCode.length) notes.push(`No code area (d.code) on ${noCode.join(', ')}: writes does not cover them. Set d.code in the model, or add writes by hand.`);
+    const keys = [...new Set(names.map(n => known.get(n) && known.get(n).repo).filter(Boolean))];
+    let repo = null;
+    if (keys.length === 1 && repos && typeof repos[keys[0]] === 'string') repo = repos[keys[0]];
+    else if (keys.length > 1) notes.push(`The elements live in ${keys.length} repos (${keys.join(', ')}); an item has one repo. Split it into one item per repo.`);
+    const doneWhen = [];
+    if (typeof gate === 'string' && gate.trim()) doneWhen.push({ gate: gate.trim() });
+    else notes.push('done_when needs a gate: the command that passes at the finishing commit (set work.gate in designc.json to fill it for every new item).');
+    for (const s of screens) if (s && names.includes(s.component) && typeof s.screen === 'string') doneWhen.push({ ui: s.screen });
+    if (landing) doneWhen.push({ review: 'landing' });
+    return { title: req && req.title ? String(req.title) : `Build ${names.join(', ')}`, prefill: { requirement: req.id, elements: names, writes, repo, doneWhen, dropTodoGate: doneWhen.some(d => d.gate) }, notes };
   }
 
   // S8: the checks an escape can name, lowest (cheapest, earliest) first: a repo lint rule, a test, a feature-map journey, a designc rule.
@@ -452,6 +482,6 @@ const Work = (() => {
     };
   }
 
-  return { COUNTERMEASURES, escapeRow, jiraKey, inboxKey, inboxPending, fromInbox, prefill, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { COUNTERMEASURES, escapeRow, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

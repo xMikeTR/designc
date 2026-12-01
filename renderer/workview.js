@@ -499,6 +499,40 @@ function renderWork() {
   refreshDigest();
 }
 
+// The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
+function flowState(req) {
+  const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [];
+  const els = names.map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
+  const mine = (A.landings || []).filter(l => l && l.record && String(l.record.requirement) === id);
+  const approved = Landing.forHandover(A.landings || [], [id], A.ledger || []).items.length > 0;
+  const st = workStates(), frozen = Work.frozenBy(A.ledger || []);
+  return {
+    elements: names.length, codeMap: !!A.facts,
+    landing: approved ? 'approved' : mine.length ? 'proposed' : 'none',
+    scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length,
+    ui: els.some(e => e.tags && e.tags.has('UI')),
+    acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
+    items: (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(id)).map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
+  };
+}
+function flowHtml(reqId) {
+  const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return '';
+  const f = Flow.of(flowState(req));
+  const dots = f.steps.map(x => `<span class="flowdot ${x.done ? 'done' : ''}" title="${esc(x.label)}${x.done ? ': done' : ''}">${x.done ? '●' : '○'}</span>`).join('');
+  return `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps done`)}">${dots} <span class="desc">${f.index} of ${f.total}</span>`
+    + (f.next ? ` · <button class="lnk" data-flow="${esc(f.next.action)}" data-req="${esc(reqId)}"${f.next.item ? ` data-item="${esc(f.next.item)}"` : ''}>Next: ${esc(f.next.label)}</button>` : ' · <span class="tag pass">done</span>') + '</div>';
+}
+// A repo item for one requirement, derived from the model (Work.fromRequirement): the person names it, then checks the scope in the file.
+async function workFromRequirement(reqId) {
+  const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return;
+  if (!(req.elements || []).length) return toast(`Map ${reqId} to elements first: a work item changes design elements.`, 'warning');
+  const elements = req.elements.map(n => { const e = A.model && Core.resolveElement(A.model, n); return e ? { name: n, code: Core.get(e, 'd.code'), repo: Core.get(e, 'd.repo') } : null; }).filter(Boolean);
+  const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component }; } catch { return null; } }).filter(Boolean);
+  const d = Work.fromRequirement({ req, elements, screens, landing: Landing.forHandover(A.landings || [], [String(reqId)], A.ledger || []).items.length > 0, repos: A.cfg.repos || null, gate: (A.cfg.work || {}).gate || null });
+  await workNew({ ...d.prefill, title: d.title });
+  if (d.notes.length) toast(`Check the item: ${d.notes.join(' ')}`, 'warning');
+}
+
 async function workNew(prefill) {
   const title = await askText('What is this work? (a short title)', prefill ? (prefill.title != null ? prefill.title : `Build ${prefill.elements.join(', ')}`) : ''); if (title == null) return;
   const id = Core.slugId(`W ${title}`.trim(), new Set((A.work || []).map(i => i.id)));

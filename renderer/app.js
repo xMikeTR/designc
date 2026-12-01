@@ -1045,6 +1045,17 @@ async function importFeature() {
   if (!ok) return;
   try { await writeTestScenarioFiles(built.files); toast(`Wrote ${plural(built.files.length, 'test scenario')} for ${id}.`); } catch (e) { toast(e.message, 'warning'); }
 }
+// The tracker's one-click next step (renderer/flow.js). Each runs what the step already had: a card or dialog still asks where it decides.
+function flowNext(action, req, item) {
+  if (action === 'map') return mapRequirement(req);
+  if (action === 'extract') { setActivity('codemap'); return extractCodebase(); }
+  if (action === 'land') return askLanding(req, 'propose');
+  if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(req); return renderCodemap(); }
+  if (action === 'scenarios') return draftTestScenarios(req);
+  if (action === 'acceptance') return draftAcceptance(req);
+  if (action === 'item') return workFromRequirement(req);
+  if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
+}
 async function importRequirements() {
   const dir = await host.chooseImportFolder(); if (!dir) return;
   A.importDir = dir;
@@ -2443,6 +2454,7 @@ document.addEventListener('click', async e => {
   if (d.variance) { e.stopPropagation(); return checkVariance(d.variance); }
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
+  if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }
   if (d.addevidence) { e.stopPropagation(); return addEvidence(A.decisions.find(x => x.id === d.addevidence)); }

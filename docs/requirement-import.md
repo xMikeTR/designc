@@ -143,4 +143,4 @@ Body text. Never copied into the registry.
 
 ## Mapping to elements (agent)
 
-An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, or the gate clause) asks Grill-me to read that one page (`read_import_page`, only from the folder chosen in this session; designc does not remember it) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.
+An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, or the gate clause) asks Grill-me to read that one page (`read_import_page`, only from the import folder, which designc remembers per registry) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.

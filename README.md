@@ -424,6 +424,12 @@ In a project registry that lists the notebook under `registries`, **New decision
 
 A team's domain model (aggregates, value objects, events, invariants as text) lives in its own registry: Set up offers **Domain pack registry** (`"kind": "domain"`), with one `domain/<key>.yaml` per pack. A project lists that registry under `registries` and the pack under `"domains": ["fares"]`. The gate then says to **Pin** it: that copies the pack into `domain/<key>.yaml` and records that you accepted it. After that the gate checks that each `d.owns` entry names a pinned aggregate, that an aggregate has one owner, that the pack follows DDD rules (aggregates have an id, others are held by `{ref}` only), and that P event payloads carry the same fields as the pack's events. If the registry has moved on, the gate offers **Re-pin**. Without `domains` nothing changes. The Domain section in Design lists owned aggregates and offers guides (never gate items): ask Grill-me to declare a published event in P, or draft a check from an invariant. Freeze copies the packs the work touches into the handover with a `domain.json` saying which element owns which aggregate (`docs/handover-domain.schema.json`).
 
+### From requirement to work item
+
+Each requirement in the Design sidebar shows where it is on the way from page to built (mapped, where it lands approved, test scenarios, acceptance criteria where it has a UI element, work item, frozen, done) and one **Next** button that runs that step: Map to elements, Extract the code map, Propose or Review where it lands, Draft test scenarios, Draft acceptance criteria, New work item, or open the item in Work. Cards and dialogs still ask you wherever a decision is yours. A requirement a parity scenario proves also shows its parity line.
+
+**New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` when the landing is approved, and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
+
 ### Dispatching a handover to a coding agent
 
 A frozen handover is a folder in git with a `BUILD.md` that any coding agent can read, so the build can simply pull it. To start your own build from the app, name its command in `designc.json`:

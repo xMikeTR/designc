@@ -309,10 +309,12 @@ function chainRows(reqId) {
     return { id: String(t.rec.id), title: t.rec.title || '', path: t.path, rec: t.rec, proving: proving.map(s => ({ id: s.id, last: parityLast(s.id) })) };
   });
 }
+// The parity line: only for a requirement a parity scenario proves (a migration); a new module has none.
 function stageHtml(reqId) {
   const req = A.requirements.find(r => r.id === reqId); if (!req) return '';
   const g = Parity.requirementStage(req, { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast });
-  return `<div class="l2 reqstage" data-stage="${g.stage}"><span class="tag ${g.stage === 'proven' ? 'pass' : 'open'}">${esc(g.stage)}</span> ${g.index + 1} of ${Parity.STAGES.length}${g.next ? ` · Next: ${esc(g.next)}` : ''}</div>`;
+  if (!g.covered) return '';
+  return `<div class="l2 reqstage" data-stage="${g.stage}"><span class="tag ${g.stage === 'proven' ? 'pass' : 'open'}">parity: ${esc(g.stage)}</span>${g.next ? ` · ${esc(g.next)}` : ''}</div>`;
 }
 // A structured test scenario: its status, and a Bind button only a person presses. Blocked while it has open questions (or fails validation).
 function bindHtml(r) {
@@ -340,7 +342,7 @@ function coverageHtml(reqId) {
 }
 function chainHtml(reqId) {
   const rows = chainRows(reqId);
-  return stageHtml(reqId) + coverageHtml(reqId) + rows.map(r => `<div class="l2" data-open="${esc(r.path)}">${esc(r.id)} ${esc(trunc(r.title, 60))} → ${r.proving.length ? r.proving.map(p => `<span data-pv="open" data-id="${esc(p.id)}">${esc(p.id)}</span> ${p.last ? esc(p.last.outcome.replace(/_/g, ' ')) : 'no result'}`).join(', ') : `<span class="desc">not automated yet</span> <button class="lnk" data-rects="${esc(r.id)}">Record from legacy</button>`}</div>${bindHtml(r)}`).join('');
+  return flowHtml(reqId) + stageHtml(reqId) + coverageHtml(reqId) + rows.map(r => `<div class="l2" data-open="${esc(r.path)}">${esc(r.id)} ${esc(trunc(r.title, 60))} → ${r.proving.length ? r.proving.map(p => `<span data-pv="open" data-id="${esc(p.id)}">${esc(p.id)}</span> ${p.last ? esc(p.last.outcome.replace(/_/g, ' ')) : 'no result'}`).join(', ') : `<span class="desc">not automated yet</span> <button class="lnk" data-rects="${esc(r.id)}">Record from legacy</button>`}</div>${bindHtml(r)}`).join('');
 }
 function renderParity() {
   const el = $('#special');
