@@ -631,6 +631,43 @@ test('Grill-me reads a requirement\'s mock-up and drafts an acceptance criterion
   await expect(page.locator('.clause').filter({ hasText: /locator/ })).toHaveCount(0);
 });
 
+test('the import folder and the chosen agent are remembered for a registry across restarts', async () => {
+  test.setTimeout(120000);
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'scenarios' } } } }, null, 2));
+  session = await launch(reg);
+  let { app, page } = session;
+  const userData = session.userData;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));
+  await page.locator('[data-a="importreq"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await session.app.close();
+
+  // Next session: no folder dialog, no agent pick. The one-click action reads the page with the agent chosen last time.
+  session = await launch(reg, { userData });
+  ({ app, page } = session);
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => { throw new Error('the folder dialog must not open'); }; });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .item:has([data-draftts="ORD-1"]) [data-draftts]').click();
+  await expect(page.locator('#agAgent')).toHaveValue('mock');
+  await expect(page.locator('#agent')).toContainText('source_not_in_page');
+  await expect(page.locator('#agent .agcard')).toContainText('1 open question');
+  await expect(page.getByText('Choose the folder the pages came from first')).toHaveCount(0);
+
+  // A remembered folder that is gone is dropped, and the action asks for it again.
+  await session.app.close();
+  fs.renameSync(path.join(reg, 'import'), path.join(reg, 'import-moved'));
+  session = await launch(reg, { userData });
+  ({ page } = session);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .item:has([data-draftts="ORD-1"]) [data-draftts]').click();
+  await expect(page.getByText('Choose the folder the pages came from first')).toBeVisible();
+});
+
 test('a legacy spec is drafted by the agent and copied as a new spec by the person @critical', async () => {
   test.setTimeout(90000);
   const { reg } = copyRegistry('fixtures/ui-project');

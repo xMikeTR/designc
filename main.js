@@ -92,6 +92,7 @@ function setRoot(dir) {
   if (typeof hub !== 'undefined') hub.disconnectAll();
   if (terminals) terminals.closeAll();
   root = path.resolve(dir);
+  restoreImportDir();
   state.recent = [root, ...state.recent.filter(r => r !== root)].slice(0, 8);
   saveState(); buildMenu();
   if (watcher) { watcher.close(); watcher = null; }
@@ -318,14 +319,23 @@ handle('repo:create', async () => {
   const rel = path.relative(root, dir).split(path.sep).join('/');
   return { path: rel && !path.isAbsolute(rel) ? rel : dir };
 });
-// Requirement import: exported pages in a folder the person chooses, read-only, never remembered, no agent tool.
+// Requirement import: exported pages in a folder the person chooses in the native dialog, read-only, no agent tool. Remembered per
+// registry in this machine's state.json (never in the registry), so the next session can read the pages without asking again; only the
+// dialog ever sets it, and a remembered folder that no longer exists is dropped.
 let importDir = null;
+function restoreImportDir() {
+  const d = root && state.importDirs && typeof state.importDirs[root] === 'string' ? state.importDirs[root] : null;
+  let ok = false; try { ok = !!d && fs.statSync(d).isDirectory(); } catch { /* gone */ }
+  importDir = ok ? d : null;
+}
 handle('import:choose', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder of exported pages', properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder of exported pages', properties: ['openDirectory'], ...(importDir ? { defaultPath: importDir } : {}) });
   if (r.canceled || !r.filePaths[0]) return null;
   importDir = r.filePaths[0];
+  if (root) { state.importDirs = { ...(state.importDirs || {}), [root]: importDir }; saveState(); }
   return importDir;
 });
+handle('import:remembered', async () => importDir);
 handle('import:read', async p => {
   if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
   try { return readPages(importDir); } catch (e) { return { error: `Could not read ${importDir}: ${e.message}` }; }

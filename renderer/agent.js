@@ -110,7 +110,7 @@ const cap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length
 const numbered = (text, from = 1, to = Infinity) => text.split('\n').map((l, i) => [i + 1, l]).filter(([n]) => n >= from && n <= to).map(([n, l]) => `${String(n).padStart(4)}  ${l}`).join('\n');
 // The raw text of a requirement's page from the folder the person chose this session: {req, name, text} or {error}.
 async function importPage(id) {
-  if (!A.importDir) return { error: 'No import folder was chosen in this session. Ask the person to choose the folder again (Requirements ⇩ or Map to elements).' };
+  if (!A.importDir) return { error: 'No import folder is known for this registry. Ask the person to choose the folder (Requirements ⇩ or Map to elements).' };
   const req = A.requirements.find(r => r.id === id);
   if (!req) return { error: `Requirement ${id} is not in the registry.` };
   const r = await host.readImportFolder(A.importDir);
@@ -1129,7 +1129,11 @@ function drainAgui(n) {
   return new Promise(resolve => { AG.aguiWait = { n, resolve }; setTimeout(() => { if (AG.aguiWait) { AG.aguiWait = null; resolve(); } }, 5000); });
 }
 
-// The ACP agent the Researcher uses when none is chosen: the first one this folder's designc.json names, else the first preset.
+// The agent picker is remembered per registry in this browser profile (best effort: storage can be missing or full).
+const agentKey = () => `designc.agent:${(A.root && A.root.root) || ''}`;
+function remembered() { try { return A.root ? localStorage.getItem(agentKey()) : null; } catch { return null; } }
+function rememberAgent() { try { if (A.root) localStorage.setItem(agentKey(), AG.agent); } catch { /* not kept */ } }
+// The ACP agent one-click actions and the Researcher use when none is chosen: the first one this folder's designc.json names, else the first preset.
 const webAgent = () => Object.keys((A.cfg || {}).acpAgents || {}).find(k => k in AG.acpAgents) || Object.keys(AG.acpAgents)[0];
 async function loadAcpAgents() {
   try { AG.acpAgents = await host.acpAgents(); } catch { AG.acpAgents = {}; }
@@ -1138,6 +1142,9 @@ async function loadAcpAgents() {
   sel.innerHTML = `<option value="builtin" title="Built-in loop through your gateway (any model LiteLLM routes)">designc (gateway)</option>` +
     Object.entries(AG.aguiAgents).map(([k, v]) => `<option value="agui:${esc(k)}" title="${esc(v.url)}">${esc(v.label)} (AG-UI)</option>`).join('') +
     Object.entries(AG.acpAgents).map(([k, v]) => `<option value="${esc(k)}" title="${esc(v.command)}">${esc(v.label)} (ACP)</option>`).join('');
+  // The agent last chosen in this registry, on this machine (rememberAgent), when it is still offered.
+  const kept = remembered();
+  if (kept && (kept === 'builtin' || kept in AG.acpAgents || (kept.startsWith('agui:') && kept.slice(5) in AG.aguiAgents))) AG.agent = kept;
   if (AG.agent !== 'builtin' && !(AG.agent in AG.acpAgents) && !(isAgui() && AG.agent.slice(5) in AG.aguiAgents)) AG.agent = 'builtin';
   // The Researcher needs web search, which the built-in loop does not have: a study notebook starts on the first ACP agent.
   if (A.kind === 'study' && AG.agent === 'builtin' && Object.keys(AG.acpAgents).length) AG.agent = webAgent();
@@ -1271,7 +1278,7 @@ function dontKnow(question, why) {
 function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; AG.session = Math.random().toString(36).slice(2, 10); if (AG.agent !== 'builtin' && !isAgui()) { host.acpDisconnect(AG.agent); delete AG.conns[AG.agent]; } renderAgent(); }
 function grillInPanel(text) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return true; }
-  if (AG.agent === 'builtin') { const key = Object.keys(AG.acpAgents)[0]; if (!key) return false; AG.agent = key; }
+  if (AG.agent === 'builtin') { const key = webAgent(); if (!key) return false; AG.agent = key; rememberAgent(); }
   if (AG.role !== 'grill') setRole('grill');
   toggleAgent(true); send(text); return true;
 }
@@ -1290,7 +1297,7 @@ function askLanding(req, mode) {
 }
 // Grill-me on one imported requirement: reads its page, proposes the elements, the person approves.
 function mapRequirement(id) {
-  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc does not keep that folder between sessions.', 'warning'); return; }
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Map requirement ${id} ("${r.title || id}") to the design elements it concerns. Read its page with read_import_page, read the model, then propose the mapping with map_requirement. This requirement only.`;
   if (!grillInPanel(text)) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
@@ -1339,7 +1346,7 @@ async function writeTestScenarioFiles(files) {
 }
 // Grill-me on one imported requirement: reads its page and proposes test scenarios in one batch card.
 function draftTestScenarios(id, commit = false, run = 'a') {
-  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc does not keep that folder between sessions.', 'warning'); return; }
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
   if (!grillInPanel(text)) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
@@ -1393,7 +1400,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'agRole') { if (AG.busy) { e.target.value = AG.role; return; } setRole(e.target.value); renderAgent(); }
-  if (e.target.id === 'agAgent') { if (AG.busy) { e.target.value = AG.agent; return; } AG.agent = e.target.value; renderAgent(); }
+  if (e.target.id === 'agAgent') { if (AG.busy) { e.target.value = AG.agent; return; } AG.agent = e.target.value; rememberAgent(); renderAgent(); }
 });
 host.onFolder(() => { AG.conns = {}; AG.chats = {}; setTimeout(loadAcpAgents, 300); });
 host.onChanged(paths => { if (paths.includes('designc.json')) loadAcpAgents(); });

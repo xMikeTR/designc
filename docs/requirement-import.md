@@ -60,6 +60,12 @@ not an error; the import review says how many there were ("N unmapped label or c
 the last 30 days), with counts, and prints no page text. The handover carries a requirement's `risk` and `data_class`;
 it writes them as `requirement_risk` / `requirement_data_class` in `handover.yaml` (see `pipeline-contract.md`), and S2's task spec prefers them over its own guess.
 
+## The import folder is remembered
+
+The folder you import from is remembered for that registry on this machine (in designc's own state.json, never in the registry),
+so Map to elements, Draft test scenarios, landing proposals and `read_import_page` work in the next session without choosing it
+again. Only the folder dialog sets it; a remembered folder that no longer exists is dropped and the next action asks for it.
+
 ## Images (mock-ups, screenshots, diagrams)
 
 A page's images live beside it in `<stem>.assets/` (`DEMO-123.md` → `DEMO-123.assets/`; `12345.html` → `12345.assets/`): png,
