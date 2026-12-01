@@ -84,7 +84,10 @@ so there the images are named, not sent.
 What an image may become, always as a card a person approves:
 
 - a **test scenario** whose `source_image: {file, region}` names the image and the part of it the case comes from, instead of
-  or beside a quoted `source` sentence. The image must be one of the page's; the mint is refused otherwise.
+  or beside a quoted `source` sentence. The image must be one of the page's; the mint is refused otherwise. A case with only an
+  image must be structured (screen and steps from its ui spec): the second extraction (run b) matches it by image, screen and
+  the set of controls its steps touch, since the region is free text. Controls only one run read off the image become a
+  blocking question on that run's case, as a disagreement on a sentence does. With no spec for the screen, quote the sentence.
 - an **acceptance criterion** with drafted `locators` (`name: {role, name}`, roles from the gate's closed list) for the controls the
   image shows, each case's `uses`, and `source_image` on a case taken from the image. Each used locator becomes an
   `expect(...).toBeVisible()` in the generated Playwright spec, so a criterion drafted from a mock-up is checked, not just commented.

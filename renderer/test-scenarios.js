@@ -158,6 +158,8 @@ const TestScenarios = (() => {
     else if (src && !squash(ctx.pageText == null ? '' : ctx.pageText).includes(src)) add('source_not_in_page', `source: "${rec.source}" is not in the requirement page (it must be quoted verbatim, whitespace aside)`);
     if (img && !(Array.isArray(ctx.pageImages) && ctx.pageImages.includes(img.file))) add('image_not_in_page', `source_image: "${img.file}" is not an image of the requirement page${Array.isArray(ctx.pageImages) && ctx.pageImages.length ? ` (its images: ${ctx.pageImages.join(', ')})` : ' (it has none)'}`);
     if (img && !(typeof img.region === 'string' && img.region.trim())) add('image_not_in_page', 'source_image: region must say what in the image the case comes from');
+    // A case only an image supports is matched across extractions by its image, screen and controls (diffRuns), so it must name them.
+    if (img && !src && !Rec.isStructuredScenario(rec)) add('image_case_not_structured', 'source_image with no quoted source needs a structured case (screen and steps from its ui spec), so a second extraction can be compared with it; when the screen has no spec, quote the sentence instead');
     if (!Rec.isStructuredScenario(rec)) return out;
 
     const spec = specFor(ctx.specs, rec.screen);
@@ -462,15 +464,28 @@ ${tests.join('\n')}});
   const FIELD_ORDER = ['screen', 'steps', 'operation', 'examples'];
   // a, b: {run, scenarios: [rec]} (a is the earlier run). opts: {pageText, entities}.
   // Returns [{sentence, fields, question, targets: {a: [id], b: [index]}}], one per disagreeing key, in page order.
+  // A case only an image supports has no sentence to match on, and its region is free text, so it is keyed by what both
+  // extractions must agree on: the image, the screen and the set of controls its steps touch (role and name, from the spec).
+  // Controls one run reads off the image and the other does not are then a key with cases on one side only: a question.
+  function imageKey(rec) {
+    const img = isObj(rec && rec.source_image) ? rec.source_image : null;
+    if (!img || typeof img.file !== 'string' || !img.file.trim()) return '';
+    const controls = [...new Set((Array.isArray(rec.steps) ? rec.steps : []).map(st => { const v = verbOf(st); return v ? locText(st[v]) : null; }).filter(Boolean))].sort();
+    return `image ${img.file}, screen ${rec.screen}, controls ${controls.length ? controls.join(', ') : 'none'}`;
+  }
   function diffRuns(a, b, { pageText, entities } = {}) {
-    const side = run => (run && Array.isArray(run.scenarios) ? run.scenarios : []).map((rec, index) => ({ rec, index, src: squash(rec && rec.source || '') })).filter(x => Rec.isStructuredScenario(x.rec) && x.src);
+    const side = run => (run && Array.isArray(run.scenarios) ? run.scenarios : []).map((rec, index) => {
+      const src = squash(rec && rec.source || '');
+      return { rec, index, src, ik: src ? '' : imageKey(rec) };
+    }).filter(x => Rec.isStructuredScenario(x.rec) && (x.src || x.ik));
     const SA = side(a), SB = side(b);
     const sents = [...new Set(sentences(pageText))];
-    const loose = [...new Set([...SA, ...SB].filter(x => !sents.some(s => covers(x.src, s))).map(x => x.src))].sort();
+    const loose = [...new Set([...SA, ...SB].filter(x => x.src && !sents.some(s => covers(x.src, s))).map(x => x.src))].sort();
+    const images = [...new Set([...SA, ...SB].filter(x => x.ik).map(x => x.ik))].sort();
     const out = []; let compared = 0;
-    for (const key of [...sents, ...loose]) {
-      const isSent = sents.includes(key);
-      const inKey = x => isSent ? covers(x.src, key) : x.src === key;
+    for (const key of [...sents, ...loose, ...images]) {
+      const isSent = sents.includes(key), isImage = images.includes(key) && !isSent && !loose.includes(key);
+      const inKey = x => isImage ? x.ik === key : !!x.src && (isSent ? covers(x.src, key) : x.src === key);
       const KA = SA.filter(inKey), KB = SB.filter(inKey);
       if (!KA.length && !KB.length) continue;
       compared++;
@@ -497,7 +512,11 @@ ${tests.join('\n')}});
       if (!fields.length) continue;
       out.push({
         sentence: key, fields,
-        question: `Variance: two extractions of "${key}" disagree on ${parts.join(', ')}. Which does the page mean?`,
+        question: isImage
+          ? (fields[0] === 'cases' && (!KA.length || !KB.length)
+            ? `Variance: only one of two extractions read a case from ${key}. Does the image show it?`
+            : `Variance: two extractions of ${key} disagree on ${parts.join(', ')}. Which does the image mean?`)
+          : `Variance: two extractions of "${key}" disagree on ${parts.join(', ')}. Which does the page mean?`,
         targets: { a: KA.map(x => String(x.rec.id)).sort(), b: KA.length ? [] : KB.map(x => x.index).sort((p, q) => p - q) },
       });
     }
@@ -522,6 +541,6 @@ ${tests.join('\n')}});
     });
     return { updates, mint };
   }
-  return { clauses, coverage, diffRuns, earlierRun, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
+  return { clauses, coverage, diffRuns, imageKey, earlierRun, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
 })();
 if (typeof module === 'object' && module.exports) module.exports = TestScenarios;

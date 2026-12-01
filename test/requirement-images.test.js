@@ -80,13 +80,44 @@ test('test scenarios: a case may come from an image region instead of a quote, c
   assert.equal('source' in f.rec, false);
   assert.deepEqual(yaml.load(f.text).source_image, f.rec.source_image);
   assert.deepEqual(Records.validate('test_scenario', yaml.load(f.text)), []);
-  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: ['mock.png'] }), []);
-  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: ['other.png'] }).map(p => p.reason), ['image_not_in_page']);
-  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: [] }).map(p => p.reason), ['image_not_in_page']);
+  // A flat case with only an image has nothing a second extraction could be matched on: refused, with what to do instead.
+  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: ['mock.png'] }).map(p => p.reason), ['image_case_not_structured']);
+  assert.deepEqual(TS.mintProblems({ ...f.rec, source: 'x' }, { pageText: 'x', pageImages: ['mock.png'] }), [], 'with a quote too, a flat case is fine');
+  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: ['other.png'] }).map(p => p.reason), ['image_not_in_page', 'image_case_not_structured']);
+  assert.deepEqual(TS.mintProblems(f.rec, { pageText: 'x', pageImages: [] }).map(p => p.reason), ['image_not_in_page', 'image_case_not_structured']);
   // Neither a quote nor an image is still refused.
   assert.match(TS.build(req, [{ title: 'x', given: ['a'], when: ['b'], then: ['c'] }], { by: 'grill', needQuote: true, dump: yaml.dump }).error, /quote the sentence .* or name the image/);
   assert.deepEqual(Records.validate('test_scenario', { id: 'a', requirement: 'r', title: 't', given: ['a'], when: ['b'], then: ['c'], source_image: { file: 'm.png' } }),
     ['source_image: {file, region}: one of the requirement\'s images and what in it the case comes from']);
+});
+
+test('second pass: image-only cases are matched by image, screen and controls; controls one run alone reads become a question', () => {
+  const img = { file: 'mock.png', region: 'toolbar' };
+  const tag = { click: { role: 'button', name: 'Tag orders' } }, match = { fill: { role: 'textbox', name: 'Match' }, value: 'A-' }, apply = { click: { role: 'button', name: 'Apply' } };
+  const rec = (id, steps, extra = {}) => ({ id, requirement: 'ORD-1', title: 't', source_image: { ...img }, screen: 'orders', steps, by: 'grill', status: 'minted', ...extra });
+  const a = { run: 'a', scenarios: [rec('ORD-1-ts-01', [tag, match, apply])] };
+  assert.equal(TS.imageKey(a.scenarios[0]), 'image mock.png, screen orders, controls button "Apply", button "Tag orders", textbox "Match"');
+  // Same controls in another order and a different region wording: the same case.
+  const same = { run: 'b', scenarios: [rec('x', [match, tag, apply], { source_image: { file: 'mock.png', region: 'the bar above the list' } })] };
+  const d0 = TS.diffRuns(a, same, { pageText: 'Orders can be tagged.' });
+  assert.deepEqual(d0.filter(d => d.sentence.startsWith('image ')).map(d => d.fields), [['steps']], 'steps in another order still differ as steps');
+  const sameOrder = { run: 'b', scenarios: [rec('x', [tag, match, apply], { source_image: { file: 'mock.png', region: 'the bar above the list' } })] };
+  assert.deepEqual(TS.diffRuns(a, sameOrder, { pageText: 'Orders can be tagged.' }), []);
+  assert.equal(TS.diffRuns(a, sameOrder, { pageText: 'Orders can be tagged.' }).compared, 1);
+  // Run b reads a control run a did not see: two keys, each with one side empty, so two questions, routed to the right side.
+  const other = { run: 'b', scenarios: [rec('x', [tag, { fill: { role: 'textbox', name: 'Tag name' }, value: 'vip' }, apply])] };
+  const d = TS.diffRuns(a, other, { pageText: 'Orders can be tagged.' });
+  assert.equal(d.length, 2);
+  assert.ok(d.every(x => /^Variance: only one of two extractions read a case from image mock\.png, screen orders/.test(x.question)), d.map(x => x.question).join('\n'));
+  assert.deepEqual(d.map(x => [x.targets.a, x.targets.b]).sort(), [[['ORD-1-ts-01'], []], [[], [0]]].sort());
+  // Quoted cases are unaffected: a case with a quote is keyed by its sentence, never by its image.
+  const quoted = { run: 'a', scenarios: [rec('q', [tag], { source: 'Orders can be tagged.' })] };
+  assert.deepEqual(TS.diffRuns(quoted, { run: 'b', scenarios: [rec('q2', [tag], { source: 'Orders can be tagged.' })] }, { pageText: 'Orders can be tagged.' }), []);
+  // varianceWrites puts each question on the earlier file or the new case, as for sentences.
+  const w = TS.varianceWrites(d, [{ path: 'test-scenarios/ORD-1-ts-01.yaml', rec: a.scenarios[0] }], [{ title: 't', image: img, screen: 'orders', steps: other.scenarios[0].steps }]);
+  assert.equal(w.updates.length, 1);
+  assert.equal(w.mint.length, 1);
+  assert.match(w.mint[0].questions[0], /only one of two extractions/);
 });
 
 test('acceptance drafts: locators from the image become Playwright assertions, and the gate accepts the file', () => {
