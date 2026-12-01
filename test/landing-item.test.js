@@ -115,3 +115,16 @@ test('the /1 contract is untouched: requirement layers alone still write /1 with
   assert.equal('item' in doc.landings[0], false);
   assert.equal('requirement' in doc.landings[0].changes[0], false);
 });
+
+test('clash on change layers: two items changing the same node, or one inside the other, clash on it before elements', () => {
+  const rec = (key, nodes, item = true) => ({ record: { ...(item ? Landing.newItemRecord(key) : Landing.newRecord(key)), changes: nodes.map(n => ({ node: n, what: 'x' })) } });
+  const items = [{ id: 'W-1', requirement: ['RE-1'], elements: ['Api'] }, { id: 'W-2', requirement: ['RE-2'], elements: ['Api'] }, { id: 'W-3', requirement: ['RE-3'], elements: ['Ui'] }, { id: 'W-4', requirement: 'RE-4' }];
+  const nodes = Landing.changeNodes([rec('W-1', ['Shop.Api/Orders', 'Shop.Api/Orders']), rec('W-2', ['Shop.Api']), rec('W-3', ['Shop.Ui/Cart']), rec('RE-4', ['Shop.Ui/Cart'], false), rec('W-9', ['Shop.Api'])], items);
+  assert.deepEqual(nodes, { 'W-1': ['Shop.Api/Orders'], 'W-2': ['Shop.Api'], 'W-3': ['Shop.Ui/Cart'], 'W-4': ['Shop.Ui/Cart'] }, 'own layer, else its requirements\' layers; deduplicated');
+  const c = Work.conflicts(items[0], [items[1], items[2]], { nodes });
+  assert.deepEqual(c, [{ with: 'W-2', reason: 'landing', detail: 'both change layers change Shop.Api/Orders and Shop.Api' }]);
+  assert.deepEqual(Work.conflicts(items[2], [items[3]], { nodes }), [{ with: 'W-4', reason: 'landing', detail: 'both change layers change Shop.Ui/Cart' }]);
+  assert.deepEqual(Work.conflicts(items[0], [items[1]]).map(x => x.reason), ['element'], 'without nodes: as before (and as the Python mirror)');
+  assert.deepEqual(Work.conflicts({ id: 'W-5', requirement: 'RE-5' }, [items[1]], { nodes }), [], 'an item with no layer has no node clash');
+  assert.equal(Work.conflicts({ id: 'W-6' }, [{ id: 'W-7' }], { nodes: { 'W-6': ['Shop.Api2'], 'W-7': ['Shop.Api'] } }).length, 0, 'a name prefix is not a node inside');
+});

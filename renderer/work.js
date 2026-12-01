@@ -128,10 +128,20 @@ const Work = (() => {
   }
 
   // Which of the other items clash with this one, and why.
-  function conflicts(item, others) {
+  // nodes (optional): { itemId: [code-map node] } the change layer of each item changes (Landing.changeNodes). Two items whose
+  // layers change the same node, or one a node inside the other's (Shop.Api and Shop.Api/Orders), clash on it first: the most
+  // specific reason. Without it the answer is the one the Python mirror gives (work.py), which does not read landings.
+  const nodeOverlap = (a, b) => a === b || b.startsWith(a + '/') || a.startsWith(b + '/');
+  function conflicts(item, others, { nodes = null } = {}) {
     const out = [];
+    const mine = nodes ? list(nodes[item.id]).map(String) : [];
     for (const o of list(others)) {
       if (o.id === item.id) continue;
+      if (mine.length) {
+        const theirs = list(nodes[o.id]).map(String);
+        const hitN = mine.flatMap(a => theirs.filter(b => nodeOverlap(a, b)).map(b => (a === b ? a : `${a} and ${b}`)))[0];
+        if (hitN) { out.push({ with: o.id, reason: 'landing', detail: `both change layers change ${hitN}` }); continue; }
+      }
       const aw = list(item.writes).map(w => PP.create(w)).filter(r => r.ok).map(r => r.value);
       const bw = list(o.writes).map(w => PP.create(w)).filter(r => r.ok).map(r => r.value);
       const hit = aw.flatMap(a => bw.filter(b => PP.mayOverlap(a, b)).map(b => `${a} and ${b}`))[0];

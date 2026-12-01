@@ -443,7 +443,7 @@ function workItemHtml(it, st, active) {
   const state = st[it.id] || 'backlog';
   const problems = A.workErrors.filter(e => e.path === it._path).map(e => e.msg);
   const refused = WK.refused[it.id] || [];
-  const clashes = state === 'backlog' ? Work.conflicts(it, active) : [];
+  const clashes = state === 'backlog' ? Work.conflicts(it, active, { nodes: Landing.changeNodes(A.landings || [], A.work || []) }) : [];
   const deps = (it.depends_on || []).filter(d => st[d] !== 'done');
   const done = (A.ledger || []).filter(e => e.kind === 'item_done' && e.item === it.id).pop();
   const gateLast = cmd => (A.ledger || []).filter(e => e.kind === 'item_gate' && e.item === it.id && e.gate === cmd).pop();
@@ -592,7 +592,7 @@ async function workStart(id) {
   const it = (A.work || []).find(i => i.id === id); if (!it) return;
   if (A.workErrors.some(e => e.path === it._path)) return toast(`${id} has problems. Fix the file first, see Problems.`, 'warning');
   const st = workStates();
-  const clashes = Work.conflicts(it, A.work.filter(i => st[i.id] === 'active'));
+  const clashes = Work.conflicts(it, A.work.filter(i => st[i.id] === 'active'), { nodes: Landing.changeNodes(A.landings || [], A.work || []) });
   const deps = (it.depends_on || []).filter(d => st[d] !== 'done');
   if (clashes.length || deps.length) {
     const lines = [...clashes.map(c => `Conflicts with ${c.with}: ${c.detail}`), ...deps.map(d => `Depends on ${d}, which is not done`)];

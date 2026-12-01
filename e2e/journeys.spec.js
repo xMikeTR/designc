@@ -1317,6 +1317,23 @@ test('a work item carries one change layer for its requirements, each change nam
   expect(asked.filter(m => /reviewed this/.test(m))).toEqual([]);
 });
 
+test('a second item whose change layer changes what an active item changes is warned before Start, naming the node', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  fs.mkdirSync(path.join(reg, 'work'));
+  const item = (id, req, writes) => fs.writeFileSync(path.join(reg, `work/${id}.yaml`), [`id: ${id}`, `title: ${id}`, `requirement: ${req}`, 'elements: [Bookings API]', 'repo: ../repo', `writes: ["${writes}"]`, 'done_when:', '  - gate: "true"', ''].join('\n'));
+  item('W-a', 'QT-1', 'src/Book/**'); item('W-b', 'QT-2', 'src/Cancel/**');
+  fs.mkdirSync(path.join(reg, 'landings'));
+  const layer = (id, req, node) => fs.writeFileSync(path.join(reg, `landings/${id}.yaml`), yaml.dump({ item: id, author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node, what: 'x', requirement: req }], principle: null, proposed: {}, correction: {}, approved: {} }));
+  layer('W-a', 'QT-1', 'Bookings API/BookingsController'); layer('W-b', 'QT-2', 'Bookings API/BookingsController');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator('[data-workitem="W-a"]').getByRole('button', { name: 'Start' }).click();
+  await expect(page.locator('[data-workitem="W-b"]')).toContainText('Conflicts with W-a: both change layers change Bookings API/BookingsController');
+});
+
 test('a failing parity step becomes a repo item that names it as evidence', async () => {
   const { reg } = copyRegistry('fixtures/parity-registry');
   fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can request a booking\nsource: ""\nversion: 1\nelements: [Bookings API, Bookings DB]\n');

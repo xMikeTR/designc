@@ -479,6 +479,20 @@ const Landing = (() => {
     const own = list(landings).some(l => l && isItemLayer(l.record) && item && String(l.record.item) === String(item.id));
     return forHandover(landings, own ? [] : itemReqs(item), ledger, item);
   }
+  // The code-map nodes each work item's change layer changes, drawn or approved (a clash is worth knowing before approval):
+  // its own layer, else the layers of its requirements. { itemId: [node] }; an item with no layer is absent.
+  function changeNodes(landings, items) {
+    const out = {};
+    for (const it of list(items)) {
+      if (!it || it.id == null) continue;
+      const own = list(landings).find(l => l && isItemLayer(l.record) && String(l.record.item) === String(it.id));
+      const rs = itemReqs(it);
+      const recs = own ? [own.record] : list(landings).filter(l => l && l.record && !isItemLayer(l.record) && rs.includes(String(l.record.requirement))).map(l => l.record);
+      const ns = [...new Set(recs.flatMap(r => list(r.changes).map(c => c && str(c.node)).filter(Boolean)))];
+      if (ns.length) out[String(it.id)] = ns;
+    }
+    return out;
+  }
   // A lint rule proposal drafted from the difference between what the agent proposed and what the person has now. Same fields and
   // id helper as the mint_proposal handler. null when the note is not corrected.
   function draftProposal(rec, { taken = [] } = {}) {
@@ -611,7 +625,7 @@ const Landing = (() => {
   }
   const fullNote = notes => notes.map(n => n.text).join('\n');
 
-  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, forItem, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();
