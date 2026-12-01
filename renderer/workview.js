@@ -506,16 +506,21 @@ function renderWork() {
 function flowState(req) {
   const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [];
   const els = names.map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
-  const mine = (A.landings || []).filter(l => l && l.record && String(l.record.requirement) === id);
-  const approved = Landing.forHandover(A.landings || [], [id], A.ledger || []).items.length > 0;
   const st = workStates(), frozen = Work.frozenBy(A.ledger || []);
+  // Where it lands is judged for the open item as its handover would carry it (Landing.forItem: its own layer, else its
+  // requirements'); with no item yet, the requirement's own layer from before items had layers.
+  const mine = (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(id));
+  const open = mine.find(i => !frozen[i.id] && st[i.id] !== 'done') || mine.find(i => st[i.id] !== 'done') || null;
+  const lr = open ? Landing.forItem(A.landings || [], open, A.ledger || []) : Landing.forHandover(A.landings || [], [id], A.ledger || []);
+  const approved = lr.items.length > 0 && (!open || Work.landed(open, { review: 'landing' }, Object.fromEntries(lr.items.map(x => [x.key, x.hash]))));
+  const drawn = lr.skipped.length > 0 || (A.landings || []).some(l => l && l.record && (open && String(l.record.item) === String(open.id) || String(l.record.requirement) === id));
   return {
     elements: names.length, codeMap: !!A.facts,
-    landing: approved ? 'approved' : mine.length ? 'proposed' : 'none',
+    landing: approved ? 'approved' : drawn ? 'proposed' : 'none',
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length,
     ui: els.some(e => e.tags && e.tags.has('UI')),
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
-    items: (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(id)).map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
+    items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
   };
 }
 function flowHtml(reqId) {
@@ -640,9 +645,9 @@ async function workDone(id) {
     if (r.error) notes.push(r.error); else if (commit) { onMain = r.onMain; commit = r.commit; }
   }
   // An approved, unchanged landing of every requirement answers `review: landing` (D7); Landing.approvalState judges, never the status.
-  const lr = Landing.forHandover(A.landings, Work.reqs(it), A.ledger), landings = {}, landingWhy = {};
-  for (const x of lr.items) landings[x.requirement] = x.hash;
-  for (const x of lr.skipped) landingWhy[x.requirement] = x.reason;
+  const lr = Landing.forItem(A.landings, it, A.ledger), landings = {}, landingWhy = {};
+  for (const x of lr.items) landings[x.key] = x.hash;
+  for (const x of lr.skipped) landingWhy[x.key] = x.reason;
   const ticks = [];
   for (const e of (it.done_when || [])) {
     const k = Work.KINDS.find(x => e && e[x] !== undefined);

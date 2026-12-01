@@ -684,8 +684,8 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect(flow('FARE-3')).toContainText('0 of 7');
   await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
-  // A mapped one with no code map: next is extracting it, so the landing can be drawn.
-  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
+  // A mapped one: next is its test scenarios (the change is drawn later, for the work item).
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft test scenarios');
   // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
   await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
   const ask = page.locator('.askcard');
@@ -694,7 +694,12 @@ test('a requirement shows where it is and its one next step; New work item is de
   const dir = path.join(reg, 'work');
   await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
   const item = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
-  expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }]]);
+  expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }, { review: 'landing' }]]);
+  // With its scenarios written (Shop.Api is no UI: no acceptance asked), the next step is the item's change layer; with no code map, extracting it first.
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
+  await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
 });
 
@@ -1256,6 +1261,59 @@ test('an approved landing goes into the item handover and counts as its landing 
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-land', [`gate:true@${commit.slice(0, 7)}`, `landing:QT-1@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
+  expect(asked.filter(m => /reviewed this/.test(m))).toEqual([]);
+});
+
+test('a work item carries one change layer for its requirements, each change naming its own; it travels as landing.json /2 and answers its landing review', async () => {
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const Landing = require('../renderer/landing.js');
+  const { reg, dir } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  const repo = path.join(dir, 'repo');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n'); git('add', '-A'); git('commit', '-q', '-m', 'the work');
+  const commit = git('rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-two.yaml'), ['id: W-two', 'title: Book and cancel', 'requirement: [QT-1, QT-2]', 'elements: [Bookings API]', 'repo: ../repo', 'writes: ["src/**"]', 'done_when:', '  - gate: "true"', '  - review: landing', ''].join('\n'));
+  const rec = { ...Landing.newItemRecord('W-two'), entry: { kind: 'action', node: 'Bookings API' }, path: [{ stage: 'api', node: 'Bookings API' }],
+    changes: [{ node: 'Bookings API', what: 'accept the booking request', requirement: 'QT-1' }, { node: 'Bookings API', what: 'cancel a booking', requirement: 'QT-2' }], principle: { none: 'plumbing' } };
+  const text = yaml.dump(rec, { lineWidth: -1, noRefs: true });
+  const ap = Landing.prepareApprove({ rec, loadedText: text, currentText: text, yaml, file: 'landings/W-two.yaml', by: 'e2e', at: '2026-12-01T10:00:00Z', effects: { callers: [], readers: [], consumers: [], unknown: [] } });
+  expect(ap.ok).toBe(true);
+  expect(ap.ledgerRow.item).toBe('W-two');
+  fs.mkdirSync(path.join(reg, 'landings'));
+  fs.writeFileSync(path.join(reg, 'landings/W-two.yaml'), ap.text);
+
+  session = await launch(reg);
+  const { page } = session;
+  const asked = [];
+  page.on('dialog', d => asked.push(d.message()));
+  await page.evaluate(row => recordEvent('landing_approved', row), ap.ledgerRow);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'landing_approved').map(e => [e.item, e.requirement])).toEqual([['W-two', undefined]]);
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-two"]');
+  await item.getByRole('button', { name: 'Freeze item' }).click();
+  await expect(item.getByText('Design unchanged for this item since it was frozen.')).toBeVisible();
+  const id = fs.readdirSync(path.join(reg, 'handovers'))[0];
+  const landing = JSON.parse(fs.readFileSync(path.join(reg, 'handovers', id, 'landing.json'), 'utf8'));
+  expect(landing.schema).toBe('designc.handover.landing/2');
+  expect(landing.landings.map(l => [l.item, l.requirement, l.hash])).toEqual([['W-two', null, ap.ledgerRow.hash]]);
+  expect(landing.landings[0].changes.map(c => c.requirement)).toEqual(['QT-1', 'QT-2']);
+  const brief = fs.readFileSync(path.join(reg, 'handovers', id, 'BUILD.md'), 'utf8');
+  expect(brief).toContain('### Work item `W-two`');
+  expect(brief).toContain('- Bookings API: cancel a booking (for QT-2)');
+
+  await item.getByRole('button', { name: 'Start' }).click();
+  await item.getByRole('button', { name: 'Run gates' }).click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
+  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.askcard input').fill(commit);
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-two', [`gate:true@${commit.slice(0, 7)}`, `landing:W-two@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
   expect(asked.filter(m => /reviewed this/.test(m))).toEqual([]);
 });
 

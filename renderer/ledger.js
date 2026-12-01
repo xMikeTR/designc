@@ -432,12 +432,13 @@ const Ledger = (() => {
     // A person approved where a requirement lands (landings/<requirement>.yaml). `hash` is the content hash of the note, `author` who
     // drew it (agent | human), `corrected` whether a person changed the agent's proposal, `correction` what the change became (a
     // principle or a lint-rule proposal). Human only: not a Factory kind, `designc record` refuses it.
+    // A layer is a work item's (item) or, drawn before items had layers, one requirement's (requirement): exactly one of the two.
     landing_approved: {
-      required: ['requirement', 'hash', 'author', 'corrected'],
-      optional: ['correction'],
+      required: ['hash', 'author', 'corrected'],
+      optional: ['requirement', 'item', 'correction'],
       enums: { author: ['agent', 'human'] },
-      types: { requirement: 'string', hash: 'string', author: 'string', corrected: 'boolean', correction: 'object' },
-      rules: [],
+      types: { requirement: 'string', item: 'string', hash: 'string', author: 'string', corrected: 'boolean', correction: 'object' },
+      rules: ['landing_key'],
     },
     // Error analysis: a person's verdict on one task attempt of a pipeline run (`observation` is its task span in
     // telemetry). Written by the app only; the latest per observation wins. `failure_mode` names a mode in
@@ -565,6 +566,7 @@ const Ledger = (() => {
       return null;
     },
     // ref on outcome ({kind: ci|qa|parity|integration, id}) and escape ({kind: jira, id}).
+    landing_key: ev => (('requirement' in ev) === ('item' in ev) ? 'landing_approved names its layer: requirement or item, exactly one' : null),
     ref_shape: ev => {
       if (ev.ref === undefined) return null;
       const kinds = REF_KINDS[ev.kind] || [];

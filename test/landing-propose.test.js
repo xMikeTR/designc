@@ -112,9 +112,9 @@ test('the tools: propose_landing and review_landing are Grill-me only, behind as
   const obj = (props, req = []) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
   const pick = n => src.find(l => l.startsWith(`  ${n}: { d:`));
   const tools = new Function('obj', `return {${pick('propose_landing')}\n${pick('review_landing')}}`)(obj);
-  assert.deepEqual(Object.keys(tools.propose_landing.p.properties).sort(), ['changes', 'entry', 'path', 'principle', 'requirement']);
-  assert.deepEqual(tools.propose_landing.p.required, ['requirement', 'entry', 'path', 'changes']);
-  assert.deepEqual(Object.keys(tools.review_landing.p.properties).sort(), ['findings', 'requirement']);
+  assert.deepEqual(Object.keys(tools.propose_landing.p.properties).sort(), ['changes', 'entry', 'item', 'path', 'principle', 'requirement']);
+  assert.deepEqual(tools.propose_landing.p.required, ['entry', 'path', 'changes']);
+  assert.deepEqual(Object.keys(tools.review_landing.p.properties).sort(), ['findings', 'item', 'requirement']);
   for (const t of Object.values(tools)) assert.equal(/status|author|approved/.test(JSON.stringify(Object.keys(t.p.properties))), false);
 });
 

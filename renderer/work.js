@@ -246,11 +246,14 @@ const Work = (() => {
     return [];
   }
 
-  // `review: landing` (D7): satisfied by a tick, or by an approved, unchanged landing of every requirement of the item.
-  // landings: { requirement: hash } of the approved ones (the caller judges them with Landing.approvalState); landingWhy: { requirement: reason } for the others.
+  // `review: landing` (D7): satisfied by a tick, by the item's own approved layer (landings/<item>.yaml, its changes covering every
+  // requirement it lists), or by an approved, unchanged landing of every requirement of the item.
+  // landings: { key: hash } of the approved ones, keyed by item or requirement (the caller judges them with Landing.forItem);
+  // landingWhy: { key: reason } for the others.
   const isLanding = e => !!e && typeof e.review === 'string' && e.review.trim() === 'landing';
-  const landed = (item, e, landings) => isLanding(e) && reqs(item).length > 0 && reqs(item).every(r => !!(landings || {})[r]);
-  const landingEvidence = (item, landings) => reqs(item).filter(r => (landings || {})[r]).map(r => `landing:${r}@${String(landings[r]).slice(0, 12)}`);
+  const ownLanding = (item, landings) => !!item && !!(landings || {})[item.id];
+  const landed = (item, e, landings) => isLanding(e) && (ownLanding(item, landings) || (reqs(item).length > 0 && reqs(item).every(r => !!(landings || {})[r])));
+  const landingEvidence = (item, landings) => (ownLanding(item, landings) ? [item.id] : reqs(item).filter(r => (landings || {})[r])).map(k => `landing:${k}@${String(landings[k]).slice(0, 12)}`);
   // Everything still missing before this item may be recorded done. [] means it may.
   // events: ledger events; commit: the commit being declared done (repo items); onMain: true, false or
   // null (could not be checked); ticks: entryKey strings a person ticked; scenarios: ids in parity/scenarios/.
@@ -273,7 +276,7 @@ const Work = (() => {
         if (!ok) out.push(`${e.gate} has no passing run${repo && commit ? ` at ${short(commit)}` : ''}. Run it from the Work view.`);
       } else if (k === 'checklist' || k === 'review') {
         if (!list(ticks).includes(entryKey(e)) && !(k === 'review' && landed(item, e, landings))) {
-          const miss = k === 'review' && isLanding(e) && landings ? reqs(item).filter(r => !(landings || {})[r]) : [];
+          const miss = k === 'review' && isLanding(e) && landings ? ((landingWhy || {})[item.id] ? [item.id] : reqs(item).filter(r => !(landings || {})[r])) : [];
           out.push(`${k === 'review' ? 'Review by' : 'Checklist'}: ${e[k]} is not ticked.${miss.length ? ` Not approved: ${miss.map(r => ((landingWhy || {})[r] ? `${r} (${landingWhy[r]})` : r)).join(', ')}.` : ''}`);
         }
       } else if (k === 'parity' && repo) {
@@ -439,8 +442,8 @@ const Work = (() => {
 
   // A repo item derived from the model for one requirement (the person checks the scope and saves). Pure.
   // req {id, title, elements}; elements: [{name, code: [pattern] | null, repo: key | null}] for the requirement's elements as the model
-  // has them (absent ones are reported, never guessed); screens: [{screen, component}] (ui specs); landing: an approved, unchanged
-  // landing exists for req; repos: designc.json repos {key: path} or null; gate: designc.json work.gate or null.
+  // has them (absent ones are reported, never guessed); screens: [{screen, component}] (ui specs); landing: kept for callers, no
+  // longer read: the item is made before its change layer is drawn, so it always asks for `review: landing`; repos: designc.json repos {key: path} or null; gate: designc.json work.gate or null.
   // Returns {title, prefill (for prefill()), notes: [what the person still has to decide]}.
   function fromRequirement({ req, elements = [], screens = [], landing = false, repos = null, gate = null }) {
     const names = list(req && req.elements);
@@ -459,7 +462,7 @@ const Work = (() => {
     if (typeof gate === 'string' && gate.trim()) doneWhen.push({ gate: gate.trim() });
     else notes.push('done_when needs a gate: the command that passes at the finishing commit (set work.gate in designc.json to fill it for every new item).');
     for (const s of screens) if (s && names.includes(s.component) && typeof s.screen === 'string') doneWhen.push({ ui: s.screen });
-    if (landing) doneWhen.push({ review: 'landing' });
+    doneWhen.push({ review: 'landing' });
     return { title: req && req.title ? String(req.title) : `Build ${names.join(', ')}`, prefill: { requirement: req.id, elements: names, writes, repo, doneWhen, dropTodoGate: doneWhen.some(d => d.gate) }, notes };
   }
 

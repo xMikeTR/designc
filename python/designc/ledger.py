@@ -151,6 +151,8 @@ def _rule(rid, ev):
                 if not isinstance(p, dict) or any(not isinstance(p.get(k), str) or not p[k] for k in ('id', 'version', 'hash')): return f'procedures[{i}]: must be {{id, version, hash}}'
         for k in ('tokens_in', 'tokens_out'):
             if k in ev and not (_is_num(ev[k]) and float(ev[k]).is_integer() and ev[k] >= 0): return f'{k}: must be a whole number of at least 0'
+    elif rid == 'landing_key':
+        if ('requirement' in ev) == ('item' in ev): return 'landing_approved names its layer: requirement or item, exactly one'
     elif rid == 'ref_shape':
         if 'ref' not in ev: return None
         kinds = _REF_KINDS.get(ev.get('kind'), [])

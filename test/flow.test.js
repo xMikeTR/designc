@@ -10,12 +10,14 @@ const next = s => Flow.of({ ...base, ...s }).next;
 
 test('flow: each step names the one next action, in order', () => {
   assert.deepEqual(next({}), { action: 'map', label: 'Map to elements' });
-  assert.equal(next({ elements: 2, codeMap: false }).action, 'extract');
-  assert.equal(next({ elements: 2 }).action, 'land');
-  assert.equal(next({ elements: 2, landing: 'proposed' }).action, 'reviewland');
-  assert.equal(next({ elements: 2, landing: 'approved' }).action, 'scenarios');
-  assert.equal(next({ elements: 2, landing: 'approved', scenarios: 1 }).action, 'acceptance');
-  assert.equal(next({ elements: 2, landing: 'approved', scenarios: 1, acceptance: 1 }).action, 'item');
+  assert.equal(next({ elements: 2 }).action, 'scenarios');
+  assert.equal(next({ elements: 2, scenarios: 1 }).action, 'acceptance');
+  assert.equal(next({ elements: 2, scenarios: 1, acceptance: 1 }).action, 'item');
+  // The item comes before its change layer: the layer is drawn for the item, one for all its requirements.
+  const W1 = [{ id: 'W-1', frozen: false, state: 'backlog' }];
+  assert.equal(next({ elements: 2, scenarios: 1, acceptance: 1, items: W1, codeMap: false }).action, 'extract');
+  assert.deepEqual(next({ elements: 2, scenarios: 1, acceptance: 1, items: W1 }), { action: 'land', label: 'Propose where W-1 lands', item: 'W-1' });
+  assert.deepEqual(next({ elements: 2, scenarios: 1, acceptance: 1, items: W1, landing: 'proposed' }), { action: 'reviewland', label: 'Review where W-1 lands', item: 'W-1' });
   assert.deepEqual(next({ elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: [{ id: 'W-1', frozen: false, state: 'backlog' }] }), { action: 'freeze', label: 'Freeze W-1', item: 'W-1' });
   assert.equal(next({ elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: [{ id: 'W-1', frozen: true, state: 'active' }] }).action, 'work');
   const done = Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: [{ id: 'W-1', frozen: true, state: 'done' }] });
@@ -25,10 +27,11 @@ test('flow: each step names the one next action, in order', () => {
 });
 
 test('flow: no acceptance criteria are asked of a requirement with no UI element; the stage is the last step done in order', () => {
-  assert.equal(next({ elements: 1, landing: 'approved', scenarios: 1, ui: false }).action, 'item');
-  const f = Flow.of({ ...base, elements: 1, scenarios: 3 });
-  assert.equal(f.stage, 'mapped', 'scenarios before the landing do not move the stage past it');
-  assert.equal(f.steps.find(s => s.key === 'described').done, true);
+  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'item');
+  const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
+  assert.equal(f.stage, 'mapped', 'acceptance before the scenarios does not move the stage past them');
+  assert.equal(f.steps.find(s => s.key === 'specified').done, true);
+  assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'described', 'specified', 'itemised', 'landed', 'frozen', 'done']);
 });
 
 const T = id => `id: ${id}\ntitle: ""\n# A repo item names a requirement (or several: [DEMO-1, DEMO-2]) and the design elements it changes.\nrequirement: TODO\nelements: []\n# repo: ../my-repo            # defaults to designc.json codebase\nwrites: []                    # path patterns this item changes, for the conflict check\ndepends_on: []\ndone_when:\n  - gate: "TODO a command that exits 0 when this is done"\n`;
@@ -54,7 +57,7 @@ test('work item from a requirement: what the model does not settle stays for the
   assert.match(d.notes[3], /done_when needs a gate/);
   const item = yaml.load(Work.prefill(T('w-x'), d.prefill));
   assert.equal(item.repo, undefined, 'no repo picked when the elements disagree');
-  assert.deepEqual(item.done_when, [{ gate: 'TODO a command that exits 0 when this is done' }], 'the TODO gate stays when there is no configured one');
+  assert.deepEqual(item.done_when, [{ gate: 'TODO a command that exits 0 when this is done' }, { review: 'landing' }], 'the TODO gate stays when there is no configured one; the item always asks for its landing');
 });
 
 // ---- the recommended registry layout (Set up)

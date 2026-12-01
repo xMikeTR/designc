@@ -1049,8 +1049,8 @@ async function importFeature() {
 function flowNext(action, req, item) {
   if (action === 'map') return mapRequirement(req);
   if (action === 'extract') { setActivity('codemap'); return extractCodebase(); }
-  if (action === 'land') return askLanding(req, 'propose');
-  if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(req); return renderCodemap(); }
+  if (action === 'land') return askLanding(item || req, 'propose');
+  if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
   if (action === 'scenarios') return draftTestScenarios(req);
   if (action === 'acceptance') return draftAcceptance(req);
   if (action === 'item') return workFromRequirement(req);
@@ -1364,7 +1364,7 @@ async function freezeOnce(item) {
   // The as-built facts, only to map tests to elements (D6): hashed into the id, never copied.
   const factsRaw = await readText('asbuilt/facts.json'), factsIn = factsRaw ? { text: factsRaw } : null;
   // An approved, unchanged landing of a requirement this handover carries travels in it (S5); Landing.approvalState judges, never the status.
-  const lr = Landing.forHandover(A.landings, item ? Work.reqs(item) : A.requirements.map(r => String(r.id)), A.ledger);
+  const lr = item ? Landing.forItem(A.landings, item, A.ledger) : Landing.forHandover(A.landings, A.requirements.map(r => String(r.id)), A.ledger);
   // The agent view of each reference's code map (RefMap.summary), when it has been extracted; a reference without one is a note, never a blocker.
   const referenceMaps = {};
   for (const r of refs && refs.refs ? refs.refs : []) {
@@ -1562,6 +1562,9 @@ function renderAll() {
   if (!A.active) renderWelcome();
 }
 function renderBadges() {
+  // The Deployment view only means something when the model declares a deploymentEnvironment: otherwise its button is hidden.
+  const dep = document.querySelector('[data-act="deployment"]');
+  if (dep) dep.hidden = !(A.model && A.model.deployment && (A.model.deployment.environments || []).length) && A.activity !== 'deployment';
   const g = A.gate && A.model && A.model.elements.size ? A.gate.clauses.length : 0;
   const b1 = $('#badge-design'); b1.textContent = g; b1.className = 'badge' + (g ? ' on bad' : '');
   const nd = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').length;

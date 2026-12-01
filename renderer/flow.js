@@ -5,14 +5,16 @@
 const Flow = (() => {
   const STEPS = [
     { key: 'mapped', label: 'mapped to elements' },
-    { key: 'landed', label: 'where it lands approved' },
     { key: 'described', label: 'test scenarios' },
     { key: 'specified', label: 'acceptance criteria' },
     { key: 'itemised', label: 'work item' },
+    // The change is drawn for the item (landings/<item>.yaml): one layer for all its requirements, each change naming its own.
+    { key: 'landed', label: 'where it lands approved' },
     { key: 'frozen', label: 'frozen' },
     { key: 'done', label: 'done' },
   ];
-  // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved', scenarios: n, ui: bool (an element is tagged UI),
+  // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved' (the layer of the open item, or the requirement's own
+  //     from before items had layers), scenarios: n, ui: bool (an element is tagged UI),
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // A step that does not apply is done: no acceptance criteria are asked of a requirement with no UI element.
   // Returns {steps: [{key, label, done}], stage (the last step done in order, or 'imported'), index, total, next: {action, label, item?} | null}.
@@ -35,7 +37,7 @@ const Flow = (() => {
     const NEXT = {
       mapped: { action: 'map', label: 'Map to elements' },
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
-        : s.landing === 'proposed' ? { action: 'reviewland', label: 'Review where it lands' } : { action: 'land', label: 'Propose where it lands' },
+        : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
       described: { action: 'scenarios', label: 'Draft test scenarios' },
       specified: { action: 'acceptance', label: 'Draft acceptance criteria' },
       itemised: { action: 'item', label: 'New work item' },

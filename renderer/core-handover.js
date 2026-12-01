@@ -399,10 +399,10 @@ export { expect };
       out.push('', '## Where it lands', '');
       for (const l of landings) {
         const r = l.record, p = r.principle || {};
-        out.push(`### ${code(l.requirement)}`, '');
+        out.push(l.item ? `### Work item ${code(l.item)}` : `### ${code(l.requirement)}`, '');
         out.push(r.entry ? `Entry: ${r.entry.kind} ${code(r.entry.node)}` : 'Entry: none named', '');
         if ((r.path || []).length) out.push('Path:', '', ...r.path.map(s => `- ${s.stage}: ${s.node}`), '');
-        if ((r.changes || []).length) out.push('Changes:', '', ...r.changes.map(c => `- ${c.node}: ${c.what}`), '');
+        if ((r.changes || []).length) out.push('Changes:', '', ...r.changes.map(c => `- ${c.node}: ${c.what}${c.requirement ? ` (for ${c.requirement})` : ''}`), '');
         out.push(`Principle: ${p.prop ? `${code(p.prop)} on ${code(p.element)}` : p.decision ? `decision ${code(p.decision)}` : `none: ${p.why || p.none || 'not stated'}`}`, '');
         const e = l.effects;
         out.push(e ? `Effects: ${e.callers} callers, ${e.readers} readers, ${e.consumers} consumers, ${e.unknown} unknown` : 'Effects: not recorded', '');
@@ -657,11 +657,13 @@ export { expect };
     // Compiled agent contracts (Contracts.forFreeze): verbatim copies, so inside the id; a different policy is a different handover.
     const ctr = contracts ? [contracts.result, ...contracts.files] : [];
     // Approved landings (Landing.forHandover; an item without its record and hash is not one): a derived landing.json, sorted by requirement. No person and no time: approved.by and approved.at stay out.
-    const landingItems = (landings || []).filter(l => l && l.record && l.hash).sort((a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0));
+    // A layer's key is its work item or its requirement (Landing.keyOf); a requirement layer's entries and id parts are as they always were.
+    const lkey = l => (l.item ? l.item : l.requirement);
+    const landingItems = (landings || []).filter(l => l && l.record && l.hash).sort((a, b) => (lkey(a) < lkey(b) ? -1 : lkey(a) > lkey(b) ? 1 : 0));
     const evidenceDoc = handoverEvidence(evidence);
     const evidenceFile = evidenceDoc.length ? { path: 'evidence.json', text: JSON.stringify({ schema: 'designc.handover.evidence/1', evidence: evidenceDoc }, null, 2) + '\n' } : null;
     const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item ? [`work_item\0${item.id}`] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${l.requirement}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
+    const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item ? [`work_item\0${item.id}`] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
     const dir = `handovers/${id}/`;
     const elements = { path: 'elements.json', text: JSON.stringify(elementsDoc, null, 2) + '\n' };
     const idOf = f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); };
@@ -671,7 +673,12 @@ export { expect };
     const build = { path: 'BUILD.md', text: buildBrief({ id, elements: JSON.parse(elements.text), item, focus, requirements: requirements.map(f => idOf(f)), decisions, scenarios, evals, acceptance, tokens, specs, domain: !!dom, references: refs, ui: uiPart, tests: testsDoc, scenarioTests: scn, dependencies: !!depsDoc, landings: landingItems, evidence: evidenceDoc, features: feat.paths.length > 0 }) };
     const depsFile = depsDoc ? { path: 'dependencies.json', text: JSON.stringify(depsDoc, null, 2) + '\n' } : null;
     const testsFile = testsDoc ? { path: 'tests.json', text: JSON.stringify(testsDoc, null, 2) + '\n' } : null;
-    const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: 'designc.handover.landing/1', landings: landingItems.map(l => ({ requirement: l.requirement, hash: l.hash, author: l.record.author, corrected: !!l.corrected, entry: l.record.entry || null, path: l.record.path || [], changes: l.record.changes || [], principle: l.record.principle || null, effects: l.effects || null })) }, null, 2) + '\n' } : null;
+    // /1 when every layer is a requirement's (byte for byte as before); /2 as soon as one is a work item's: each entry names its
+    // requirement or its item, and each change of an item layer names the requirement it is for.
+    const v2 = landingItems.some(l => l.item);
+    const landingEntry = l => ({ ...(v2 ? { requirement: l.item ? null : l.requirement, item: l.item || null } : { requirement: l.requirement }), hash: l.hash, author: l.record.author, corrected: !!l.corrected, entry: l.record.entry || null, path: l.record.path || [],
+      changes: (l.record.changes || []).map(c => (v2 ? { node: c.node, what: c.what, requirement: c.requirement == null ? null : String(c.requirement) } : { node: c.node, what: c.what })), principle: l.record.principle || null, effects: l.effects || null });
+    const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: v2 ? 'designc.handover.landing/2' : 'designc.handover.landing/1', landings: landingItems.map(landingEntry) }, null, 2) + '\n' } : null;
     const frozen = [...content, elements, build, ...(depsFile ? [depsFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const q = JSON.stringify;
     const head = `id: ${id}

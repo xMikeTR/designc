@@ -30,20 +30,20 @@ test('forHandover: edited after approval is skipped with that reason', () => {
   const edited = { ...a.rec, changes: [{ node: 'Api/Orders', what: 'something else' }] };
   const r = Landing.forHandover([{ path: a.file.path, record: edited, text: '' }], ['RE-1'], [a.row]);
   assert.deepEqual(r.items, []);
-  assert.deepEqual(r.skipped, [{ requirement: 'RE-1', reason: 'edited after approval' }]);
+  assert.deepEqual(r.skipped, [{ requirement: 'RE-1', item: null, key: 'RE-1', reason: 'edited after approval' }]);
 });
 
 test('forHandover: status approved written by hand, no ledger row, is skipped: no approval recorded', () => {
   const a = approved('RE-1');
   const r = Landing.forHandover([a.file], ['RE-1'], []);
-  assert.deepEqual(r.skipped, [{ requirement: 'RE-1', reason: 'no approval recorded' }]);
+  assert.deepEqual(r.skipped, [{ requirement: 'RE-1', item: null, key: 'RE-1', reason: 'no approval recorded' }]);
   const hand = { ...BASE('RE-2'), status: 'approved' };
-  assert.deepEqual(Landing.forHandover([{ path: 'landings/RE-2.yaml', record: hand, text: '' }], ['RE-2'], []).skipped, [{ requirement: 'RE-2', reason: 'no approval recorded' }]);
+  assert.deepEqual(Landing.forHandover([{ path: 'landings/RE-2.yaml', record: hand, text: '' }], ['RE-2'], []).skipped, [{ requirement: 'RE-2', item: null, key: 'RE-2', reason: 'no approval recorded' }]);
 });
 
 test('forHandover: a proposed note is skipped as not approved', () => {
   const r = Landing.forHandover([{ path: 'landings/RE-3.yaml', record: BASE('RE-3'), text: '' }], ['RE-3'], []);
-  assert.deepEqual(r.skipped, [{ requirement: 'RE-3', reason: 'not approved' }]);
+  assert.deepEqual(r.skipped, [{ requirement: 'RE-3', item: null, key: 'RE-3', reason: 'not approved' }]);
 });
 
 test('forHandover: a note for a requirement not in the list is neither; a requirement with no note is neither', () => {
