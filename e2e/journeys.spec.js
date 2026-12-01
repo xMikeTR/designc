@@ -595,6 +595,42 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await expect(page.locator('.clause').filter({ hasText: /open question\(s\) block binding|committing "Apply"/ })).toHaveCount(0);
 });
 
+test('Grill-me reads a requirement\'s mock-up and drafts an acceptance criterion whose locators become Playwright assertions', async () => {
+  test.setTimeout(90000);
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  // The page's mock-up sits beside it, as the fetch scripts leave it (a 1x1 PNG stands in).
+  fs.mkdirSync(path.join(reg, 'import/ORD-1.assets'));
+  fs.writeFileSync(path.join(reg, 'import/ORD-1.assets/mock.png'), Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5d6b8f40000000049454e44ae426082', 'hex'));
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'images' } } } }, null, 2));
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));
+  await page.locator('[data-a="importreq"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agRole').selectOption('grill');
+  await page.locator('#agInput').fill('Draft acceptance for ORD-1 from its mock-up');
+  await page.locator('#agSend').click();
+  // The picture reached the agent as MCP image content; a role outside the closed list is refused with no card.
+  await expect(page.locator('#agent')).toContainText('1 picture(s): Images of this page: mock.png.');
+  await expect(page.locator('#agent')).toContainText('role "input" is not one of');
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('2 locators drafted from the requirement\'s images');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  const dir = path.join(reg, 'acceptance');
+  await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
+  const a = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+  expect(a.locators).toEqual({ tagOrders: { role: 'button', name: 'Tag orders' }, match: { role: 'textbox', name: 'Match' } });
+  expect(a.cases[0].uses).toEqual(['tagOrders', 'match']);
+  expect(a.cases[0].source_image).toEqual({ file: 'mock.png', region: 'toolbar above the list' });
+  // The gate finds nothing wrong with the drafted locators.
+  await expect(page.locator('.clause').filter({ hasText: /locator/ })).toHaveCount(0);
+});
+
 test('a legacy spec is drafted by the agent and copied as a new spec by the person @critical', async () => {
   test.setTimeout(90000);
   const { reg } = copyRegistry('fixtures/ui-project');

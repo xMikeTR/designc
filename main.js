@@ -57,7 +57,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -328,6 +328,11 @@ handle('import:choose', async () => {
 handle('import:read', async p => {
   if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
   try { return readPages(importDir); } catch (e) { return { error: `Could not read ${importDir}: ${e.message}` }; }
+});
+// One image of an imported page (`<stem>.assets/<name>` in the chosen folder), for read_import_page. Same folder rule as import:read.
+handle('import:asset', async (p, page, name) => {
+  if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
+  return importAsset(importDir, page, name) || { error: `No image ${name} for ${page}.` };
 });
 handle('codebase:extract', async p => {
   const repos = repoRoots();

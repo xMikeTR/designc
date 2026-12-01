@@ -153,8 +153,11 @@ const TestScenarios = (() => {
     const out = [];
     const add = (reason, message) => out.push({ reason, message });
     const src = rec && typeof rec.source === 'string' ? squash(rec.source) : '';
-    if (!src) add('source_not_in_page', 'source: the sentence of the requirement page this case comes from is missing');
-    else if (!squash(ctx.pageText == null ? '' : ctx.pageText).includes(src)) add('source_not_in_page', `source: "${rec.source}" is not in the requirement page (it must be quoted verbatim, whitespace aside)`);
+    const img = rec && isObj(rec.source_image) ? rec.source_image : null;
+    if (!src && !img) add('source_not_in_page', 'source: the sentence of the requirement page this case comes from is missing (or, when the page shows it in an image, source_image)');
+    else if (src && !squash(ctx.pageText == null ? '' : ctx.pageText).includes(src)) add('source_not_in_page', `source: "${rec.source}" is not in the requirement page (it must be quoted verbatim, whitespace aside)`);
+    if (img && !(Array.isArray(ctx.pageImages) && ctx.pageImages.includes(img.file))) add('image_not_in_page', `source_image: "${img.file}" is not an image of the requirement page${Array.isArray(ctx.pageImages) && ctx.pageImages.length ? ` (its images: ${ctx.pageImages.join(', ')})` : ' (it has none)'}`);
+    if (img && !(typeof img.region === 'string' && img.region.trim())) add('image_not_in_page', 'source_image: region must say what in the image the case comes from');
     if (!Rec.isStructuredScenario(rec)) return out;
 
     const spec = specFor(ctx.specs, rec.screen);
@@ -199,12 +202,12 @@ const TestScenarios = (() => {
   // dumped by js-yaml in a fixed key order (so a person reads it top to bottom: where from, what is done, what is expected).
   function fileText(rec, dump) {
     if (Rec.isStructuredScenario(rec)) {
-      const order = ['id', 'requirement', 'title', 'source', 'screen', 'steps', 'effect', 'given', 'when', 'then', 'examples', 'questions', 'by', 'run', 'status'];
+      const order = ['id', 'requirement', 'title', 'source', 'source_image', 'screen', 'steps', 'effect', 'given', 'when', 'then', 'examples', 'questions', 'by', 'run', 'status'];
       const o = {}; for (const k of order) if (rec[k] !== undefined) o[k] = rec[k];
       return dump(o, { lineWidth: -1, noRefs: true });
     }
     const block = k => `${k}:\n${rec[k].map(v => `  - ${q(v)}`).join('\n')}`;
-    return `id: ${rec.id}\nrequirement: ${q(rec.requirement)}\ntitle: ${q(rec.title)}\n${rec.source != null ? `source: ${q(rec.source)}\n` : ''}${block('given')}\n${block('when')}\n${block('then')}\nby: ${rec.by}\n${rec.run != null ? `run: ${rec.run}\n` : ''}${rec.status ? `status: ${rec.status}\n` : ''}`;
+    return `id: ${rec.id}\nrequirement: ${q(rec.requirement)}\ntitle: ${q(rec.title)}\n${rec.source != null ? `source: ${q(rec.source)}\n` : ''}${isObj(rec.source_image) ? `source_image: { file: ${q(rec.source_image.file)}, region: ${q(rec.source_image.region)} }\n` : ''}${block('given')}\n${block('when')}\n${block('then')}\nby: ${rec.by}\n${rec.run != null ? `run: ${rec.run}\n` : ''}${rec.status ? `status: ${rec.status}\n` : ''}`;
   }
   // The records and files for a batch of proposed cases of one requirement (shared by the mint tool and the .feature import).
   // opts: by, run (C5 run tag), taken (ids in use), needQuote (mint: `quote` is the verbatim source, written as `source`, and the file is minted), dump.
@@ -215,15 +218,19 @@ const TestScenarios = (() => {
     for (const [i, x] of list.entries()) {
       let n = 1, id; do { id = `${req.id}-ts-${String(n++).padStart(2, '0')}`; } while (used.has(id)); used.add(id);
       const rec = { id, requirement: req.id, title: x && x.title };
-      if (needQuote) rec.source = x && typeof x.quote === 'string' ? x.quote.trim() : '';
+      if (needQuote) {
+        const quote = x && typeof x.quote === 'string' ? x.quote.trim() : '';
+        if (quote) rec.source = quote;
+        if (x && isObj(x.image)) rec.source_image = { file: String(x.image.file || '').trim(), region: String(x.image.region || '').trim() };
+      }
       for (const k of STRUCTURED_KEYS) if (x && x[k] !== undefined) rec[k] = x[k];
       rec.by = by;
       if (run != null) rec.run = run;
       if (needQuote) rec.status = 'minted';
       const errs = Rec.validate('test_scenario', rec);
       if (errs.length) return { error: `Scenario ${i + 1}: ${errs.join('; ')}.` };
-      if (needQuote && !rec.source) return { error: `Scenario ${i + 1}: quote the sentence of the page it comes from.` };
-      files.push({ id, path: `test-scenarios/${id}.yaml`, quote: needQuote ? rec.source : '', rec, text: fileText(rec, dump) });
+      if (needQuote && !rec.source && !rec.source_image) return { error: `Scenario ${i + 1}: quote the sentence of the page it comes from, or name the image and region (image) when the page shows it.` };
+      files.push({ id, path: `test-scenarios/${id}.yaml`, quote: needQuote ? (rec.source || '') : '', image: rec.source_image || null, rec, text: fileText(rec, dump) });
     }
     return { files };
   }

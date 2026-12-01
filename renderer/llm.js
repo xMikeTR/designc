@@ -16,6 +16,13 @@ const Llm = (() => {
 
   const parseArgs = s => { try { const v = JSON.parse(s || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
 
+  function partToAnthropic(p) {
+    if (!p || typeof p !== 'object') return null;
+    if (p.type === 'text') return { type: 'text', text: String(p.text == null ? '' : p.text) };
+    const url = p.type === 'image_url' && p.image_url ? String(p.image_url.url || '') : '';
+    const d = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url);
+    return d ? { type: 'image', source: { type: 'base64', media_type: d[1], data: d[2] } } : null;
+  }
   function toAnthropic(messages, tools) {
     const system = [], out = [];
     for (const m of messages || []) {
@@ -32,6 +39,15 @@ const Llm = (() => {
         if (m.content) content.push({ type: 'text', text: String(m.content) });
         for (const c of m.tool_calls) content.push({ type: 'tool_use', id: c.id, name: c.function.name, input: parseArgs(c.function.arguments) });
         out.push({ role: 'assistant', content });
+        continue;
+      }
+      // A user message with parts (text and image_url data URLs, as toolImages writes it) becomes Anthropic text and image blocks.
+      // After tool results it joins that user turn (tool_result blocks first, then the rest), so roles still alternate.
+      if (m.role !== 'assistant' && Array.isArray(m.content)) {
+        const blocks = m.content.map(partToAnthropic).filter(Boolean);
+        const last = out[out.length - 1];
+        if (last && last.role === 'user' && Array.isArray(last.content)) last.content.push(...blocks);
+        else out.push({ role: 'user', content: blocks });
         continue;
       }
       out.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content == null ? '' : m.content) });
@@ -106,7 +122,7 @@ const Llm = (() => {
   const TOOL_RULES = 'You can call these tools. To call one or more, reply with ONLY this JSON and nothing else: {"tool_calls":[{"name":"<tool>","arguments":{...}}]}. You will get the results in the next message. When you have what you need, answer in plain text. Never invent tool results.';
   function toPrompt(messages, tools) {
     const system = [], turns = [], names = new Map();
-    const txt = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => p.text || '').join('') : '');
+    const txt = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => (p && p.type === 'image_url' ? ' [one picture not sent: the claude-code provider passes text only]' : (p && p.text) || '')).join('') : '');
     for (const m of messages || []) {
       const text = txt(m.content);
       if (m.role === 'system') { if (text) system.push(text); continue; }

@@ -2,7 +2,7 @@
    Dual-load like renderer/look.js: <script src="requirement-import.js"> in the renderer, require() from tests.
    `read` turns one exported page (.html or .md) into id, title, source and version; `plan` judges a batch against
    the requirements already in the registry; `toYaml` writes the stub. Page text is never kept: only metadata
-   leaves this module. Contract for converters: docs/requirement-import.md. */
+   leaves this module, plus the names of the page's images (`images:`); their hashes are folded into `version`. Contract for converters: docs/requirement-import.md. */
 const RequirementImport = (() => {
   const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
   const KEY = /\b[A-Z][A-Z0-9]+-\d+\b/;
@@ -95,7 +95,12 @@ const RequirementImport = (() => {
     };
   }
 
-  function read({ name, text }) {
+  // A page's images (`assets` from readPages: [{name, sha256}]) count as page content: their hashes join the version, so a
+  // changed or added mock-up makes the requirement `changed` on re-import even when the page text and version did not move.
+  const assetList = assets => (Array.isArray(assets) ? assets.filter(a => a && typeof a.name === 'string' && /^[0-9a-f]{64}$/.test(a.sha256)) : [])
+    .slice().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const assetsTag = list => (list.length ? `+img-${hash16(list.map(a => `${a.name}:${a.sha256}`).join('\n')).slice(0, 8)}` : '');
+  function read({ name, text, assets }) {
     const fail = problem => ({ ok: false, id: null, title: null, source: null, version: null, problems: [problem] });
     const isHtml = /\.html?$/i.test(name), isMd = /\.(md|markdown)$/i.test(name);
     if (!isHtml && !isMd) return fail(`${name}: a page must be an .html or .md file; convert it first (see docs/requirement-import.md)`);
@@ -107,10 +112,12 @@ const RequirementImport = (() => {
       id: key || null,
       title: r.title,
       source: r.source || name,
-      version: r.version != null ? String(r.version) : hash16(r.text),
+      version: (r.version != null ? String(r.version) : hash16(r.text)) + assetsTag(assetList(assets)),
       problems: [],
     };
     if (r.jira) out.jira = r.jira;
+    const imgs = assetList(assets);
+    if (imgs.length) out.images = imgs.map(a => a.name);
     return out;
   }
 
@@ -177,6 +184,7 @@ const RequirementImport = (() => {
       seen.add(key);
       const prev = byId.get(key);
       const item = { file: f.name, id, title: r.title, source: r.source, version: r.version, problems: [] };
+      if (r.images) item.images = r.images;
       if (r.jira) {
         const m = mapJira(r.jira, mapping);
         item.jira = r.jira;
@@ -201,7 +209,7 @@ const RequirementImport = (() => {
     const mapped = Object.entries(item.mapped || {}).map(([k, v]) => `${k}: ${scalar(v)}\n`).join('');
     const jira = item.jira ? `jira: ${JSON.stringify(item.jira)}\n` : '';
     return `id: ${scalar(item.id)}\ntitle: ${scalar(item.title)}\nsource: ${JSON.stringify(item.source)}\n`
-      + `version: ${ver(item.version)}\n${mapped}${jira}elements: ${JSON.stringify(elements)}\n`;
+      + `version: ${ver(item.version)}\n${mapped}${jira}${item.images && item.images.length ? `images: ${JSON.stringify(item.images)}\n` : ''}elements: ${JSON.stringify(elements)}\n`;
   }
 
   // The requirement file's text with only the `elements` list replaced (flow or block form); every other line is

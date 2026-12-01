@@ -83,8 +83,26 @@ async function scenariosTurn() {
   return 'end_turn';
 }
 
+// MOCK_SCRIPT=images: Grill-me reads ORD-1's page with its mock-up (ORD-1.assets/), says how many pictures came back over MCP,
+// then drafts an acceptance criterion whose locators and cited image come from the mock-up. A wrong role is refused first.
+async function imagesTurn() {
+  const raw = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r; };
+  await tool('i1', 'designc: read_import_page', 'read', async () => { const r = await raw('read_import_page', { requirement_id: 'ORD-1' }); return `${r.content.filter(c => c.type === 'image').length} picture(s): ${r.content[0].text.split('\n').filter(l => l.startsWith('Images of this page')).join('')}`; });
+  const draft = {
+    requirement: 'ORD-1', element: 'Orders app/OrdersList',
+    locators: { tagOrders: { role: 'button', name: 'Tag orders' }, match: { role: 'textbox', name: 'Match' } },
+    cases: [{ state: 'ready', given: 'orders are listed', then: 'the tag controls show', uses: ['tagOrders', 'match'], image: { file: 'mock.png', region: 'toolbar above the list' } },
+      { state: 'loading', given: 'orders are loading', then: 'a spinner shows' }, { state: 'empty', given: 'no orders', then: 'an empty message shows' }, { state: 'error', given: 'the list fails', then: 'an error shows' }],
+  };
+  await tool('i2', 'designc: mint_acceptance (bad role)', 'other', async () => (await raw('mint_acceptance', { ...draft, locators: { ...draft.locators, match: { role: 'input', name: 'Match' } } })).content[0].text);
+  await tool('i3', 'designc: mint_acceptance', 'other', async () => (await raw('mint_acceptance', draft)).content[0].text);
+  await say('I drafted the acceptance criterion from the mock-up.');
+  return 'end_turn';
+}
+
 async function turn() {
   cancelled = false;
+  if (process.env.MOCK_SCRIPT === 'images') return imagesTurn();
   if (process.env.MOCK_SCRIPT === 'compose') return composeTurn();
   if (process.env.MOCK_SCRIPT === 'legacy') return legacyTurn();
   if (process.env.MOCK_SCRIPT === 'scenarios') return scenariosTurn();
