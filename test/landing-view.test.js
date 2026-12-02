@@ -238,3 +238,54 @@ for (const [scope, present, absent] of [['Tiny', ['GET /health', 'handler GET /h
     }
   });
 }
+
+// A change layer per work item: the Layer select lists work items first; a new change names the requirement it is for; the panel
+// shows coverage both ways and holds Approve until it is whole; a requirement's layer moves into an item's layer as an unsaved draft.
+test('item layers: open a work item, changes for its requirements, coverage, save as landings/<item>.yaml', async () => {
+  const s = await setup(new Map());
+  s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1', 'R-2'] }];
+  s.A.requirements = [{ id: 'R-1' }, { id: 'R-2' }];
+  const bar = s.run('lyBar()');
+  assert.match(bar, /<optgroup label="Work items"><option value="W-7" >W-7: Discounts<\/option><\/optgroup><optgroup label="Requirements">/);
+  s.run("lyOpen('W-7')");
+  assert.equal(s.L.draft.item, 'W-7');
+  s.A.cmSel = 'e_shopapi'; s.run('lyTarget()');
+  let html = s.run('lyPanel()');
+  assert.match(html, /requirements R-1, R-2/);
+  assert.match(html, /R-1 has no change on the layer/);
+  assert.match(html, /data-ly-forreq[^>]*><option selected>R-1<\/option><option >R-2/);
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'filter by code', 'R-1'))");
+  html = s.run('lyPanel()');
+  assert.match(html, /<option selected>R-2<\/option>/, 'the next change defaults to the requirement with none yet');
+  assert.doesNotMatch(html, /R-1 has no change/);
+  assert.match(html, /R-2 has no change/);
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'export it', 'R-2'))");
+  s.handlers.change({ target: { matches: x => x === '[data-ly-chreq]', dataset: { lyChreq: '1' }, value: '' } });
+  assert.equal('requirement' in s.L.draft.changes[1], false, 'the per-change select can clear it');
+  assert.match(s.run('lyPanel()'), /changes\[2\] \(Shop.Api\) names no requirement/);
+  s.handlers.change({ target: { matches: x => x === '[data-ly-chreq]', dataset: { lyChreq: '1' }, value: 'R-2' } });
+  assert.match(s.run('lyPanel()'), /data-ly-cover="ok"/);
+  await s.run('lySave()');
+  assert.deepEqual(s.writes, ['landings/W-7.yaml']);
+  const saved = yaml.load(s.files.get('landings/W-7.yaml'));
+  assert.equal(saved.item, 'W-7'); assert.equal('requirement' in saved, false);
+  assert.deepEqual(saved.changes.map(c => c.requirement), ['R-1', 'R-2']);
+});
+
+test('item layers: Approve waits for coverage; a requirement layer moves into the item as an unsaved draft and its file stays', async () => {
+  const s = await setup(new Map([['landings/R-1.yaml', 'requirement: R-1\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: Shop.Api\n    what: filter by code\n']]));
+  s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1', 'R-2'] }];
+  s.run("lyOpen('R-1')");
+  assert.match(s.run('lyPanel()'), /Move into item/);
+  s.handlers.click({ target: { closest: () => ({ dataset: { a: 'ly-move' }, disabled: false }) } });
+  // No select in the stubbed document: nothing moves.
+  assert.equal(s.L.req, 'R-1');
+  await s.run("lyMove('W-7')");
+  assert.equal(s.L.req, 'W-7'); assert.equal(s.L.dirty, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(s.L.draft.changes)), [{ node: 'Shop.Api', what: 'filter by code', requirement: 'R-1' }]);
+  assert.ok(s.files.has('landings/R-1.yaml'));
+  await s.run('lySave()');
+  const html = s.run('lyPanel()');
+  assert.match(html, /R-2 has no change on the layer/);
+  assert.match(html, /data-a="ly-approve" disabled title="Cover every requirement first/);
+});

@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "designc.handover.landing/2",
+  "title": "Handover landing",
+  "description": "landing.json in a frozen handover, version 2: written instead of /1 when a layer the handover carries is a work item's (landings/<item>.yaml with item:), whose changes each name the requirement they are for. Each entry names its requirement (a layer drawn before items had layers) or its item, exactly one; a change names its requirement, or null on an item with no requirement (a bug, a performance fix). Otherwise as /1: derived, no approver and no time, the note's content, whether a person corrected it, and the effect counts. Sorted by item or requirement. Each landing's key and hash join the handover id. designc owns this contract; consumers conform to it. docs/handover-landing-2.example.json is the shared fixture.",
+  "type": "object",
+  "required": [
+    "schema",
+    "landings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "designc.handover.landing/2"
+    },
+    "landings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "requirement",
+          "item",
+          "hash",
+          "author",
+          "corrected",
+          "entry",
+          "path",
+          "changes",
+          "principle",
+          "effects"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "requirement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The requirement of a requirement layer; null on an item layer."
+          },
+          "hash": {
+            "description": "The note's content hash at approval (Landing.contentHash), as in the landing_approved ledger row.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "author": {
+            "enum": [
+              "agent",
+              "human"
+            ]
+          },
+          "corrected": {
+            "description": "True when the person changed what the agent proposed before approving.",
+            "type": "boolean"
+          },
+          "entry": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "node"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "screen",
+                      "action",
+                      "endpoint"
+                    ]
+                  },
+                  "node": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "path": {
+            "description": "The path in order, UI to store.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "stage",
+                "node"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "stage": {
+                  "enum": [
+                    "ui",
+                    "api",
+                    "handler",
+                    "store"
+                  ]
+                },
+                "node": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "node",
+                "what",
+                "requirement"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "node": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "requirement": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The requirement this change is for; null on a requirement layer's change and on an item with no requirement."
+                }
+              }
+            }
+          },
+          "principle": {
+            "description": "The design principle the change follows: a property (d.style, d.api, d.ui) on an element, a decision id, or none with why. null when the note names none.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "prop": {
+                    "type": "string"
+                  },
+                  "element": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "type": "string"
+                  },
+                  "none": {
+                    "type": "string"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "effects": {
+            "description": "The counts stored in the note's approved.effects; null when the note has none.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "callers",
+                  "readers",
+                  "consumers",
+                  "unknown"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "callers": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "readers": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "consumers": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unknown": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "item": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The work item of an item layer; null on a requirement layer."
+          }
+        }
+      }
+    }
+  }
+}

@@ -13,6 +13,9 @@ const skip = spawnSync('python3', ['-c', 'import yaml']).status === 0 ? false : 
 const put = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
 
 const FILES = {
+  'perf': 'id: perf\nreason: The orders list takes 4 s to load\nelements: [Fares API]\ndone_when:\n  - gate: dotnet test\n',
+  'bug': 'id: bug\nelements: [Fares API]\nevidence:\n  - { bug: "Tagging A- tags B-100", expected: "only A-", actual: 3 }\n  - { bug: "x", step: 2 }\ndone_when:\n  - gate: dotnet test\n',
+  'why-not': 'id: why-not\nelements: [Fares API]\nreason: 5\ndone_when:\n  - checklist: looked\n',
   'ok': 'id: ok\nrequirement: DEMO-1\nelements: [Fares API]\nwrites: ["src/Api/**"]\ndone_when:\n  - gate: dotnet test\n  - judge: clarity\n',
   'no-gate': 'id: no-gate\nrequirement: DEMO-1\nelements: [Bookings DB]\ndone_when:\n  - checklist: Note\n',
   'judge-alone': 'id: judge-alone\ntarget: { document: "https://x/y" }\ndone_when:\n  - judge: clarity\n',

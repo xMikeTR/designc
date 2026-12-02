@@ -47,9 +47,10 @@ function copyRegistry(registry, { codebase = false, siblings = [] } = {}) {
 
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }) } = {}) {
-  const userData = scratch('designc-e2e-ud-');
-  fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
+// `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep } = {}) {
+  const userData = keep || scratch('designc-e2e-ud-');
+  if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
   const shim = makeAgentShim(scratch('designc-e2e-shim-'), { realNpx });
   shims.push(shim.log);
@@ -64,7 +65,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   await ready(page).waitFor({ timeout: 30000 });
   const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).length);
   if (visible) throw new Error(`e2e must not show a window, but ${visible} BrowserWindow(s) are visible`);
-  return { app, page };
+  return { app, page, userData };
 }
 
 const readLedger = (reg, file) => {

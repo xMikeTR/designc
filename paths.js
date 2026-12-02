@@ -54,7 +54,39 @@ function trustChoices(root, repoRoot, home) {
 
 // Exported pages for requirement import: .html, .htm, .md and .markdown files directly in `dir` (no recursion).
 // A symlink is skipped, as is a file over `maxBytes`; both are named in `skipped` so the review can say so.
+// A page's images sit in `<stem>.assets/` beside it (the fetch scripts write them there; a person can too): each page carries
+// `assets` [{name, sha256, bytes}] for the image files directly in that folder, never their data (importAsset reads one).
 const PAGE_EXT = /\.(html?|md|markdown)$/i;
+const ASSET_EXT = /\.(png|jpe?g|gif|webp)$/i;
+const ASSET_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/;
+const ASSET_MAX = 5 * 1024 * 1024, ASSETS_PER_PAGE = 20;
+const assetDir = (dir, page) => path.join(dir, `${page.replace(PAGE_EXT, '')}.assets`);
+function pageAssets(dir, page) {
+  const d = assetDir(dir, page), out = [];
+  let st; try { st = fs.lstatSync(d); } catch { return out; }
+  if (!st.isDirectory()) return out;
+  for (const name of fs.readdirSync(d).filter(n => ASSET_EXT.test(n) && ASSET_NAME.test(n)).sort((a, b) => a.localeCompare(b)).slice(0, ASSETS_PER_PAGE)) {
+    const abs = path.join(d, name), s = fs.lstatSync(abs);
+    if (s.isSymbolicLink() || !s.isFile() || s.size > ASSET_MAX) continue;
+    out.push({ name, sha256: sha256(fs.readFileSync(abs)), bytes: s.size });
+  }
+  return out;
+}
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+// One page image as {name, mime, data (base64), sha256}, or null: only an image file directly in `<stem>.assets/` of a page in
+// `dir`, by plain name (no path), not a symlink, at most ASSET_MAX.
+function importAsset(dir, page, name) {
+  if (typeof page !== 'string' || !PAGE_EXT.test(page) || page.includes('/') || page.includes('\\') || page.startsWith('.')) return null;
+  if (typeof name !== 'string' || !ASSET_EXT.test(name) || !ASSET_NAME.test(name) || name.includes('..')) return null;
+  const d = assetDir(dir, page), abs = path.join(d, name);
+  if (path.dirname(abs) !== d) return null;
+  try {
+    if (fs.lstatSync(d).isSymbolicLink()) return null;
+    const s = fs.lstatSync(abs); if (s.isSymbolicLink() || !s.isFile() || s.size > ASSET_MAX) return null;
+    const data = fs.readFileSync(abs);
+    return { name, mime: MIME[name.split('.').pop().toLowerCase()], data: data.toString('base64'), sha256: sha256(data) };
+  } catch { return null; }
+}
 function readPages(dir, { maxBytes = 2 * 1024 * 1024, maxFiles = 500 } = {}) {
   const pages = [], skipped = [];
   const names = fs.readdirSync(dir).filter(n => PAGE_EXT.test(n)).sort((a, b) => a.localeCompare(b));
@@ -63,7 +95,8 @@ function readPages(dir, { maxBytes = 2 * 1024 * 1024, maxFiles = 500 } = {}) {
     const st = fs.lstatSync(abs);
     if (st.isSymbolicLink() || !st.isFile()) { skipped.push({ name, reason: 'not a regular file' }); continue; }
     if (st.size > maxBytes) { skipped.push({ name, reason: `larger than ${Math.round(maxBytes / 1048576)} MB` }); continue; }
-    pages.push({ name, text: fs.readFileSync(abs, 'utf8') });
+    const assets = pageAssets(dir, name);
+    pages.push({ name, text: fs.readFileSync(abs, 'utf8'), ...(assets.length ? { assets } : {}) });
   }
   if (names.length > maxFiles) skipped.push({ name: `${names.length - maxFiles} more files`, reason: `only the first ${maxFiles} are read` });
   return { pages, skipped };
@@ -150,4 +183,24 @@ function copyPreviews(root, entries) {
   return plan.length;
 }
 
-module.exports = { copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };
+// Writes a registry file so no reader ever sees it half written: the text goes to a temp file beside it, which is then renamed
+// over the target (rename is atomic on one filesystem). A plain writeFile empties the file first, so a reader in that moment
+// (the agent, the app's own watcher reload, a test polling the file) reads "" and a YAML parse returns undefined. The temp name
+// is recognisable (isTempWrite) so the folder watcher never reports it. On Windows a rename can fail while another process holds
+// the target open (EPERM, EACCES, EBUSY); it is retried briefly, then the file is written in place as before.
+const TEMP_WRITE = /\.designc-[0-9a-f]{12}\.tmp$/;
+const isTempWrite = rel => TEMP_WRITE.test(String(rel));
+async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
+  const fsp = fs.promises;
+  const tmp = `${abs}.designc-${require('crypto').randomBytes(6).toString('hex')}.tmp`;
+  await fsp.writeFile(tmp, text, { encoding, flag: 'wx' });
+  for (let attempt = 0; ; attempt++) {
+    try { await fsp.rename(tmp, abs); return; } catch (e) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) { await fsp.rm(tmp, { force: true }); throw e; }
+      if (attempt >= 4) { await fsp.rm(tmp, { force: true }); await fsp.writeFile(abs, text, { encoding }); return; }
+      await new Promise(r => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
+module.exports = { writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };

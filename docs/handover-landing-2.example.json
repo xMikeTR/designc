@@ -1,0 +1,43 @@
+{
+  "schema": "designc.handover.landing/2",
+  "landings": [
+    {
+      "requirement": null,
+      "item": "W-7",
+      "hash": "53b02a05434f66ea10230431e3421a5c7101d625661d2a73c3b88fd960f3ec17",
+      "author": "human",
+      "corrected": false,
+      "entry": {
+        "kind": "action",
+        "node": "Api"
+      },
+      "path": [
+        {
+          "stage": "api",
+          "node": "Api"
+        }
+      ],
+      "changes": [
+        {
+          "node": "Api/Orders",
+          "what": "filter by code",
+          "requirement": "RE-1"
+        },
+        {
+          "node": "Api/Export",
+          "what": "export the filtered list",
+          "requirement": "RE-2"
+        }
+      ],
+      "principle": {
+        "none": "plumbing"
+      },
+      "effects": {
+        "callers": 0,
+        "readers": 0,
+        "consumers": 0,
+        "unknown": 0
+      }
+    }
+  ]
+}

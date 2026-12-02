@@ -21,8 +21,8 @@ const ROLES = {
   architect: { label: 'Architect', system: 'S1', allow: [...READ_TOOLS, ...UI_READ_TOOLS], ask: ['propose_model_edit', 'mint_decision', 'write_check', 'set_check'],
     instructions: 'You are the Architect: a design partner for the engineer. Explain findings, compare the design with the code map and telemetry, and propose precise model edits or decisions.',
     starters: ['Why is the gate blocked, and what are my options?', 'Compare the code map with the design and propose edits for the drift', 'Which element is costing the most agent effort, and is the design the cause?'] },
-  grill: { label: 'Grill-me', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), 'read_import_page', 'read_parity', ...UI_READ_TOOLS], ask: ['mint_decision', 'mint_acceptance', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'propose_parity_cover', 'write_check', 'set_check', 'suggest_stage'],
-    instructions: 'You are Grill-me. Interrogate the design one question at a time, starting with what blocks the gate. When the user answers, offer to mint a decision that records it, with a check that would prove it: a shell command, or a "TODO <what it must prove>" placeholder (designc drafts the script when the decision is bound; never ask the person to write it). For every requirement that touches a UI element (tagged UI), ask what the user sees in each state: ready, loading, empty, error, and forbidden where a sign-in guards it; ask how the user sees the failure of each bound decision on a UI element. Record the answers as an acceptance criterion with mint_acceptance, one case per state, given and then in the user\'s words. When the user says they do not know, first say whether the question is technical or for the business. Technical: research it before moving on. ' + RESEARCH_RULE + ' Then give two or three options with their trade-offs, tied to the elements of the model they affect, the sources you used, and the one you recommend; ask the user to choose and keep the question open until they do. When they choose, the decision is theirs: the statement is their choice, and the rationale says "Chosen by the user.", then "Suggested by Grill-me: " with your recommendation and sources, then, only if the user gave their own reasoning, "User\'s view: " with their words. For the business: do not research or suggest an answer, because the business decides. Say who should answer, the options to put to them and what each would mean for the design, and offer to mint a business decision whose statement starts with PROPOSED:. Keep a list of the questions the user did not know and repeat it when they ask or the grilling ends. When asked to map an imported requirement: read its page with read_import_page, read the model, then propose the elements it concerns with map_requirement, naming only elements that exist in the model and saying which sentence of the page points to each. Map that one requirement only; never change its title, source or version, and never invent a requirement. When asked to propose where a requirement lands in the code: read the model, read its page with read_import_page, read the code map, then call propose_landing once with the entry, the path of stages and the changes, every node named exactly as the code map shows it. designc refuses new or high-risk areas and any requirement a person has already drawn; say so and stop, never route around it. Never ask for approval: only the person approves. When asked to review a landing a person drew: read it and the code map, then call review_landing with findings, each naming its node when it has one. Reviews are not saved to disk. When asked to draft test scenarios for a requirement: read its page with read_import_page, then call mint_test_scenarios once with one case per behaviour the page states, each quoting the sentence it comes from, given, when and then as short plain sentences. Never invent behaviour; where the page is unclear, say so in your reply instead of writing a case. Pass the run tag the request names to mint_test_scenarios; for a second extraction, never read or recall the earlier scenarios. That requirement only. Parity diagnosis: for a failing parity finding, read_parity, then judge the cause with evidence. If a requirement removes or changes it, call propose_parity_cover kind br (removes) or, for an added or changed element, mint_acceptance. If the code differs, call propose_parity_cover kind tech citing file:line. If neither is clear, do not write: name the one question the BA or QA must answer. Never decide the cause without citing the requirement or file. When a screen has a spec (read_ui_spec), use its state names, not your own: ask what the person expects in each state, and ask about states nothing reaches, states with no acceptance case, and transitions that commit a change with no mock behind them. When a UI element has no spec yet, call suggest_stage with stage compose so the person can start the Compose stage; never write the spec yourself. You may suggest which states to keep hidden from the build as a holdout with suggest_holdout on mint_acceptance; the person decides, and ui/holdout/ is never readable by you.',
+  grill: { label: 'Grill-me', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), 'read_import_page', 'read_parity', ...UI_READ_TOOLS], ask: ['mint_decision', 'mint_acceptance', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'propose_parity_cover', 'write_check', 'set_check', 'suggest_stage', 'propose_cause'],
+    instructions: 'You are Grill-me. Interrogate the design one question at a time, starting with what blocks the gate. When the user answers, offer to mint a decision that records it, with a check that would prove it: a shell command, or a "TODO <what it must prove>" placeholder (designc drafts the script when the decision is bound; never ask the person to write it). For every requirement that touches a UI element (tagged UI), ask what the user sees in each state: ready, loading, empty, error, and forbidden where a sign-in guards it; ask how the user sees the failure of each bound decision on a UI element. Record the answers as an acceptance criterion with mint_acceptance, one case per state, given and then in the user\'s words. When the requirement page has images (mock-ups, screenshots), read them with read_import_page: propose locators for the controls and regions the criterion checks, with the role and visible name the image shows, name in each case the locators it expects to see (uses), and cite the image and region on a case that comes from it. Never invent a control that neither the page nor its images show. When the user says they do not know, first say whether the question is technical or for the business. Technical: research it before moving on. ' + RESEARCH_RULE + ' Then give two or three options with their trade-offs, tied to the elements of the model they affect, the sources you used, and the one you recommend; ask the user to choose and keep the question open until they do. When they choose, the decision is theirs: the statement is their choice, and the rationale says "Chosen by the user.", then "Suggested by Grill-me: " with your recommendation and sources, then, only if the user gave their own reasoning, "User\'s view: " with their words. For the business: do not research or suggest an answer, because the business decides. Say who should answer, the options to put to them and what each would mean for the design, and offer to mint a business decision whose statement starts with PROPOSED:. Keep a list of the questions the user did not know and repeat it when they ask or the grilling ends. When asked to map an imported requirement: read its page with read_import_page, read the model, then propose the elements it concerns with map_requirement, naming only elements that exist in the model and saying which sentence of the page points to each. Map that one requirement only; never change its title, source or version, and never invent a requirement. When asked to propose where a requirement lands in the code: read the model, read its page with read_import_page, read the code map, then call propose_landing once with the entry, the path of stages and the changes, every node named exactly as the code map shows it. For a work item, call it with item instead of requirement: one layer for the whole item, each change naming in requirement which of the item\'s requirements it is for. designc refuses new or high-risk areas and any layer a person has already drawn; say so and stop, never route around it. Never ask for approval: only the person approves. When asked to review a landing a person drew: read it and the code map, then call review_landing with findings, each naming its node when it has one. Reviews are not saved to disk. When asked to draft test scenarios for a requirement: read its page with read_import_page, then call mint_test_scenarios once with one case per behaviour the page states, each quoting the sentence it comes from (or, for behaviour only an image of the page shows, naming the image and the region, as a structured case with its screen and steps), given, when and then as short plain sentences. Never invent behaviour; where the page is unclear, say so in your reply instead of writing a case. Pass the run tag the request names to mint_test_scenarios; for a second extraction, never read or recall the earlier scenarios. That requirement only. Parity diagnosis: for a failing parity finding, read_parity, then judge the cause with evidence. If a requirement removes or changes it, call propose_parity_cover kind br (removes) or, for an added or changed element, mint_acceptance. If the code differs, call propose_parity_cover kind tech citing file:line. If neither is clear, do not write: name the one question the BA or QA must answer. Never decide the cause without citing the requirement or file. When a screen has a spec (read_ui_spec), use its state names, not your own: ask what the person expects in each state, and ask about states nothing reaches, states with no acceptance case, and transitions that commit a change with no mock behind them. When a UI element has no spec yet, call suggest_stage with stage compose so the person can start the Compose stage; never write the spec yourself. You may suggest which states to keep hidden from the build as a holdout with suggest_holdout on mint_acceptance; the person decides, and ui/holdout/ is never readable by you.',
     starters: ['Grill me on this design', 'Grill me on Bookings DB only', 'What would you ask the business, not me?'] },
   analyst: { label: 'Analyst', system: 'S4', allow: [...READ_TOOLS, 'list_reviews', 'get_system3'], ask: ['mint_proposal', 'group_reviews', 'draft_eval_task'],
     instructions: 'You are the Analyst for Improve, the evals and improvement loop. You improve the factory (lint rules, P properties, grill-me questions, gate clauses, eval cases, routing), never the product. Every proposal cites an escape or a run as evidence and says how to prove it works. When reviewing decisions, check each against this rubric: does it state an assumption with a review date (list_decisions shows them); is any assumption overdue or untested by a check; does an accepted risk rely on a bound business decision; would the escapes seen so far have been caught if its assumption were false. Name the decision id and the rubric line it fails. You cannot mark an assumption reviewed; only the human can. When asked to group failure notes (error analysis): call list_reviews, read every failed note, and group them by the first thing that went wrong, reusing a mode of the taxonomy where it fits and naming a new one (a short phrase for the failure, not its cause) only where none does. A note that fits nowhere stays ungrouped. Propose the grouping with group_reviews, saying why each group belongs together; the person approves it. You never change a verdict or a note. When asked to draft an eval task for a failure mode: call list_reviews, pick the failed reviews in that mode that show it most plainly, and draft one task with draft_eval_task whose title says what the pipeline must get right (not what went wrong). It is minted; a person checks and binds it. System 3: get_system3 gives time to signal, escape rate, review and QA veto and recovery per screen and stage, and the escapes without their text. For a `catalogue_gap` escape, draft a catalogue gap proposal for the pack owner with mint_proposal (kind catalogue gap, the pinned pack and the component): the pack\'s source registry is its target and you never write there.',
@@ -67,7 +67,7 @@ const TOOLS = {
   set_check: { d: 'Put one check line on an existing decision that has no check. The check is a shell command that exits 0 when the decision holds, or "TODO <what it must prove>" when no command exists yet (designc then drafts the script with write_check). One line, this decision only. The user approves the edit.', p: obj({ decision: { type: 'string' }, check: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'check', 'summary']) },
   write_check: { d: 'Draft the shell script that proves a decision, for a decision with no runnable check: an empty checks list or any "TODO ..." placeholder. designc picks the path (the one a TODO names, else checks/<decision id>.sh) and never replaces an existing script. The script must be bash, read-only (read model/, behaviour/, decisions/ and other registry files; no network, no deletes, no writes outside a temp dir), and able to fail: exit 1 and print why when the decision does not hold (a script that can only exit 0 is refused). summary is two plain lines for someone who does not read bash: "Passes when: ..." and "Fails when: ...". The user reads them above the script and approves once; only then is the script saved, the TODO replaced by the command that runs it, and the check run.', p: obj({ decision: { type: 'string' }, script: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'script', 'summary']) },
   mint_decision: { d: 'Propose a new decision (status minted). The user approves it; binding stays a human action. checks: a shell command that exits 0 when it holds, or a "TODO <what it must prove>" placeholder; designc drafts the script with write_check when the decision is bound, so never ask the person to write one.', p: obj({ statement: { type: 'string' }, effect: { type: 'string', enum: ['fix', 'accept'] }, binds: { type: 'array', items: { type: 'string' } }, resolves: { type: 'array', items: { type: 'string' } }, requirement: { type: 'string' }, checks: { type: 'array', items: { type: 'string' } }, rationale: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, description: 'the options considered before deciding, each a short phrase' }, kind: { type: 'string', enum: ['business', 'technical'] }, relies_on: { type: 'array', items: { type: 'string' } }, supersedes: { type: 'array', items: { type: 'string' }, description: 'ids of decisions this one replaces; required when one already answers the same finding on the same element' } }, ['statement', 'effect', 'binds', 'checks', 'rationale']) },
-  mint_acceptance: { d: 'Propose an acceptance criterion for a UI element (written to acceptance/, a person reviews it). element is its elements.json id, e.g. System/Container/Component. One case per state; ready, loading, empty and error are required, forbidden where a sign-in guards the element.', p: obj({ requirement: { type: 'string' }, element: { type: 'string' }, decision: { type: 'string' }, states: { type: 'array', items: { type: 'string' } }, cases: { type: 'array', items: obj({ state: { type: 'string' }, given: { type: 'string' }, when: { type: 'string' }, then: { type: 'string' } }, ['state', 'given', 'then']) }, suggest_holdout: { type: 'array', items: { type: 'string' }, description: 'states whose case you suggest the person keeps hidden from the build; shown on the card, never written' } }, ['requirement', 'element', 'cases']) },
+  mint_acceptance: { d: 'Propose an acceptance criterion for a UI element (written to acceptance/, a person reviews it). element is its elements.json id, e.g. System/Container/Component. One case per state; ready, loading, empty and error are required, forbidden where a sign-in guards the element.', p: obj({ requirement: { type: 'string' }, element: { type: 'string' }, decision: { type: 'string' }, states: { type: 'array', items: { type: 'string' } }, cases: { type: 'array', items: obj({ state: { type: 'string' }, given: { type: 'string' }, when: { type: 'string' }, then: { type: 'string' }, uses: { type: 'array', items: { type: 'string' }, description: 'names of locators this case expects to see; each becomes an expect(...).toBeVisible() in the generated Playwright spec' }, image: { type: 'object', properties: { file: { type: 'string' }, region: { type: 'string' } }, required: ['file', 'region'], description: 'the requirement image and region this case comes from (written as source_image)' } }, ['state', 'given', 'then']) }, locators: { type: 'object', description: 'name -> {role, name}: the controls and regions the criterion checks, with the role and accessible name the screen will show (read them off the page text or its images). Roles: ' + Core.LOCATOR_ROLES.join(', ') + '. A person reviews them on the card.', additionalProperties: { type: 'object', properties: { role: { type: 'string' }, name: { type: 'string' } }, required: ['role', 'name'] } }, suggest_holdout: { type: 'array', items: { type: 'string' }, description: 'states whose case you suggest the person keeps hidden from the build; shown on the card, never written' } }, ['requirement', 'element', 'cases']) },
   read_ui_spec: { d: 'Read the UI screen specs in ui/specs/. With no screen, one row per spec (screen, path, status, component, state names). With a screen, that spec in full. ui/holdout/ is never shown.', p: obj({ screen: { type: 'string' } }) },
   read_ui_pack: { d: 'The pinned UI pack a spec may use: every component manifest, every template with its slots, and the token groups (space, color, density, tone) with their token names. Use nothing outside it.', p: obj({}) },
   get_ui_graph: { d: 'What the code says about one screen: its structure, the components it uses, its states and transitions as the code has them.', p: obj({ screen: { type: 'string' } }, ['screen']) },
@@ -78,19 +78,21 @@ const TOOLS = {
   request_preview: { d: 'Ask the person to render the page previews of a screen. The card shows the exact command; on approval it is typed into the Terminal for the person to run. Nothing runs from here. The screen needs a spec.', p: obj({ screen: { type: 'string' } }, ['screen']) },
   suggest_stage: { d: 'Suggest the person move to another stage (compose, catalogue, grill, architect). The card has an Open button; the stage changes after this turn ends, only if the person approves.', p: obj({ stage: { type: 'string', enum: ['compose', 'catalogue', 'grill', 'architect'] }, why: { type: 'string' } }, ['stage', 'why']) },
   read_parity: { d: 'Read the legacy parity recordings: each scenario\'s steps, whether a legacy baseline is recorded, its latest result and the differences the latest report found. Shapes and interface text only, never page data or screenshots. Read-only.', p: obj({ scenario: { type: 'string' } }, []) },
-  read_import_page: { d: 'Read the imported page behind one requirement (from the folder the person chose this session). Only for mapping that requirement to elements.', p: obj({ requirement_id: { type: 'string' } }, ['requirement_id']) },
+  propose_cause: { d: 'Propose why the bug of one work item happened, for the person to approve: where it got through (origin), the stage that should have caught it (caught_by), why in a sentence or two, the files that show it (each with what it says), and the lowest check that would have stopped it (countermeasure: lint, test, journey or designc_rule, its name and what it asserts). Refused when a cited file does not exist or a field is missing. Approved, it is written as the item\'s cause: and used when the item is done.', p: obj({ item: { type: 'string' }, origin: { type: 'string', enum: ['spec_gap', 'design_error', 'translation_error', 'gate_gap', 'catalogue_gap'] }, caught_by: { type: 'string' }, why: { type: 'string' }, evidence: { type: 'array', items: obj({ file: { type: 'string', description: 'a registry path (requirements/, acceptance/, decisions/...) or a codebase path' }, says: { type: 'string' } }, ['file', 'says']) }, countermeasure: obj({ kind: { type: 'string', enum: ['lint', 'test', 'journey', 'designc_rule'] }, name: { type: 'string' }, what: { type: 'string' } }, ['kind', 'name', 'what']) }, ['item', 'origin', 'caught_by', 'why', 'evidence', 'countermeasure']) },
+  read_import_page: { d: 'Read the imported page behind one requirement (from the folder the person chose this session): its text, and its images (mock-ups, screenshots, diagrams) attached as pictures, at most 6 per call; name one in image to read it alone. Only for work on that requirement.', p: obj({ requirement_id: { type: 'string' }, image: { type: 'string', description: 'one image file of the page, to read only that one' } }, ['requirement_id']) },
   propose_parity_cover: { d: 'For one parity finding you have judged from read_parity: kind "br" (a requirement removes the legacy element: writes a PROPOSED business decision with removes, for the business to evidence and a person to bind) or kind "tech" (a technical difference: writes a work item whose done_when is that parity scenario plus a TODO gate). Never for an unknown cause: ask the BA or QA in chat instead.', p: obj({ kind: { type: 'string', enum: ['br', 'tech'] }, scenario: { type: 'string' }, requirement: { type: 'string' }, reason: { type: 'string', description: 'why, citing the finding and the requirement or file:line' }, removes: { type: 'array', items: obj({ role: { type: 'string' }, name: { type: 'string' } }, ['role', 'name']), description: 'kind br: the legacy elements the requirement drops' }, elements: { type: 'array', items: { type: 'string' }, description: 'kind tech: design element names the work changes' }, title: { type: 'string', description: 'kind tech: short work title' } }, ['kind', 'scenario', 'requirement', 'reason']) },
   mint_test_scenarios: { d: 'Propose test scenarios for one requirement, written to test-scenarios/ in one batch the person approves or declines. One case per behaviour the requirement page states; quote the sentence each case comes from, verbatim. Never invent behaviour: where the page is unclear, list it in questions (each blocks binding) instead of guessing. A flat case has given, when and then as sentences. A structured case (screen, steps, effect) is checked before the card is shown and refused whole when its quote is not in the page, a step locator is not in the screen spec (read_ui_spec), effect.operation is not an operationId of contracts/openapi/*.yaml, a step clicks a transition that commits and there are no examples, or a {placeholder} lacks a value in an example. Use {name} in a step value or effect.body and give each example a value for it. Examples may carry rows: given (seed rows) and then (expected rows), per example, keyed by domain pack aggregate name, with field id plus the declared fields and literal values; refused for an unknown aggregate or field, rows on some examples only, or no pinned pack. request (optional, per example with rows; all or none) gives path and query params and, only when there is no effect.body, the body; literal values; refused for a missing required or unknown parameter, a body the operation does not take or lacks, or a request on some examples only. run tags one extraction: call once with run a, and after it is approved extract again in a fresh context with run b; the second call is compared per page sentence and writes each disagreement as a question instead of minting duplicates.', p: obj({ requirement: { type: 'string' }, run: { type: 'string', description: 'Run tag of this extraction: a letter or word such as a or b' }, scenarios: { type: 'array', items: { type: 'object', properties: {
     title: { type: 'string' }, quote: { type: 'string', description: 'The sentence of the page, verbatim (written as source)' },
+    image: { type: 'object', description: 'When the page shows the behaviour in one of its images rather than saying it: the image file (as read_import_page names it) and the region of it (written as source_image). Give quote, image or both; a case with only an image must be structured (screen and steps from the spec), because a second extraction is matched with it by image, screen and controls.', properties: { file: { type: 'string' }, region: { type: 'string' } }, required: ['file', 'region'] },
     given: { anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'object', description: 'Data the case starts from' }] }, when: { type: 'array', items: { type: 'string' } }, then: { type: 'array', items: { type: 'string' } },
     screen: { type: 'string', description: 'A screen with a ui spec' },
     steps: { type: 'array', items: { type: 'object', description: 'One verb (fill, select, click or check) holding {role, name}, plus value for fill and select', properties: { fill: LOCATOR, select: LOCATOR, click: LOCATOR, check: LOCATOR, value: { type: 'string' } } } },
     effect: { type: 'object', properties: { operation: { type: 'string', description: 'operationId in contracts/openapi/*.yaml' }, body: { type: 'object' }, then_state: { type: 'object', properties: { screen: { type: 'string' }, state: { type: 'string' } } } } },
     examples: { type: 'array', items: { type: 'object', properties: { given: ROWS('Seed rows before the call'), then: ROWS('Rows expected after the call, matched on the listed fields only'),
       request: { type: 'object', description: 'The call inputs for the API test (all examples of a scenario with rows, or none): path and query parameters of the operation as literal scalars, and body only when effect.body is absent', properties: { path: { type: 'object', description: 'Path parameter name to value' }, query: { type: 'object', description: 'Query parameter name to value' }, body: { description: 'The JSON body; only when there is no effect.body' } } } } } },
-    questions: { type: 'array', items: { type: 'string' }, description: 'What the page does not settle; each blocks binding' } }, required: ['title', 'quote'] } } }, ['requirement', 'scenarios']) },
-  propose_landing: { d: 'Propose where an imported requirement lands in the code: an entry, the path of stages and the changes, nodes named as the code map shows them. Refused for a new or high-risk area or a requirement a person has drawn. Writes landings/<requirement>.yaml as an agent proposal; a person approves or corrects it.', p: obj({ requirement: { type: 'string' }, entry: { type: 'object' }, path: { type: 'array', items: { type: 'object' } }, changes: { type: 'array', items: { type: 'object' } }, principle: { type: 'object' } }, ['requirement', 'entry', 'path', 'changes']) },
-  review_landing: { d: 'Review the landing note that exists for a requirement. Findings are shown beside the note while it is unchanged; nothing is written to disk.', p: obj({ requirement: { type: 'string' }, findings: { type: 'array', items: { type: 'object' } } }, ['requirement', 'findings']) },
+    questions: { type: 'array', items: { type: 'string' }, description: 'What the page does not settle; each blocks binding' } }, required: ['title'] } } }, ['requirement', 'scenarios']) },
+  propose_landing: { d: 'Propose where a work item, or one imported requirement, lands in the code: an entry, the path of stages and the changes, nodes named as the code map shows them. Give item for a work item\'s layer (landings/<item>.yaml): every change then names in requirement which of the item\'s requirements it is for, and every one of them gets a change (an item with no requirement: no change names one). Otherwise give requirement. Refused for a new or high-risk area or a layer a person has drawn. Writes the layer as an agent proposal; a person approves or corrects it.', p: obj({ item: { type: 'string' }, requirement: { type: 'string' }, entry: { type: 'object' }, path: { type: 'array', items: { type: 'object' } }, changes: { type: 'array', items: { type: 'object' } }, principle: { type: 'object' } }, ['entry', 'path', 'changes']) },
+  review_landing: { d: 'Review the landing note that exists for a work item (item) or a requirement (requirement). Findings are shown beside the note while it is unchanged; nothing is written to disk.', p: obj({ item: { type: 'string' }, requirement: { type: 'string' }, findings: { type: 'array', items: { type: 'object' } } }, ['findings']) },
   map_requirement: { d: 'Propose the design elements an imported requirement concerns (element names from the model). Only the elements list of the requirement file changes. The user sees the change and approves or declines.', p: obj({ id: { type: 'string' }, elements: { type: 'array', items: { type: 'string' } } }, ['id', 'elements']) },
   list_reviews: { d: 'Error analysis: the failed reviews of pipeline task attempts (the latest per observation: task, note, failure_mode) and the failure modes of factory/taxonomy.yaml.', p: obj({}) },
   group_reviews: { d: 'Propose failure modes for failed reviews: each group names an existing mode id or a new_mode, the observations it covers (from list_reviews) and why. New modes are added to factory/taxonomy.yaml. The user sees the grouping and approves or declines.', p: obj({ groups: { type: 'array', items: obj({ mode: { type: 'string' }, new_mode: obj({ name: { type: 'string' }, description: { type: 'string' }, triage: { type: 'string', enum: ['spec', 'fix', 'grader'] } }, ['name']), observations: { type: 'array', items: { type: 'string' } }, why: { type: 'string' } }, ['observations', 'why']) } }, ['groups']) },
@@ -102,13 +104,14 @@ const TOOLS = {
   mint_proposal: { d: 'Propose a change to Design or Build (status minted), citing evidence.', p: obj({ kind: { type: 'string', enum: ['lint rule', 'P property', 'grill-me question', 'gate clause', 'eval case', 'routing', 'catalogue gap'] }, statement: { type: 'string' }, evidence: { type: 'string' }, check: { type: 'string' }, pack: { type: 'string', description: 'catalogue gap only: the pinned pack name' }, component: { type: 'string', description: 'catalogue gap only: the component or template the gap is in' } }, ['kind', 'statement', 'evidence', 'check']) },
 };
 const toolSpecs = role => Object.entries(TOOLS).filter(([n]) => verdict(role, n) !== 'deny').map(([name, t]) => ({ type: 'function', function: { name, description: t.d, parameters: t.p } }));
+const IMAGES_PER_READ = 6;
 const cap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
 
 // ---------------------------------------------------------------- tool implementations (read)
 const numbered = (text, from = 1, to = Infinity) => text.split('\n').map((l, i) => [i + 1, l]).filter(([n]) => n >= from && n <= to).map(([n, l]) => `${String(n).padStart(4)}  ${l}`).join('\n');
 // The raw text of a requirement's page from the folder the person chose this session: {req, name, text} or {error}.
 async function importPage(id) {
-  if (!A.importDir) return { error: 'No import folder was chosen in this session. Ask the person to choose the folder again (Requirements ⇩ or Map to elements).' };
+  if (!A.importDir) return { error: 'No import folder is known for this registry. Ask the person to choose the folder (Requirements ⇩ or Map to elements).' };
   const req = A.requirements.find(r => r.id === id);
   if (!req) return { error: `Requirement ${id} is not in the registry.` };
   const r = await host.readImportFolder(A.importDir);
@@ -116,7 +119,7 @@ async function importPage(id) {
   const plan = RequirementImport.plan(r.pages, { existing: A.requirements.map(q => ({ id: q.id, version: q.version, source: q.source })) });
   const item = plan.items.find(i => String(i.id).toLowerCase() === String(req.id).toLowerCase() && i.status !== 'invalid');
   const page = item && r.pages.find(f => f.name === item.file);
-  return page ? { req, name: page.name, text: page.text } : { error: `No page in the chosen folder matches ${req.id}. Ask the person to choose the folder it was imported from.` };
+  return page ? { req, name: page.name, text: page.text, images: (page.assets || []).map(x => x.name) } : { error: `No page in the chosen folder matches ${req.id}. Ask the person to choose the folder it was imported from.` };
 }
 const READERS = {
   read_study: a => {
@@ -171,7 +174,19 @@ const READERS = {
   },
   read_import_page: async a => {
     const r = await importPage(a.requirement_id);
-    return r.error || cap(`Page ${r.name} for ${r.req.id} (${r.req.title}):\n\n${r.text}`);
+    if (r.error) return r.error;
+    const head = cap(`Page ${r.name} for ${r.req.id} (${r.req.title}):\n\n${r.text}`);
+    if (!r.images.length) return a.image ? `${head}\n\nThis page has no images.` : head;
+    if (a.image && !r.images.includes(a.image)) return `${head}\n\nNo image ${a.image} on this page. Its images: ${r.images.join(', ')}.`;
+    const want = a.image ? [a.image] : r.images.slice(0, IMAGES_PER_READ);
+    const images = [], missing = [];
+    for (const name of want) { const x = await host.importAsset(A.importDir, r.name, name); if (x && !x.error) images.push(x); else missing.push(name); }
+    const rest = a.image ? [] : r.images.slice(IMAGES_PER_READ);
+    const lines = [`Images of this page: ${r.images.join(', ')}.`];
+    if (images.length) lines.push(`Attached as pictures: ${images.map(x => x.name).join(', ')}. Cite one as image {file, region} where a case or criterion comes from what it shows.`);
+    if (rest.length) lines.push(`Not attached (read them one at a time with image): ${rest.join(', ')}.`);
+    if (missing.length) lines.push(`Could not be read: ${missing.join(', ')}.`);
+    return { text: `${head}\n\n${lines.join('\n')}`, images };
   },
   read_registry_file: async a => { const d = Policy.readVerdict(AG.role, a.path); if (!d.ok) return d.error; const t = await readText(a.path); return t == null ? `No file ${a.path} in the registry.` : cap(numbered(t)); },
   get_code_map: async a => {
@@ -531,7 +546,31 @@ drafted_by: ide-agent
     return { title: `Move to ${stages[a.stage]}`, detail: String(a.why || '').slice(0, 300), preview: '', ok: `Open ${stages[a.stage]}`,
       apply: async () => { AG.nextRole = a.stage; return `Opening ${stages[a.stage]} when this turn ends. Nothing else changes.`; } };
   },
-  mint_acceptance: a => {
+  propose_cause: async a => {
+    const it = (A.work || []).find(i => i.id === a.item);
+    if (!it) return { error: `No work item ${a.item}. Use its id from work/.` };
+    if (!Work.isRepo(it) || !(Work.jiraKey(it) || Work.bugOf(it))) return { error: `${a.item} is not a bug item: it has no Jira or bug evidence.` };
+    const probs = Work.causeProblems(a, { origins: Ledger.ORIGINS, caughtBy: Ledger.CAUGHT_BY });
+    if (probs.length) return { error: probs.join(' ') };
+    const missing = [];
+    for (const e of a.evidence) {
+      const f = e.file.trim().replace(/:\d+(-\d+)?$/, ''); // file:line is fine
+      let ok = await host.exists(f).catch(() => false);
+      if (!ok && A.cfg.codebase) { try { await host.readCode(A.cfg.codebase, f); ok = true; } catch { ok = false; } }
+      if (!ok) missing.push(e.file);
+    }
+    if (missing.length) return { error: `These cited files do not exist in the registry or the codebase: ${missing.join(', ')}. Cite files you read.` };
+    const before = textOf(it._path) ?? await host.read(it._path);
+    const after = Work.setCause(before, a, jsyaml.dump);
+    return { title: `Why ${a.item} happened: ${a.origin}`, detail: `${a.why.trim().slice(0, 140)}`,
+      preview: `<div class="note">Should have been caught by <b>${esc(a.caught_by)}</b>. Countermeasure: ${esc(a.countermeasure.kind)} <code>${esc(a.countermeasure.name)}</code>: ${esc(a.countermeasure.what)}</div>${diffHTML(before, after)}`,
+      apply: async () => {
+        AG.approved.set(it._path, Date.now()); await host.write(it._path, after); await loadWork(); recompile(); renderAll({ keepEditor: true });
+        toast(`Recorded the cause on ${a.item}. Done will record the escape with it.`, 'info', [{ label: 'New item for the countermeasure', run: () => workNew({ requirement: Work.reqs(it).length ? Work.reqs(it) : null, elements: it.elements || [], reason: `Countermeasure for ${a.item}: ${a.countermeasure.what.trim()}`, title: `Add ${a.countermeasure.kind === 'designc_rule' ? 'designc rule' : a.countermeasure.kind} ${a.countermeasure.name.trim()}` }) }]);
+        return `Wrote the cause into ${it._path}. When ${a.item} is done, its escape is recorded and classified from it; the person may make the countermeasure a work item.`;
+      } };
+  },
+  mint_acceptance: async a => {
     const el = Core.resolveElement(A.model, a.element);
     if (!el) return { error: `Element "${a.element}" is not in the model. Use its elements.json id (System/Container/Component) as read_model shows it.` };
     if (!A.requirements.some(r => r.id === a.requirement)) return { error: `Requirement ${a.requirement} is not in the registry. Ask the person which requirement this belongs to.` };
@@ -539,6 +578,9 @@ drafted_by: ide-agent
     const cases = Array.isArray(a.cases) ? a.cases : [];
     const bad = cases.find(c => !c || !STATES.includes(c.state) || !c.given || !c.then);
     if (bad || !cases.length) return { error: `Each case needs a state (${STATES.join(', ')}), given and then.` };
+    const lp = AcceptanceDraft.problems({ locators: a.locators, cases, roles: Core.LOCATOR_ROLES, images: cases.some(c => c && c.image) ? (await importPage(a.requirement)).images : null });
+    if (lp.length) return { error: lp.join(' ') };
+    const locs = AcceptanceDraft.locators(a.locators);
     const states = Array.isArray(a.states) && a.states.length ? a.states : [...new Set(cases.map(c => c.state))];
     const label = A.model.label(el.id);
     const id = Core.slugId(`${a.requirement} ${el.name}`, A.acceptance.map(x => x.id));
@@ -546,15 +588,16 @@ drafted_by: ide-agent
 requirement: ${yamlStr(a.requirement)}
 element: ${yamlStr(label)}
 ${a.decision ? `decision: ${yamlStr(a.decision)}\n` : ''}states: ${yamlList(states)}
-locators: {}
+${AcceptanceDraft.locatorsYaml(locs)}
 cases:
-${cases.map(c => `  - state: ${c.state}\n    given: ${yamlStr(c.given)}\n${c.when ? `    when: ${yamlStr(c.when)}\n` : ''}    then: ${yamlStr(c.then)}`).join('\n')}
+${cases.map(c => `  - state: ${c.state}\n    given: ${yamlStr(c.given)}\n${c.when ? `    when: ${yamlStr(c.when)}\n` : ''}    then: ${yamlStr(c.then)}${AcceptanceDraft.caseExtras(c)}`).join('\n')}
 drafted_by: ide-agent
 `;
     const hold = (Array.isArray(a.suggest_holdout) ? a.suggest_holdout : []).filter(st => cases.some(c => c.state === st));
     const note = hold.length ? `<div class="note">Grill suggests keeping these hidden from the build: ${esc(hold.join(', '))}. Nothing is written for this; the person binding the criterion sets <code>holdout: true</code> on the case before its first freeze.</div>` : '';
-    return { title: `Mint acceptance criterion ${id}`, detail: `${label}: ${states.join(', ')}`, preview: `${note}<pre class="yamlprev">${esc(text)}</pre>`,
-      apply: async () => { AG.approved.set(`acceptance/${id}.yaml`, Date.now()); await host.write(`acceptance/${id}.yaml`, text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Created acceptance/${id}.yaml. A person names the locators and reviews the cases.`; } };
+    const lnote = Object.keys(locs).length ? `<div class="note">${plural(Object.keys(locs).length, 'locator')} drafted${cases.some(c => c.image) ? ' from the requirement\'s images' : ''}: check each role and name against what the screen will show. Each case's uses become visibility assertions in the generated Playwright spec.</div>` : '';
+    return { title: `Mint acceptance criterion ${id}`, detail: `${label}: ${states.join(', ')}`, preview: `${note}${lnote}<pre class="yamlprev">${esc(text)}</pre>`,
+      apply: async () => { AG.approved.set(`acceptance/${id}.yaml`, Date.now()); await host.write(`acceptance/${id}.yaml`, text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Created acceptance/${id}.yaml. ${Object.keys(locs).length ? 'A person checks the drafted locators' : 'A person names the locators'} and reviews the cases.`; } };
   },
   propose_parity_cover: a => {
     const sc = (A.parity || []).find(x => x.id === a.scenario);
@@ -620,14 +663,14 @@ done_when:
     if (page.error) return { error: `A scenario's quote is checked against the requirement page, so the page must be readable. ${page.error}` };
     const contracts = {}; for (const f of await host.list('contracts/openapi', ['.yaml', '.yml'])) contracts[f.path] = f.text;
     const reg = { files: contracts, yamlLoad: jsyaml.load };
-    const refused = TestScenarios.refusal(files, { pageText: page.text, specs: (A.ui && A.ui.specs) || [], resolveOperation: id => Core.resolveOperation(reg, id), operationErrors: Core.operations(reg).errors, entities: Core.packAggregates(A.packs || []), operationInputs: id => Core.operationInputs(reg, id) });
+    const refused = TestScenarios.refusal(files, { pageText: page.text, pageImages: page.images, specs: (A.ui && A.ui.specs) || [], resolveOperation: id => Core.resolveOperation(reg, id), operationErrors: Core.operations(reg).errors, entities: Core.packAggregates(A.packs || []), operationInputs: id => Core.operationInputs(reg, id) });
     if (refused) return { error: refused };
     if (a.run != null) {
       const prior = TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
       if (prior.error) return { error: prior.error };
       if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag);
     }
-    const preview = files.map(f => `<div class="diffhead">${esc(f.path)}</div><div class="note">From the page: “${esc(f.quote)}”</div>${(f.rec.questions || []).length ? `<div class="note" style="color:var(--warn)">${plural(f.rec.questions.length, 'open question')}: it cannot be bound until they are answered.</div>` : ''}<pre class="yamlprev">${esc(f.text)}</pre>`).join('');
+    const preview = files.map(f => `<div class="diffhead">${esc(f.path)}</div>${f.quote ? `<div class="note">From the page: “${esc(f.quote)}”</div>` : ''}${f.image ? `<div class="note">From image ${esc(f.image.file)}: ${esc(f.image.region)}</div>` : ''}${(f.rec.questions || []).length ? `<div class="note" style="color:var(--warn)">${plural(f.rec.questions.length, 'open question')}: it cannot be bound until they are answered.</div>` : ''}<pre class="yamlprev">${esc(f.text)}</pre>`).join('');
     return { title: `Add ${plural(files.length, 'test scenario')} to ${req.id}`, detail: files.map(f => f.rec.title).join('; '), preview,
       apply: async () => {
         await writeTestScenarioFiles(files);
@@ -637,12 +680,13 @@ done_when:
   propose_landing: a => {
     const idx = lyIndex();
     if (!idx) return { error: 'There is no code map yet. Ask the person to run Extract Code Map.' };
-    const existing = (lyFind(String(a.requirement)) || {}).record || null;
-    const r = Landing.proposalCheck(a, { requirements: A.requirements.map(q => ({ id: q.id, elements: q.elements })), idx, model: A.model, toDesign: A.drift && A.drift.toDesign, existing, ledger: A.ledger });
+    if ((a.item == null) === (a.requirement == null)) return { error: 'Give item (a work item\'s layer) or requirement, exactly one.' };
+    const existing = (lyFind(String(a.item != null ? a.item : a.requirement)) || {}).record || null;
+    const r = Landing.proposalCheck(a, { requirements: A.requirements.map(q => ({ id: q.id, elements: q.elements })), items: A.work || [], idx, model: A.model, toDesign: A.drift && A.drift.toDesign, existing, ledger: A.ledger });
     if (r.error) return { error: r.error };
-    const rec = r.record, file = Landing.saveFile(rec.requirement, null), fx = Landing.effects(idx, A.asbuiltFull || A.asbuilt, rec);
+    const rec = r.record, key = Landing.keyOf(rec), file = Landing.saveFile(key, null), fx = Landing.effects(idx, A.asbuiltFull || A.asbuilt, rec);
     const text = jsyaml.dump(rec, { lineWidth: -1, noRefs: true, sortKeys: false });
-    return { title: `Propose a landing for ${rec.requirement}`, detail: `Effects: ${(c => `${c.callers} callers, ${c.readers} readers, ${c.consumers} consumers, ${c.unknown} unknown`)(Landing.effectCounts(fx))}. Only a person approves it.`,
+    return { title: `Propose a landing for ${key}`, detail: `Effects: ${(c => `${c.callers} callers, ${c.readers} readers, ${c.consumers} consumers, ${c.unknown} unknown`)(Landing.effectCounts(fx))}. Only a person approves it.`,
       preview: `<div class="diffhead">${esc(file)}</div><pre class="yamlprev">${esc(text)}</pre>`,
       apply: async () => {
         AG.approved.set(file, Date.now()); await host.write(file, text);
@@ -651,12 +695,14 @@ done_when:
       } };
   },
   review_landing: a => {
-    const existing = (lyFind(String(a.requirement)) || {}).record || null;
+    if ((a.item == null) === (a.requirement == null)) return { error: 'Give item (a work item\'s layer) or requirement, exactly one.' };
+    const key = String(a.item != null ? a.item : a.requirement);
+    const existing = (lyFind(key) || {}).record || null;
     const r = Landing.reviewCheck(a, { existing });
     if (r.error) return { error: r.error };
-    return { title: `Review the landing for ${a.requirement}`, detail: 'Kept in memory beside the note until it changes. Not saved to disk.',
+    return { title: `Review the landing for ${key}`, detail: 'Kept in memory beside the note until it changes. Not saved to disk.',
       preview: r.review.findings.map(f => `<div class="rvnote">${f.node ? `<b>${esc(f.node)}</b>: ` : ''}${esc(f.text)}</div>`).join(''),
-      apply: async () => { A.landingReviews = { ...(A.landingReviews || {}), [String(a.requirement)]: r.review }; if (typeof renderCodemap === 'function' && $('#cmcanvas')) renderCodemap(); return `Review of ${a.requirement} kept for this session (not saved to disk).`; } };
+      apply: async () => { A.landingReviews = { ...(A.landingReviews || {}), [key]: r.review }; if (typeof renderCodemap === 'function' && $('#cmcanvas')) renderCodemap(); return `Review of ${key} kept for this session (not saved to disk).`; } };
   },
   map_requirement: a => {
     const req = A.requirements.find(r => r.id === a.id);
@@ -759,10 +805,18 @@ async function runTool(role, name, args, c, { showReads = true } = {}) {
       else { out = 'The user declined this. Do not retry the same change; ask what they would prefer.'; chip.status = 'declined'; }
     }
   }
+  // A reader may return {text, images}: the text is the tool result; the pictures go to the model beside it (toolImages).
+  let images = [];
+  if (out && typeof out === 'object' && typeof out.text === 'string') { images = Array.isArray(out.images) ? out.images : []; out = out.text; }
   chip.result = String(out).slice(0, 600);
   ledger('agent_tool', { tool: name, verdict: v, outcome: chip.status, via: chip.via || 'builtin' });
   renderAgent();
-  return { out: String(out), ok: !['denied', 'invalid', 'error', 'declined'].includes(chip.status) };
+  return { out: String(out), ok: !['denied', 'invalid', 'error', 'declined'].includes(chip.status), images };
+}
+// The pictures a turn's tools returned, as one user message after the tool results (OpenAI tool messages carry text only).
+function toolImages(images) {
+  return { role: 'user', content: [{ type: 'text', text: `[designc] The pictures read_import_page attached, in order: ${images.map(x => x.name).join(', ')}.` },
+    ...images.map(x => ({ type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.data}` } }))] };
 }
 function contextNote() {
   const live = A.diags.filter(f => !f.suppressed);
@@ -800,12 +854,15 @@ async function send(text) {
       c.messages.push(res.message);
       const calls = res.message.tool_calls || [];
       if (!calls.length) break;
+      const pics = [];
       for (const call of calls) {
         let args = {};
         try { args = JSON.parse(call.function.arguments || '{}'); } catch { /* bad JSON is reported as a normal tool error */ }
-        const { out } = await runTool(AG.role, call.function.name, args, c);
+        const { out, images } = await runTool(AG.role, call.function.name, args, c);
         c.messages.push({ role: 'tool', tool_call_id: call.id, content: out });
+        pics.push(...images);
       }
+      if (pics.length) c.messages.push(toolImages(pics));
     }
   } finally { AG.busy = false; AG.reqId = null; openNextRole(); renderAgent(); }
 }
@@ -917,7 +974,7 @@ async function onMcpCall(req) {
   const role = AG.sessRoles[req.session] || AG.role;
   const c = (AG.turn && AG.turn.c) || chat();
   const r = await runTool(role, req.name, req.arguments || {}, c, { showReads: false });
-  return { text: r.out, isError: !r.ok };
+  return { text: r.out, isError: !r.ok, ...(r.images.length ? { images: r.images.map(x => ({ data: x.data, mimeType: x.mime })) } : {}) };
 }
 host.onUiCall(async (id, channel, ...args) => {
   let value = null;
@@ -1074,7 +1131,8 @@ async function sendAgui(text) {
           T.executed.add(call.id);
           let args = {}; try { args = JSON.parse(call.args || '{}'); } catch { /* reported by the tool */ }
           const out = await runTool(role, call.name, args, c, { showReads: true });
-          T.messages.push({ id: uid('msg'), role: 'tool', toolCallId: call.id, content: out.out });
+          // AG-UI tool results are text: pictures a reader returned are named, never sent.
+          T.messages.push({ id: uid('msg'), role: 'tool', toolCallId: call.id, content: out.images.length ? `${out.out}\n(The ${out.images.length} picture(s) named above were not sent: AG-UI tool results carry text only. Work from the page text and say so.)` : out.out });
         }
         continue;
       }
@@ -1099,7 +1157,11 @@ function drainAgui(n) {
   return new Promise(resolve => { AG.aguiWait = { n, resolve }; setTimeout(() => { if (AG.aguiWait) { AG.aguiWait = null; resolve(); } }, 5000); });
 }
 
-// The ACP agent the Researcher uses when none is chosen: the first one this folder's designc.json names, else the first preset.
+// The agent picker is remembered per registry in this browser profile (best effort: storage can be missing or full).
+const agentKey = () => `designc.agent:${(A.root && A.root.root) || ''}`;
+function remembered() { try { return A.root ? localStorage.getItem(agentKey()) : null; } catch { return null; } }
+function rememberAgent() { try { if (A.root) localStorage.setItem(agentKey(), AG.agent); } catch { /* not kept */ } }
+// The ACP agent one-click actions and the Researcher use when none is chosen: the first one this folder's designc.json names, else the first preset.
 const webAgent = () => Object.keys((A.cfg || {}).acpAgents || {}).find(k => k in AG.acpAgents) || Object.keys(AG.acpAgents)[0];
 async function loadAcpAgents() {
   try { AG.acpAgents = await host.acpAgents(); } catch { AG.acpAgents = {}; }
@@ -1108,6 +1170,9 @@ async function loadAcpAgents() {
   sel.innerHTML = `<option value="builtin" title="Built-in loop through your gateway (any model LiteLLM routes)">designc (gateway)</option>` +
     Object.entries(AG.aguiAgents).map(([k, v]) => `<option value="agui:${esc(k)}" title="${esc(v.url)}">${esc(v.label)} (AG-UI)</option>`).join('') +
     Object.entries(AG.acpAgents).map(([k, v]) => `<option value="${esc(k)}" title="${esc(v.command)}">${esc(v.label)} (ACP)</option>`).join('');
+  // The agent last chosen in this registry, on this machine (rememberAgent), when it is still offered.
+  const kept = remembered();
+  if (kept && (kept === 'builtin' || kept in AG.acpAgents || (kept.startsWith('agui:') && kept.slice(5) in AG.aguiAgents))) AG.agent = kept;
   if (AG.agent !== 'builtin' && !(AG.agent in AG.acpAgents) && !(isAgui() && AG.agent.slice(5) in AG.aguiAgents)) AG.agent = 'builtin';
   // The Researcher needs web search, which the built-in loop does not have: a study notebook starts on the first ACP agent.
   if (A.kind === 'study' && AG.agent === 'builtin' && Object.keys(AG.acpAgents).length) AG.agent = webAgent();
@@ -1241,7 +1306,7 @@ function dontKnow(question, why) {
 function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; AG.session = Math.random().toString(36).slice(2, 10); if (AG.agent !== 'builtin' && !isAgui()) { host.acpDisconnect(AG.agent); delete AG.conns[AG.agent]; } renderAgent(); }
 function grillInPanel(text) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return true; }
-  if (AG.agent === 'builtin') { const key = Object.keys(AG.acpAgents)[0]; if (!key) return false; AG.agent = key; }
+  if (AG.agent === 'builtin') { const key = webAgent(); if (!key) return false; AG.agent = key; rememberAgent(); }
   if (AG.role !== 'grill') setRole('grill');
   toggleAgent(true); send(text); return true;
 }
@@ -1252,6 +1317,15 @@ function askDomainEvent(aggregate, event) {
 }
 // Grill-me proposes, or reviews, where one requirement lands. The person approves every write; only a person approves the landing.
 function askLanding(req, mode) {
+  const it = (A.work || []).find(x => String(x.id) === String(req));
+  if (it) {
+    const rs = Landing.itemReqs(it);
+    const text = mode === 'review'
+      ? `Review the landing layer of work item ${it.id} ("${it.title || it.id}"). Read it and the code map, then call review_landing with item ${it.id} and your findings. Never approve it.`
+      : `Propose where work item ${it.id} ("${it.title || it.id}") lands in the code, as one layer. Read ${it._path || 'the item'}, the model${rs.length ? `, the pages of its requirements (${rs.join(', ')}) with read_import_page` : ''} and the code map, then call propose_landing once with item ${it.id}.${rs.length ? ` Every change names in requirement which of ${rs.join(', ')} it is for, and each of them gets at least one change.` : ' It has no requirement: no change names one.'} Never approve it.`;
+    if (!grillInPanel(text)) toast('This needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    return;
+  }
   const r = (A.requirements || []).find(x => String(x.id) === String(req));
   const text = mode === 'review'
     ? `Review the landing note for requirement ${req}${r ? ` ("${r.title || req}")` : ''}. Read it and the code map, then call review_landing with your findings. Never approve it.`
@@ -1260,7 +1334,7 @@ function askLanding(req, mode) {
 }
 // Grill-me on one imported requirement: reads its page, proposes the elements, the person approves.
 function mapRequirement(id) {
-  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc does not keep that folder between sessions.', 'warning'); return; }
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Map requirement ${id} ("${r.title || id}") to the design elements it concerns. Read its page with read_import_page, read the model, then propose the mapping with map_requirement. This requirement only.`;
   if (!grillInPanel(text)) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
@@ -1270,15 +1344,16 @@ function varianceCard(req, a, list, files, page, tag) {
   const earlier = (A.testScenarios || []).filter(t => Records.isStructuredScenario(t.rec) && t.rec.status !== 'bound' && t.rec.requirement === req.id && t.rec.run === tag).map(t => ({ path: t.path, rec: t.rec }));
   const diffs = TestScenarios.diffRuns({ run: tag, scenarios: earlier.map(e => e.rec) }, { run: a.run, scenarios: files.map(f => f.rec) }, { pageText: page.text, entities: Core.packAggregates(A.packs || []) });
   const w = TestScenarios.varianceWrites(diffs, earlier, list);
-  if (!w.updates.length && !w.mint.length) return { done: diffs.length ? `Runs ${tag} and ${a.run} disagree on ${plural(diffs.length, 'sentence')} of ${req.id}, but each question is already written. Nothing written.` : `Runs ${tag} and ${a.run} agree on every sentence of ${req.id} (${diffs.compared} compared). Nothing written.` };
+  if (!w.updates.length && !w.mint.length) return { done: diffs.length ? `Runs ${tag} and ${a.run} disagree on ${plural(diffs.length, 'sentence')} of ${req.id}, but each question is already written. Nothing written.` : `Runs ${tag} and ${a.run} agree on every sentence and image of ${req.id} (${diffs.compared} compared). Nothing written.` };
   const squashed = x => String(x).replace(/\s+/g, ' ').trim();
+  const bIdx = [...new Set(diffs.flatMap(d => d.targets.b))].sort((x, y) => x - y); // the order varianceWrites mints in
   const preview = diffs.map(d => {
-    const mine = files.filter(f => TestScenarios.covers(squashed(f.quote), d.sentence) || squashed(f.quote) === d.sentence);
+    const mine = files.filter(f => (f.quote ? TestScenarios.covers(squashed(f.quote), d.sentence) || squashed(f.quote) === d.sentence : TestScenarios.imageKey(f.rec) === d.sentence));
     const upd = w.updates.filter(u => d.targets.a.includes(String(u.rec.id)));
     const base = (A.testScenarios || []).find(t => upd[0] && t.path === upd[0].path);
     return `<div class="note"><b>${esc(d.sentence)}</b></div><div class="note" style="color:var(--warn)">${esc(d.question)}</div>`
       + upd.map(u => `<div class="diffhead">${esc(u.path)}</div>${diffHTML(TestScenarios.fileText(base && base.path === u.path ? base.rec : u.rec, jsyaml.dump), TestScenarios.fileText(u.rec, jsyaml.dump))}`).join('')
-      + (d.targets.b.length ? d.targets.b.map(i => `<div class="diffhead">new: ${esc(files[i].id)}</div><pre class="yamlprev">${esc(TestScenarios.fileText({ ...files[i].rec, questions: (w.mint.find(m => m.quote === files[i].quote) || {}).questions || files[i].rec.questions }, jsyaml.dump))}</pre>`).join('') : '')
+      + (d.targets.b.length ? d.targets.b.map(i => `<div class="diffhead">new: ${esc(files[i].id)}</div><pre class="yamlprev">${esc(TestScenarios.fileText({ ...files[i].rec, questions: (w.mint[bIdx.indexOf(i)] || {}).questions || files[i].rec.questions }, jsyaml.dump))}</pre>`).join('') : '')
       + `<details><summary>Run ${esc(a.run)} proposed</summary>${mine.map(f => `<pre class="yamlprev">${esc(f.text)}</pre>${(f.rec.questions || []).length ? `<div class="note">Its own questions (shown, not written): ${esc(f.rec.questions.join(' | '))}</div>` : ''}`).join('')}</details>`;
   }).join('');
   const nq = w.updates.reduce((n, u) => n + u.added.length, 0) + w.mint.length;
@@ -1308,10 +1383,17 @@ async function writeTestScenarioFiles(files) {
 }
 // Grill-me on one imported requirement: reads its page and proposes test scenarios in one batch card.
 function draftTestScenarios(id, commit = false, run = 'a') {
-  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc does not keep that folder between sessions.', 'warning'); return; }
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
-  const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
+  const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
   if (!grillInPanel(text)) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+}
+// Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
+function draftAcceptance(id) {
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
+  const r = A.requirements.find(x => x.id === id); if (!r) return;
+  const text = `Draft acceptance criteria for requirement ${id} ("${r.title || id}"). Read its page and images with read_import_page and read the model, then call mint_acceptance once for each of its elements tagged UI (${(r.elements || []).join(', ') || 'none mapped'}): one case per state, locators for the controls the page or its images show, and the image and region a case comes from. This requirement only.`;
+  if (!grillInPanel(text)) toast('Draft acceptance criteria needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // C5: a fresh Grill-me extracts the page again with the next run tag; disagreements with the earlier run become questions.
 function checkVariance(id) {
@@ -1362,7 +1444,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'agRole') { if (AG.busy) { e.target.value = AG.role; return; } setRole(e.target.value); renderAgent(); }
-  if (e.target.id === 'agAgent') { if (AG.busy) { e.target.value = AG.agent; return; } AG.agent = e.target.value; renderAgent(); }
+  if (e.target.id === 'agAgent') { if (AG.busy) { e.target.value = AG.agent; return; } AG.agent = e.target.value; rememberAgent(); renderAgent(); }
 });
 host.onFolder(() => { AG.conns = {}; AG.chats = {}; setTimeout(loadAcpAgents, 300); });
 host.onChanged(paths => { if (paths.includes('designc.json')) loadAcpAgents(); });

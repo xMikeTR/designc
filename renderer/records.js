@@ -136,6 +136,7 @@
     if (kind === 'requirement') {
       for (const f of ['risk', 'data_class', 'repo']) if (rec[f] != null && !str(rec[f])) errs.push(`${f}: must be a non-empty string`);
       if (rec.jira != null && (typeof rec.jira !== 'object' || Array.isArray(rec.jira))) errs.push('jira: must be a mapping');
+      if (rec.images != null && !(Array.isArray(rec.images) && rec.images.every(str))) errs.push('images: a list of image file names (from the page\'s .assets folder)');
     }
     if (kind === 'verdict') {
       if (!VERDICTS.includes(rec.verdict)) errs.push(`verdict: must be one of ${VERDICTS.join('|')}`);
@@ -152,6 +153,7 @@
       if (rec.run != null && !(typeof rec.run === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(rec.run))) errs.push('run: a run tag is letters, digits, ".", "_" or "-", at most 32');
       if (rec.questions != null && !(Array.isArray(rec.questions) && rec.questions.every(str))) errs.push('questions: a list of strings');
       if (rec.examples != null && !(Array.isArray(rec.examples) && rec.examples.every(isObj))) errs.push('examples: a list of mappings');
+      if (rec.source_image != null && !(isObj(rec.source_image) && str(rec.source_image.file) && str(rec.source_image.region))) errs.push('source_image: {file, region}: one of the requirement\'s images and what in it the case comes from');
     }
     if (kind === 'procedure') {
       if (str(rec.id) && !/^[A-Za-z0-9._-]+$/.test(rec.id)) errs.push('id: letters, digits, ".", "_" or "-" (a trace row names it verbatim beside prefixed ids such as prompt:)');

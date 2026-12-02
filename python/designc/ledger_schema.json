@@ -82,6 +82,7 @@
     "suite_run_shape",
     "cause_shape",
     "trace_shape",
+    "landing_key",
     "ref_shape",
     "fail_needs_note",
     "preview_rendered_shape",
@@ -740,12 +741,13 @@
     "landing_approved": {
       "stream": "designc.jsonl",
       "required": [
-        "requirement",
         "hash",
         "author",
         "corrected"
       ],
       "optional": [
+        "requirement",
+        "item",
         "correction"
       ],
       "enums": {
@@ -756,12 +758,15 @@
       },
       "types": {
         "requirement": "string",
+        "item": "string",
         "hash": "string",
         "author": "string",
         "corrected": "boolean",
         "correction": "object"
       },
-      "rules": []
+      "rules": [
+        "landing_key"
+      ]
     },
     "needs_decision": {
       "stream": "pipeline.jsonl",

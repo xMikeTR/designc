@@ -595,6 +595,191 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await expect(page.locator('.clause').filter({ hasText: /open question\(s\) block binding|committing "Apply"/ })).toHaveCount(0);
 });
 
+test('Grill-me reads a requirement\'s mock-up and drafts an acceptance criterion whose locators become Playwright assertions', async () => {
+  test.setTimeout(90000);
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  // The page's mock-up sits beside it, as the fetch scripts leave it (a 1x1 PNG stands in).
+  fs.mkdirSync(path.join(reg, 'import/ORD-1.assets'));
+  fs.writeFileSync(path.join(reg, 'import/ORD-1.assets/mock.png'), Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5d6b8f40000000049454e44ae426082', 'hex'));
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'images' } } } }, null, 2));
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));
+  await page.locator('[data-a="importreq"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agRole').selectOption('grill');
+  await page.locator('#agInput').fill('Draft acceptance for ORD-1 from its mock-up');
+  await page.locator('#agSend').click();
+  // The picture reached the agent as MCP image content; a role outside the closed list is refused with no card.
+  await expect(page.locator('#agent')).toContainText('1 picture(s): Images of this page: mock.png.');
+  await expect(page.locator('#agent')).toContainText('role "input" is not one of');
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('2 locators drafted from the requirement\'s images');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  const dir = path.join(reg, 'acceptance');
+  await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
+  const a = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+  expect(a.locators).toEqual({ tagOrders: { role: 'button', name: 'Tag orders' }, match: { role: 'textbox', name: 'Match' } });
+  expect(a.cases[0].uses).toEqual(['tagOrders', 'match']);
+  expect(a.cases[0].source_image).toEqual({ file: 'mock.png', region: 'toolbar above the list' });
+  // The gate finds nothing wrong with the drafted locators.
+  await expect(page.locator('.clause').filter({ hasText: /locator/ })).toHaveCount(0);
+});
+
+test('the import folder and the chosen agent are remembered for a registry across restarts', async () => {
+  test.setTimeout(120000);
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'scenarios' } } } }, null, 2));
+  session = await launch(reg);
+  let { app, page } = session;
+  const userData = session.userData;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));
+  await page.locator('[data-a="importreq"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await session.app.close();
+
+  // Next session: no folder dialog, no agent pick. The one-click action reads the page with the agent chosen last time.
+  session = await launch(reg, { userData });
+  ({ app, page } = session);
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => { throw new Error('the folder dialog must not open'); }; });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .item:has([data-draftts="ORD-1"]) [data-draftts]').click();
+  await expect(page.locator('#agAgent')).toHaveValue('mock');
+  await expect(page.locator('#agent')).toContainText('source_not_in_page');
+  await expect(page.locator('#agent .agcard')).toContainText('1 open question');
+  await expect(page.getByText('Choose the folder the pages came from first')).toHaveCount(0);
+
+  // A remembered folder that is gone is dropped, and the action asks for it again.
+  await session.app.close();
+  fs.renameSync(path.join(reg, 'import'), path.join(reg, 'import-moved'));
+  session = await launch(reg, { userData });
+  ({ page } = session);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .item:has([data-draftts="ORD-1"]) [data-draftts]').click();
+  await expect(page.getByText('Choose the folder the pages came from first')).toBeVisible();
+});
+
+test('a requirement shows where it is and its one next step; New work item is derived from the model', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  const cfg = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), work: { gate: 'dotnet test' } }, null, 2));
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-3.yaml'), 'id: FARE-3\ntitle: Not mapped yet\nversion: 1\nelements: []\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = id => page.locator(`#sbBody .reqflow:has([data-req="${id}"])`);
+  // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
+  await expect(flow('FARE-3')).toContainText('0 of 7');
+  await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
+  await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
+  // A mapped one: next is its test scenarios (the change is drawn later, for the work item).
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft test scenarios');
+  // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
+  await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
+  const ask = page.locator('.askcard');
+  await expect(ask.locator('input')).toHaveValue('Filter fares by discount code');
+  await ask.getByRole('button', { name: 'OK' }).click();
+  const dir = path.join(reg, 'work');
+  await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
+  const item = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+  expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }, { review: 'landing' }]]);
+  // With its scenarios written (Shop.Api is no UI: no acceptance asked), the next step is the item's change layer; with no code map, extracting it first.
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
+  await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
+  await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
+});
+
+test('Set up creates the recommended folders, keeps pages/ out of git, and imports from pages/ with no dialog', async () => {
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.evaluate(() => openSetup());
+  const box = page.getByRole('checkbox', { name: /Create the recommended folders/ });
+  await expect(box).toBeChecked();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => ['work/.gitkeep', 'landings/.gitkeep', 'pages/README.txt'].every(f => fs.existsSync(path.join(reg, f)))).toBe(true);
+  expect(fs.readFileSync(path.join(reg, '.gitignore'), 'utf8')).toMatch(/^\/pages\/$/m);
+  // A page dropped into pages/ (as the fetch scripts would) is imported with no folder dialog.
+  fs.writeFileSync(path.join(reg, 'pages/ORD-9.md'), '---\nid: ORD-9\ntitle: Export orders\nversion: 1\n---\n# Export orders\n\nA clerk can export the list.\n');
+  await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => { throw new Error('the folder dialog must not open'); }; });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('[data-a="importreq"]').click();
+  const review = page.locator('.askcard');
+  await expect(review).toContainText(`From ${path.join(reg, 'pages')}`);
+  await review.getByRole('button', { name: 'Import 1 new' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'requirements/ORD-9.yaml'))).toBe(true);
+});
+
+test('a bug QA reports becomes an item; Grill-me explains why it happened; Done records the escape classified from the approved cause', async () => {
+  test.setTimeout(120000);
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const { reg, dir } = copyRegistry('e2e/fixtures/ready-registry');
+  const repo = path.join(dir, 'repo');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo); git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'fix\n'); git('add', '-A'); git('commit', '-q', '-m', 'the fix');
+  const commit = git('rev-parse', 'HEAD');
+  const cfg = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'cause' } } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  // New bug: what is wrong, expected, actual, then where (no requirement: the part of the design).
+  await page.locator('#special [data-work="newbug"]').click();
+  const ask = page.locator('.askcard');
+  await ask.locator('input').fill('A booking with no traveller is accepted'); await ask.getByRole('button', { name: 'OK' }).click();
+  await ask.locator('input').fill('it is refused'); await ask.getByRole('button', { name: 'OK' }).click();
+  await ask.locator('input').fill('it is saved with no traveller'); await ask.getByRole('button', { name: 'OK' }).click();
+  await page.locator('.askbox').getByRole('button', { name: 'None: it is not about one requirement' }).click();
+  await page.locator('.askbox').getByRole('button', { name: 'Bookings API' }).click();
+  await ask.getByRole('button', { name: 'OK' }).click(); // the title, prefilled with what is wrong
+  const wdir = path.join(reg, 'work');
+  await expect.poll(() => fs.existsSync(wdir) && fs.readdirSync(wdir).length).toBe(1);
+  const file = path.join(wdir, fs.readdirSync(wdir)[0]);
+  let item = yaml.load(fs.readFileSync(file, 'utf8'));
+  expect([item.requirement, item.elements, item.evidence]).toEqual([undefined, ['Bookings API'], [{ bug: 'A booking with no traveller is accepted', expected: 'it is refused', actual: 'it is saved with no traveller' }]]);
+  // The person checks the scope (repo and gate), as the item file asks.
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^# repo: .*$/m, 'repo: ../repo').replace('gate: "TODO a command that exits 0 when this is done"', 'gate: "true"'));
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.evaluate(() => openSpecial('special:work')); // back to the Work tab (New item opened the file beside it)
+  const card = page.locator(`#special [data-workitem="${item.id}"]`);
+  await card.getByRole('button', { name: 'Why did this happen?' }).click();
+  // A cause citing a file that does not exist is refused before any card; the real one comes as a card with the item diff.
+  await expect(page.locator('#agent')).toContainText('do not exist in the registry or the codebase: docs/nowhere.md');
+  const agcard = page.locator('#agent .agcard');
+  await expect(agcard).toContainText('Should have been caught by acceptance');
+  await agcard.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => (yaml.load(fs.readFileSync(file, 'utf8')).cause || {}).origin).toBe('spec_gap');
+  await expect(card).toContainText('cause: spec_gap');
+  // Start, gates, Done: one confirm records the escape and its classification from the approved cause.
+  await card.getByRole('button', { name: 'Start' }).click();
+  await card.getByRole('button', { name: 'Run gates' }).click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
+  await card.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.askcard input').fill(commit);
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'escape_classified').map(e => [e.caught_by, e.origin])).toEqual([['acceptance', 'spec_gap']]);
+  const esc = readLedger(reg, 'designc.jsonl').find(e => e.kind === 'escape');
+  expect([esc.payload.countermeasure, esc.payload.gate, esc.payload.reference, esc.ref]).toEqual(['test', 'rejects a booking with no traveller', item.id, undefined]);
+});
+
 test('a legacy spec is drafted by the agent and copied as a new spec by the person @critical', async () => {
   test.setTimeout(90000);
   const { reg } = copyRegistry('fixtures/ui-project');
@@ -637,7 +822,7 @@ test('user can see legacy parity and what it holds a work item to @critical', as
   const { page } = session;
   // The requirement says where it is on the way to proven parity, and the one next step (display only).
   await page.getByRole('button', { name: 'Design' }).click();
-  await expect(page.locator('#sbBody').getByText('Next: Automate 1 of 2 test scenarios in a parity scenario')).toBeVisible();
+  await expect(page.locator('#sbBody').getByText('parity: described · Automate 1 of 2 test scenarios in a parity scenario')).toBeVisible();
   // The work item names parity as done_when, and its card says what each scenario last gave.
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const special = page.locator('#special');
@@ -1077,6 +1262,76 @@ test('an approved landing goes into the item handover and counts as its landing 
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-land', [`gate:true@${commit.slice(0, 7)}`, `landing:QT-1@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
   expect(asked.filter(m => /reviewed this/.test(m))).toEqual([]);
+});
+
+test('a work item carries one change layer for its requirements, each change naming its own; it travels as landing.json /2 and answers its landing review', async () => {
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const Landing = require('../renderer/landing.js');
+  const { reg, dir } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  const repo = path.join(dir, 'repo');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n'); git('add', '-A'); git('commit', '-q', '-m', 'the work');
+  const commit = git('rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-two.yaml'), ['id: W-two', 'title: Book and cancel', 'requirement: [QT-1, QT-2]', 'elements: [Bookings API]', 'repo: ../repo', 'writes: ["src/**"]', 'done_when:', '  - gate: "true"', '  - review: landing', ''].join('\n'));
+  const rec = { ...Landing.newItemRecord('W-two'), entry: { kind: 'action', node: 'Bookings API' }, path: [{ stage: 'api', node: 'Bookings API' }],
+    changes: [{ node: 'Bookings API', what: 'accept the booking request', requirement: 'QT-1' }, { node: 'Bookings API', what: 'cancel a booking', requirement: 'QT-2' }], principle: { none: 'plumbing' } };
+  const text = yaml.dump(rec, { lineWidth: -1, noRefs: true });
+  const ap = Landing.prepareApprove({ rec, loadedText: text, currentText: text, yaml, file: 'landings/W-two.yaml', by: 'e2e', at: '2026-12-01T10:00:00Z', effects: { callers: [], readers: [], consumers: [], unknown: [] } });
+  expect(ap.ok).toBe(true);
+  expect(ap.ledgerRow.item).toBe('W-two');
+  fs.mkdirSync(path.join(reg, 'landings'));
+  fs.writeFileSync(path.join(reg, 'landings/W-two.yaml'), ap.text);
+
+  session = await launch(reg);
+  const { page } = session;
+  const asked = [];
+  page.on('dialog', d => asked.push(d.message()));
+  await page.evaluate(row => recordEvent('landing_approved', row), ap.ledgerRow);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'landing_approved').map(e => [e.item, e.requirement])).toEqual([['W-two', undefined]]);
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-two"]');
+  await item.getByRole('button', { name: 'Freeze item' }).click();
+  await expect(item.getByText('Design unchanged for this item since it was frozen.')).toBeVisible();
+  const id = fs.readdirSync(path.join(reg, 'handovers'))[0];
+  const landing = JSON.parse(fs.readFileSync(path.join(reg, 'handovers', id, 'landing.json'), 'utf8'));
+  expect(landing.schema).toBe('designc.handover.landing/2');
+  expect(landing.landings.map(l => [l.item, l.requirement, l.hash])).toEqual([['W-two', null, ap.ledgerRow.hash]]);
+  expect(landing.landings[0].changes.map(c => c.requirement)).toEqual(['QT-1', 'QT-2']);
+  const brief = fs.readFileSync(path.join(reg, 'handovers', id, 'BUILD.md'), 'utf8');
+  expect(brief).toContain('### Work item `W-two`');
+  expect(brief).toContain('- Bookings API: cancel a booking (for QT-2)');
+
+  await item.getByRole('button', { name: 'Start' }).click();
+  await item.getByRole('button', { name: 'Run gates' }).click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
+  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('.askcard input').fill(commit);
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-two', [`gate:true@${commit.slice(0, 7)}`, `landing:W-two@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
+  expect(asked.filter(m => /reviewed this/.test(m))).toEqual([]);
+});
+
+test('a second item whose change layer changes what an active item changes is warned before Start, naming the node', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  fs.mkdirSync(path.join(reg, 'work'));
+  const item = (id, req, writes) => fs.writeFileSync(path.join(reg, `work/${id}.yaml`), [`id: ${id}`, `title: ${id}`, `requirement: ${req}`, 'elements: [Bookings API]', 'repo: ../repo', `writes: ["${writes}"]`, 'done_when:', '  - gate: "true"', ''].join('\n'));
+  item('W-a', 'QT-1', 'src/Book/**'); item('W-b', 'QT-2', 'src/Cancel/**');
+  fs.mkdirSync(path.join(reg, 'landings'));
+  const layer = (id, req, node) => fs.writeFileSync(path.join(reg, `landings/${id}.yaml`), yaml.dump({ item: id, author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node, what: 'x', requirement: req }], principle: null, proposed: {}, correction: {}, approved: {} }));
+  layer('W-a', 'QT-1', 'Bookings API/BookingsController'); layer('W-b', 'QT-2', 'Bookings API/BookingsController');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator('[data-workitem="W-a"]').getByRole('button', { name: 'Start' }).click();
+  await expect(page.locator('[data-workitem="W-b"]')).toContainText('Conflicts with W-a: both change layers change Bookings API/BookingsController');
 });
 
 test('a failing parity step becomes a repo item that names it as evidence', async () => {

@@ -53,7 +53,9 @@ async function handle(msg) {
       if (!headless) {
         try {
           const r = await call('/tools/call', { name: params.name, arguments: params.arguments || {} });
-          return send({ id, result: { content: [{ type: 'text', text: String(r.text ?? '') }], isError: !!r.isError } });
+          // A reader's pictures (read_import_page) go back as MCP image content after the text.
+          const pics = Array.isArray(r.images) ? r.images.filter(x => x && typeof x.data === 'string' && /^image\/(png|jpeg|gif|webp)$/.test(x.mimeType)) : [];
+          return send({ id, result: { content: [{ type: 'text', text: String(r.text ?? '') }, ...pics.map(x => ({ type: 'image', data: x.data, mimeType: x.mimeType }))], isError: !!r.isError } });
         } catch (e) { if (!unreachable(e)) throw e; headless = true; }
       }
       const r = Headless().callTool(REGISTRY, params.name, params.arguments || {});

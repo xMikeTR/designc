@@ -1,7 +1,8 @@
 /* designc desktop: the change layer. Pure, no I/O.
    Dual-load like renderer/work.js: <script src="landing.js"> in the renderer, require('./renderer/landing.js') from tests.
-   A landing is landings/<requirement>.yaml: one requirement's in-progress change, laid over the code map like a layer in a
-   drawing app. It holds where the change enters, the path UI -> API -> handler -> store, and the change points. Every
+   A landing is landings/<key>.yaml, laid over the code map like a layer in a drawing app. Its key is a work item (`item:`, the
+   layer of everything that item changes; each change may name the requirement it is for, and coverage runs both ways: see
+   itemProblems) or, for a layer drawn before items had layers, one requirement (`requirement:`). It holds where the change enters, the path UI -> API -> handler -> store, and the change points. Every
    place a landing names is a node string:
      <container>                       a container (a store is one)
      <container>/<name>                a component, or a code type of that container (a container name may itself hold a slash,
@@ -32,6 +33,9 @@ const Landing = (() => {
   const safeId = id => typeof id === 'string' && SAFE_ID.test(id) && !id.includes('..');
   const fileFor = req => (safeId(req) ? `landings/${req}.yaml` : null);
   const baseName = file => String(file || '').replace(/\\/g, '/').split('/').pop().replace(/\.ya?ml$/i, '');
+  // What a layer belongs to: its work item, else its requirement. The file name and the approval row both use it.
+  const keyOf = rec => (rec && typeof rec.item === 'string' && rec.item ? rec.item : rec && rec.requirement);
+  const isItemLayer = rec => !!rec && typeof rec.item === 'string' && !!rec.item;
 
   // ---------- the node index ----------
   // model: a parsed model (elements Map); facts: the extraction facts (code.types, endpoints). Neither is kept by reference
@@ -145,10 +149,12 @@ const Landing = (() => {
   function validate(rec, { file = null } = {}) {
     const out = [];
     if (!isObj(rec)) return ['The landing is not a mapping.'];
-    const req = rec.requirement;
-    if (req == null || !str(req)) out.push('requirement is missing.');
-    else if (typeof req !== 'string' || !safeId(req)) out.push(`requirement ${JSON.stringify(req)} is not a safe id (letters, digits, dot, dash, underscore).`);
-    else if (file != null && baseName(file) !== req) out.push(`file name ${baseName(file)} must equal the requirement ${req}.`);
+    const hasItem = rec.item != null && str(rec.item) !== '';
+    const field = hasItem ? 'item' : 'requirement', req = rec[field];
+    if (hasItem && rec.requirement != null) out.push('a layer belongs to a work item (item) or to one requirement (requirement), not both: on an item layer, each change names its requirement.');
+    if (req == null || !str(req)) out.push('requirement is missing (or item, for a work item\'s layer).');
+    else if (typeof req !== 'string' || !safeId(req)) out.push(`${field} ${JSON.stringify(req)} is not a safe id (letters, digits, dot, dash, underscore).`);
+    else if (file != null && baseName(file) !== req) out.push(`file name ${baseName(file)} must equal the ${field} ${req}.`);
     if (req == null || !str(req) ? file != null && !safeId(baseName(file)) : false) out.push(`file name ${baseName(file)} is not a safe id.`);
     if (!AUTHORS.includes(rec.author)) out.push(`author must be ${AUTHORS.join(' or ')}.`);
     if (!STATUSES.includes(rec.status)) out.push(`status must be ${STATUSES.join(' or ')}.`);
@@ -173,6 +179,8 @@ const Landing = (() => {
         if (!isObj(c)) { out.push(`changes[${i + 1}]: a change is a mapping with node and what.`); return; }
         if (!str(c.node)) out.push(`changes[${i + 1}]: node is empty.`);
         if (!str(c.what)) out.push(`changes[${i + 1}]: what is empty.`);
+        if (c.requirement != null && !(typeof c.requirement === 'string' && safeId(c.requirement))) out.push(`changes[${i + 1}]: requirement must be a requirement id.`);
+        if (c.requirement != null && !hasItem) out.push(`changes[${i + 1}]: only a work item's layer names a requirement per change; this layer is all of ${req}.`);
       });
     }
     for (const k of ['principle', 'proposed', 'correction', 'approved']) if (rec[k] != null && !isObj(rec[k])) out.push(`${k} must be a mapping.`);
@@ -186,9 +194,27 @@ const Landing = (() => {
     try { o = yamlLoad(text); } catch (e) { return { path: file, record: null, errors: [`not valid YAML: ${(e && (e.reason || e.message)) || e}`], text }; }
     if (!isObj(o)) return { path: file, record: null, errors: ['expected a mapping at the top level.'], text };
     const errors = validate(o, { file });
-    return { path: file, record: errors.length ? null : normalize(o), errors, text, requirement: typeof o.requirement === 'string' ? o.requirement : baseName(file) };
+    return { path: file, record: errors.length ? null : normalize(o), errors, text, requirement: typeof o.requirement === 'string' ? o.requirement : typeof o.item === 'string' ? null : baseName(file), item: typeof o.item === 'string' ? o.item : null, key: typeof o.item === 'string' ? o.item : typeof o.requirement === 'string' ? o.requirement : baseName(file) };
   }
   const newRecord = req => ({ requirement: req, author: 'human', status: 'proposed', entry: null, path: [], changes: [], principle: null, proposed: {}, correction: {}, approved: {} });
+  const newItemRecord = item => ({ item, author: 'human', status: 'proposed', entry: null, path: [], changes: [], principle: null, proposed: {}, correction: {}, approved: {} });
+
+  // A work item's layer against the item (S9): every change names a requirement the item lists, or none when the item has none
+  // (a bug, a performance fix); every requirement of the item has at least one change. item: {id, requirements: [id]}. Sentences.
+  // A work item's requirements: `requirement:` in its file (one id or a list), or `requirements` as given here.
+  const itemReqs = item => (!item ? [] : [].concat(item.requirements != null ? item.requirements : item.requirement != null ? item.requirement : [])).map(r => String(r == null ? '' : r).trim()).filter(Boolean);
+  function itemProblems(rec, item) {
+    if (!isItemLayer(rec)) return [];
+    const reqs = itemReqs(item), out = [];
+    list(rec.changes).forEach((c, i) => {
+      const r = c && c.requirement != null ? String(c.requirement) : null;
+      if (reqs.length && r == null) out.push(`changes[${i + 1}] (${str(c.node)}) names no requirement: say which of ${reqs.join(', ')} it is for.`);
+      else if (r != null && !reqs.includes(r)) out.push(`changes[${i + 1}] (${str(c.node)}) names ${r}, which ${item && item.id ? item.id : 'the item'} does not list${reqs.length ? ` (it lists ${reqs.join(', ')})` : ''}.`);
+    });
+    for (const r of reqs) if (!list(rec.changes).some(c => c && String(c.requirement) === r)) out.push(`${r} has no change on the layer: draw where it lands, or take it out of ${item && item.id ? item.id : 'the item'}.`);
+    if (!list(rec.changes).length && !reqs.length) out.push('The layer has no change yet.');
+    return out;
+  }
   const editable = rec => !!rec && rec.author === 'human';
   // With the ledger, the status is what approvalState says; without one an approval cannot be checked and is said so.
   const statusText = (rec, ledger) => {
@@ -234,9 +260,26 @@ const Landing = (() => {
     return rec.entry ? next : { ...next, entry: { kind: entryKind(idx, n), node: n } };
   }
   const removeStep = (rec, i) => (i >= 0 && i < list(rec.path).length ? cleared({ ...rec, path: list(rec.path).filter((_, j) => j !== i) }) : rec);
-  function addChange(rec, node, what) {
+  // On an item layer a change names the requirement it is for (requirement: null on an item with none); never on a requirement layer.
+  function addChange(rec, node, what, requirement = null) {
     const n = str(node), w = str(what); if (!n || !w) return rec;
-    return cleared({ ...rec, changes: [...list(rec.changes), { node: n, what: w }] });
+    const r = isItemLayer(rec) && requirement != null && str(requirement) ? { requirement: str(requirement) } : {};
+    return cleared({ ...rec, changes: [...list(rec.changes), { node: n, what: w, ...r }] });
+  }
+  function setChangeRequirement(rec, i, requirement) {
+    if (!isItemLayer(rec) || !(i >= 0 && i < list(rec.changes).length)) return rec;
+    const r = requirement != null && str(requirement) ? str(requirement) : null;
+    if ((list(rec.changes)[i].requirement || null) === r) return rec;
+    return cleared({ ...rec, changes: list(rec.changes).map((c, j) => { if (j !== i) return c; const { requirement: _, ...rest } = c; return r ? { ...rest, requirement: r } : rest; }) });
+  }
+  // Move a requirement's layer into a work item's: its changes join the item's layer, each naming that requirement; its entry and
+  // path stand where the item's has none. The requirement's file is left as it is (another item may still use it). A new draft,
+  // not approved: the person saves and approves it as the item's.
+  function moveIntoItem(itemRec, reqRec, itemId) {
+    const base = itemRec && isItemLayer(itemRec) ? itemRec : newItemRecord(String(itemId));
+    const rid = String(reqRec.requirement), have = list(base.changes);
+    const add = list(reqRec.changes).filter(c => !have.some(h => h.node === c.node && h.what === c.what && h.requirement === rid)).map(c => ({ node: c.node, what: c.what, requirement: rid }));
+    return cleared({ ...base, author: 'human', entry: base.entry || reqRec.entry || null, path: list(base.path).length ? base.path : list(reqRec.path), principle: base.principle || reqRec.principle || null, changes: [...have, ...add] });
   }
   const removeChange = (rec, i) => (i >= 0 && i < list(rec.changes).length ? cleared({ ...rec, changes: list(rec.changes).filter((_, j) => j !== i) }) : rec);
   const clearEntry = rec => (rec.entry ? cleared({ ...rec, entry: null }) : rec);
@@ -251,8 +294,8 @@ const Landing = (() => {
     return m && safeId(req) && m[1] === req ? String(loaded) : null;
   }
   function prepareSave({ draft, loadedText = null, currentText = null, yaml, file: loadedFile = null }) {
-    const file = saveFile(draft && draft.requirement, loadedFile);
-    if (!file) return { ok: false, error: 'The requirement id is not safe to use as a file name.' };
+    const file = saveFile(keyOf(draft), loadedFile);
+    if (!file) return { ok: false, error: `The ${isItemLayer(draft) ? 'work item' : 'requirement'} id is not safe to use as a file name.` };
     if (loadedText == null && currentText != null) return { ok: false, error: `${file} appeared since this layer was loaded. Reload the layer before saving.` };
     if (loadedText != null && currentText == null) return { ok: false, error: `${file} was removed since this layer was loaded. Reload the layer before saving.` };
     if (loadedText != null && currentText !== loadedText) return { ok: false, error: `${file} changed on disk since this layer was loaded. Reload the layer before saving.` };
@@ -353,7 +396,8 @@ const Landing = (() => {
   // The note's content: what a person approves. Not who drew it, its status or the approval itself.
   const contentOf = rec => ({ entry: isObj(rec.entry) ? rec.entry : null, path: list(rec.path), changes: list(rec.changes), principle: isObj(rec.principle) ? rec.principle : null });
   const asJson = v => JSON.parse(JSON.stringify(v));
-  const contentHash = rec => UI.sha256(UI.canon(asJson({ requirement: rec.requirement == null ? null : rec.requirement, ...contentOf(rec), proposed: isObj(rec.proposed) ? rec.proposed : {}, correction: isObj(rec.correction) ? rec.correction : {} })));
+  // A layer drawn before items had layers hashes exactly as it always did; an item layer adds its item.
+  const contentHash = rec => UI.sha256(UI.canon(asJson({ requirement: rec.requirement == null ? null : rec.requirement, ...(isItemLayer(rec) ? { item: rec.item } : {}), ...contentOf(rec), proposed: isObj(rec.proposed) ? rec.proposed : {}, correction: isObj(rec.correction) ? rec.correction : {} })));
   // approved only when the file says so, its hash is the content's hash AND the ledger holds a landing_approved row with it.
   function approvalState(rec, ledger) {
     if (!rec || rec.status !== 'approved') return { state: 'proposed', reason: null };
@@ -361,7 +405,7 @@ const Landing = (() => {
     if (!a.hash) return { state: 'proposed', reason: 'no approval recorded' };
     const h = contentHash(rec);
     if (a.hash !== h) return { state: 'proposed', reason: 'edited after approval' };
-    const row = list(ledger).some(e => e && e.kind === 'landing_approved' && e.requirement === rec.requirement && e.hash === h);
+    const row = list(ledger).some(e => e && e.kind === 'landing_approved' && (isItemLayer(rec) ? e.item === rec.item : e.requirement === rec.requirement) && e.hash === h);
     return row ? { state: 'approved', reason: null } : { state: 'proposed', reason: 'no approval recorded' };
   }
   const isApproved = (rec, ledger) => approvalState(rec, ledger).state === 'approved';
@@ -394,7 +438,7 @@ const Landing = (() => {
   // What Approve would write and record, or why it must not. The note must be saved (loadedText is what the layer loaded, currentText
   // what is on disk) and valid; a corrected one needs its correction. The ledger row is recorded by the UI after the file is written.
   function prepareApprove({ rec, loadedText = null, currentText = null, yaml, file = null, by, at, mapCommit = null, effects, model, proposals }) {
-    const path = file && saveFile(rec && rec.requirement, file);
+    const path = file && saveFile(keyOf(rec), file);
     if (!path || loadedText == null) return { ok: false, error: 'Save the note first: only a saved note can be approved.' };
     if (currentText !== loadedText) return { ok: false, error: `${path} changed on disk since this layer was loaded. Reload the layer before approving.` };
     const can = approvable(rec, { model, proposals });
@@ -404,24 +448,50 @@ const Landing = (() => {
     if (next.entry == null) delete next.entry;
     if (next.principle == null) delete next.principle;
     const text = yaml.dump(next, { lineWidth: -1, noRefs: true, sortKeys: false });
-    const ledgerRow = { requirement: rec.requirement, hash, author: rec.author, corrected: isCorrected, ...(isCorrected ? { correction: rec.correction } : {}) };
+    const ledgerRow = { ...(isItemLayer(rec) ? { item: rec.item } : { requirement: rec.requirement }), hash, author: rec.author, corrected: isCorrected, ...(isCorrected ? { correction: rec.correction } : {}) };
     return { ok: true, path, text: text.endsWith('\n') ? text : text + '\n', record: next, ledgerRow };
   }
-  // The approved landings a handover carries (S5): for each requirement it names whose note approvalState says approved, an item;
-  // for a note that is not, why not (so the freeze can say it). No note, or a note of another requirement: neither. Pure.
-  function forHandover(landings, requirementIds, ledger) {
+  // The approved landings a handover carries (S5): the work item's own layer when it is approved and covers the item (itemProblems),
+  // and the layer of each requirement it names that has one of its own (drawn before items had layers), each when approvalState says
+  // approved; for a layer that is not, why not (so the freeze can say it). item: {id, requirements} or null. Pure.
+  // Each entry: {requirement (null on an item layer), item (null on a requirement layer), key, record, hash, corrected, effects}.
+  function forHandover(landings, requirementIds, ledger, item = null) {
     const want = new Set(list(requirementIds).map(String)), items = [], skipped = [];
     for (const l of list(landings)) {
       const rec = l && l.record;
-      if (!rec || !want.has(String(rec.requirement))) continue;
+      if (!rec) continue;
+      const mine = isItemLayer(rec) ? !!item && String(rec.item) === String(item.id) : want.has(String(rec.requirement));
+      if (!mine) continue;
+      const key = keyOf(rec), base = { requirement: isItemLayer(rec) ? null : rec.requirement, item: isItemLayer(rec) ? rec.item : null, key };
       const st = approvalState(rec, ledger);
-      if (st.state === 'approved') {
+      const cover = st.state === 'approved' ? itemProblems(rec, item) : [];
+      if (st.state === 'approved' && !cover.length) {
         const e = isObj(rec.approved) && isObj(rec.approved.effects) ? rec.approved.effects : null;
-        items.push({ requirement: rec.requirement, record: rec, hash: contentHash(rec), corrected: corrected(rec), effects: e ? { callers: e.callers, readers: e.readers, consumers: e.consumers, unknown: e.unknown } : null });
-      } else skipped.push({ requirement: rec.requirement, reason: st.reason || 'not approved' });
+        items.push({ ...base, record: rec, hash: contentHash(rec), corrected: corrected(rec), effects: e ? { callers: e.callers, readers: e.readers, consumers: e.consumers, unknown: e.unknown } : null });
+      } else skipped.push({ ...base, reason: cover.length ? cover.join(' ') : st.reason || 'not approved' });
     }
-    const by = (a, b) => (a.requirement < b.requirement ? -1 : a.requirement > b.requirement ? 1 : 0);
+    const by = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
     return { items: items.sort(by), skipped: skipped.sort(by) };
+  }
+  // The layers a work item's handover carries: its own layer (landings/<item>.yaml) when it has one, which then stands for its
+  // requirements' layers; otherwise the layers of its requirements, as before items had layers.
+  function forItem(landings, item, ledger) {
+    const own = list(landings).some(l => l && isItemLayer(l.record) && item && String(l.record.item) === String(item.id));
+    return forHandover(landings, own ? [] : itemReqs(item), ledger, item);
+  }
+  // The code-map nodes each work item's change layer changes, drawn or approved (a clash is worth knowing before approval):
+  // its own layer, else the layers of its requirements. { itemId: [node] }; an item with no layer is absent.
+  function changeNodes(landings, items) {
+    const out = {};
+    for (const it of list(items)) {
+      if (!it || it.id == null) continue;
+      const own = list(landings).find(l => l && isItemLayer(l.record) && String(l.record.item) === String(it.id));
+      const rs = itemReqs(it);
+      const recs = own ? [own.record] : list(landings).filter(l => l && l.record && !isItemLayer(l.record) && rs.includes(String(l.record.requirement))).map(l => l.record);
+      const ns = [...new Set(recs.flatMap(r => list(r.changes).map(c => c && str(c.node)).filter(Boolean)))];
+      if (ns.length) out[String(it.id)] = ns;
+    }
+    return out;
   }
   // A lint rule proposal drafted from the difference between what the agent proposed and what the person has now. Same fields and
   // id helper as the mint_proposal handler. null when the note is not corrected.
@@ -429,8 +499,8 @@ const Landing = (() => {
     if (!corrected(rec)) return null;
     const was = proposedContent(rec), now = contentOf(rec);
     const diff = ['entry', 'path', 'changes', 'principle'].filter(k => UI.canon(asJson(was[k] == null ? (k === 'path' || k === 'changes' ? [] : null) : was[k])) !== UI.canon(asJson(now[k] == null ? (k === 'path' || k === 'changes' ? [] : null) : now[k])));
-    const statement = `Landing ${rec.requirement} was corrected by a person (${diff.join(', ')}): proposals like it should land where the person put it`;
-    const evidence = `landings/${rec.requirement}.yaml: ` + diff.map(k => `${k}: agent ${JSON.stringify(was[k] == null ? null : was[k])}, person ${JSON.stringify(now[k] == null ? null : now[k])}`).join('; ');
+    const statement = `Landing ${keyOf(rec)} was corrected by a person (${diff.join(', ')}): proposals like it should land where the person put it`;
+    const evidence = `landings/${keyOf(rec)}.yaml: ` + diff.map(k => `${k}: agent ${JSON.stringify(was[k] == null ? null : was[k])}, person ${JSON.stringify(now[k] == null ? null : now[k])}`).join('; ');
     const id = CORE.slugId(statement, new Set(taken));
     const q = s => JSON.stringify(String(s || ''));
     return { id, path: `proposals/${id}.yaml`, text: `id: ${id}\nstatus: minted\nkind: ${q('lint rule')}\nevidence: ${q(evidence)}\nstatement: ${q(statement)}\ncheck: ${q('TODO')}\ndrafted_by: designc\n` };
@@ -441,14 +511,24 @@ const Landing = (() => {
   // requirement, entry, path, changes and principle are read, so a status, an author or an approval in them goes nowhere.
   // ctx: requirements (registry), idx (as-built index), model (the design), toDesign (Map as-built container id -> design element,
   // Core.driftModels), existing (the landing now on disk or null), ledger.
-  function proposalCheck(args, { requirements, idx, model, toDesign, existing = null, ledger = [] } = {}) {
+  // An item layer (args.item): items (the registry's work items) gives the item; its elements and requirements stand where a
+  // requirement's would, and every change must say which of its requirements it is for (itemProblems).
+  function proposalCheck(args, { requirements, items = [], idx, model, toDesign, existing = null, ledger = [] } = {}) {
     const a = isObj(args) ? args : {};
-    const req = list(requirements).find(r => r && String(r.id) === String(a.requirement));
-    if (!req) return { error: `Requirement ${a.requirement} is not in the registry. Agents never create requirements.` };
+    let req, owner;
+    if (a.item != null) {
+      const it = list(items).find(i => i && String(i.id) === String(a.item));
+      if (!it) return { error: `Work item ${a.item} is not in work/. Agents never create work items.` };
+      req = { id: String(it.id), elements: list(it.elements) };
+      owner = { id: String(it.id), requirements: [].concat(it.requirement == null ? [] : it.requirement).map(String) };
+    } else {
+      req = list(requirements).find(r => r && String(r.id) === String(a.requirement));
+      if (!req) return { error: `Requirement ${a.requirement} is not in the registry. Agents never create requirements.` };
+    }
     if (existing && (existing.author === 'human' || isApproved(existing, ledger))) return { error: `${req.id}: a person has drawn this one. Do not propose over it; review it with review_landing instead.` };
-    const rec = { requirement: String(req.id), author: 'agent', status: 'proposed', entry: isObj(a.entry) ? a.entry : null, path: list(a.path), changes: list(a.changes) };
+    const rec = { ...(owner ? { item: owner.id } : { requirement: String(req.id) }), author: 'agent', status: 'proposed', entry: isObj(a.entry) ? a.entry : null, path: list(a.path), changes: list(a.changes) };
     if (isObj(a.principle)) rec.principle = a.principle;
-    const problems = validate(rec, { file: fileFor(rec.requirement) });
+    const problems = [...validate(rec, { file: fileFor(keyOf(rec)) }), ...(owner ? itemProblems(rec, owner) : [])];
     if (problems.length) return { error: `The proposal is not valid: ${problems.join(' ')}` };
     const nodes = [...(rec.entry ? [rec.entry.node] : []), ...rec.path.map(s => s.node), ...rec.changes.map(c => c.node)];
     const resolved = nodes.map(n => ({ node: n, res: resolve(idx, n) }));
@@ -469,7 +549,7 @@ const Landing = (() => {
   // A review is kept in memory against the note's content hash, so an edit hides it. Not persisted.
   function reviewCheck(args, { existing } = {}) {
     const a = isObj(args) ? args : {};
-    if (!existing) return { error: `There is no landing note for ${a.requirement} to review. Only an existing note is reviewed.` };
+    if (!existing) return { error: `There is no landing note for ${a.item != null ? a.item : a.requirement} to review. Only an existing note is reviewed.` };
     const fs_ = list(a.findings);
     if (!fs_.length) return { error: 'findings is empty. Give at least one finding with its text.' };
     if (fs_.some(f => !isObj(f) || !str(f.text))) return { error: 'Every finding needs text.' };
@@ -545,7 +625,7 @@ const Landing = (() => {
   }
   const fullNote = notes => notes.map(n => n.text).join('\n');
 
-  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, editable, statusText, fileFor, safeId,
+  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();

@@ -57,7 +57,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -92,6 +92,7 @@ function setRoot(dir) {
   if (typeof hub !== 'undefined') hub.disconnectAll();
   if (terminals) terminals.closeAll();
   root = path.resolve(dir);
+  restoreImportDir();
   state.recent = [root, ...state.recent.filter(r => r !== root)].slice(0, 8);
   saveState(); buildMenu();
   if (watcher) { watcher.close(); watcher = null; }
@@ -99,7 +100,7 @@ function setRoot(dir) {
     watcher = fs.watch(root, { recursive: true }, (_ev, file) => {
       if (!file) return;
       const rel = String(file).split(path.sep).join('/');
-      if (rel.split('/').some(s => SKIP.has(s))) return;
+      if (rel.split('/').some(s => SKIP.has(s)) || isTempWrite(rel)) return;
       changed.add(rel);
       clearTimeout(watchTimer);
       watchTimer = setTimeout(() => { const list = [...changed]; changed.clear(); win && win.webContents.send('fs:changed', list); }, 200);
@@ -252,7 +253,8 @@ handle('fs:remove', async rel => {
 handle('fs:write', async (rel, text) => {
   const abs = inside(rel), frozen = /^handovers\//.test(toRel(abs));
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  try { await fsp.writeFile(abs, text, { encoding: 'utf8', flag: frozen ? 'wx' : 'w' }); } catch (e) {
+  // A frozen handover file is created once and exclusively; every other file is replaced atomically (writeAtomic).
+  try { if (frozen) await fsp.writeFile(abs, text, { encoding: 'utf8', flag: 'wx' }); else await writeAtomic(abs, text); } catch (e) {
     if (e.code === 'EEXIST') throw new Error(`${toRel(abs)} is part of a frozen handover and cannot be changed`);
     throw e;
   }
@@ -317,17 +319,40 @@ handle('repo:create', async () => {
   const rel = path.relative(root, dir).split(path.sep).join('/');
   return { path: rel && !path.isAbsolute(rel) ? rel : dir };
 });
-// Requirement import: exported pages in a folder the person chooses, read-only, never remembered, no agent tool.
+// Requirement import: exported pages in a folder the person chooses in the native dialog, read-only, no agent tool. Remembered per
+// registry in this machine's state.json (never in the registry), so the next session can read the pages without asking again; only the
+// dialog ever sets it, and a remembered folder that no longer exists is dropped.
 let importDir = null;
+function restoreImportDir() {
+  const d = root && state.importDirs && typeof state.importDirs[root] === 'string' ? state.importDirs[root] : null;
+  let ok = false; try { ok = !!d && fs.statSync(d).isDirectory(); } catch { /* gone */ }
+  importDir = ok ? d : null;
+  // No folder remembered: the registry's own pages/ (the recommended layout, git-ignored) is the default.
+  if (!importDir && root) { const p = path.join(root, 'pages'); try { if (fs.statSync(p).isDirectory()) importDir = p; } catch { /* none */ } }
+}
 handle('import:choose', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder of exported pages', properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder of exported pages', properties: ['openDirectory'], ...(importDir ? { defaultPath: importDir } : {}) });
   if (r.canceled || !r.filePaths[0]) return null;
   importDir = r.filePaths[0];
+  if (root) { state.importDirs = { ...(state.importDirs || {}), [root]: importDir }; saveState(); }
+  return importDir;
+});
+handle('import:remembered', async () => importDir);
+// Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.
+handle('import:use', async rel => {
+  if (!root || rel !== 'pages') return null;
+  const p = path.join(root, 'pages'); try { if (!fs.statSync(p).isDirectory()) return null; } catch { return null; }
+  importDir = p; state.importDirs = { ...(state.importDirs || {}), [root]: p }; saveState();
   return importDir;
 });
 handle('import:read', async p => {
   if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
   try { return readPages(importDir); } catch (e) { return { error: `Could not read ${importDir}: ${e.message}` }; }
+});
+// One image of an imported page (`<stem>.assets/<name>` in the chosen folder), for read_import_page. Same folder rule as import:read.
+handle('import:asset', async (p, page, name) => {
+  if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
+  return importAsset(importDir, page, name) || { error: `No image ${name} for ${page}.` };
 });
 handle('codebase:extract', async p => {
   const repos = repoRoots();
@@ -357,7 +382,7 @@ handle('reference:extractUi', async key => {
   if (r.error) return r;
   const rel = `asbuilt/ui-${key}.json`, abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  await fsp.writeFile(abs, JSON.stringify(r.ui, null, 2) + '\n', 'utf8');
+  await writeAtomic(abs, JSON.stringify(r.ui, null, 2) + '\n');
   return { ui: r.ui, path: rel };
 });
 // The code map of a references repo: the same deterministic extraction as the codebase, read-only, only a key designc.json
@@ -378,7 +403,7 @@ handle('reference:extract', async key => {
   if (r.error) return { error: String(r.error).replace(/set "codebase" in designc\.json/, `set references.${key}.path in designc.json`) };
   const rel = RefMap.pathOf(key), abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
-  await fsp.writeFile(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n', 'utf8');
+  await writeAtomic(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n');
   return { stats: r.stats, path: rel };
 });
 handle('codebase:read', async (p, relIn) => {

@@ -60,6 +60,47 @@ not an error; the import review says how many there were ("N unmapped label or c
 the last 30 days), with counts, and prints no page text. The handover carries a requirement's `risk` and `data_class`;
 it writes them as `requirement_risk` / `requirement_data_class` in `handover.yaml` (see `pipeline-contract.md`), and S2's task spec prefers them over its own guess.
 
+## The import folder is remembered
+
+The folder you import from is remembered for that registry on this machine (in designc's own state.json, never in the registry),
+so Map to elements, Draft test scenarios, landing proposals and `read_import_page` work in the next session without choosing it
+again. Only the folder dialog sets it; a remembered folder that no longer exists is dropped and the next action asks for it.
+
+## Images (mock-ups, screenshots, diagrams)
+
+A page's images live beside it in `<stem>.assets/` (`DEMO-123.md` → `DEMO-123.assets/`; `12345.html` → `12345.assets/`): png,
+jpeg, gif or webp files directly in that folder, at most 20 a page and 5 MB each; anything else there is ignored. Put your own
+mock-ups there by hand, or let the fetch scripts do it:
+
+- `fetch-confluence.py` saves the attachments the page body shows as images (`<ac:image>` of an attachment), not every attachment.
+- `fetch-jira.py` saves the issue's image attachments and lists them under `## Images` at the end of the issue file.
+- Both download only from the base url's host (the token is never sent anywhere else), skip a file over 5 MB, and print
+  `images saved N, skipped M` with a reason per skipped image, never its content. `--no-images` turns it off. A skipped image
+  does not change the exit code.
+
+On import, the images' hashes join the page's version (`3` becomes `3+img-1a2b3c4d`), so a changed or added mock-up makes the
+requirement *changed* even when the page text did not move, and the requirement file lists them as `images:`. The images are
+not copied into the registry: like the page text, they stay in the folder you import from.
+
+Agents read them with `read_import_page`: the page text, then up to six images as pictures (`image` names one to read alone).
+Over ACP they arrive as MCP image content; the built-in agent sends them to the model as image parts (an Anthropic, Vertex or
+OpenAI-compatible model that takes images; the `claude-code` provider is text only and says so). AG-UI tool results are text,
+so there the images are named, not sent.
+
+What an image may become, always as a card a person approves:
+
+- a **test scenario** whose `source_image: {file, region}` names the image and the part of it the case comes from, instead of
+  or beside a quoted `source` sentence. The image must be one of the page's; the mint is refused otherwise. A case with only an
+  image must be structured (screen and steps from its ui spec): the second extraction (run b) matches it by image, screen and
+  the set of controls its steps touch, since the region is free text. Controls only one run read off the image become a
+  blocking question on that run's case, as a disagreement on a sentence does. With no spec for the screen, quote the sentence.
+- an **acceptance criterion** with drafted `locators` (`name: {role, name}`, roles from the gate's closed list) for the controls the
+  image shows, each case's `uses`, and `source_image` on a case taken from the image. Each used locator becomes an
+  `expect(...).toBeVisible()` in the generated Playwright spec, so a criterion drafted from a mock-up is checked, not just commented.
+
+The mock-up never becomes the build's baseline: the handover carries the scenarios, criteria and approved previews derived
+from it, never the image.
+
 ## Sweeping new issues into the Work inbox
 
 ```
@@ -102,4 +143,4 @@ Body text. Never copied into the registry.
 
 ## Mapping to elements (agent)
 
-An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, or the gate clause) asks Grill-me to read that one page (`read_import_page`, only from the folder chosen in this session; designc does not remember it) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.
+An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, or the gate clause) asks Grill-me to read that one page (`read_import_page`, only from the import folder, which designc remembers per registry) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.

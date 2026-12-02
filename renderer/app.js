@@ -995,7 +995,7 @@ async function newRequirement() {
 }
 // Requirement import (slice 36): a folder of exported pages becomes requirements/*.yaml stubs. Only id, title,
 // source and version are written; page text never reaches the registry. A changed page needs the person's yes.
-function importReview(plan, skipped) {
+function importReview(plan, skipped, dir) {
   return new Promise(resolve => {
     const el = document.createElement('div'); el.className = 'askbox';
     const row = i => `<div class="item"><div class="l1"><span class="id">${esc(i.id || i.file)}</span><span class="tag ${i.status === 'invalid' ? 'open' : ''}">${esc(i.status)}</span></div>`
@@ -1003,9 +1003,9 @@ function importReview(plan, skipped) {
     const s = plan.summary;
     const um = plan.unmappedNames ? `<div class="hint">${esc(`${plan.unmappedNames} unmapped label or component name${plan.unmappedNames === 1 ? '' : 's'}: kept as they are under jira: (add them to jira-mapping.yaml to map them).`)}</div>` : '';
     const sk = skipped.length ? `<div class="hint">Skipped: ${esc(skipped.map(k => `${k.name} (${k.reason})`).join(', '))}</div>` : '';
-    el.innerHTML = `<div class="askcard" style="width:620px"><label>${esc(`${s.new} new, ${s.changed} changed, ${s.unchanged} unchanged, ${s.invalid} not importable.`)}</label>`
+    el.innerHTML = `<div class="askcard" style="width:620px"><label>${esc(`${s.new} new, ${s.changed} changed, ${s.unchanged} unchanged, ${s.invalid} not importable.`)}</label>${dir ? `<div class="hint">From ${esc(dir)}</div>` : ''}`
       + `<div style="max-height:46vh;overflow:auto">${plan.items.filter(i => i.status !== 'unchanged').map(row).join('') || '<div class="hint">Nothing to import.</div>'}</div>${um}${sk}`
-      + `<div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button>`
+      + `<div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn" data-go="pick">Another folder…</button>`
       + (s.changed ? `<button type="button" class="btn" data-go="new" ${s.new ? '' : 'disabled'}>Import ${s.new} new only</button>` : '')
       + `<button type="button" class="btn primary" data-go="all" ${s.new + s.changed ? '' : 'disabled'}>${s.changed ? `Import ${s.new} new and update ${s.changed}` : `Import ${s.new} new`}</button></div></div>`;
     const done = v => { el.remove(); resolve(v); };
@@ -1045,15 +1045,30 @@ async function importFeature() {
   if (!ok) return;
   try { await writeTestScenarioFiles(built.files); toast(`Wrote ${plural(built.files.length, 'test scenario')} for ${id}.`); } catch (e) { toast(e.message, 'warning'); }
 }
-async function importRequirements() {
-  const dir = await host.chooseImportFolder(); if (!dir) return;
+// The tracker's one-click next step (renderer/flow.js). Each runs what the step already had: a card or dialog still asks where it decides.
+function flowNext(action, req, item) {
+  if (action === 'map') return mapRequirement(req);
+  if (action === 'extract') { setActivity('codemap'); return extractCodebase(); }
+  if (action === 'land') return askLanding(item || req, 'propose');
+  if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
+  if (action === 'scenarios') return draftTestScenarios(req);
+  if (action === 'acceptance') return draftAcceptance(req);
+  if (action === 'item') return workFromRequirement(req);
+  if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
+}
+// Imports from the folder designc knows for this registry (the last one chosen, else the registry's pages/), with no dialog; the
+// review offers Another folder…, which opens it. With none known, the dialog opens first.
+async function importRequirements(pick = false) {
+  const known = !pick && A.importDir;
+  const dir = known ? A.importDir : await host.chooseImportFolder(); if (!dir) return;
   A.importDir = dir;
   const r = await host.readImportFolder(dir);
-  if (r.error) return toast(r.error, 'warning');
-  if (!r.pages.length) return toast('That folder has no .html or .md files. Export the pages as HTML, or convert them first (docs/requirement-import.md).', 'warning');
+  if (r.error) return toast(r.error, 'warning', known ? [{ label: 'Choose a folder', run: () => importRequirements(true) }] : []);
+  if (!r.pages.length) return toast(`${known ? dir : 'That folder'} has no .html or .md files. Export the pages there (scripts/fetch-confluence.py or fetch-jira.py), or convert them first (docs/requirement-import.md).`, 'warning', known ? [{ label: 'Choose another folder', run: () => importRequirements(true) }] : []);
   const existing = A.requirements.map(q => ({ id: q.id, version: q.version, source: q.source }));
   const plan = RequirementImport.plan(r.pages, { existing, mapping: await loadJiraMapping() });
-  const choice = await importReview(plan, r.skipped || []); if (!choice) return;
+  const choice = await importReview(plan, r.skipped || [], dir); if (!choice) return;
+  if (choice === 'pick') return importRequirements(true);
   let n = 0;
   for (const i of plan.items) {
     if (i.status === 'new' || (i.status === 'changed' && choice === 'all')) {
@@ -1349,7 +1364,7 @@ async function freezeOnce(item) {
   // The as-built facts, only to map tests to elements (D6): hashed into the id, never copied.
   const factsRaw = await readText('asbuilt/facts.json'), factsIn = factsRaw ? { text: factsRaw } : null;
   // An approved, unchanged landing of a requirement this handover carries travels in it (S5); Landing.approvalState judges, never the status.
-  const lr = Landing.forHandover(A.landings, item ? Work.reqs(item) : A.requirements.map(r => String(r.id)), A.ledger);
+  const lr = item ? Landing.forItem(A.landings, item, A.ledger) : Landing.forHandover(A.landings, A.requirements.map(r => String(r.id)), A.ledger);
   // The agent view of each reference's code map (RefMap.summary), when it has been extracted; a reference without one is a note, never a blocker.
   const referenceMaps = {};
   for (const r of refs && refs.refs ? refs.refs : []) {
@@ -1547,6 +1562,9 @@ function renderAll() {
   if (!A.active) renderWelcome();
 }
 function renderBadges() {
+  // The Deployment view only means something when the model declares a deploymentEnvironment: otherwise its button is hidden.
+  const dep = document.querySelector('[data-act="deployment"]');
+  if (dep) dep.hidden = !(A.model && A.model.deployment && (A.model.deployment.environments || []).length) && A.activity !== 'deployment';
   const g = A.gate && A.model && A.model.elements.size ? A.gate.clauses.length : 0;
   const b1 = $('#badge-design'); b1.textContent = g; b1.className = 'badge' + (g ? ' on bad' : '');
   const nd = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').length;
@@ -2443,6 +2461,7 @@ document.addEventListener('click', async e => {
   if (d.variance) { e.stopPropagation(); return checkVariance(d.variance); }
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
+  if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }
   if (d.addevidence) { e.stopPropagation(); return addEvidence(A.decisions.find(x => x.id === d.addevidence)); }
@@ -2630,6 +2649,8 @@ async function onFolder(info) {
   A.canvasApi = null; A.canvasLayout = null;
   A.cmLevel = 'container'; A.cmScope = null; A.asbuiltFull = null;
   A.root = info; A.testDeps = null; A.tree = await host.tree();
+  // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
+  A.importDir = await host.importRemembered().catch(() => null);
   await reloadAll();
   lspStart();
   if (A.model.elements.size || A.model.errors.length) await openFile(A.cfg.model); else activate(null);

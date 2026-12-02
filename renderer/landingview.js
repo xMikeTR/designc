@@ -1,10 +1,10 @@
 /* designc desktop: the change layer on the code map. Classic script, shares the renderer's global scope with app.js and
    codemapview.js (loaded after both; nothing here runs at load except two document listeners).
-   A landing (landings/<requirement>.yaml, see landing.js) is drawn over the code map as a layer. This file owns the loader
+   A landing (landings/<item>.yaml for a work item, landings/<requirement>.yaml from before items had layers; see landing.js) is drawn over the code map as a layer. This file owns the loader
    for that folder, the Layer select, the drawing hooks codemapview calls, the side panel and Save. It never mutates
    A.asbuilt, A.asbuiltFull or A.facts: the layer is drawn on a copy of the view model. Buttons only, all HTML through esc(). */
 A.landings = []; A.landingErrors = [];
-A.layer = { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, saving: false, bad: null, root: null };
+A.layer = { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', forReq: '', stage: '', pick: null, pickFor: null, selSeen: null, saving: false, bad: null, root: null };
 let lyCache = null, lyIdxKey = null, lyIdx = null, lySig = null;
 
 // ---------------------------------------------------------------- load
@@ -22,7 +22,7 @@ async function loadLandings() {
     const r = Landing.parseFile(f.path, text, jsyaml.load);
     if (r.record) good.push(r); else bad.push({ path: f.path, errors: r.errors, requirement: r.requirement });
   }
-  good.sort((a, b) => String(a.record.requirement).localeCompare(String(b.record.requirement)));
+  good.sort((a, b) => String(Landing.keyOf(a.record)).localeCompare(String(Landing.keyOf(b.record))));
   A.landings = good; A.landingErrors = bad;
   const L = A.layer, rootKey = A.root ? JSON.stringify(A.root) : null;
   const sig = JSON.stringify([good.map(g => [g.path, g.text]), bad.map(x => [x.path, x.errors])]);
@@ -33,14 +33,21 @@ async function loadLandings() {
   if (L.req && !L.dirty) { const keep = { typed: L.typed, what: L.what, stage: L.stage, pick: L.pick, pickFor: L.pickFor }; lyOpen(L.req); Object.assign(L, keep); }
   if (A.active === 'special:codemap' && typeof renderCodemap === 'function' && $('#cmcanvas')) renderCodemap();
 }
-const lyFind = req => A.landings.find(x => x.record.requirement === req) || null;
+// A layer's key is its work item's id or, for a layer drawn before items had layers, its requirement's (Landing.keyOf).
+const lyFind = key => A.landings.find(x => Landing.keyOf(x.record) === key) || null;
 const lyBadFor = req => A.landingErrors.find(x => x.requirement === req || String(x.path).replace(/^.*\//, '').replace(/\.ya?ml$/i, '') === req) || null;
-function lyReqs() {
-  const ids = new Set([...(A.requirements || []).map(r => String(r.id)), ...A.landings.map(x => x.record.requirement), ...A.landingErrors.map(x => String(x.requirement || ''))]);
-  if (A.layer.req) ids.add(A.layer.req);
-  return [...ids].filter(Landing.safeId).sort();
+const lyWorkItem = key => (A.work || []).find(i => String(i.id) === String(key)) || null;
+// The Layer select: work items first (a change is drawn for an item), then the requirement layers that exist or can be drawn.
+function lyKeys() {
+  const items = new Set([...(A.work || []).map(i => String(i.id)), ...A.landings.filter(x => Landing.isItemLayer(x.record)).map(x => String(x.record.item))]);
+  const reqs = new Set([...(A.requirements || []).map(r => String(r.id)), ...A.landings.filter(x => !Landing.isItemLayer(x.record)).map(x => x.record.requirement), ...A.landingErrors.map(x => String(x.requirement || ''))]);
+  const L = A.layer;
+  if (L.req) (L.draft && Landing.isItemLayer(L.draft) || lyWorkItem(L.req) ? items : reqs).add(L.req);
+  for (const i of items) reqs.delete(i);
+  return { items: [...items].filter(Landing.safeId).sort(), reqs: [...reqs].filter(Landing.safeId).sort() };
 }
-// Open a requirement's landing as the working draft (a copy: the loaded record is never edited in place).
+const lyReqs = () => { const k = lyKeys(); return [...k.items, ...k.reqs]; };
+// Open a layer as the working draft (a copy: the loaded record is never edited in place). A work item with no file gets an item layer.
 function lyOpen(req) {
   const L = A.layer; L.req = req || null; L.dirty = false; L.pick = null; L.pickFor = null; L.typed = ''; L.what = ''; L.stage = ''; L.bad = null; L.file = null; L.selSeen = A.cmSel;
   if (!req) { L.draft = null; L.loadedText = null; return; }
@@ -48,7 +55,7 @@ function lyOpen(req) {
   if (bad) { L.draft = null; L.loadedText = null; L.bad = bad; return; }
   const hit = lyFind(req);
   if (hit) { L.draft = JSON.parse(JSON.stringify(hit.record)); L.loadedText = hit.text; L.file = hit.path; return; }
-  L.draft = Landing.newRecord(req); L.loadedText = null;
+  L.draft = lyWorkItem(req) ? Landing.newItemRecord(req) : Landing.newRecord(req); L.loadedText = null;
 }
 function lyIndex() {
   const key = A.asbuiltFull || A.asbuilt;
@@ -61,8 +68,9 @@ const lyOn = () => !!(A.layer.req && A.layer.draft && lyIndex());
 // ---------------------------------------------------------------- the bar
 function lyBar() {
   if (A.cmLevel === 'ui' || !A.asbuilt) return '';
-  const L = A.layer, reqs = lyReqs();
-  return `<label class="chk">Layer <select data-ly-layer aria-label="Layer"><option value="">None</option>${reqs.map(r => `<option value="${esc(r)}" ${r === L.req ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>`
+  const L = A.layer, k = lyKeys(), opt = (r, label) => `<option value="${esc(r)}" ${r === L.req ? 'selected' : ''}>${esc(label || r)}</option>`;
+  const itemLabel = id => { const w = lyWorkItem(id); return w && w.title ? `${id}: ${w.title}` : id; };
+  return `<label class="chk">Layer <select data-ly-layer aria-label="Layer"><option value="">None</option>${k.items.length ? `<optgroup label="Work items">${k.items.map(r => opt(r, itemLabel(r))).join('')}</optgroup>` : ''}${k.reqs.length ? `<optgroup label="Requirements">${k.reqs.map(r => opt(r)).join('')}</optgroup>` : ''}</select></label>`
     + (L.dirty ? ` <span class="tag warning" data-ly-unsaved title="Unsaved changes to ${esc(L.req)}">unsaved</span>` : '');
 }
 function lySetLayer(req) {
@@ -178,7 +186,12 @@ function lyLines(rec, ro) {
   const x = (kind, i) => ro ? '' : ` <button class="lnk" data-a="ly-del" data-kind="${kind}" data-i="${i}" aria-label="Remove this line">Remove</button>`;
   const e = rec.entry ? `<div class="evrow" data-ly-line="entry"><span class="tag">Entry</span> <b>${esc(rec.entry.node)}</b> <span class="desc">${esc(rec.entry.kind)}</span>${lyMark('entry', 0)}${x('entry', 0)}</div>` : '';
   const p = (rec.path || []).map((s, i) => `<div class="evrow" data-ly-line="path"><span class="tag">${i + 1}</span> <span class="desc">${esc(s.stage)}</span> <b>${esc(s.node)}</b>${lyMark('path', i)}${x('path', i)}</div>`).join('');
-  const c = (rec.changes || []).map((s, i) => `<div class="evrow" data-ly-line="change"><span class="tag warning">Change</span> <b>${esc(s.node)}</b>: ${esc(s.what)}${lyMark('change', i)}${x('change', i)}</div>`).join('');
+  // On an item layer each change says which requirement it is for: a select while editable, a tag when read-only.
+  const rs = Landing.isItemLayer(rec) ? Landing.itemReqs(lyWorkItem(rec.item)) : [];
+  const forOf = (s, i) => !Landing.isItemLayer(rec) || (!rs.length && !s.requirement) ? ''
+    : ro ? ` <span class="tag" data-ly-for="${i}">for ${esc(s.requirement || 'none')}</span>`
+    : ` <label class="chk">for <select data-ly-chreq="${i}" aria-label="Requirement of change ${i + 1}"><option value="">none</option>${[...new Set([...rs, ...(s.requirement ? [s.requirement] : [])])].map(r => `<option ${r === s.requirement ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>`;
+  const c = (rec.changes || []).map((s, i) => `<div class="evrow" data-ly-line="change"><span class="tag warning">Change</span> <b>${esc(s.node)}</b>: ${esc(s.what)}${forOf(s, i)}${lyMark('change', i)}${x('change', i)}</div>`).join('');
   return e + (p ? `<h4>Path, in order</h4>${p}` : '') + (c ? `<h4>Changes</h4>${c}` : '') || '<p class="muted">Nothing drawn yet.</p>';
 }
 // Long node names wrap inside the panel; the panel never scrolls sideways.
@@ -190,7 +203,15 @@ function lyPanel() {
   if (L.bad) return `<div ${LY_PANEL}><h3>Layer ${esc(L.req)}</h3><p style="color:var(--warn)">${esc(L.bad.path)} cannot be read, so it is not drawn and cannot be edited here: ${esc(L.bad.errors.join(' '))}</p>${badList}</div>`;
   const rec = L.draft; if (!rec || !idx) return '';
   const ro = !Landing.editable(rec);
-  const head = `<h3>Layer ${esc(L.req)}${L.dirty ? ' <span class="tag warning" data-ly-unsaved>unsaved</span>' : ''}</h3><div class="muted" data-ly-status>${esc(Landing.statusText(rec, A.ledger))}${lyFind(L.req) ? '' : ' · not saved yet'}</div>`;
+  const wi = Landing.isItemLayer(rec) ? lyWorkItem(rec.item) : null, wreqs = Landing.isItemLayer(rec) ? Landing.itemReqs(wi) : [];
+  // Coverage both ways (Landing.itemProblems): an item's layer counts for its handover and its landing review only when it holds.
+  const cover = Landing.isItemLayer(rec) ? Landing.itemProblems(rec, wi || { id: rec.item }) : [];
+  const itemHead = Landing.isItemLayer(rec) ? `<div class="desc" data-ly-item>Work item${wi && wi.title ? `: ${esc(wi.title)}` : wi ? '' : ' (not in work/)'} · ${wreqs.length ? `requirements ${esc(wreqs.join(', '))}` : 'no requirement'}</div>`
+    + (cover.length ? `<div data-ly-cover style="color:var(--warn)">${cover.map(p => `<div class="desc">${esc(p)}</div>`).join('')}</div>` : (rec.changes || []).length ? '<div class="desc" data-ly-cover="ok">Every change says what it is for, and every requirement has a change.</div>' : '') : '';
+  // A requirement's layer that a work item lists can move into the item's layer (one layer per handover item).
+  const movers = !Landing.isItemLayer(rec) && lyFind(L.req) ? (A.work || []).filter(i => Landing.itemReqs(i).includes(String(rec.requirement))) : [];
+  const move = movers.length ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0" data-ly-movebar><span class="muted">Work items now carry their own layer.</span> <select data-ly-moveto aria-label="Work item">${movers.map(i => `<option value="${esc(i.id)}">${esc(i.id)}${i.title ? `: ${esc(i.title)}` : ''}</option>`).join('')}</select><button class="btn" data-a="ly-move">Move into item</button></div>` : '';
+  const head = `<h3>Layer ${esc(L.req)}${L.dirty ? ' <span class="tag warning" data-ly-unsaved>unsaved</span>' : ''}</h3><div class="muted" data-ly-status>${esc(Landing.statusText(rec, A.ledger))}${lyFind(L.req) ? '' : ' · not saved yet'}</div>${itemHead}${move}`;
   const saved = !!lyFind(L.req);
   const ask = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${saved ? '<button class="btn" data-a="ly-ask-review">Ask Grill-me to review</button>' : '<button class="btn" data-a="ly-ask-propose">Ask Grill-me to propose</button>'}</div>`;
   const rv = Landing.reviewFor(A.landingReviews, L.req, rec);
@@ -199,7 +220,7 @@ function lyPanel() {
   const names = l => l.map(x => x.name).join(', ');
   const effects = `<div data-ly-effects><h4>Effects</h4>${[['callers', fx.callers], ['readers', fx.readers], ['consumers', fx.consumers]].map(([k, l]) => `<div class="desc" data-ly-fx="${k}">${l.length} ${k}${l.length ? `: ${esc(names(l))}` : ''}</div>`).join('')}${fx.unknown.map(u => `<div class="desc" data-ly-fx="unknown" style="color:var(--warn)">unknown: ${esc(u.node)}, ${esc(u.why)}</div>`).join('')}</div>`;
   const can_ = Landing.approvable(rec, { model: A.model, proposals: A.proposals }), isCor = Landing.corrected(rec);
-  const why = !saved ? 'Save the note first.' : L.dirty ? 'Save your edits first.' : !can_.ok ? can_.why : '';
+  const why = !saved ? 'Save the note first.' : L.dirty ? 'Save your edits first.' : cover.length ? 'Cover every requirement first (see above).' : !can_.ok ? can_.why : '';
   const done = Landing.isApproved(rec, A.ledger);
   const approve = `<div style="margin:10px 0"><button class="btn primary" data-a="ly-approve" ${why || done ? 'disabled' : ''} ${why ? `title="${esc(why)}"` : ''}>Approve</button>${why ? ` <span class="muted" data-ly-why>${esc(why)}</span>` : ''}</div>`;
   if (ro) return `<div ${LY_PANEL}>${head}<p>This landing was written by an agent. It is shown read-only. Correct makes an editable copy of it.</p><div style="margin:6px 0"><button class="btn" data-a="ly-correct">Correct</button></div>${ask}${lyLines(rec, true)}${review}${effects}${saved ? approve : ''}${badList}</div>`;
@@ -213,7 +234,7 @@ function lyPanel() {
       <button class="btn" data-a="ly-entry" ${can}>Entry</button>
       <button class="btn" data-a="ly-step" ${can}>Add to path</button>
       <label class="chk">as <select data-ly-stage aria-label="Stage">${Landing.STAGES.map(s => `<option ${s === stage ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
-    <div style="display:flex;gap:6px;align-items:center;margin:6px 0"><input data-ly-what type="text" placeholder="What changes here" aria-label="What changes here" value="${esc(L.what)}" style="flex:1;min-width:0;box-sizing:border-box"><button class="btn" data-a="ly-change" ${can}>Change here</button></div>
+    <div style="display:flex;gap:6px;align-items:center;margin:6px 0"><input data-ly-what type="text" placeholder="What changes here" aria-label="What changes here" value="${esc(L.what)}" style="flex:1;min-width:0;box-sizing:border-box">${wreqs.length ? `<label class="chk">for <select data-ly-forreq aria-label="For requirement">${wreqs.map(r => `<option ${r === lyForReq(rec, wreqs) ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>` : ''}<button class="btn" data-a="ly-change" ${can}>Change here</button></div>
     <div style="margin:6px 0"><input data-ly-node type="text" placeholder="Or type a node, for example Shop.Api/DiscountFilter" aria-label="Node" value="${esc(L.typed)}" style="width:100%;box-sizing:border-box"></div>`;
   const save = `<div style="display:flex;gap:6px;margin:10px 0"><button class="btn primary" data-a="ly-save" ${L.dirty ? '' : 'disabled'}>Save</button><button class="btn" data-a="ly-discard" ${L.dirty ? '' : 'disabled'}>Discard</button></div>`;
   const pr = isCor && rec.correction && rec.correction.principle || {};
@@ -222,6 +243,22 @@ function lyPanel() {
       <div class="muted">Edit the model first: the principle counts once the element has it.</div>
       <div style="margin:6px 0"><button class="btn" data-a="ly-draftrule">Draft rule proposal</button>${rec.correction && rec.correction.proposal ? ` <span class="desc">${esc(rec.correction.proposal)}</span>` : ''}</div></div>` : '';
   return `<div ${LY_PANEL}>${head}${target}${draw}${save}${ask}${lyLines(rec, false)}${review}${corr}${effects}${approve}${lyRows(idx)}${badList}<hr></div>`;
+}
+// The requirement a new change is for: the one picked, else the first with no change yet, else the first.
+function lyForReq(rec, reqs) {
+  if (A.layer.forReq && reqs.includes(A.layer.forReq)) return A.layer.forReq;
+  return reqs.find(r => !(rec.changes || []).some(c => c.requirement === r)) || reqs[0] || '';
+}
+// Move the open requirement layer into a work item's layer: opens the item's layer with the changes added, unsaved.
+async function lyMove(itemId) {
+  const L = A.layer, from = lyFind(L.req), rid = from && String(from.record.requirement); if (!from || !itemId) return;
+  if (L.dirty && !confirm(`Discard the unsaved changes to ${L.req}?`)) return;
+  const into = lyFind(itemId);
+  if (into && !Landing.editable(into.record)) return toast(`${itemId}'s layer was written by an agent. Open it and Correct it first, then move ${L.req} into it.`, 'warning');
+  lyOpen(itemId);
+  L.draft = Landing.moveIntoItem(into ? into.record : null, from.record, itemId); L.dirty = true; A.cmSel = null;
+  renderCodemap();
+  toast(`${rid}'s changes moved into ${itemId}'s layer, each for ${rid}. Save and approve it there; ${from.path} is left as it is.`);
 }
 // Called after the side panel is drawn: puts the layer panel above it.
 function lyDecorateSide() {
@@ -236,7 +273,7 @@ function lyDecorateSide() {
 function lyEdit(fn) {
   const L = A.layer; if (!L.draft || !Landing.editable(L.draft)) return;
   const next = fn(L.draft, lyIndex()); if (next === L.draft) return;
-  L.draft = next; L.dirty = true; L.typed = ''; L.what = ''; L.stage = ''; L.pick = null;
+  L.draft = next; L.dirty = true; L.typed = ''; L.what = ''; L.forReq = ''; L.stage = ''; L.pick = null;
   renderCodemap();
 }
 const lyMsg = e => String((e && e.message) || e);
@@ -322,18 +359,25 @@ document.addEventListener('click', e => {
   if (a === 'ly-draftrule') return lyDraftRule();
   if (a === 'ly-ask-propose') return askLanding(L.req, 'propose');
   if (a === 'ly-ask-review') return askLanding(L.req, 'review');
+  if (a === 'ly-move') { const s = document.querySelector('[data-ly-moveto]'); return lyMove(s && s.value); }
   if (a === 'ly-cprinciple') { const pe = document.querySelector('[data-ly-cprop]'), el = document.querySelector('[data-ly-celem]'); if (!el || !String(el.value).trim()) return toast('Name the design element first.', 'warning'); return lySetCorrection({ principle: { prop: pe.value, element: el.value.trim() } }); }
   const tg = lyTarget(); if (!(tg && tg.node) && !/ly-del/.test(a)) return;
   const stage = () => { const s = document.querySelector('[data-ly-stage]'); return s ? s.value : undefined; };
   if (a === 'ly-entry') return lyEdit(rec => Landing.setEntry(idx, rec, tg.node));
   if (a === 'ly-step') { const st = stage(); return lyEdit(rec => Landing.addStep(idx, rec, tg.node, st)); }
-  if (a === 'ly-change') { const w = document.querySelector('[data-ly-what]'), what = w ? w.value : L.what; if (!String(what).trim()) { toast('Write what changes here first.', 'warning'); return; } return lyEdit(rec => Landing.addChange(rec, tg.node, what)); }
+  if (a === 'ly-change') {
+    const w = document.querySelector('[data-ly-what]'), what = w ? w.value : L.what; if (!String(what).trim()) { toast('Write what changes here first.', 'warning'); return; }
+    const f = document.querySelector('[data-ly-forreq]'), forReq = f ? f.value : null;
+    return lyEdit(rec => Landing.addChange(rec, tg.node, what, forReq));
+  }
   if (a === 'ly-del') { const i = +t.dataset.i, k = t.dataset.kind; return lyEdit(rec => k === 'entry' ? Landing.clearEntry(rec) : k === 'path' ? Landing.removeStep(rec, i) : Landing.removeChange(rec, i)); }
 });
 document.addEventListener('change', e => {
   const t = e.target; if (!t || !t.matches) return;
   if (t.matches('[data-ly-layer]')) lySetLayer(t.value);
   else if (t.matches('[data-ly-stage]')) A.layer.stage = t.value;
+  else if (t.matches('[data-ly-forreq]')) A.layer.forReq = t.value;
+  else if (t.matches('[data-ly-chreq]')) { const i = +t.dataset.lyChreq, v = t.value; lyEdit(rec => Landing.setChangeRequirement(rec, i, v || null)); }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t || !t.matches) return;

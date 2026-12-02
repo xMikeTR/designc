@@ -116,3 +116,14 @@ test('DATA LEAK: no marker from the report or the inbox entry appears in any fil
   assert.deepEqual(par.findings.map(f => Object.keys(f).sort().join()), ['key,kind,msg', 'key,kind', 'key,kind', 'key,kind']);
   assert.deepEqual(par.counts, { fail: 4, by_kind: { shape: 1, text: 2, missing: 1 } });
 });
+
+test('a bug entry carries the reporter\'s summary, expected and actual, whitespace folded, validates, and BUILD.md says to reproduce it', () => {
+  const p = plan({ evidence: [{ bug: ' Tagging  A- tags B-100 ', expected: 'only A-', actual: '' }] });
+  const files = Object.fromEntries((p.files || []).map(f => [f.path.split('/').pop(), f.text]));
+  const doc = JSON.parse(files['evidence.json']);
+  assert.deepEqual(doc.evidence, [{ kind: 'bug', summary: 'Tagging A- tags B-100', expected: 'only A-', actual: null }]);
+  const ajv = new Ajv2020({ strict: false });
+  const ok = ajv.validate(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'handover-evidence.schema.json'), 'utf8')), doc);
+  assert.equal(ok, true, JSON.stringify(ajv.errors));
+  assert.match(files['BUILD.md'], /- Bug: "Tagging A- tags B-100"\. Expected: "only A-"\. Reproduce it first/);
+});
