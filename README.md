@@ -91,6 +91,8 @@ The .NET extractor reads:
 
 It never guesses. Anything it sees but can't tie to an element, such as a queue with no consumer in the repo or an HTTP client whose URL matches nothing, is listed under **Unresolved** with its file and line, not drawn.
 
+**Excluding vendored code.** `"extract": { "exclude": ["Ui/public/tinymce/**"] }` in `designc.json` keeps files out of the code map: they are not scanned (no calls, types or Unresolved lines from them) and do not count for `d.code` areas, since an agent never writes vendored files. Patterns mean what `d.code` patterns mean (see Code areas) but are matched against the path the code map lists, so with `repos` they start with the repo key (`Ui/public/...`). A malformed pattern matches nothing and is listed under Unresolved.
+
 **Bindings and gateways.** A call whose target is only an environment variable (a SignalR hub URL, a base URL with no path) cannot be traced in the code. Name what it points at in `designc.json`: `"extract": { "bindings": { "VITE_HUB_URL": "Notifications Hub" } }` draws an edge to that element, created as an external system if the code has none. When the calls through that variable also carry a path (`apiClient.get("/v1/orders")` on `VITE_API_BASE_URL`), the bound element is a **gateway**: the caller gets an edge to it (`Calls`, HTTPS), the path is still matched to the routes the API provides, and the match is drawn from the gateway to the API (`Routes to`) instead of from the caller. There is then no direct caller-to-API edge. A path no provider matches is listed under Unresolved with the gateway named.
 
 Matching to the design is by normalised name (`Escalation.Worker` matches `Escalation Worker`). When code and design use different names for the same thing, put `"d.aka" "<code name>"` on the designed element. Drift appears in the Code map sidebar, as amber on the map, in the sheet's title block, and in the Build dashboard:
@@ -514,7 +516,7 @@ With split repos (`repos` in `designc.json`) a pattern is relative to the repo t
 
 Each handover also carries `dependencies.json`, an allow list derived from the relationships: per element with `d.code`, the other coded elements its code may depend on (a relationship between containers applies to the code areas inside them). Add a relationship to allow a new dependency; it is a new handover.
 
-The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components` and `extract.coverage` in `designc.json` use the same meaning.
+The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components`, `extract.coverage` and `extract.exclude` in `designc.json` use the same meaning.
 
 ## Agent contracts
 
