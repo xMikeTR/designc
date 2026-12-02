@@ -708,6 +708,9 @@ const Core = (() => {
           const r = repoOf(e);
           if (!r) out.push(D('DC010', 'error', `"${e.name}" has d.code but no d.repo`, m.locEl(e), { hint: `set d.repo on it or its container: ${repos.join(', ')}` }));
           else if (!repos.includes(r)) out.push(D('DC010', 'error', `"${e.name}": d.repo "${r}" is not a declared repo`, m.locEl(e), { hint: `declared repos: ${repos.join(', ')} (designc.json repos)` }));
+          else for (const s of String(e.props['d.code']).split(',').map(x => x.trim())) {
+            if (s.split('/')[0] === r) out.push(D('DC000', 'error', `"${s}" starts with its repo ${r}; d.code is relative to the repo, so write "${s.slice(r.length + 1) || '**'}"`, m.locEl(e), { hint: `drop the leading "${r}/": the repo is already named by d.repo` }));
+          }
         }
         return out;
       } },
