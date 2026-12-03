@@ -1,0 +1,5 @@
+# F7 patterns and principles
+
+Date: 2026-12-03
+
+F7 patterns and principles: `renderer/patterns.js` (pure, dual-loaded like `work.js`) holds a 21-pattern catalogue (event-driven weighted; shared database is labelled an anti-pattern) and `match(model, {domain, behaviour})`, which names a pattern only from relationships, technology strings, tags, names, `d.*` and pinned domain-pack or P-behaviour event payloads, as `match` or `possible` (with `missing`). The canvas draws a chip on a matched box (tooltip: why, trade-off, question) and lists them in the element inspector; the design review gains `designPatterns` and a Patterns section. `Patterns.PRINCIPLES` (rule id), `STRIDE` and `ASI` map findings and review items to a principle and the question a senior asks; shown under canvas findings, Problems rows and in the review tables. The rule messages are not touched, so the command line and `parity-of-rules` compare the same text (the Python port is retired; the parity stage compares `Core` with the headless runner). `test/patterns.test.js` fails when a rule id has no principle.
