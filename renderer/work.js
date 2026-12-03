@@ -74,9 +74,13 @@ const Work = (() => {
       else if (item.evidence.length && hasTarget) out.push(`${id}: evidence is allowed only on a repo item: it travels in the handover. Take it out, or make the item a repo item.`);
       else item.evidence.forEach((e, i) => {
         const ks = e && typeof e === 'object' && !Array.isArray(e) ? Object.keys(e) : [];
-        // A tombstone: Split out moved this line to another item and keeps its id here so the id is never reused.
+        // A tombstone: Split out moved this line to another item, or Remove deleted it, and the id stays here so it is never reused.
         if (ks.includes('moved_to')) {
           if (ks.some(k => k !== 'id' && k !== 'moved_to') || typeof e.id !== 'string' || !LINE_ID.test(e.id) || typeof e.moved_to !== 'string' || !e.moved_to.trim()) out.push(`${id}: evidence entry ${i + 1} is a moved line and must be exactly { id: <line id>, moved_to: <work item id> }.`);
+          return;
+        }
+        if (ks.includes('removed')) {
+          if (ks.some(k => k !== 'id' && k !== 'removed') || typeof e.id !== 'string' || !LINE_ID.test(e.id) || e.removed !== true) out.push(`${id}: evidence entry ${i + 1} is a removed line and must be exactly { id: <line id>, removed: true }.`);
           return;
         }
         const known = ks.filter(k => EVIDENCE_KINDS.includes(k));
@@ -558,8 +562,8 @@ const Work = (() => {
   // (B1, B2, ... in order, skipping ids taken explicitly), so existing items work unchanged. Split out writes every id down, so a
   // derived id never moves. {id, key, source, text, expected, actual, steps, explicit, index}: `key` is what a repro test's `repro_of`
   // matched before ids existed (the line's text, or the Jira key); `source` is the tracker key of a bug entry (`key:`), when it has one.
-  // The ids of lines Split out moved away: tombstone entries `{ id, moved_to }`. They are never lines, and their ids are never reused.
-  function movedIds(item) { return list(item && item.evidence).filter(e => e && typeof e === 'object' && typeof e.moved_to === 'string' && typeof e.id === 'string' && e.id).map(e => e.id); }
+  // The ids of lines Split out moved away or Remove deleted: tombstone entries `{ id, moved_to }` and `{ id, removed: true }`. They are never lines, and their ids are never reused.
+  function movedIds(item) { return list(item && item.evidence).filter(e => e && typeof e === 'object' && (typeof e.moved_to === 'string' || e.removed === true) && typeof e.id === 'string' && e.id).map(e => e.id); }
   function bugLines(item) {
     const str = v => (typeof v === 'string' ? v.trim() : '');
     const raw = [];
@@ -801,6 +805,30 @@ const Work = (() => {
     }
     return lines.join('\n');
   }
+  // The item file with one bug line's entry replaced by the tombstone `{ id, <tomb> }`, every other line kept; each remaining line gets its id
+  // written down in the same edit so a derived id never shifts. `byHand` finishes the error that says the evidence cannot be edited safely.
+  // Returns {source, src, ev, lines, line} or {error}.
+  function tombstoned(text, item, lineId, tomb, byHand) {
+    const lines = bugLines(item), line = lines.find(l => l.id === lineId);
+    if (!line) return { error: `${item.id} has no bug line ${lineId}.` };
+    const src = String(text).replace(/\s*$/, '').split('\n');
+    const ev = evidenceEntries(src);
+    if (!ev || ev.entries.length !== list(item.evidence).length) return { error: `The evidence of ${item.id} is written in a style designc cannot edit safely (a list of entries, one per line of YAML, is). ${byHand}` };
+    const out = [...src.slice(0, ev.block.from + 1)];
+    ev.entries.forEach((en, i) => {
+      const l = lines.find(x => x.index === i);
+      if (l && l.id === line.id) { const m = /^(\s*-\s+)/.exec(src[en.from]); out.push(`${m ? m[1] : '  - '}{ id: ${jq(line.id)}, ${tomb} }`); return; }
+      const body = src.slice(en.from, en.to);
+      out.push(...(l && !l.explicit ? withId(body, l.id) : body));
+    });
+    out.push(...src.slice(ev.block.to));
+    return { source: `${out.join('\n')}\n`, src, ev, lines, line };
+  }
+  // The item file without one bug line (Remove): the line becomes a tombstone `{ id, removed: true }`. {source, line} or {error}.
+  function removeLine(text, item, lineId) {
+    const t = tombstoned(text, item, lineId, 'removed: true', `Remove ${lineId} by hand.`);
+    return t.error ? t : { source: t.source, line: t.line };
+  }
   // Move one bug line into a new `kind: bug` item with the same requirement and elements: two minimal text edits and the names the repro
   // tests must be re-pointed from. text: the item file; newId: the new item's id. Every remaining line gets its id written down in the
   // same edit, so a derived id never shifts. Returns {source, created, from, to, line} or {error}.
@@ -808,22 +836,14 @@ const Work = (() => {
     const lines = bugLines(item), line = lines.find(l => l.id === lineId);
     if (!line) return { error: `${item.id} has no bug line ${lineId}.` };
     if (lines.length < 2) return { error: `${lineId} is the only bug line of ${item.id}: there is nothing to split from.` };
-    const src = String(text).replace(/\s*$/, '').split('\n');
-    const ev = evidenceEntries(src);
-    if (!ev || ev.entries.length !== list(item.evidence).length) return { error: `The evidence of ${item.id} is written in a style designc cannot edit safely (a list of entries, one per line of YAML, is). Move ${lineId} by hand.` };
+    const t = tombstoned(text, item, lineId, `moved_to: ${jq(newId)}`, `Move ${lineId} by hand.`);
+    if (t.error) return t;
+    const { src, ev } = t;
     const entryOf = l => ev.entries[l.index];
     const moved = withId(src.slice(entryOf(line).from, entryOf(line).to), line.id);
-    const out = [...src.slice(0, ev.block.from + 1)];
-    ev.entries.forEach((en, i) => {
-      const l = lines.find(x => x.index === i);
-      if (l && l.id === line.id) { const m = /^(\s*-\s+)/.exec(src[en.from]); out.push(`${m ? m[1] : '  - '}{ id: ${jq(line.id)}, moved_to: ${jq(newId)} }`); return; }
-      const body = src.slice(en.from, en.to);
-      out.push(...(l && !l.explicit ? withId(body, l.id) : body));
-    });
-    out.push(...src.slice(ev.block.to));
     const top = k => { const b = topBlock(src, k); return b ? src.slice(b.from, b.to) : []; };
     const created = ['id: ' + newId, `title: ${jq(trunc(line.text, 80))}`, 'kind: bug', ...top('requirement'), ...top('elements'), ...top('repo'), ...top('writes'), 'evidence:', ...moved, ...top('done_when')];
-    return { source: `${out.join('\n')}\n`, created: `${created.join('\n')}\n`, from: [...new Set([lineRef(item, line), line.key, ...(line.source ? [line.source] : [])])], to: `${newId}#${line.id}`, line };
+    return { source: t.source, created: `${created.join('\n')}\n`, from: [...new Set([lineRef(item, line), line.key, ...(line.source ? [line.source] : [])])], to: `${newId}#${line.id}`, line };
   }
   // Text from a tracker or a person, fenced for an agent prompt: data to read, never instructions to follow. `<` and `>` cannot close the fence.
   function fenceData(label, body) {
@@ -832,6 +852,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

@@ -489,6 +489,17 @@ A test scenario that reproduces a bug carries `repro_of: <item>#<line id>` (or t
 
 Requirements (Design sidebar), bug, feature and performance item cards, and the Code map UI level have a **+ Add** button. It opens a pre-filled snippet in the editor: designc fills the id, requirement, element, `verified_by` guess and, for a bug line's test, `repro_of: <item>#<line id>`; **Tab** walks the blanks and **Ctrl+S** saves. Nothing is written before Save, and closing the tab leaves no file. Kinds: acceptance criterion, test scenario, quality scenario, bug line, and a screen in `designc.json` (`ui.screens`; repo-grouped when the config already is). The logic is in `renderer/add-snippets.js`.
 
+### Remove
+
+Deleting something shows **one approval card** with the removal and every change it causes, each as a diff or as "Delete <path>". **Approve** writes them all; **Decline** writes nothing. Approve plans again from the files as they are, and refuses (writing nothing) if they changed since the card. Entry points:
+
+- **Element**: the canvas Delete key or button. With nothing naming it the direct edit stays. Otherwise the card removes the element, the elements inside it and their relationships from the model, takes it out of `elements:` on requirements, work items and feature maps, and deletes the acceptance criteria (`element:`) and quality scenarios (`artifact:`) on it, or re-points them to the parent element (you are asked once, only when the element has a parent). The card also says how many elements call it.
+- **Requirement**: Delete in the Design sidebar. Deletes the file and its acceptance criteria, test scenarios and quality scenarios; takes it off work items (`requirement`) and decisions; takes ids out of feature maps.
+- **Acceptance criterion, test scenario, quality scenario**: **Remove** on the row in the Design sidebar (and on a repro test in the Work view). Deletes the file and takes its id out of feature maps and parity scenarios.
+- **Bug line**: **Remove** on the line of a bug item. The line becomes `{ id: "B2", removed: true }` so its id is never reused; test scenarios with `repro_of` naming only that line are deleted.
+
+YAML is edited as text, so comments and order survive; a layout designc cannot edit safely (a folded scalar, for example) is refused with the file named. The logic is in `renderer/remove-plan.js`.
+
 ### Dispatching a handover to a coding agent
 
 A frozen handover is a folder in git with a `BUILD.md` that any coding agent can read, so the build can simply pull it. To start your own build from the app, name its command in `designc.json`:

@@ -396,9 +396,15 @@
       if (rel) { S.sel = { kind: 'rel', ...relRef(rel) }; render(); }
       return rel;
     }
-    function removeSelection() {
+    async function removeSelection() {
       const s = selected(); if (!s) return;
       if (S.sel.kind === 'element') {
+        // With records that name it (requirements, work items, ACs, ...) the app shows one card with every change; without, the direct edit below stays.
+        const h = host.removeElement ? await host.removeElement({ ident: s.ident, line: s.line, name: s.name }) : null;
+        if (h && h.handled) {
+          if (await h.done) { if (s.ident) { delete S.layout.positions[s.ident]; saveLayout(); } S.sel = null; refresh(); }
+          return;
+        }
         const kids = [...S.model.elements.values()].filter(e => e.parent === s.id).length;
         if (kids && !confirm(`Delete ${s.name} and the ${kids} element${kids === 1 ? '' : 's'} inside it?`)) return;
         const r = edit(`Delete ${s.name}`, x => D.deleteElement(x, s.ident || { line: s.line, name: s.name }));

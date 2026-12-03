@@ -84,6 +84,10 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
                     if any(k not in ('id', 'moved_to') for k in ks) or not isinstance(e.get('id'), str) or not LINE_ID.fullmatch(e['id']) or not isinstance(e.get('moved_to'), str) or not e['moved_to'].strip():
                         out.append(f'{iid}: evidence entry {n} is a moved line and must be exactly {{ id: <line id>, moved_to: <work item id> }}.')
                     continue
+                if 'removed' in ks:  # a tombstone: Remove deleted this line and keeps its id so it is never reused
+                    if any(k not in ('id', 'removed') for k in ks) or not isinstance(e.get('id'), str) or not LINE_ID.fullmatch(e['id']) or e.get('removed') is not True:
+                        out.append(f'{iid}: evidence entry {n} is a removed line and must be exactly {{ id: <line id>, removed: true }}.')
+                    continue
                 known = [k for k in ks if k in EVIDENCE_KINDS]
                 unknown = [k for k in ks if k not in EVIDENCE_KINDS and not (k == 'step' and 'parity' in known) and not (k in BUG_KEYS and 'bug' in known) and not (k == 'id' and 'jira' in known)]
                 if unknown: out.append(f"{iid}: evidence entry {n} has unknown key {', '.join(unknown)}; use parity (with step), jira, escape or bug (with expected and actual)."); continue

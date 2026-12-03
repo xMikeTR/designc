@@ -342,7 +342,7 @@ function coverageHtml(reqId) {
 }
 function chainHtml(reqId) {
   const rows = chainRows(reqId);
-  return flowHtml(reqId) + stageHtml(reqId) + coverageHtml(reqId) + rows.map(r => `<div class="l2" data-open="${esc(r.path)}">${esc(r.id)} ${esc(trunc(r.title, 60))} → ${r.proving.length ? r.proving.map(p => `<span data-pv="open" data-id="${esc(p.id)}">${esc(p.id)}</span> ${p.last ? esc(p.last.outcome.replace(/_/g, ' ')) : 'no result'}`).join(', ') : `<span class="desc">not automated yet</span> <button class="lnk" data-rects="${esc(r.id)}">Record from legacy</button>`}</div>${bindHtml(r)}`).join('');
+  return flowHtml(reqId) + stageHtml(reqId) + coverageHtml(reqId) + rows.map(r => `<div class="l2" data-open="${esc(r.path)}">${esc(r.id)} ${esc(trunc(r.title, 60))} → ${r.proving.length ? r.proving.map(p => `<span data-pv="open" data-id="${esc(p.id)}">${esc(p.id)}</span> ${p.last ? esc(p.last.outcome.replace(/_/g, ' ')) : 'no result'}`).join(', ') : `<span class="desc">not automated yet</span> <button class="lnk" data-rects="${esc(r.id)}">Record from legacy</button>`} <button class="lnk" data-rmrec="ts:${esc(r.id)}" title="Remove this test scenario; one card shows every file it changes">Remove</button></div>${bindHtml(r)}`).join('');
 }
 function renderParity() {
   const el = $('#special');

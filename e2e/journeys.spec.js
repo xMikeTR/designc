@@ -234,6 +234,7 @@ test('user can remove a requirement and a bound decision made by mistake', async
   await page.getByRole('button', { name: 'Design' }).click();
   const sidebar = page.locator('#sbBody');
   await sidebar.locator('.item', { hasText: 'FAKE-1' }).getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();   // Remove shows one card, even with nothing else to change
   await expect.poll(() => fs.existsSync(path.join(reg, 'requirements/FAKE-1.yaml'))).toBe(false);
   await sidebar.getByRole('button', { name: 'Bind', exact: true }).first().click();
   await sidebar.getByRole('button', { name: 'Supersede', exact: true }).first().click();
@@ -2042,4 +2043,49 @@ test('+ Add bug line, then + Add test scenario for it sets repro_of', async () =
   expect(yaml.load(fs.readFileSync(sfile, 'utf8')).repro_of).toBe('W-bug#B2');
   await page.evaluate(() => openSpecial('special:work'));
   await expect(item.locator('[data-bugline="B2"]')).toContainText('QT-1-ts-01');
+});
+
+// F2b: Remove shows one card with the removal and every change it causes; Approve writes them all, Decline writes nothing.
+test('Delete a requirement with an AC and a work item: one card, Approve, nothing left dangling', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-book.yaml'), ['id: W-book', 'title: Booking endpoint', '# keep this comment', 'requirement: QT-1', 'elements: [Bookings API]', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design' }).click();
+  await page.locator('#sbBody .item', { hasText: 'QT-1' }).first().getByRole('button', { name: 'Delete' }).click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Remove requirement QT-1', { timeout: 15000 });
+  await expect(card).toContainText('1 acceptance criterion');
+  await expect(card).toContainText('Delete acceptance/AC-QT-1.yaml');
+  await expect(card).toContainText('work/W-book.yaml');
+  expect(fs.existsSync(path.join(reg, 'requirements/QT-1.yaml'))).toBe(true);   // nothing is written before Approve
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'requirements/QT-1.yaml'))).toBe(false);
+  expect(fs.existsSync(path.join(reg, 'acceptance/AC-QT-1.yaml'))).toBe(false);
+  const work = fs.readFileSync(path.join(reg, 'work/W-book.yaml'), 'utf8');
+  expect(work).not.toMatch(/^requirement:/m);
+  expect(work).toContain('# keep this comment');
+  await page.getByRole('button', { name: /^Problems/ }).click();
+  await expect(page.locator('#panelBody')).not.toContainText('QT-1');
+});
+
+test('Delete an element on the canvas: pick re-point, Approve, the AC names the parent', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-QT-1.yaml'), fs.readFileSync(path.join(reg, 'acceptance/AC-QT-1.yaml'), 'utf8').replace('requirement: QT-1', 'requirement: QT-1\nelement: "Bookings API"'));
+  session = await launch(reg);
+  const { page } = session;
+  await openCanvas(page);
+  await pickNode(page, 'Bookings API');
+  await page.keyboard.press('Delete');
+  const ask = page.locator('.askcard');
+  await expect(ask).toContainText('Bookings API');
+  await ask.getByRole('button', { name: 'Re-point them to Bookings' }).click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Remove Bookings API', { timeout: 15000 });
+  await expect(card).toContainText('re-points 1 acceptance criterion to Bookings');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'acceptance/AC-QT-1.yaml'), 'utf8')).toMatch(/^element: "Bookings"$/m);
+  expect(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).not.toContain('Bookings API');
+  expect(fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toMatch(/^elements: \[\]/m);
 });
