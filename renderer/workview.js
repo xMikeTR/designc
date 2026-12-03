@@ -481,20 +481,30 @@ async function workKindNext(id) {
   }
 }
 
+// + Add on a feature item (an acceptance criterion per requirement it carries) and a performance item (a quality scenario).
+function addKindHtml(it, state) {
+  if (state === 'done' || !Work.isRepo(it)) return '';
+  const k = Work.kindOf(it);
+  const b = (w, req, text, tip) => `<button class="btn" data-work="${w}" data-id="${esc(it.id)}" data-req="${esc(req)}" title="${esc(tip)}">${esc(text)}</button>`;
+  if (k === 'feature') return `<div class="note">${Work.reqs(it).map(r => b('addac', r, `+ Add AC for ${r}`, 'Open a pre-filled acceptance criterion; Tab walks the blanks, Ctrl+S saves')).join(' ')}</div>`;
+  if (k === 'performance') return `<div class="note">${Work.reqs(it).map(r => b('addqas', r, `+ Add quality scenario${Work.reqs(it).length > 1 ? ` for ${r}` : ''}`, 'Open a pre-filled quality scenario; Tab walks the blanks, Ctrl+S saves')).join(' ')}</div>`;
+  return '';
+}
 // The bug lines of a bug item: id, one line, its tracker key, and what repro test it has and how that last ran (a result is recorded by the
 // pipeline; with none it says "not run yet", designc has no runner of its own). Split out moves a line into an item of its own.
 function bugLinesHtml(it, state) {
   if (Work.kindOf(it) !== 'bug' || !Work.isRepo(it)) return '';
   const lines = Work.bugLines(it), open = state !== 'done';
   const imp = open ? `<button class="btn" data-work="importbugs" data-id="${esc(it.id)}" title="Add the lines of a CSV exported from your tracker (Jira, Azure DevOps)">Import bugs</button>` : '';
-  if (!lines.length) return imp ? `<div class="note">No bug lines yet. ${imp}</div>` : '';
+  const add = open ? `<button class="btn" data-work="addbug" data-id="${esc(it.id)}" title="Open a pre-filled bug line in the item file; Tab walks the blanks, Ctrl+S saves">+ Add bug line</button>` : '';
+  if (!lines.length) return imp ? `<div class="note">No bug lines yet. ${add} ${imp}</div>` : '';
   const rows = lines.map(l => {
     const mine = (A.testScenarios || []).filter(t => Work.reproMatches(it, l, t.rec, lines));
     const stat = mine.length ? mine.map(t => { const r = Work.scenarioResult(A.ledger || [], t.rec.id);
       return `<button class="lnk" data-file="${esc(t.path)}">${esc(t.rec.id)}</button> <span class="desc">${r ? (r.outcome === 'pass' ? 'passed' : r.outcome === 'fail' ? 'failed' : 'could not run') : 'not run yet'}</span>`; }).join(', ') : '<span class="desc">no repro test yet</span>';
-    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}</li>`;
+    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open ? ` <button class="lnk" data-work="addts" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Open a pre-filled test scenario that reproduces this line (repro_of is set)">+ Add test scenario</button>` : ''}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}</li>`;
   }).join('');
-  return `<div class="note"><b>Bug lines (${lines.length})</b> ${imp}<ul>${rows}</ul></div>`;
+  return `<div class="note"><b>Bug lines (${lines.length})</b> ${add} ${imp}<ul>${rows}</ul></div>`;
 }
 
 function workItemHtml(it, st, active) {
@@ -531,6 +541,7 @@ function workItemHtml(it, st, active) {
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
     ${dw ? `<ul>${dw}</ul>` : ''}
     ${bugLinesHtml(it, state)}
+    ${addKindHtml(it, state)}
     ${problems.map(m => `<div class="note" style="color:var(--err)">${esc(m)}</div>`).join('')}
     ${outOfScope(it).map(el => `<div class="note"><button class="btn" data-work="addreq" data-id="${esc(it.id)}" data-el="${esc(el)}">Add ${esc(el)} to ${esc(Work.reqs(it).length === 1 ? Work.reqs(it)[0] : 'a requirement')}</button></div>`).join('')}
     ${recheckHtml(it, froze)}
@@ -917,6 +928,13 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'newbug') workNewBug();
   else if (t.dataset.work === 'importbugs') workImportBugs(id || null);
   else if (t.dataset.work === 'splitout') workSplitOut(id, t.dataset.line);
+  else if (['addbug', 'addts', 'addac', 'addqas'].includes(t.dataset.work)) {
+    const it = (A.work || []).find(x => x.id === id); if (!it) return;
+    const w = t.dataset.work, req = (A.requirements || []).find(r => r.id === t.dataset.req);
+    if (w === 'addbug') addSnippet('bug', { item: it });
+    else if (w === 'addts') addSnippet('ts', { item: it, line: Work.bugLines(it).find(l => l.id === t.dataset.line) });
+    else addSnippet(w === 'addac' ? 'ac' : 'qas', { requirement: req || { id: t.dataset.req, elements: it.elements || [] } });
+  }
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);

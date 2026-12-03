@@ -485,6 +485,10 @@ An item may say `kind: feature | bug | performance | refactor | spike`. It is op
 
 A test scenario that reproduces a bug carries `repro_of: <item>#<line id>` (or the bug line text or tracker key, or the work item id when it has one line); a bug line is done when its repro test's last ledger result is a pass (no result: a non-blocking "not run yet" note); Split out and CSV import write bug lines; it may name no requirement. Design review is only offered for performance items (a later step builds it).
 
+### + Add
+
+Requirements (Design sidebar), bug, feature and performance item cards, and the Code map UI level have a **+ Add** button. It opens a pre-filled snippet in the editor: designc fills the id, requirement, element, `verified_by` guess and, for a bug line's test, `repro_of: <item>#<line id>`; **Tab** walks the blanks and **Ctrl+S** saves. Nothing is written before Save, and closing the tab leaves no file. Kinds: acceptance criterion, test scenario, quality scenario, bug line, and a screen in `designc.json` (`ui.screens`; repo-grouped when the config already is). The logic is in `renderer/add-snippets.js`.
+
 ### Dispatching a handover to a coding agent
 
 A frozen handover is a folder in git with a `BUILD.md` that any coding agent can read, so the build can simply pull it. To start your own build from the app, name its command in `designc.json`:

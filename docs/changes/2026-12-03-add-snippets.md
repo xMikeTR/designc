@@ -1,0 +1,13 @@
+# + Add snippets
+
+Date: 2026-12-03
+
+F2a of the frictionless plan. "+ Add" opens a pre-filled YAML (JSON for a screen) in the editor as a Monaco snippet with tab stops, the way Edit details does. It is never a form. designc fills what it can derive, Tab walks the blanks, Ctrl+S saves. Nothing is written until Save; a new buffer has no file behind it, so closing it unsaved leaves nothing, and an append goes into the open buffer and leaves it dirty.
+
+- New pure, dual-loaded `renderer/add-snippets.js`: `AddSnippets.build(kind, ctx)` returns `{path, mode: 'new'|'append', offset?, template}` or `{error}`. Every id, field and escaping rule is here; `$`, `}` and `\` in derived values are escaped. Imported page text never enters a template.
+- app.js `addSnippet(kind, ctx)` opens or creates the buffer, places the cursor and inserts the template; `addForRequirement` is the menu (an `askChoice`) behind the "+ Add" button on each requirement in the Design sidebar.
+- Kinds and templates: **AC** `acceptance/<req>-ac-NN.yaml` (requirement, element = first mapped, a UI element preferred, `verified_by` as a choice with the guess first; a UI element gets one case per state its gate wants); **test scenario** `test-scenarios/<req>-ts-NN.yaml` (`by: qa`, title/given/when/then; from a bug line also `repro_of: <item>#<line id>`); **quality scenario** `scenarios/QAS-<req>-NN.yaml` (artifact = first mapped element, attribute, stimulus, environment, response, metric, op as a choice, value, unit, `measure_status: proposed`); **bug line** appended to the item's evidence at the next free id (never a tombstone's), found by diffing `Work.addLines` so id and placement logic is shared; **screen** into `designc.json` `ui.screens` (flat stays flat, repo-grouped when the config already uses it or reads split repos).
+- Buttons: bug item card (+ Add bug line, + Add test scenario per line), feature item card (+ Add AC per requirement), performance item card (+ Add quality scenario), Code map toolbar (+ Add screen, on the UI level and beside "Find screens" while the UI tab is greyed).
+- Core and the Python mirror are untouched. Tests: `test/add-snippets.test.js` (each kind expanded and run through its validator), two e2e journeys.
+
+Decisions where the brief was silent: a UI AC carries four or five cases (ready, loading, empty, error, plus forbidden behind authentication) because `Core.acceptanceClauses` asks for them; a bug with no requirement names its repro test `<item>-repro-<line>` with no `requirement`; the quality scenario template leaves out importance, difficulty and the source quote (those come from a page, which is data).

@@ -1981,3 +1981,65 @@ test('import a Jira CSV into one bug item with lines, then split one line out', 
   await expect(card.last()).toContainText('Skipped 2');
   await expect(card.last()).toContainText('ABC-1 is already imported');
 });
+
+// F2a: + Add opens a pre-filled snippet in the editor; nothing is written until Save.
+test('+ Add AC on a requirement: Tab through the snippet, Save, and the file validates', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const file = 'acceptance/QT-1-ac-01.yaml', onDisk = () => path.join(reg, file);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody [data-addreq="QT-1"]').click();
+  await page.locator('.askbox').getByRole('button', { name: 'Acceptance criterion' }).click();
+  await expect(page.locator('#tabs .tab.active')).toContainText('QT-1-ac-01.yaml');
+  expect(fs.existsSync(onDisk())).toBe(false);   // a new buffer, nothing on disk yet
+  const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
+  await expect.poll(selected).toBe('api');       // the guess is the first choice and is selected
+  await page.keyboard.press('Tab');
+  for (const [stop, text] of [['given', 'a reseller with a basket'], ['when', 'they book'], ['then', 'a booking exists']]) {
+    if (await selected() !== stop) await page.keyboard.press('Tab');   // the first Tab may only accept the open choice
+    await expect.poll(selected).toBe(stop);
+    await page.keyboard.type(text);
+    await page.keyboard.press('Tab');
+  }
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => fs.existsSync(onDisk())).toBe(true);
+  const rec = yaml.load(fs.readFileSync(onDisk(), 'utf8'));
+  expect([rec.id, rec.requirement, rec.element, rec.verified_by]).toEqual(['QT-1-ac-01', 'QT-1', 'Bookings/Bookings API', ['api']]);
+  expect(rec.cases).toEqual([{ given: 'a reseller with a basket', when: 'they book', then: 'a booking exists' }]);
+  await expect(page.locator('#sbBody')).toContainText('QT-1-ac-01');   // the registry reloaded the saved file
+});
+
+test('+ Add bug line, then + Add test scenario for it sets repro_of', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  const wfile = path.join(reg, 'work/W-bug.yaml');
+  fs.writeFileSync(wfile, ['id: W-bug', 'title: Totals are wrong', 'kind: bug', 'requirement: QT-1', 'elements: [Bookings API]', 'evidence:', '  - { bug: "Old line", id: "B1" }', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-bug"]');
+  await item.getByRole('button', { name: '+ Add bug line' }).click();
+  const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
+  await expect(page.locator('#tabs .tab.active')).toContainText('W-bug.yaml');
+  expect(fs.readFileSync(wfile, 'utf8')).not.toContain('Total is');   // appended in the buffer only
+  await expect.poll(selected).not.toBe('');
+  await page.keyboard.type('Total is wrong');
+  await page.keyboard.press('Tab'); await page.keyboard.type('shows 0');
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => (yaml.load(fs.readFileSync(wfile, 'utf8')).evidence || []).length).toBe(2);
+  expect(yaml.load(fs.readFileSync(wfile, 'utf8')).evidence[1]).toMatchObject({ bug: 'Total is wrong', id: 'B2' });
+  await page.evaluate(() => openSpecial('special:work'));
+  await item.locator('[data-bugline="B2"]').getByRole('button', { name: '+ Add test scenario' }).click();
+  await expect(page.locator('#tabs .tab.active')).toContainText('QT-1-ts-01.yaml');
+  await expect.poll(selected).not.toBe('');
+  for (const t of ['Totals add up', 'two items', 'checkout', 'the total is the sum']) { await page.keyboard.type(t); await page.keyboard.press('Tab'); }
+  await page.keyboard.press('Control+S');
+  const sfile = path.join(reg, 'test-scenarios/QT-1-ts-01.yaml');
+  await expect.poll(() => fs.existsSync(sfile)).toBe(true);
+  expect(yaml.load(fs.readFileSync(sfile, 'utf8')).repro_of).toBe('W-bug#B2');
+  await page.evaluate(() => openSpecial('special:work'));
+  await expect(item.locator('[data-bugline="B2"]')).toContainText('QT-1-ts-01');
+});

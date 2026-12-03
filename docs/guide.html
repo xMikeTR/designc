@@ -343,6 +343,8 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <tr><td>refactor</td><td>The item's gate is ready, and nothing that passed when it was last frozen fails now. With no earlier freeze designc says so and never blocks</td><td>The first thing that regressed</td></tr>
 <tr><td>spike</td><td>Never frozen. Done is a recorded finding: a decision with <code>item: &lt;id&gt;</code></td><td>Record the finding (Grill-me)</td></tr>
 </table>
+<h3>+ Add: start a record without typing it from scratch</h3>
+<p>Where a record is missing, the card or page has a <strong>+ Add</strong> button: on a requirement in the Design sidebar (acceptance criterion, test scenario, quality scenario), on a bug item (+ Add bug line, and + Add test scenario beside each line, which sets <code>repro_of</code>), on a feature or performance item, and on the Code map UI level (+ Add screen). It opens the file in the editor with the fields designc can work out already filled in. Press <strong>Tab</strong> to move through the blanks and <strong>Ctrl+S</strong> to save. Nothing is written until you save, and closing the tab without saving leaves no file.</p>
 <h3>9.1 Something I did not touch blocks my item</h3>
 <p>The scoped gate still keeps a line when:</p>
 <ul>

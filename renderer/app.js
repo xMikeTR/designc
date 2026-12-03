@@ -1875,7 +1875,7 @@ function designSidebar() {
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`).join('')
     || '<div class="hint">No decisions yet. Use the lightbulb on a problem in the model, or the + above.</div>';
-  const reqs = A.requirements.map(r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">Draft test scenarios</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`).join('')
+  const reqs = A.requirements.map(r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">Draft test scenarios</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`).join('')
     || '<div class="hint">No requirements yet. Add the Jira keys this design answers.</div>';
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
   rows.forEach((r, i) => { r._path = A.scenarios[i]._path; });
@@ -2279,6 +2279,35 @@ async function editDetails(ref) {
   editor.revealLineInCenter(a.lineNumber); editor.focus();
   editor.getContribution('snippetController2').insert(sn.template, { adjustWhitespace: false });
 }
+// + Add (F2a): open the pre-filled addition as a snippet (AddSnippets.build) the way Edit details does. A new file is a buffer with no
+// file behind it (disk is empty), so it is dirty once the snippet is in and nothing is written until Save; closing it leaves nothing.
+// An append goes into the open buffer at the offset the builder chose and leaves it dirty.
+async function addSnippet(kind, ctx = {}) {
+  const taken = (kind === 'ac' ? A.acceptance : kind === 'qas' ? A.scenarios : []).map(r => String(r.id)).concat(kind === 'ts' ? A.testScenarioIds || [] : []);
+  const file = kind === 'bug' ? ctx.item && ctx.item._path : kind === 'screen' ? 'designc.json' : null;
+  const text = file ? await readText(file) : undefined;
+  const r = AddSnippets.build(kind, { model: A.model, taken, text, ...ctx });
+  if (r.error) return toast(r.error, 'warning');
+  if (r.mode === 'new' && !A.buffers.has(r.path)) {
+    const model = monacoRef.editor.createModel('', langFor(r.path), monacoRef.Uri.parse('file:///' + encodeURI(r.path)));
+    model.onDidChangeContent(() => onBufferChange(r.path));
+    A.buffers.set(r.path, { model, dirty: false, disk: '', view: null });
+  }
+  await openFile(r.path);
+  const b = A.buffers.get(r.path); if (!b || !editor || editor.getModel() !== b.model) return;
+  if (r.mode === 'append') {
+    const at = b.model.getPositionAt(r.offset);
+    editor.setPosition(at); editor.revealLineInCenter(at.lineNumber);
+  } else { const end = b.model.getFullModelRange().getEndPosition(); editor.setPosition(end); }
+  editor.focus();
+  editor.getContribution('snippetController2').insert(r.template, { adjustWhitespace: false });
+}
+// The "+ Add" menu of a requirement: acceptance criterion, test scenario or quality scenario for it.
+async function addForRequirement(id) {
+  const r = A.requirements.find(x => x.id === id);
+  const kind = await askChoice(`Add to ${id}`, [{ label: 'Acceptance criterion', value: 'ac', primary: true }, { label: 'Test scenario', value: 'ts' }, { label: 'Quality scenario', value: 'qas' }, { label: 'Cancel', value: null }]);
+  if (kind) return addSnippet(kind, { requirement: r });
+}
 // Two texts cut down to the changed lines and `ctx` lines around them, for a diff card on a long file.
 function croppedDiff(a, b, ctx = 3) {
   const x = a.split('\n'), y = b.split('\n');
@@ -2525,6 +2554,7 @@ document.addEventListener('click', async e => {
   if (d.variance) { e.stopPropagation(); return checkVariance(d.variance); }
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
+  if (d.addreq) { e.stopPropagation(); return addForRequirement(d.addreq); }
   if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item, d.el); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }
@@ -2608,6 +2638,7 @@ document.addEventListener('click', async e => {
   if (a === 'design') return setActivity('design');
   if (a === 'extract') return extractCodebase();
   if (a === 'findscreens') return findScreens();
+  if (a === 'addscreen') return addSnippet('screen', { repo: A.cmRepo && A.cmRepo !== 'codebase' ? A.cmRepo : undefined });
   if (a === 'extractrefui') return extractReferenceUi(d.key);
   if (a === 'extractref') return extractReference(d.key);
   if (a === 'choosecode') { if (await chooseCodebase()) return extractCodebase(); return; }
