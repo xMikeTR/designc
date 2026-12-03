@@ -1969,7 +1969,7 @@ function renderPanel() {
   if (!groups.length) { body.innerHTML = '<div class="pempty">No problems have been detected in the workspace.</div>'; return; }
   const supp = A.diags.length - live.length;
   body.innerHTML = groups.map(([path, rows]) => `<div class="pfile" data-open="${esc(path)}"><span class="fi">${esc(iconFor(path)[1])}</span>${esc(path.split('/').pop())}<span class="desc">${esc(path)}</span><span class="count">${rows.length}</span></div>` +
-    rows.map(r => `<div class="prow" ${r.codeFile ? 'data-code' : r.fi != null && !spans ? 'data-cvline' : 'data-open'}="${esc(path)}" data-line="${r.line || ''}"><span class="ic ${r.sev}">${r.sev === 'error' ? '⊗' : r.sev === 'warning' ? '⚠' : 'ⓘ'}</span><span class="m">${esc(r.msg)}${r.unknown ? ' <span class="src">(undeclared property)</span>' : ''}${r.f ? extractedTag(r.f) : ''}</span>
+    rows.map(r => `<div class="prow" ${r.codeFile ? 'data-code' : r.fi != null && !spans ? 'data-cvline' : 'data-open'}="${esc(path)}" data-line="${r.line || ''}"><span class="ic ${r.sev}">${r.sev === 'error' ? '⊗' : r.sev === 'warning' ? '⚠' : 'ⓘ'}</span><span class="m">${esc(r.msg)}${r.unknown ? ' <span class="src">(undeclared property)</span>' : ''}${r.f ? extractedTag(r.f) : ''}${principleLine(r.code)}</span>
       ${r.fi != null ? `<button class="lnk fix" data-askfi="${r.fi}">Ask the tutor</button><button class="lnk fix" data-open="${esc(path)}" data-line="${r.line || ''}" title="Show the line in the DSL text">Show in DSL</button>` : ''}${r.dec ? `<button class="lnk fix" data-file="${esc(r.dec._path)}" title="Open the decision">${esc(decisionNote(r.dec))}</button>` : `${r.fi != null && r.code !== 'DC000' ? `<button class="lnk fix" data-fixfi="${r.fi}">Record decision</button>` : ''}${r.fi != null && r.code !== 'DC000' && r.sev !== 'note' && !r.unknown ? `<button class="lnk fix" data-accfi="${r.fi}">Accept risk</button><button class="lnk fix" data-bldfi="${r.fi}">Build it</button>` : ''}`}<span class="src">designc(${esc(r.code)}) [Ln ${r.line || 1}]</span></div>`).join('')).join('')
     + (supp ? `<div class="pempty">${plural(supp, 'finding')} suppressed in the model with a reason.</div>` : '');
 }
@@ -2207,6 +2207,11 @@ function ensureModelBuffer() {
   }
   return b;
 }
+// One muted line under a finding: the principle behind the rule and the question a senior would ask (renderer/patterns.js).
+function principleLine(code) {
+  const p = typeof Patterns !== 'undefined' ? Patterns.principleFor(code) : null;
+  return p ? `<div class="src" style="white-space:normal">${esc(p.principle)} Ask: ${esc(p.ask)}</div>` : '';
+}
 function canvasHostFor() {
   return {
     core: Core,
@@ -2216,6 +2221,8 @@ function canvasHostFor() {
     setLayout: (lay) => { A.canvasLayout = lay; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onAsk: (question) => askTutor(question),
+    // Pinned domain events and behaviour files let the pattern matcher tell a notification from a state transfer.
+    patternInputs: () => ({ domain: (A.packs || []).map(p => Domain.read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack), behaviour: A.packBehaviour || [] }),
     saveReview: async (markdown) => {
       const path = `reviews/${new Date().toISOString().slice(0, 10)}-design-review.md`;
       try { await host.write(path, markdown); A.tree = await host.tree(); renderSidebar(); toast(`Saved ${path}`); }
