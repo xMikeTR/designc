@@ -1046,7 +1046,9 @@ async function importFeature() {
   try { await writeTestScenarioFiles(built.files); toast(`Wrote ${plural(built.files.length, 'test scenario')} for ${id}.`); } catch (e) { toast(e.message, 'warning'); }
 }
 // The tracker's one-click next step (renderer/flow.js). Each runs what the step already had: a card or dialog still asks where it decides.
-function flowNext(action, req, item) {
+function flowNext(action, req, item, el) {
+  if (action === 'tagui') return tagUi(req, el);
+  if (action === 'noui') return noUi(req);
   if (action === 'map') return mapRequirement(req);
   if (action === 'extract') { setActivity('codemap'); return extractCodebase(); }
   if (action === 'land') return askLanding(item || req, 'propose');
@@ -2461,7 +2463,7 @@ document.addEventListener('click', async e => {
   if (d.variance) { e.stopPropagation(); return checkVariance(d.variance); }
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
-  if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item); }
+  if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item, d.el); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }
   if (d.addevidence) { e.stopPropagation(); return addEvidence(A.decisions.find(x => x.id === d.addevidence)); }

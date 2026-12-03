@@ -723,6 +723,19 @@ done_when:
         return `Applied: ${req.id} now lists ${names.join(', ')}. The gate has ${A.gate.clauses.length} blocking items.`;
       } };
   },
+  set_requirement_ui: a => {
+    const req = A.requirements.find(r => r.id === a.id);
+    if (!req || !req._path) return { error: `Requirement ${a.id} is not in the registry.` };
+    return { title: `Record that ${req.id} has no UI`, detail: `${req.title || ''}`,
+      preview: `<div class="diffhead">${esc(req._path)}</div>${diffHTML('', 'ui: none')}<div class="note">The flow stops asking for acceptance criteria. Remove the line to be asked again.</div>`,
+      apply: async () => {
+        const text = await readText(req._path); if (text == null) throw new Error(`${req._path} could not be read.`);
+        const next = /^ui:.*$/m.test(text) ? text.replace(/^ui:.*$/m, 'ui: none') : text.replace(/\s*$/, '') + '\nui: none\n';
+        AG.approved.set(req._path, Date.now()); await host.write(req._path, next);
+        A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
+        return `Recorded: ${req.id} has no UI.`;
+      } };
+  },
   group_reviews: a => {
     const g = Ledger.reviewGrouping(A.ledger, A.taxonomy, a.groups);
     if (g.error) return { error: g.error };
@@ -786,8 +799,9 @@ const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent,
 function waitFor(chip) { return new Promise(res => AG.pending.push({ chip, resolve: v => { AG.pending = AG.pending.filter(x => x.chip !== chip); res(v); } })); }
 
 // One execution path for designc tools, used by the built-in agent and by ACP agents over MCP.
-async function runTool(role, name, args, c, { showReads = true } = {}) {
-  const r = roleCfg(role), v = verdict(role, name);
+// person: the person pressed a button (the flow's UI answers), so no role is asked; the card and its approval are the same.
+async function runTool(role, name, args, c, { showReads = true, person = false } = {}) {
+  const r = roleCfg(role), v = person ? 'ask' : verdict(role, name);
   const chip = { kind: 'tool', name, args, verdict: v, status: 'running', via: AG.agent === 'builtin' ? null : 'designc' };
   const show = v !== 'allow' || showReads;
   if (show) { c.items.push(chip); renderAgent(); }
@@ -1388,6 +1402,16 @@ function draftTestScenarios(id, commit = false, run = 'a') {
   const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
   if (!grillInPanel(text)) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
+// The flow's UI questions, answered by a person with one click. Each shows the same approval card an agent's write does (runTool).
+async function flowCard(name, args) { toggleAgent(true); const r = await runTool(AG.role, name, args, chat(), { person: true }); toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning'); }
+function tagUi(id, name) {
+  if (modelSpans()) return toast('The model is in several files. Add the UI tag to the element by hand.', 'warning');
+  const e = A.model && [...A.model.elements.values()].find(x => x.name === name); if (!e) return;
+  const line = A.modelText.split('\n')[e.line - 1], next = line == null ? null : Flow.tagUiLine(line);
+  if (next == null) return toast(`designc cannot add the tag to ${name} safely. Add "UI" to its tags in ${A.cfg.model}.`, 'warning');
+  return flowCard('propose_model_edit', { find: line, replace: next, reason: `${id} has a UI (${e.technology || name}); tag ${name} as UI so its acceptance criteria are asked for.` });
+}
+function noUi(id) { return flowCard('set_requirement_ui', { id }); }
 // Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
 function draftAcceptance(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }

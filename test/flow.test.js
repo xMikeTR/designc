@@ -5,7 +5,8 @@ const yaml = require('js-yaml');
 const Flow = require('../renderer/flow.js');
 const Work = require('../renderer/work.js');
 
-const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: true, acceptance: 0, items: [] };
+const TAGGED = { tagged: ['Orders UI'], likely: [], images: false, none: false };
+const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [] };
 const next = s => Flow.of({ ...base, ...s }).next;
 
 test('flow: each step names the one next action, in order', () => {
@@ -27,11 +28,67 @@ test('flow: each step names the one next action, in order', () => {
 });
 
 test('flow: no acceptance criteria are asked of a requirement with no UI element; the stage is the last step done in order', () => {
-  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'item');
+  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'item', 'a plain false still means no UI element');
   const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
   assert.equal(f.stage, 'mapped', 'acceptance before the scenarios does not move the stage past them');
   assert.equal(f.steps.find(s => s.key === 'specified').done, true);
   assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'described', 'specified', 'itemised', 'landed', 'frozen', 'done']);
+});
+
+const sig = o => ({ tagged: [], likely: [], images: false, none: false, ...o });
+const step = (f, k) => f.steps.find(x => x.key === k);
+
+test('flow: a tagged UI element makes acceptance criteria required', () => {
+  const f = Flow.of({ ...base, elements: 1, scenarios: 1 });
+  assert.equal(step(f, 'specified').state, 'open');
+  assert.equal(f.next.action, 'acceptance');
+  assert.equal(step(Flow.of({ ...base, elements: 1, scenarios: 1, acceptance: 1 }), 'specified').state, 'done');
+});
+
+test('flow: an untagged React element is a maybe: the step is open and offers the tag, and No UI here', () => {
+  const f = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({ likely: ['Orders SPA'] }) });
+  assert.equal(step(f, 'specified').state, 'open');
+  assert.deepEqual(f.next, { action: 'tagui', label: 'Tag Orders SPA as UI?', element: 'Orders SPA', alt: { action: 'noui', label: 'No UI here' } });
+  assert.equal(f.stage, 'described');
+  // Once tagged it is yes, and the next step is the acceptance criteria.
+  assert.equal(next({ elements: 1, scenarios: 1, ui: sig({ tagged: ['Orders SPA'] }) }).action, 'acceptance');
+});
+
+test('flow: images only is a maybe that asks to map a UI element', () => {
+  const n = next({ elements: 1, scenarios: 1, ui: sig({ images: true }) });
+  assert.equal(n.action, 'map');
+  assert.match(n.label, /mock-ups but no UI element is mapped/);
+  assert.equal(n.alt.action, 'noui');
+});
+
+test('flow: ui none recorded is skipped with its reason, never done; backend-only is skipped with no UI element', () => {
+  const none = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({ none: true, likely: ['Orders SPA'], images: true }) });
+  assert.deepEqual([step(none, 'specified').state, step(none, 'specified').reason, step(none, 'specified').done], ['skipped', 'answered: no UI', true]);
+  assert.equal(none.next.action, 'item');
+  assert.equal(none.index, 3, 'a skipped step counts as passed for progress');
+  const back = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({}) });
+  assert.deepEqual([step(back, 'specified').state, step(back, 'specified').reason], ['skipped', 'no UI element']);
+  assert.equal(step(Flow.of({ ...base, elements: 1 }), 'mapped').state, 'done');
+});
+
+test('uiSignals: tagged, likely by technology, images, and the recorded answer', () => {
+  const E = (name, technology, tags = [], parent = null) => ({ name, technology, tags: new Set(tags), parent });
+  const root = E('Shop', null, ['UI']), child = E('Cart', 'ASP.NET Core', [], root);
+  const r = Flow.uiSignals({ images: ['mock.png'], ui: 'none' }, [child, E('Orders SPA', 'React SPA'), E('Billing API', 'ASP.NET Core')]);
+  assert.deepEqual(r, { tagged: ['Cart'], likely: ['Orders SPA'], images: true, none: true }, 'an ancestor tagged UI counts');
+  assert.deepEqual(Flow.uiSignals({}, []), { tagged: [], likely: [], images: false, none: false });
+  for (const t of ['React', 'Blazor WebAssembly', 'Single-page SPA', 'Angular 17', 'Vue 3', 'Next.js', 'Svelte', 'Web front end', 'react-native']) assert.ok(Flow.UI_TECH.test(t), t);
+  for (const t of ['ASP.NET Core', 'PostgreSQL', 'Kafka', 'Python', '']) assert.equal(Flow.UI_TECH.test(t), false, t);
+  assert.deepEqual(Flow.uiSignals({}, [E('X', 'React', ['UI'])]).likely, [], 'a tagged element is not also likely');
+});
+
+test('tagUiLine adds the UI tag to an element declaration, padding missing strings, keeping the rest', () => {
+  assert.equal(Flow.tagUiLine('      web = container "Web" "Shop" "React"'), '      web = container "Web" "Shop" "React" "UI"');
+  assert.equal(Flow.tagUiLine('web = container "Web" "Shop" "React" "Old" {'), 'web = container "Web" "Shop" "React" "Old,UI" {');
+  assert.equal(Flow.tagUiLine('web = container "Web"'), 'web = container "Web" "" "" "UI"');
+  assert.equal(Flow.tagUiLine('s = softwareSystem "Shop" "d"'), 's = softwareSystem "Shop" "d" "UI"');
+  assert.equal(Flow.tagUiLine('web = container "Web" "d" "React" "UI"'), null, 'already tagged');
+  assert.equal(Flow.tagUiLine('a -> b "uses"'), null);
 });
 
 const T = id => `id: ${id}\ntitle: ""\n# A repo item names a requirement (or several: [DEMO-1, DEMO-2]) and the design elements it changes.\nrequirement: TODO\nelements: []\n# repo: ../my-repo            # defaults to designc.json codebase\nwrites: []                    # path patterns this item changes, for the conflict check\ndepends_on: []\ndone_when:\n  - gate: "TODO a command that exits 0 when this is done"\n`;
@@ -76,4 +133,10 @@ test('layout: missing folders get a placeholder, pages/ a README the importer ne
   const readme = p.create.find(f => f.path === 'pages/README.txt');
   fs.writeFileSync(path.join(d, 'README.txt'), readme.text);
   assert.deepEqual(RP.readPages(d).pages, []);
+});
+
+test('a requirement may record ui: none and nothing else for ui', () => {
+  const Records = require('../renderer/records.js');
+  assert.deepEqual(Records.validate('requirement', { id: 'x', title: 't', ui: 'none' }), []);
+  assert.equal(Records.validate('requirement', { id: 'x', title: 't', ui: 'yes' }).length, 1);
 });

@@ -1620,3 +1620,47 @@ test('a narrow Problems panel keeps the message readable and its actions off it'
   await row.locator('.m').click();
   await expect(page.locator('#tabs .tab.active')).toContainText(/\.dsl/);
 });
+
+// Fix: the flow asks about a UI it can infer instead of skipping acceptance criteria when nobody tagged the element.
+function reactRegistry() {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core"', '"React SPA"'));
+  fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can request a booking\nsource: ""\nversion: 1\nimages: ["mock.png"]\nelements: [Bookings API]\n');
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/QT-1-ts-01.yaml'), 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: Booked\ngiven:\n  - a reseller\nwhen:\n  - they request a booking\nthen:\n  - it is priced\nby: qa\n');
+  return { reg, model };
+}
+
+test('an untagged React element on a requirement with a mock-up stops Next at the tag prompt; approving the tag moves on to acceptance criteria', async () => {
+  const { reg, model } = reactRegistry();
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(flow.locator('[data-flow="tagui"]')).toHaveText('Next: Tag Bookings API as UI?');
+  await expect(flow.locator('[data-flow="noui"]')).toHaveText('No UI here');
+  await expect(flow.getByText('work item')).toHaveCount(0);
+  await flow.locator('[data-flow="tagui"]').click();
+  // The same approval card as any model write: a diff, and nothing is written until Approve.
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('"React SPA" "UI"');
+  expect(fs.readFileSync(model, 'utf8')).not.toContain('"UI"');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(model, 'utf8')).toContain('"React SPA" "UI"');
+  await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
+});
+
+test('No UI here records ui: none on the requirement and shows the step as skipped, not done', async () => {
+  const { reg } = reactRegistry();
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await flow.locator('[data-flow="noui"]').click();
+  await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toContain('ui: none');
+  await expect(flow.locator('.flowdot.skipped')).toHaveCount(1);
+  await expect(flow.locator('.flowdot.skipped')).toHaveAttribute('title', 'acceptance criteria: skipped, answered: no UI');
+  await expect(flow.locator('[data-flow="item"]')).toHaveText('Next: New work item');
+});
