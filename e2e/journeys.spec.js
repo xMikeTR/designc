@@ -681,7 +681,7 @@ test('a requirement shows where it is and its one next step; New work item is de
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = id => page.locator(`#sbBody .reqflow:has([data-req="${id}"])`);
   // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
-  await expect(flow('FARE-3')).toContainText('0 of 7');
+  await expect(flow('FARE-3')).toContainText('0 of 8');
   await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
   // A mapped one: next is its test scenarios (the change is drawn later, for the work item).
@@ -1660,7 +1660,8 @@ test('No UI here records ui: none on the requirement and shows the step as skipp
   await flow.locator('[data-flow="noui"]').click();
   await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toContain('ui: none');
-  await expect(flow.locator('.flowdot.skipped')).toHaveCount(1);
-  await expect(flow.locator('.flowdot.skipped')).toHaveAttribute('title', 'acceptance criteria: skipped, answered: no UI');
+  const skipped = flow.locator('.flowdot.skipped[title^="acceptance criteria"]');
+  await expect(skipped).toHaveCount(1);
+  await expect(skipped).toHaveAttribute('title', 'acceptance criteria: skipped, answered: no UI');
   await expect(flow.locator('[data-flow="item"]')).toHaveText('Next: New work item');
 });

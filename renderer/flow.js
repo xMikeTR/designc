@@ -6,6 +6,7 @@ const Flow = (() => {
   const STEPS = [
     { key: 'mapped', label: 'mapped to elements' },
     { key: 'described', label: 'test scenarios' },
+    { key: 'qualified', label: 'quality scenarios' },
     { key: 'specified', label: 'acceptance criteria' },
     { key: 'itemised', label: 'work item' },
     // The change is drawn for the item (landings/<item>.yaml): one layer for all its requirements, each change naming its own.
@@ -15,6 +16,14 @@ const Flow = (() => {
   ];
   // The technologies that say an element is a web front end. The one list: the flow asks about an untagged element that matches.
   const UI_TECH = /\b(react|blazor|spa|angular|vue|next(?:\.?js)?|svelte|front[- ]?end|web ?ui|web app)\b/i;
+  // A cheap heuristic for a stated quality concern in a page: a time limit ("within 2 seconds"), a percentage of availability, volume or
+  // peak words, or a quality word. Returns the first matching sentence, or null. Judgement stays with Grill-me; this only decides
+  // whether the flow asks. Bare "available" is left out: "the button is available" is behaviour.
+  const QUALITY = /\b(?:within|under|in less than|no more than|at most|at least|less than)\s+\d+(?:\.\d+)?\s*(?:ms|milliseconds?|seconds?|secs?|minutes?|mins?|hours?)\b|\d+(?:\.\d+)?\s*%\s*(?:of the time\s*)?(?:available|uptime|availability|reliab\w+)|\b(?:fast|slow|quick(?:ly)?|responsive|latency|throughput|performance|reliab(?:le|ility)|secur(?:e|ity)|availability|uptime|highly available|always available|scalab\w+|concurrent users|(?:month|quarter|year)[- ]end|peak (?:load|volumes?|times?)|(?:high|large|heavy) volumes?|volumes? of|encrypt\w+)\b/i;
+  function qualityConcern(text) {
+    for (const sentence of String(text || '').split(/(?<=[.!?])\s+|\n+/)) if (QUALITY.test(sentence)) return sentence.trim();
+    return null;
+  }
   const isUiTagged = (e, parentOf) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
   // What says the requirement has a UI. requirement: its record ({images, ui}). elements: the mapped ones, {name, technology, tags,
   // parent}; parentOf(e) gives the parent element (default e.parent, an element object), so a UI tag on an ancestor counts.
@@ -40,6 +49,7 @@ const Flow = (() => {
   }
   // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved' (the layer of the open item, or the requirement's own
   //     from before items had layers), scenarios: n, ui: the uiSignals result (a bool still means tagged or not),
+  //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read; scenarios: n naming the requirement},
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Acceptance criteria are asked of a requirement with a UI element; with signs of a UI but none tagged, the step is open and asks.
@@ -49,16 +59,18 @@ const Flow = (() => {
     const items = Array.isArray(s.items) ? s.items : [];
     const u = typeof s.ui === 'object' && s.ui ? s.ui : { tagged: s.ui === false ? [] : s.ui ? ['UI'] : [], likely: [], images: false, none: false };
     const ui = u.tagged.length ? 'yes' : u.none ? 'no' : u.likely.length || u.images ? 'maybe' : 'no';
+    const q = { scenarios: 0, ...(s.quality || {}) };
     const done = {
       mapped: s.elements > 0,
       landed: s.landing === 'approved',
       described: s.scenarios > 0,
+      qualified: q.scenarios > 0,
       specified: ui === 'yes' && s.acceptance > 0,
       itemised: items.length > 0,
       frozen: items.length > 0 && items.every(i => i.frozen || i.state === 'done'),
       done: items.length > 0 && items.every(i => i.state === 'done'),
     };
-    const skip = { specified: ui === 'no' ? (u.none ? 'answered: no UI' : 'no UI element') : null };
+    const skip = { qualified: q.concern ? null : q.concern === null ? 'no quality concern on the page' : 'the page has not been read (choose the import folder)', specified: ui === 'no' ? (u.none ? 'answered: no UI' : 'no UI element') : null };
     const steps = STEPS.map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
       return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : {}), done: state !== 'open' };
@@ -73,6 +85,7 @@ const Flow = (() => {
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
       described: { action: 'scenarios', label: 'Draft test scenarios' },
+      qualified: { action: 'quality', label: 'Draft quality scenarios' },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
           : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })
@@ -83,6 +96,6 @@ const Flow = (() => {
     };
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null };
   }
-  return { STEPS, of, uiSignals, tagUiLine, UI_TECH };
+  return { STEPS, of, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

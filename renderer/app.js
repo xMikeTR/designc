@@ -159,7 +159,7 @@ async function loadRegistry() {
   for (const c of hv.children.filter(n => n.dir)) A.handovers.push(...await loadYamlDir(`handovers/${c.name}`));
   A.handovers.sort((a, b) => (+new Date(a.created) || 0) - (+new Date(b.created) || 0) || String(a.id).localeCompare(String(b.id)));
   A.decisions.forEach(d => { d.status = d.status || 'minted'; d.effect = d.effect || 'fix'; });
-  await loadTaxonomy(); await loadFactoryTasks(); await loadLabels(); await loadWork(); await loadStudies(); await loadDomains(); await loadUi(); await loadLandings();
+  await loadTaxonomy(); await loadFactoryTasks(); await loadLabels(); await loadWork(); await loadStudies(); await loadDomains(); await loadUi(); await loadLandings(); await loadPageConcerns();
 }
 // domain/<key>.yaml: the pinned copies of domain packs. The source of each pin is read from the sibling registry the
 // pin names (read-only); null when it cannot be read, which the gate states as an unknown, never as a block.
@@ -1054,6 +1054,7 @@ function flowNext(action, req, item, el) {
   if (action === 'land') return askLanding(item || req, 'propose');
   if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
   if (action === 'scenarios') return draftTestScenarios(req);
+  if (action === 'quality') return draftQualityScenarios(req);
   if (action === 'acceptance') return draftAcceptance(req);
   if (action === 'item') return workFromRequirement(req);
   if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
@@ -1063,7 +1064,7 @@ function flowNext(action, req, item, el) {
 async function importRequirements(pick = false) {
   const known = !pick && A.importDir;
   const dir = known ? A.importDir : await host.chooseImportFolder(); if (!dir) return;
-  A.importDir = dir;
+  A.importDir = dir; A.concerns = {};
   const r = await host.readImportFolder(dir);
   if (r.error) return toast(r.error, 'warning', known ? [{ label: 'Choose a folder', run: () => importRequirements(true) }] : []);
   if (!r.pages.length) return toast(`${known ? dir : 'That folder'} has no .html or .md files. Export the pages there (scripts/fetch-confluence.py or fetch-jira.py), or convert them first (docs/requirement-import.md).`, 'warning', known ? [{ label: 'Choose another folder', run: () => importRequirements(true) }] : []);
@@ -1853,7 +1854,7 @@ function designSidebar() {
     const an = r.analytic;
     const state = r.status === 'unresolved' ? 'fail' : an.status === 'not-met' || r.fitness.status === 'failing' ? 'fail' : an.status === 'met' || r.fitness.status === 'passing' ? 'pass' : '';
     const note = r.status === 'unresolved' ? `artifact "${esc(r.artifact)}" is not in the model` : an.status === 'met' || an.status === 'not-met' ? `availability ≈ ${an.value.toFixed(2)}%` : an.status === 'unknown' ? `declare d.availability on ${esc(an.missing.join(', '))}` : '';
-    return `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="dot ${state}"></span><span class="id">${esc(r.id)}</span><span class="tag">${esc(r.attribute || '')}</span>${r.importance ? `<span class="tag" title="Importance">imp ${esc(r.importance)}</span>` : ''}${r.difficulty ? `<span class="tag" title="Difficulty">diff ${esc(r.difficulty)}</span>` : ''}</div><div class="l2">${esc(r.title)}${note ? ` · ${note}` : ''}${r.fitness.status !== 'none' ? ` · fitness ${r.fitness.status}` : ''}</div></div>`;
+    return `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="dot ${state}"></span><span class="id">${esc(r.id)}</span><span class="tag">${esc(r.attribute || '')}</span>${r.importance ? `<span class="tag" title="Importance">imp ${esc(r.importance)}</span>` : ''}${r.difficulty ? `<span class="tag" title="Difficulty">diff ${esc(r.difficulty)}</span>` : ''}${r.measureStatus === 'proposed' ? '<span class="tag warning" title="The measure is a proposal the business has not agreed yet (measure_status: proposed)">measure proposed</span>' : ''}</div><div class="l2">${esc(r.title)}${note ? ` · ${note}` : ''}${r.fitness.status !== 'none' ? ` · fitness ${r.fitness.status}` : ''}</div></div>`;
   };
   const rated = rows.some(r => r.importance || r.difficulty);
   const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
@@ -2652,7 +2653,7 @@ async function onFolder(info) {
   A.cmLevel = 'container'; A.cmScope = null; A.asbuiltFull = null;
   A.root = info; A.testDeps = null; A.tree = await host.tree();
   // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
-  A.importDir = await host.importRemembered().catch(() => null);
+  A.importDir = await host.importRemembered().catch(() => null); A.concerns = {};
   await reloadAll();
   lspStart();
   if (A.model.elements.size || A.model.errors.length) await openFile(A.cfg.model); else activate(null);

@@ -519,6 +519,7 @@ function flowState(req) {
     landing: approved ? 'approved' : drawn ? 'proposed' : 'none',
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length,
     ui: Flow.uiSignals(req, els, e => (e.parent && A.model ? A.model.elements.get(e.parent) : null)),
+    quality: { concern: (A.concerns || {})[id], scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length },
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
   };

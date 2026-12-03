@@ -19,7 +19,7 @@
   function scenarioReport({ model, scenarios = [], ledger = [] }) {
     const byName = n => [...model.elements.values()].find(e => e.name === n) || null;
     return scenarios.map(s => {
-      const row = { id: s.id, title: s.title || '', attribute: s.attribute, artifact: s.artifact, measure: s.measure || null, importance: surcharge(s.importance), difficulty: surcharge(s.difficulty) };
+      const row = { id: s.id, title: s.title || '', attribute: s.attribute, artifact: s.artifact, measure: s.measure || null, importance: surcharge(s.importance), difficulty: surcharge(s.difficulty), measureStatus: s.measure_status === 'proposed' ? 'proposed' : null };
       const el = byName(s.artifact);
       const cmds = (s.fitness || []).filter(c => c && !/^TODO/.test(c));
       const last = latestFitness(ledger, s.id);
@@ -52,6 +52,47 @@
     for (const r of rows) { const k = r.attribute || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     const out = [...groups].map(([attribute, scenarios]) => ({ attribute, scenarios: scenarios.sort(cmp) }));
     return out.sort((a, b) => cmp(a.scenarios[0], b.scenarios[0]) || a.attribute.localeCompare(b.attribute));
+  }
+
+
+  // What the mint_quality_scenario tool writes to scenarios/<id>.yaml, checked with the rules the gate applies to scenarios/ (artifact,
+  // attribute and measure present; importance and difficulty high, medium or low) so nothing it writes blocks the gate.
+  // a: the tool arguments. ctx: {model, pageText, taken (ids in use), requirements (ids)}. Returns {id, rec, text} or {error}.
+  const QAS_OPS = ['>=', '<=', '>', '<', '=='];
+  function qualityScenario(a, ctx) {
+    a = a || {};
+    const str = v => typeof v === 'string' && v.trim() ? v.trim() : '', bad = [];
+    if (!(ctx.requirements || []).map(String).includes(String(a.requirement))) return { error: `Requirement ${a.requirement} is not in the registry. Ask the person which requirement this belongs to.` };
+    for (const f of ['attribute', 'stimulus', 'environment', 'response']) if (!str(a[f])) bad.push(`${f} is required (ask the person)`);
+    const el = [...ctx.model.elements.values()].find(e => e.name === str(a.artifact));
+    if (!el) bad.push(`artifact "${a.artifact}" is not an element name in the model (read_model shows them; prefer the requirement's mapped elements)`);
+    const m = a.measure;
+    if (!m || typeof m !== 'object') bad.push('measure {metric, op, value, unit} is required; never invent a number: ask, or propose one with proposed: true');
+    else {
+      if (!str(m.metric)) bad.push('measure.metric is required');
+      if (!QAS_OPS.includes(m.op)) bad.push(`measure.op must be one of ${QAS_OPS.join(' ')}`);
+      if (typeof m.value !== 'number' || !Number.isFinite(m.value)) bad.push('measure.value must be a number');
+      if (m.unit != null && typeof m.unit !== 'string') bad.push('measure.unit must be a string');
+    }
+    for (const f of ['importance', 'difficulty']) if (!SURCHARGES.includes(a[f])) bad.push(`${f} must be high, medium or low`);
+    const quote = str(a.quote), squash = s => String(s).replace(/\s+/g, ' ').trim();
+    if (!quote) bad.push('quote is required: the sentence of the page the concern comes from, verbatim');
+    else if (ctx.pageText == null || !squash(ctx.pageText).includes(squash(quote))) bad.push(`quote "${quote}" is not in the requirement page (quote it verbatim, whitespace aside)`);
+    const id = String(a.id || '').trim();
+    if (!/^QAS-[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) bad.push('id must start with QAS- and use letters, digits, . _ -');
+    else if ([...(ctx.taken || [])].map(x => String(x).toLowerCase()).includes(id.toLowerCase())) bad.push(`id ${id} is already in use`);
+    if (a.fitness != null && !(Array.isArray(a.fitness) && a.fitness.every(c => typeof c === 'string' && c.trim()))) bad.push('fitness must be a list of shell commands');
+    if (bad.length) return { error: `Refused, nothing minted:\n${bad.map(x => '- ' + x).join('\n')}` };
+    const q = JSON.stringify;
+    const rec = { id, title: str(a.title) || `${str(a.attribute)}: ${str(a.response)}`.slice(0, 80), attribute: str(a.attribute), artifact: el.name, stimulus: str(a.stimulus), environment: str(a.environment), response: str(a.response),
+      measure: { metric: str(m.metric), op: m.op, value: m.value, ...(str(m.unit) ? { unit: str(m.unit) } : {}) }, importance: a.importance, difficulty: a.difficulty, requirement: String(a.requirement), source: quote };
+    if (a.proposed === true) rec.measure_status = 'proposed';
+    const fit = (a.fitness || []).map(c => c.trim());
+    const text = [`id: ${id}`, `title: ${q(rec.title)}`, `attribute: ${q(rec.attribute)}`, `artifact: ${q(rec.artifact)}`, `stimulus: ${q(rec.stimulus)}`, `environment: ${q(rec.environment)}`, `response: ${q(rec.response)}`,
+      `measure: { metric: ${q(rec.measure.metric)}, op: ${q(m.op)}, value: ${m.value}${rec.measure.unit ? `, unit: ${q(rec.measure.unit)}` : ''} }`,
+      ...(rec.measure_status ? ['measure_status: proposed   # a proposal, not yet agreed with the business; remove this line when it is'] : []),
+      `importance: ${a.importance}`, `difficulty: ${a.difficulty}`, `requirement: ${q(rec.requirement)}`, `source: ${q(quote)}`, `fitness: ${fit.length ? `[${fit.map(q).join(', ')}]` : '[]'}`, 'drafted_by: ide-agent', ''].join('\n');
+    return { id, rec, text };
   }
 
   // ---------- agent topology ----------
@@ -171,5 +212,5 @@
     return clauses;
   }
 
-  Object.assign(Core, { scenarioReport, utilityTree, agentTopology, latestFitness, parseThreshold, scoreEval, evalHash, evalProblems, evalReport, evalClauses });
+  Object.assign(Core, { qualityScenario, scenarioReport, utilityTree, agentTopology, latestFitness, parseThreshold, scoreEval, evalHash, evalProblems, evalReport, evalClauses });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);
