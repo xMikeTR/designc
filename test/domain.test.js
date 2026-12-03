@@ -182,3 +182,24 @@ test('pins: the latest domain_pinned per pack wins', () => {
   const p = Domain.pins([pin('a', 1), { ...pin('b', 3), registry: 'fares-2' }, pin('c', 2)]);
   assert.deepEqual(p.get('fares'), { hash: 'b', registry: 'fares-2' });
 });
+
+// BF2: the words an acceptance criterion may use, and how a term links to them.
+const TERMS_PACK = 'id: fares\nversion: 1\naggregates:\n  LossSet:\n    id: string\nvalues:\n  Loss:\n    amount: number\nevents:\n  LossSetTotalCalculated: {}\n';
+const termPacks = [{ key: 'fares', text: TERMS_PACK }];
+test('terms lists aggregates, value objects and events with their kind', () => {
+  assert.deepEqual(Domain.terms(termPacks).map(e => [e.qualified, e.kind]), [['fares/LossSet', 'aggregate'], ['fares/Loss', 'value object'], ['fares/LossSetTotalCalculated', 'event']]);
+  assert.deepEqual(Domain.terms([{ key: 'bad', text: ': : not yaml [' }]), []);
+});
+test('linkTerms matches a bare name or pack/Name, and leaves an unknown term unlinked', () => {
+  const l = Domain.linkTerms(['LossSet', 'fares/Loss', 'Gizmo', ' '], termPacks);
+  assert.deepEqual(l.map(x => [x.term, x.entry && x.entry.kind, x.known]), [['LossSet', 'aggregate', true], ['fares/Loss', 'value object', true], ['Gizmo', null, true]]);
+  assert.equal(Domain.linkTerms(['Gizmo'], [])[0].known, false);
+  assert.deepEqual(Domain.linkTerms(undefined, termPacks), []);
+});
+test('vocabulary names the pinned entries by kind, is deterministic, and is empty with no pack', () => {
+  const v = Domain.vocabulary(termPacks);
+  assert.match(v, /aggregates: LossSet\. value objects: Loss\. events: LossSetTotalCalculated\./);
+  assert.match(v, /never a blocker/);
+  assert.equal(Domain.vocabulary([...termPacks]), v);
+  assert.equal(Domain.vocabulary([]), '');
+});

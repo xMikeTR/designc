@@ -1098,18 +1098,11 @@ const Core = (() => {
   }
   // Notes (never clauses) for acceptance `terms` that no pinned domain pack defines: an aggregate, value object or event, bare or as pack/Name.
   function termNotes(acceptance, packs) {
-    const known = new Set();
-    for (const p of packs) {
-      const r = DM.read(p.text, p.load, p.key);
-      if (r.error || !r.pack) continue;
-      const id = r.pack.id || p.key;
-      for (const n of [...r.pack.aggregates, ...r.pack.values, ...r.pack.events].map(x => x.name)) { known.add(n); known.add(`${id}/${n}`); }
-    }
-    if (!known.size) return [];
+    if (!DM.terms(packs).length) return [];
     const out = [];
     for (const a of acceptance) {
-      if (!a || typeof a !== 'object' || !Array.isArray(a.terms)) continue;
-      for (const t of a.terms) if (typeof t === 'string' && t.trim() && !known.has(t.trim())) out.push(`${a.id || 'an acceptance criterion'}: term "${t}" is not in the pinned domain packs`);
+      if (!a || typeof a !== 'object') continue;
+      for (const l of DM.linkTerms(a.terms, packs)) if (!l.entry) out.push(`${a.id || 'an acceptance criterion'}: term "${l.term}" is not in the pinned domain packs`);
     }
     return out;
   }
