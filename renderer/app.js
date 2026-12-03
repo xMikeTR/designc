@@ -1841,11 +1841,21 @@ async function suggestCodeAreas() {
 // Label for a finding raised only by what the code map wrote into the model (Core.fromExtraction). Display only.
 const EXTRACTED_TITLE = 'Everything this finding looks at is exactly what the code map extracted: nobody has declared anything here yet. Declare what is true (for example d.interaction or d.availability), or accept it.';
 const extractedTag = f => (Core.fromExtraction(f, A.model, A.asbuiltFull) ? ` <span class="tag" title="${esc(EXTRACTED_TITLE)}">from code map</span>` : '');
+// An acceptance criterion's terms as chips (display only; the matching is Domain.linkTerms). A term a pinned pack defines is a link that
+// opens the pack file at its entry, with its kind; one no pack defines is a plain chip with a warning mark, never a blocker.
+function termChipsHtml(terms) {
+  const links = Domain.linkTerms(terms, A.packs || []);
+  if (!links.length) return '';
+  return `<span class="terms">${links.map(l => l.entry
+    ? `<a class="tag term" data-open="${esc((A.packs.find(p => p.key === l.entry.key) || {}).path || '')}" data-line="${l.entry.line}" title="${esc(`${l.entry.kind} in ${l.entry.pack}`)}">${esc(l.term)} <i>${esc(l.entry.kind)}</i></a>`
+    : l.known ? `<span class="tag term unknown" title="not in a pinned domain pack (warning only)">&#9888; ${esc(l.term)}</span>`
+      : `<span class="tag term">${esc(l.term)}</span>`).join('')}</span>`;
+}
 // A requirement with no acceptance criteria does not block the project-wide gate; it blocks freezing a work item that carries it.
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'requirement')} without acceptance criteria, not blocking the gate.</b> Freezing a work item with ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until it has ACs.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'requirement')} without acceptance criteria, not blocking the gate.</b> Freezing a work item with ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until it has ACs.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} <button class="lnk" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft acceptance criteria</button></li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
@@ -1873,7 +1883,7 @@ function designSidebar() {
   };
   const rated = rows.some(r => r.importance || r.difficulty);
   const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
-  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
+  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}</div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
   const depsRow = testDepsHtml();
   const evr = Core.evalReport({ model: A.model, evals: A.evals, ledger: A.ledger });
   const evs = evr.map(r => {

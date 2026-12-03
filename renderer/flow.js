@@ -5,9 +5,10 @@
 const Flow = (() => {
   const STEPS = [
     { key: 'mapped', label: 'mapped to elements' },
+    // The behaviour comes second, for every requirement: the test scenarios and quality scenarios are drawn from it.
+    { key: 'specified', label: 'acceptance criteria' },
     { key: 'described', label: 'test scenarios' },
     { key: 'qualified', label: 'quality scenarios' },
-    { key: 'specified', label: 'acceptance criteria' },
     { key: 'itemised', label: 'work item' },
     // The change is drawn for the item (landings/<item>.yaml): one layer for all its requirements, each change naming its own.
     { key: 'landed', label: 'where it lands approved' },

@@ -715,8 +715,8 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect(flow('FARE-3')).toContainText('0 of 8');
   await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
-  // A mapped one: next is its test scenarios (the change is drawn later, for the work item).
-  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft test scenarios');
+  // A mapped one: next is its acceptance criteria, the second step for every requirement (the change is drawn later, for the work item).
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft acceptance criteria');
   // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
   await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
   const ask = page.locator('.askcard');
@@ -726,13 +726,13 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
   const item = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
   expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }, { review: 'landing' }]]);
-  // With its scenarios written, the next step is its acceptance criteria (Shop.Api has no UI, so they are not UI ones); once one exists it is the item's change layer, and with no code map, extracting it first.
-  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
-  fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
-  await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
-  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft acceptance criteria');
+  // With its acceptance criteria written (Shop.Api has no UI, so they are not UI ones), the next step is its test scenarios; once those exist it is the item's change layer, and with no code map, extracting it first.
   fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'acceptance/FARE-1-ac-01.yaml'), 'id: FARE-1-ac-01\nrequirement: FARE-1\nverified_by: [api]\ncases:\n  - given: fares exist\n    when: a code is sent\n    then: only discounted fares return\n');
+  await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft test scenarios');
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
   await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
@@ -1690,6 +1690,12 @@ test('an untagged React element on a requirement with a mock-up stops Next at th
   await card.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => fs.readFileSync(model, 'utf8')).toContain('"React SPA" "UI"');
   await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
+  await expect(flow.locator('[data-flow="tagui"]')).toHaveCount(0);
+  await expect(flow.locator('.flowdot[title^="acceptance criteria"]')).toHaveText('○');
+  // The card is settled and the step moved on without a reload: no tag prompt, the acceptance dot is still open, and No UI here is gone.
+  await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(flow.locator('[data-flow="noui"]')).toHaveCount(0);
+  // Never click Next here: with the default ACP agents offered it would start a real agent.
 });
 
 test('No UI here records ui: none on the requirement; the acceptance step stays open and asks for non-UI criteria', async () => {

@@ -237,6 +237,40 @@ const Domain = (() => {
     return { owned, guides: out };
   }
 
-  return { PRIMITIVES, read, qualify, pEvents, announced, pins, clauses, guides, invariantStatement };
+  // The names an acceptance criterion may use: every aggregate, value object and event of the pinned packs, in pack order (by key),
+  // as {name, qualified: `pack/Name`, pack, kind}. Packs that do not read are left out. packs: [{text, load, key}].
+  const KINDS = [['aggregates', 'aggregate'], ['values', 'value object'], ['events', 'event']];
+  // The 1-based line a name is declared on in a pack's text (its first `  Name:` entry), or 1.
+  function lineOf(text, name) {
+    const i = String(text || '').split('\n').findIndex(l => new RegExp(`^\\s+["']?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?\\s*:`).test(l));
+    return i < 0 ? 1 : i + 1;
+  }
+  function terms(packs) {
+    const out = [];
+    for (const p of [...(packs || [])].sort((a, b) => String(a.key).localeCompare(String(b.key)))) {
+      const r = read(p.text, p.load, p.key);
+      if (r.error || !r.pack) continue;
+      const id = r.pack.id || p.key;
+      for (const [field, kind] of KINDS) for (const x of r.pack[field]) out.push({ name: x.name, qualified: `${id}/${x.name}`, pack: id, key: p.key, kind, line: lineOf(p.text, x.name) });
+    }
+    return out;
+  }
+  // linkTerms(list, packs): each term of a criterion, as {term, entry, known} where entry is the pack entry it names (bare Name or
+  // pack/Name, the one matching Core.termNotes uses) or null when no pinned pack defines it. A bare name two packs define links to the
+  // first. known is false when no pack reads: there is nothing to be unknown against, so the view shows a plain chip.
+  function linkTerms(list, packs) {
+    const all = terms(packs), by = new Map();
+    for (const e of all) { if (!by.has(e.qualified)) by.set(e.qualified, e); if (!by.has(e.name)) by.set(e.name, e); }
+    return (Array.isArray(list) ? list : []).filter(t => typeof t === 'string' && t.trim()).map(t => ({ term: t.trim(), entry: by.get(t.trim()) || null, known: all.length > 0 }));
+  }
+  // The vocabulary paragraph of the Draft acceptance criteria prompt; '' when no pack is pinned. Built from the packs only, so the same packs give the same text.
+  function vocabulary(packs) {
+    const all = terms(packs);
+    if (!all.length) return '';
+    const line = ([, kind]) => { const n = all.filter(e => e.kind === kind).map(e => e.name); return n.length ? ` ${kind}s: ${n.join(', ')}.` : ''; };
+    return `The pinned domain packs (${[...new Set(all.map(e => e.pack))].join(', ')}) name these.${KINDS.map(line).join('')} Write the given, when and then in these words, and fill terms with each one you used (a bare name, or pack/Name). A word that is not in a pack is allowed: use it as you would say it; it becomes a note, never a blocker.`;
+  }
+
+  return { PRIMITIVES, terms, linkTerms, vocabulary, read, qualify, pEvents, announced, pins, clauses, guides, invariantStatement };
 })();
 if (typeof module !== 'undefined') module.exports = Domain;
