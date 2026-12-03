@@ -8,34 +8,14 @@
   else (root.DesigncCanvas = root.DesigncCanvas || {}).dsl = m;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  const C = typeof module === 'object' && module.exports ? require('../core.js') : Core;   // classic-script `const Core` is a global binding, not a property of self
   const KINDS = { person: 'person', softwareSystem: 'softwareSystem', softwaresystem: 'softwareSystem', container: 'container', component: 'component' };
 
-  // ---------------------------------------------------------------- tokenizer with offsets
-  function tokenize(src) {
-    const toks = []; let i = 0, line = 1; const n = src.length;
-    while (i < n) {
-      const c = src[i];
-      if (c === '\n') { line++; i++; continue; }
-      if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
-      if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
-      if (c === '#') { while (i < n && src[i] !== '\n') i++; continue; }
-      if (c === '/' && src[i + 1] === '*') { i += 2; while (i < n && !(src[i] === '*' && src[i + 1] === '/')) { if (src[i] === '\n') line++; i++; } i += 2; continue; }
-      if (c === '"') {
-        const s = i, l = line; let j = i + 1, v = '';
-        while (j < n && src[j] !== '"') { if (src[j] === '\\' && j + 1 < n) { v += src[j + 1]; j += 2; continue; } if (src[j] === '\n') line++; v += src[j]; j++; }
-        toks.push({ t: 'str', v, s, e: Math.min(j + 1, n), line: l }); i = j + 1; continue;
-      }
-      if (c === '{' || c === '}' || c === '=') { toks.push({ t: c, s: i, e: i + 1, line }); i++; continue; }
-      if (c === '-' && src[i + 1] === '>') { toks.push({ t: '->', s: i, e: i + 2, line }); i += 2; continue; }
-      const m = /^[A-Za-z_!][\w.]*/.exec(src.slice(i, i + 200));
-      if (m) { toks.push({ t: 'id', v: m[0], s: i, e: i + m[0].length, line }); i += m[0].length; continue; }
-      toks.push({ t: '?', v: c, s: i, e: i + 1, line }); i++;
-    }
-    return toks;
-  }
+  // One tokenizer: Core's (tokens carry line, c, n and absolute offsets s, e). Node requires it; the browser has the Core global (core.js loads before canvas scripts).
+  const tokenize = src => C.tokenize(src);
 
   // ---------------------------------------------------------------- locator
-  // Mirrors designc core.js's grammar so element order and auto ids line up with Core.parse.
+  // The block walk mirrors Core.parse so element order and auto ids line up with Core.parse.
   function locate(src) {
     const toks = tokenize(src); let p = 0;
     const out = { elements: [], relationships: [], model: null, workspace: null };
@@ -93,7 +73,7 @@
         }
         if (t.t === '->' && owner) { const a = next(); relationship('#' + owner.id, a, a, owner); continue; }
         if (t.t === '{') { skipBlock(); continue; }
-        next();
+        next();   // includes `include` tokens: locate works on one file's text and does not expand them
       }
       return false;
     }
