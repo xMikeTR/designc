@@ -180,7 +180,7 @@ function lyRows(idx) {
   const eps = Landing.endpointsOf(idx, sel.kind === 'component' ? { component: sel.id } : { container: sel.id });
   if (!eps.length) return '';
   const row = (node, label, ev) => `<div class="evrow"><button class="lnk" data-a="ly-pick" data-node="${esc(node)}" ${A.layer.pick === node && A.layer.pickFor === A.cmSel ? 'aria-pressed="true"' : ''}>${esc(label)}</button>${ev ? ` <span class="lnk" data-code="${esc(ev.file)}" data-line="${ev.line}">${esc(ev.file)}:${ev.line}</span>` : ''}</div>`;
-  return `<h4>Endpoints and handlers (${eps.length})</h4>` + eps.map(ep => row(ep.node, Landing.endpointLabel(ep), ep.evidence) + (ep.handler ? row(Landing.handlerNode(ep), `↳ handler${ep.handler.kind === 'inline' ? ' (inline)' : ''}`, ep.handler.file ? { file: ep.handler.file, line: ep.handler.line } : null) : '')).join('');
+  return `<h4>Endpoints and handlers (${eps.length})</h4>` + eps.map(ep => row(ep.node, Landing.endpointLabel(ep) + (ep.not_implemented ? ' (not implemented)' : ''), ep.evidence) + (ep.handler ? row(Landing.handlerNode(ep), `↳ handler${ep.handler.kind === 'inline' ? ' (inline)' : ''}`, ep.handler.file ? { file: ep.handler.file, line: ep.handler.line } : null) : '')).join('');
 }
 function lyLines(rec, ro) {
   const x = (kind, i) => ro ? '' : ` <button class="lnk" data-a="ly-del" data-kind="${kind}" data-i="${i}" aria-label="Remove this line">Remove</button>`;

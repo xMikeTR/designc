@@ -168,17 +168,18 @@ async function build({ sites, elements, components, types, typeEdges, read }) {
     const bad = what => { unresolved.push({ ...at, what }); return null; };
     if (s.method == null) unresolved.push({ ...at, what: `the HTTP method of ${s.route} could not be read (any verb or several), so it is listed as ANY` });
     const comps = components.filter(c => c.container === container && c.files.includes(s.evidence.file));
-    let handler = null;
+    let handler = null, stub = false;
     if (s.via === 'type') {
       const c = s.type ? typeNamed(container, s.type) : [];
       if (c.length === 1) handler = named(container, c[0]);
       else bad(`handler of ${verb} ${s.route}: ${s.type ? `type "${s.type}" is ${c.length ? 'declared more than once' : 'not a code type'} in this container` : 'no enclosing type was found'}, so no handler node was made`);
     } else {
       handler = callHandler(s, info.get(s), container, node, bad);
+      if (handler && 'stub' in handler) { stub = handler.stub; delete handler.stub; handler.node = `${node}#handler`; }
     }
     endpoints.push({
       id, node, container, component: comps.length === 1 ? comps[0].id : null, method: s.method || null, route: s.route,
-      evidence: { file: s.evidence.file, line: s.evidence.line }, handler,
+      evidence: { file: s.evidence.file, line: s.evidence.line }, handler, ...(stub ? { not_implemented: true } : {}),
     });
   }
 
@@ -196,6 +197,28 @@ async function build({ sites, elements, components, types, typeEdges, read }) {
     const close = matchClose(d.code, body, '{', '}');
     const hdr = Math.max(d.code.lastIndexOf(';', body - 1), d.code.lastIndexOf('}', body - 1), d.code.lastIndexOf('{', body - 1)) + 1;
     return declared(d.code.slice(body, close < 0 ? d.code.length : close + 1), d.code.slice(hdr, body), name);
+  }
+
+  // The declaration of field, property or method `name` in type `t`, found in its blanked source: { kind: 'inline', ..., stub }.
+  // `stub` is set when the declaration answers 501 (Status501NotImplemented, StatusCode(501), statusCode: 501).
+  function member(t, name, s) {
+    const f = t.files.find(x => holds(t, x, s)) || t.files[0], d = docs.get(f.file);
+    if (!d) return null;
+    const from = d.starts[f.line - 1] ?? 0, to = d.starts[f.endLine] ?? d.code.length;
+    const m = new RegExp(`[\\w>\\]?]\\s+(${esc(name)})\\s*(?:=(?![=>])|=>|\\(|\\{)`).exec(d.code.slice(from, to));
+    if (!m) return null;
+    const at = from + m.index + m[0].indexOf(name);
+    let depth = 0, eq = false, end = d.code.length;
+    for (let k = at; k < d.code.length; k++) {
+      const ch = d.code[k];
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']') depth--;
+      else if (ch === '}') { depth--; if (depth <= 0 && !eq) { end = k; break; } }
+      else if (ch === '=' && depth === 0) eq = true;
+      else if (ch === ';' && depth <= 0) { end = k; break; }
+    }
+    const body = d.code.slice(at, end + 1);
+    return { kind: 'inline', node: null, file: f.file, line: d.lineOf(at), endLine: d.lineOf(end), uses: [], stub: /Status501NotImplemented|StatusCode\(\s*501\s*\)|statusCode\s*:\s*501/.test(body) };
   }
 
   function callHandler(s, i, container, node, bad) {
@@ -217,6 +240,14 @@ async function build({ sites, elements, components, types, typeEdges, read }) {
       return { kind: 'inline', node: `${node}#handler`, file: s.evidence.file, line: s.evidence.line, endLine: d.lineOf(call.close), uses: [...uses].sort() };
     }
     const last = (rest[rest.length - 1] || '').trim();
+    const fac = /^([A-Za-z_$][\w$]*)(?:\.([A-Za-z_$][\w$]*))?\s*\(\s*\)$/.exec(last);
+    if (fac && !isFs) { // a factory call, Name() or Type.Name(): the handler is that member's declaration
+      const qual = fac[2] ? fac[1] : null, name = fac[2] || fac[1], all = byContainer.get(container) || [];
+      const encl = all.filter(t => t.files.some(x => holds(t, x, s))).sort((a, b) => spanOf(a, s) - spanOf(b, s))[0] || null;
+      const owners = qual ? all.filter(t => exact(t.name) === exact(qual)) : (encl ? [encl] : []);
+      const hit = owners.length === 1 ? member(owners[0], name, s) : null;
+      if (hit) return hit;
+    }
     if (!NAME_CHAIN.test(last)) return bad(`${what} is neither a lambda nor a plain name, so no handler node was made`);
     const parts = last.split('.'), method = parts.pop(), qual = parts.pop();
     const all = byContainer.get(container) || [];

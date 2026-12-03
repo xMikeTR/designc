@@ -67,3 +67,24 @@ test('settings that need one repo say they are not applied to a split extraction
   assert.equal(r.facts.ui, undefined);
   assert.equal(r.facts.intent, undefined);
 });
+
+test('extract.exclude drops vendored files from the scan and the file list, matched on prefixed paths', async () => {
+  const fs = require('fs'), os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-excl-'));
+  try {
+    fs.cpSync(UI, dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, 'public', 'tinymce'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'public', 'tinymce', 'plugin.js'), 'export function go(x) { return fetch(x); }\n');
+    const vendored = u => /tinymce/.test(u.file);
+    const base = await extract({ Ui: dir });
+    assert.ok(base.facts.unresolved.some(vendored) && base.facts.files.includes('Ui/public/tinymce/plugin.js'), 'the fixture is scanned without exclude');
+    const r = await extract({ Ui: dir }, { exclude: ['Ui/public/tinymce/**'] });
+    assert.equal(r.facts.unresolved.some(vendored), false);
+    assert.equal(r.facts.files.some(f => /tinymce/.test(f)), false);
+    assert.ok(r.facts.files.includes('Ui/package.json'));
+    const one = await extract(dir, { exclude: ['public/tinymce/**'] }); // single folder: no prefix
+    assert.equal(one.facts.files.some(f => /tinymce/.test(f)), false);
+    const bad = await extract({ Ui: dir }, { exclude: ['Ui/**/x/../y', ''] });
+    assert.ok(bad.facts.unresolved.some(u => u.text === 'extract.exclude'), JSON.stringify(bad.facts.unresolved.filter(u => u.text === 'extract.exclude')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
