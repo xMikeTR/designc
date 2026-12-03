@@ -645,6 +645,16 @@ const Work = (() => {
     return out;
   }
 
+  // What a structural change adds to freezing: a design review must be recorded first (renderer/design-review.js says what is structural).
+  // rv: {structural, recorded}. One clause, with the click that starts the review; none when the change is not structural or the review is recorded.
+  function reviewGate(item, rv) {
+    const out = { clauses: [] };
+    if (!rv || !rv.structural || rv.recorded) return out;
+    const id = (item && item.id) || 'This item';
+    out.clauses.push({ kind: 'design_review', item: id, text: `${id} changes the structure of the design and its design review is not recorded. Review it, judge every finding, then freeze.`, next: { action: 'review', label: `Review the design of ${id}`, item: id } });
+    return out;
+  }
+
   // The one next step for an item of a known kind: its first unmet "done" thing, as {action, label, ...}; null when it has no kind or
   // nothing is unmet. clauses: kindGate's clauses and the scoped gate's (a missing acceptance criterion comes after the kind's own).
   function nextFor(item, clauses) {
@@ -656,6 +666,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, suggestKind, setKind, findingsOf, reproStub, kindGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

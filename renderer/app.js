@@ -1065,6 +1065,8 @@ function flowNext(action, req, item, el) {
   if (action === 'quality') return draftQualityScenarios(req);
   if (action === 'acceptance') return draftAcceptance(req);
   if (action === 'item') return workFromRequirement(req);
+  if (action === 'review') return designReviewOpen(item);
+  if (action === 'noreview') { const it = (A.work || []).find(i => i.id === item); return it ? drRecord(it, 'not_needed') : undefined; }
   if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
 }
 // Imports from the folder designc knows for this registry (the last one chosen, else the registry's pages/), with no dialog; the
@@ -1320,9 +1322,10 @@ async function freezeHandover(item) {
   try { await freezeOnce(item); } finally { A.freezing = false; }
 }
 async function freezeOnce(item) {
+  if (item) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) { toast(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning'); return; }
-  if (item && scoped && !scoped.ready) { toast(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }]); return; }
+  if (item && scoped && !scoped.ready) { toast(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => setActivity('design') }]); return; }
   if (!item && (!A.gate || !A.gate.ready)) { toast(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }, { label: 'Open Work', run: () => setActivity('work') }]); return; }
   if (dirtyBuffers()) { toast('Save your open files before freezing: a handover copies what is on disk.', 'warning'); return; }
   let st = await host.gitStatus();

@@ -712,7 +712,7 @@ test('a requirement shows where it is and its one next step; New work item is de
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = id => page.locator(`#sbBody .reqflow:has([data-req="${id}"])`);
   // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
-  await expect(flow('FARE-3')).toContainText('0 of 8');
+  await expect(flow('FARE-3')).toContainText('0 of 9');
   await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
   // A mapped one: next is its acceptance criteria, the second step for every requirement (the change is drawn later, for the work item).
@@ -1833,4 +1833,99 @@ test('a spike is never offered Freeze; Next asks to record the finding', async (
   const plain = page.locator('[data-workitem="W-plain"]');
   await expect(plain.locator('[data-kindnext]')).toHaveCount(0);
   await expect(plain.getByRole('button', { name: /Freeze/ })).toHaveCount(1);
+});
+
+// F5: a work item that changes structure needs a design review before it freezes. The findings come from the model, each converts in one
+// click or is accepted or dismissed with a reason, and recording the review (every finding judged) is what lifts the block.
+test('an item that adds a container shows "Review the design", cannot freeze until the review is recorded, and then can', async () => {
+  const yaml = require('js-yaml');
+  const Landing = require('../renderer/landing.js');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  // The model has one boundary crossing with no authentication or encryption declared (Spoofing and Tampering are evidence); the gate's own
+  // DC006 and DC011 warnings on it are suppressed with a reason so that the design review is the only thing between the item and its freeze.
+  fs.writeFileSync(path.join(reg, 'model/workspace.dsl'), `workspace "Bookings" {
+  model {
+    reseller = person "Reseller" { properties { "d.zone" "internal" } }
+    bookings = softwareSystem "Bookings" {
+      api = container "Bookings API" "Prices a booking" "ASP.NET Core" { properties { "d.zone" "internal" } }
+    }
+    pay = softwareSystem "Payments" "Takes the money" "External" { properties { "d.zone" "partner" } }
+    reseller -> api "Requests a booking" "HTTPS" { properties { "d.interaction" "sync" } }
+    api -> pay "Charges" "HTTPS" {
+      properties {
+        "d.interaction" "sync"
+        "d.suppress" "DC006: reviewed in the design review; DC011: operation named later"
+      }
+    }
+  }
+}
+`);
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'pages/QT-1.md'), '---\nid: QT-1\ntitle: A reseller can request a booking\nversion: 1\n---\n# A reseller can request a booking\n\nA reseller requests a booking.\n');
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/QT-1-ts-01.yaml'), 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: Booked\ngiven:\n  - a reseller\nwhen:\n  - they request a booking\nthen:\n  - it is priced\nby: qa\n');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-rev.yaml'), ['id: W-rev', 'title: Price quotes in their own service', 'requirement: QT-1', 'elements: [Bookings API]', 'writes: ["src/**"]', 'done_when:', '  - gate: "true"', '  - review: landing', ''].join('\n'));
+  const rec = { ...Landing.newItemRecord('W-rev'), entry: { kind: 'action', node: 'Bookings API' }, path: [{ stage: 'api', node: 'Bookings API' }],
+    changes: [{ node: 'Quotes API', what: 'a new service that prices a quote', requirement: 'QT-1' }], principle: { none: 'plumbing' } };
+  const text = yaml.dump(rec, { lineWidth: -1, noRefs: true });
+  const ap = Landing.prepareApprove({ rec, loadedText: text, currentText: text, yaml, file: 'landings/W-rev.yaml', by: 'e2e', at: '2026-12-03T10:00:00Z', effects: { callers: [], readers: [], consumers: [], unknown: [] } });
+  expect(ap.ok).toBe(true);
+  fs.mkdirSync(path.join(reg, 'landings'));
+  fs.writeFileSync(path.join(reg, 'landings/W-rev.yaml'), ap.text);
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.evaluate(row => recordEvent('landing_approved', row), ap.ledgerRow);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'landing_approved').length).toBe(1);
+
+  // The tracker names the review as the next step, and says why.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(flow.locator('[data-flow="review"]')).toHaveText('Next: Review the design of W-rev');
+  await expect(flow.locator('[data-flow="noreview"]')).toHaveCount(0); // a structural change has no "Not needed"
+  await flow.locator('[data-flow="review"]').click();
+
+  // The freeze is blocked, with the one clause that says why.
+  const item = page.locator('[data-workitem="W-rev"]');
+  await expect(item).toContainText('its design review is not recorded');
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
+  await expect(item.locator('[data-dr="card"]')).toContainText('the landing adds a new container, Quotes API');
+  const findings = item.locator('[data-finding]');
+  await expect(findings).toHaveCount(3);
+  await expect(findings.filter({ hasText: 'Spoofing' })).toHaveCount(1);
+  await expect(findings.filter({ hasText: 'Tampering' })).toHaveCount(1);
+  await expect(findings.filter({ hasText: 'misbehaves' })).toHaveCount(1);
+  await expect(item.getByRole('button', { name: 'Record the review' })).toBeDisabled();
+
+  // One click converts Spoofing into a decision: the same approval card as an agent's proposal, and nothing is written until Approve.
+  await findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Make it a decision' }).click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('authenticates its callers');
+  expect(fs.existsSync(path.join(reg, 'decisions')) ? fs.readdirSync(path.join(reg, 'decisions')) : []).toEqual([]);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => (fs.existsSync(path.join(reg, 'decisions')) ? fs.readdirSync(path.join(reg, 'decisions')) : []).length).toBe(1);
+  await expect(findings.filter({ hasText: 'Spoofing' }).locator('[data-dr-verdict="converted"]')).toBeVisible();
+
+  // Dismissing needs a reason; the last finding is accepted with one. Nothing here starts an agent.
+  await findings.filter({ hasText: 'Tampering' }).getByRole('button', { name: 'Dismiss' }).click();
+  await page.locator('.askcard input').fill('   ');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(findings.filter({ hasText: 'Tampering' }).locator('[data-dr-verdict]')).toHaveCount(0); // a blank reason judges nothing
+  await findings.filter({ hasText: 'Tampering' }).getByRole('button', { name: 'Dismiss' }).click();
+  await page.locator('.askcard input').fill('the link is a private peering');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(item.getByRole('button', { name: 'Record the review' })).toBeDisabled();
+  await findings.filter({ hasText: 'misbehaves' }).getByRole('button', { name: 'Accept' }).click();
+  await page.locator('.askcard input').fill('Reseller retries');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await item.getByRole('button', { name: 'Record the review' }).click();
+
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'design_reviewed').map(e => [e.item, e.outcome, e.structural, e.findings.map(f => f.verdict).sort()])).toEqual([['W-rev', 'reviewed', true, ['accepted', 'converted', 'dismissed']]]);
+  await expect(item.locator('[data-dr="recorded"]')).toContainText('recorded, 3 findings judged');
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+  await item.getByRole('button', { name: 'Freeze item' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(flow.locator('.flowdot[title^="design reviewed"]')).toHaveText('●');
 });

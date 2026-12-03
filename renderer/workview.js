@@ -210,7 +210,7 @@ function itemWarningsHtml(sg) {
 const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => t.rec), scenarios: A.scenarios || [], decisions: A.decisions || [], ledger: A.ledger || [] });
 // The scoped gate plus the clauses of the item's kind. `freezable` is false for a spike: it is never frozen.
 function withKind(it, sg) {
-  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...kg.clauses];
+  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
   return { ...sg, clauses, ready: clauses.length === 0, freezable: kg.freezable, kindNotes: kg.notes };
 }
 function itemGate(it) {
@@ -525,6 +525,7 @@ function workItemHtml(it, st, active) {
       : `<div class="note" style="color:var(--warn)"><b>Gate for this item: ${plural(sg.clauses.length, 'blocking clause')}.</b><ul>${sg.clauses.slice(0, 6).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${sg.clauses.length > 6 ? `and ${sg.clauses.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`) : ''}
     ${sg && state !== 'done' ? itemWarningsHtml(sg) : ''}
     ${kg && kg.notes.length ? `<div class="note">${kg.notes.map(esc).join(' ')}</div>` : ''}
+    ${designReviewHtml(it, state)}
     ${next ? `<div class="note" data-kindnext><b>Next:</b> <button class="lnk" data-work="kindnext" data-id="${esc(it.id)}">${esc(next.label)}</button></div>` : ''}
     ${clashes.map(c => `<div class="note" style="color:var(--warn)">Conflicts with ${esc(c.with)}: ${esc(c.detail)}</div>`).join('')}
     ${deps.map(d => `<div class="note" style="color:var(--warn)">Depends on ${esc(d)}, which is not done.</div>`).join('')}
@@ -569,6 +570,7 @@ function flowState(req) {
     quality: { concern: (A.concerns || {})[id], scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length },
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
+    review: open ? drFlow(open) : undefined,
   };
 }
 function flowHtml(reqId) {

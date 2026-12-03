@@ -53,6 +53,7 @@ const Ledger = (() => {
     item_gate: 'checks.jsonl',
     item_done: 'designc.jsonl',
     item_recheck: 'designc.jsonl',
+    design_reviewed: 'designc.jsonl',
     item_awaiting_human: 'pipeline.jsonl',
     ui_acceptance_failed: 'pipeline.jsonl',
     item_conflict_deferred: 'pipeline.jsonl',
@@ -302,6 +303,12 @@ const Ledger = (() => {
       enums: { cause: ['ci_failed', 'qa_failed', 'integration_failed', 'integration_unrunnable', 'parity_failed'] },
       types: { run: 'string', task: 'string', cause: 'string', commit: 'string' },
       rules: ['ref_shape'],
+    },
+    design_reviewed: {
+      required: ['item', 'outcome'],
+      optional: ['structural', 'basis', 'findings'],
+      enums: { outcome: ['reviewed', 'not_needed'] },
+      types: { item: 'string', outcome: 'string', structural: 'boolean', basis: 'array', findings: 'array' },
     },
     item_recheck: {
       required: ['item', 'handover', 'stale', 'reasons'],

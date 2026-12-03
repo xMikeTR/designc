@@ -12,6 +12,9 @@ const Flow = (() => {
     { key: 'itemised', label: 'work item' },
     // The change is drawn for the item (landings/<item>.yaml): one layer for all its requirements, each change naming its own.
     { key: 'landed', label: 'where it lands approved' },
+    // A design review of the change before it is handed over: required when it changes structure, offered for a performance item,
+    // skipped otherwise. The review is recorded as a `design_reviewed` ledger event (renderer/design-review.js decides what is structural).
+    { key: 'reviewed', label: 'design reviewed' },
     { key: 'frozen', label: 'frozen' },
     { key: 'done', label: 'done' },
   ];
@@ -51,6 +54,7 @@ const Flow = (() => {
   // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved' (the layer of the open item, or the requirement's own
   //     from before items had layers), scenarios: n, ui: the uiSignals result (a bool still means tagged or not),
   //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read (the step is open, asking for the folder); scenarios: n naming the requirement},
+  //     review: {structural: bool, performance: bool, recorded: bool} for the open item (undefined: not known, so skipped),
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
@@ -61,6 +65,7 @@ const Flow = (() => {
     const u = typeof s.ui === 'object' && s.ui ? s.ui : { tagged: s.ui === false ? [] : s.ui ? ['UI'] : [], likely: [], images: false, none: false };
     const ui = u.tagged.length ? 'yes' : u.none ? 'no' : u.likely.length || u.images ? 'maybe' : 'no';
     const q = { scenarios: 0, ...(s.quality || {}) };
+    const rv = s.review || {};
     const done = {
       mapped: s.elements > 0,
       landed: s.landing === 'approved',
@@ -68,10 +73,11 @@ const Flow = (() => {
       qualified: q.scenarios > 0,
       specified: ui !== 'maybe' && s.acceptance > 0,
       itemised: items.length > 0,
+      reviewed: !!rv.recorded || (items.length > 0 && items.every(i => i.frozen || i.state === 'done')),
       frozen: items.length > 0 && items.every(i => i.frozen || i.state === 'done'),
       done: items.length > 0 && items.every(i => i.state === 'done'),
     };
-    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null };
+    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null, reviewed: !rv.structural && !rv.performance ? 'no structural change' : null };
     const steps = STEPS.map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
       return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : {}), done: state !== 'open' };
@@ -93,6 +99,7 @@ const Flow = (() => {
           : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })
         : { action: 'acceptance', label: 'Draft acceptance criteria' },
       itemised: { action: 'item', label: 'New work item' },
+      reviewed: { action: 'review', label: `Review the design of ${open ? open.id : 'the item'}`, item: open ? open.id : null, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: open ? open.id : null } }) },
       frozen: { action: 'freeze', label: `Freeze ${open ? open.id : 'the item'}`, item: open ? open.id : null },
       done: { action: 'work', label: `Build ${open ? open.id : 'the item'} and mark it done`, item: open ? open.id : null },
     };
