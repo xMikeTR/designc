@@ -6,6 +6,7 @@ const Core = (() => {
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
+  // Every token carries `line`, `c`, `n` (column, length) and `s`, `e` (absolute offsets, end exclusive). canvas/dsl-edit.js uses this tokenizer too.
   function tokenize(src, file = null) {
     const toks = []; let i = 0, line = 1, ls = 0; const n = src.length; // ls: offset of the current line's first character; `c` and `n` on a token are its column (UTF-16) and length
     while (i < n) {
@@ -26,12 +27,12 @@ const Core = (() => {
           if (src[j] === '\n') { line++; ls = j + 1; }
           s += src[j]; j++;
         }
-        toks.push({ t: 'str', v: s, line: start, c: col, n: Math.min(j + 1, n) - i }); i = j + 1; continue;
+        toks.push({ t: 'str', v: s, line: start, c: col, n: Math.min(j + 1, n) - i, s: i, e: Math.min(j + 1, n) }); i = j + 1; continue;
       }
-      if (c === '{' || c === '}' || c === '=') { toks.push({ t: c, line, c: i - ls, n: 1 }); i++; continue; }
-      if (c === '-' && src[i + 1] === '>') { toks.push({ t: '->', line, c: i - ls, n: 2 }); i += 2; continue; }
+      if (c === '{' || c === '}' || c === '=') { toks.push({ t: c, line, c: i - ls, n: 1, s: i, e: i + 1 }); i++; continue; }
+      if (c === '-' && src[i + 1] === '>') { toks.push({ t: '->', line, c: i - ls, n: 2, s: i, e: i + 2 }); i += 2; continue; }
       const num = /^\d+(?![\w.])/.exec(src.slice(i, i + 20));
-      if (num) { toks.push({ t: 'id', v: num[0], line, c: i - ls, n: num[0].length }); i += num[0].length; continue; }
+      if (num) { toks.push({ t: 'id', v: num[0], line, c: i - ls, n: num[0].length, s: i, e: i + num[0].length }); i += num[0].length; continue; }
       const m = /^[A-Za-z_!][\w.]*/.exec(src.slice(i, i + 200));
       if (m && m[0] === '!include') {
         // `!include <path>`: the rest of the line is the path, so a `/` in it is not lexed as `?`.
@@ -40,11 +41,11 @@ const Core = (() => {
         let raw = '';
         if (src[i] === '"') { i++; while (i < n && src[i] !== '"' && src[i] !== '\n') raw += src[i++]; if (src[i] === '"') i++; }
         else while (i < n && !/\s/.test(src[i])) raw += src[i++];
-        toks.push({ t: 'include', v: raw, line, c: at0 - ls, n: i - at0 });
+        toks.push({ t: 'include', v: raw, line, c: at0 - ls, n: i - at0, s: at0, e: i });
         continue;
       }
-      if (m) { toks.push({ t: 'id', v: m[0], line, c: i - ls, n: m[0].length }); i += m[0].length; continue; }
-      toks.push({ t: '?', v: c, line, c: i - ls, n: 1 }); i++;
+      if (m) { toks.push({ t: 'id', v: m[0], line, c: i - ls, n: m[0].length, s: i, e: i + m[0].length }); i += m[0].length; continue; }
+      toks.push({ t: '?', v: c, line, c: i - ls, n: 1, s: i, e: i + 1 }); i++;
     }
     toks.forEach(t => { t.file = file; });
     return toks;
@@ -708,6 +709,9 @@ const Core = (() => {
           const r = repoOf(e);
           if (!r) out.push(D('DC010', 'error', `"${e.name}" has d.code but no d.repo`, m.locEl(e), { hint: `set d.repo on it or its container: ${repos.join(', ')}` }));
           else if (!repos.includes(r)) out.push(D('DC010', 'error', `"${e.name}": d.repo "${r}" is not a declared repo`, m.locEl(e), { hint: `declared repos: ${repos.join(', ')} (designc.json repos)` }));
+          else for (const s of String(e.props['d.code']).split(',').map(x => x.trim())) {
+            if (s.split('/')[0] === r) out.push(D('DC000', 'error', `"${s}" starts with its repo ${r}; d.code is relative to the repo, so write "${s.slice(r.length + 1) || '**'}"`, m.locEl(e), { hint: `drop the leading "${r}/": the repo is already named by d.repo` }));
+          }
         }
         return out;
       } },
@@ -1318,7 +1322,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

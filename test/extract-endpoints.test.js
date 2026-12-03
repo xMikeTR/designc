@@ -416,3 +416,27 @@ test('S1b r2 a long blanked string literal does not make the Map* scan quadratic
   assert.ok(find(r, 'Api/GET /ok'));
   assert.ok(ms < 1500, `extract took ${ms} ms`);
 });
+
+test('a handler from a factory call resolves to the member; a 501 stub is not_implemented and has no unresolved line', async () => {
+  const cs = `public static class UnderwritingEndpoints {
+    private static readonly Func<Delegate> NotImplemented = () =>
+        () => Results.StatusCode(StatusCodes.Status501NotImplemented);
+    private static Delegate Real() { return () => 1; }
+    public static void Map(WebApplication app) {
+        var snapshots = app.MapGroup("/api/v1/snapshots");
+        snapshots.MapPost("/{snapshotId}/lock", NotImplemented());
+        snapshots.MapGet("/{snapshotId}", Real());
+    }
+}
+`;
+  const r = await extract(repo({ 'Api.csproj': WEB, 'U.cs': cs }));
+  const stub = find(r, 'Api/POST /api/v1/snapshots/{}/lock');
+  assert.ok(stub, JSON.stringify(r.facts.endpoints.map(e => e.node)));
+  assert.equal(stub.not_implemented, true);
+  assert.equal(stub.handler.file, 'U.cs');
+  assert.equal(stub.handler.line, 2);
+  const real = find(r, 'Api/GET /api/v1/snapshots/{}');
+  assert.equal(real.not_implemented, undefined);
+  assert.equal(real.handler.line, 4);
+  assert.deepEqual(r.facts.unresolved.filter(u => /handler/.test(u.what)), []);
+});

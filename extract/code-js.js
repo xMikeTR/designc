@@ -175,7 +175,7 @@ function importsOf(text, lineOf) {
     const segs = spec.split('/').filter(s => s && s !== '.' && s !== '..');
     let base = segs.pop(); if (base === 'index') base = segs.pop();
     if (!base) continue;
-    out.push({ name: base.replace(/\.[cm]?[jt]sx?$/i, ''), via: 'uses', module: true, line: lineOf(m.index + (m[0][0] === '\n' ? 1 : 0)) });
+    out.push({ name: base.replace(/\.[cm]?[jt]sx?$/i, ''), via: 'uses', module: true, spec, line: lineOf(m.index + (m[0][0] === '\n' ? 1 : 0)) });
   }
   return out;
 }
@@ -232,7 +232,7 @@ function scan(file, text) {
 
 function mergeRefs(refs) {
   const m = new Map();
-  for (const r of refs) { const k = r.name + (r.module ? '#m' : ''); const c = m.get(k); if (!c || RANK[r.via] > RANK[c.via]) m.set(k, r); }
+  for (const r of refs) { const k = r.name + (r.module ? '#m' + r.spec : ''); const c = m.get(k); if (!c || RANK[r.via] > RANK[c.via]) m.set(k, r); }
   return [...m.values()];
 }
 

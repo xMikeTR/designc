@@ -35,6 +35,7 @@
   <a href="#own">6. Your own folder</a>
   <a href="#agents">7. Agents</a>
   <a href="#more">8. Beyond the first hour</a>
+  <a href="#work">9. One piece of work, end to end</a>
   <a href="#terms">Terms</a>
   <a href="#stuck">When you are stuck</a>
 </nav>
@@ -303,6 +304,41 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 </ol>
 <p class="note">The browser (Electron) tests are not part of selfcheck. Run them on your machine with <code>xvfb-run -a npm run e2e</code> so no window opens on your desktop.</p>
 
+<h2 id="work">9. One piece of work, end to end</h2>
+<p>The daily loop once your folder is set up: one requirement in, one handover out. Use it when other people are changing the same design at the same time.</p>
+<p>Each requirement in the Design view shows how far it has got, with a <strong>Next:</strong> hint. It goes <em>imported</em> (Next: Map to elements) → <em>mapped</em> (Next: Draft test scenarios) → <em>described</em> (Next: automate them in a parity scenario) → <em>automated</em> → <em>proven</em>. That line follows the testing side. Work items and freezing (steps 6 to 8 below) are not on it: start them from the Work view as soon as the requirement is mapped.</p>
+<div class="tip"><strong>What scopes your work is the work item.</strong> The gate in the Design view always covers the whole design, so everything anyone has added shows up there. The item card in the Work view shows the gate for your item only. The code map's Layer does not scope anything: it is a drawing that travels in the handover.</div>
+<pre>  requirement ──► Map to elements ──► change the model (workspace.dsl or canvas)
+       │                                       │
+       ├──► Draft test scenarios               │   (optional, never block)
+       ├──► Layer on the code map              │   (optional, travels in the handover)
+       ▼                                       ▼
+  work item = requirement + the elements this work changes
+       │
+       ▼  item card: scoped gate (only what touches those elements)
+  Freeze item ──► handovers/&lt;id&gt;/ ──► Dispatch</pre>
+<ol class="steps">
+  <li><strong>Bring the requirement in.</strong> Import it as in 6.6. It shows in the Design view under Requirements.</li>
+  <li><strong>Say where it lands.</strong> Click <strong>Map to elements</strong> on the requirement (Grill-me proposes, you approve), or type the names into <code>elements</code> in <code>requirements/&lt;key&gt;.yaml</code>. List only what this work changes. Adding a shared container (an API that everyone uses) pulls in every decision bound to it.</li>
+  <li><strong>Change the model.</strong> Add or edit elements in <code>model/workspace.dsl</code>, or on the canvas (double-click a system to open it and drop blocks inside). Save, and check Problems. Add any new element's name to the requirement's <code>elements</code>.</li>
+  <li><strong>Draft test scenarios (optional).</strong> Click <strong>Draft test scenarios</strong> on the requirement. Grill-me proposes BDD cases from the page, and you approve the card. They go to <code>test-scenarios/</code>, and the requirement shows how many sentences of the page they cover. They never block the gate.</li>
+  <li><strong>Draw the layer (optional, needs an extracted code map).</strong> In the Code map view, set <strong>Layer</strong> to the requirement. Select a box and use <strong>Entry</strong>, <strong>Add to path</strong> and <strong>Change here</strong> to draw where the change goes through the code, then <strong>Save</strong> and <strong>Approve</strong>. An approved layer goes into the handover, so the coding agent sees the path. If you edit it afterwards, approve it again.</li>
+  <li><strong>Create the work item.</strong> Work view, <strong>New item</strong>: pick the requirement and the elements. When one piece of work spans several requirements, list them all: <code>requirement: [DEMO-101, DEMO-102]</code>.</li>
+  <li><strong>Work the item's gate, not the Design gate.</strong> The item card lists only what touches its elements and requirements, plus a count of what it left out ("elsewhere in the design"). A warning on one of your elements does not block; it is listed for you to read. Use each line's buttons as in 4.4.</li>
+  <li><strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
+  <li><strong>Dispatch</strong>, if a dispatch command is set on the Set up page. designc types the command into the terminal, and you press Enter.</li>
+</ol>
+<h3>9.1 Something I did not touch blocks my item</h3>
+<p>The scoped gate still keeps a line when:</p>
+<ul>
+  <li>a decision is bound to one of your item's elements (often a shared container). Narrow the item's elements, or deal with the decision;</li>
+  <li>a decision file cannot be read. designc never hides what it cannot place. Fix the file (the line has Open decision);</li>
+  <li>the model does not parse, a registry file is broken, or two elements share an id. These block every item.</li>
+</ul>
+<p>To see the same list outside the app (records nothing):</p>
+<pre>node scripts/designc-core.js check &lt;registry folder&gt; --item &lt;item id&gt;</pre>
+<p class="note">Working towards legacy parity? <code>docs/test-drive.md</code> is the same loop with parity scenarios and a build.</p>
+
 <h2 id="terms">Terms</h2>
 <table>
 <tr><th>Term</th><th>Meaning</th></tr>
@@ -314,6 +350,10 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <tr><td>Check</td><td>A shell command that proves a decision holds. Exit code 0 is a pass.</td></tr>
 <tr><td>Accept risk</td><td>Keeping a finding on purpose. It must rest on a business decision someone agreed.</td></tr>
 <tr><td>Requirement</td><td>A piece of work from outside, such as a Jira ticket, mapped to the elements it touches.</td></tr>
+<tr><td>Work item</td><td>One slice of work: a requirement (or several) plus the elements it changes, in <code>work/*.yaml</code>. Its scoped gate is the one that matters for that work.</td></tr>
+<tr><td>Scoped gate</td><td>The gate as one work item sees it: only the lines that touch its elements and requirements.</td></tr>
+<tr><td>Layer (landing)</td><td>The path a requirement takes through the code, drawn on the code map, in <code>landings/&lt;requirement&gt;.yaml</code>. It goes into the handover once approved, and never changes the gate.</td></tr>
+<tr><td>Test scenario</td><td>A BDD case (given, when, then) that proves part of a requirement, in <code>test-scenarios/</code>. Never blocks the gate.</td></tr>
 <tr><td>Handover</td><td>A frozen copy of a ready design that a pipeline builds from. Never rewritten.</td></tr>
 <tr><td>Code map, drift</td><td>The design read back from the code, and where the two differ.</td></tr>
 <tr><td>Ledger</td><td>Append-only log of what happened (checks, handovers, pipeline runs), in <code>ledger/*.jsonl</code>.</td></tr>
@@ -329,6 +369,8 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <tr><td>The welcome page and nothing else</td><td>No folder is open. Click Try the sample project.</td></tr>
 <tr><td>"LLM: not configured" in the status bar</td><td>Expected until you do 6.3. Everything except the built-in agent and Grill-me works without it.</td></tr>
 <tr><td>The gate went up after I did something</td><td>A new draft decision blocks until it is bound. Look at the new line in the gate.</td></tr>
+<tr><td>Things other people added block my gate</td><td>You are looking at the whole-design gate. Make a work item and work its card in the Work view (section 9).</td></tr>
+<tr><td>designc-lsp: Cannot find module 'vscode-languageserver/node'</td><td>The install did not finish. On Windows without Visual Studio's C++ tools, run <code>npm ci --ignore-scripts</code>; only the Terminal panel may then fail to start.</td></tr>
 <tr><td>Freeze is refused</td><td>The gate is not ready, a file has unsaved changes, or a gate file is not committed. The message says which.</td></tr>
 <tr><td>A check failed with exit code 127</td><td>The shell could not find the program. Output names it.</td></tr>
 <tr><td>Extract says it found no container</td><td>Point <code>codebase</code> at the folder that holds the app, not only a library or test project.</td></tr>
