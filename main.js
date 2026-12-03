@@ -28,6 +28,7 @@ const net = require('net');
 const { spawn, fork } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi } = require('./extract');
+const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const RefMap = require('./renderer/refmap.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
@@ -358,13 +359,28 @@ handle('codebase:extract', async p => {
   const repos = repoRoots();
   if (repos) {
     for (const [k, d] of Object.entries(repos)) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) return { error: `Repo ${k} folder not found: ${d}. Check repos.${k} in designc.json.` };
-    try { return await extract(repos, { ...(readSettings().extract || {}), ...(readSettings().ui ? { ui: readSettings().ui } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+    const s = readSettings(), refs = Dispatch.references(s.references), uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
+    try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   }
   const dir = codebaseDir(p);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Codebase folder not found: ${dir}` };
   const s = readSettings(), refs = Dispatch.references(s.references);
   const uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
   try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+});
+// Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
+// screen and route folders of React files, and for a front-end framework designc cannot read. Writes nothing: the renderer
+// turns the answer into a diff card and writes designc.json only when a person approves it. {repos: {Key: {screens, note?}}, known}.
+handle('screens:find', async () => {
+  if (!root) return { error: 'No folder is open' };
+  const s = readSettings(), dirs = {};
+  const split = repoRoots();
+  if (split) Object.assign(dirs, split);
+  else if (s.codebase) { const d = codebaseDir(s.codebase); if (fs.existsSync(d) && fs.statSync(d).isDirectory()) dirs.codebase = d; }
+  const refs = Dispatch.references(s.references);
+  for (const r of refs && refs.refs ? refs.refs : []) { const d = path.resolve(root, r.path); if (fs.existsSync(d) && fs.statSync(d).isDirectory()) dirs[r.key] = d; }
+  if (!Object.keys(dirs).length) return { error: 'No repo folder was found. Set codebase, repos or references in designc.json.' };
+  try { return { repos: await UiFind.find(dirs), known: Object.keys(dirs).filter(k => k !== 'codebase') }; } catch (e) { return { error: `Find screens failed: ${e.message}` }; }
 });
 // The UI graph of a references repo (phase 7e): read-only, only a key designc.json references lists (Dispatch.references
 // validates it, so it is a plain file name), written to asbuilt/ui-<key>.json in the registry. No agent tool reaches it.

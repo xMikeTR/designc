@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('host', {
   importRemembered: () => ipcRenderer.invoke('import:remembered'),
   importUse: rel => ipcRenderer.invoke('import:use', rel),
   extract: p => ipcRenderer.invoke('codebase:extract', p),
+  findScreens: () => ipcRenderer.invoke('screens:find'),
   extractReferenceUi: key => ipcRenderer.invoke('reference:extractUi', key),
   extractReference: key => ipcRenderer.invoke('reference:extract', key),
   readCode: (p, rel) => ipcRenderer.invoke('codebase:read', p, rel),

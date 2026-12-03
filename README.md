@@ -75,7 +75,19 @@ Set `"codebase"` in `designc.json` (or use the Code map view's "Choose codebase 
 "repos": { "Api": "../api", "Ui": "../ui" }
 ```
 
-Extract Code Map then reads each repo on its own and draws one map. A call the UI makes to a route the API provides becomes an edge across the repos, and every file path in the map starts with its repo key (`Api/src/Orders.cs`), which is also how files open and search. Name the repo on each container with `d.repo` and keep `d.code` relative to that repo. Two repos that each hold a container of the same name are kept apart as `Orders (Api)` and `Orders (Ui)`. Not yet supported with `repos`: the UI screen graph (`ui.screens`), `extract.coverage` and `extract.intent`; each says so in the map's unresolved list. Only calls over HTTP, SignalR and queues link across repos, not a package one repo publishes and the other installs.
+Extract Code Map then reads each repo on its own and draws one map. A call the UI makes to a route the API provides becomes an edge across the repos, and every file path in the map starts with its repo key (`Api/src/Orders.cs`), which is also how files open and search. Name the repo on each container with `d.repo` and keep `d.code` relative to that repo. Two repos that each hold a container of the same name are kept apart as `Orders (Api)` and `Orders (Ui)`. Not yet supported with `repos`: `extract.coverage` and `extract.intent`; each says so in the map's unresolved list. Only calls over HTTP, SignalR and queues link across repos, not a package one repo publishes and the other installs.
+
+**Screens (the UI tab).** The Code map's UI tab shows the controls of each screen named in `designc.json` `ui.screens`, read from React (`.tsx`/`.jsx`) source. When no screens are named the tab is not grey: **Find screens** scans each repo (the codebase, each `repos` key, each `references` repo) for `pages`, `views`, `screens` and `routes` folders of React files, proposes one screen per child folder as a diff of `designc.json`, and on Approve writes it and re-extracts. If a repo's front end looks like Angular, Vue, Svelte or Razor/Blazor, the tab says so ("Screens in Web look like Angular; designc has no Angular reader yet") instead of proposing. `ui.screens` takes three forms side by side:
+
+```jsonc
+"ui": { "screens": {
+  "Tags": ["src/pages/Tags/**"],                        // flat: the codebase
+  "Orders": { "Web": ["src/pages/Orders/**"] },         // screen first: one list per repo
+  "Web": { "Settings": ["src/views/Settings/**"] }      // repo first: the screens of one repo
+} }
+```
+
+A top-level key that is a repo key (`codebase`, a `repos` key or a `references` key) whose value maps screen names to pattern lists is repo first; any other key is a screen. With `repos` there is no codebase, so name the repo (the flat form is listed as unresolved). The graph of every repo read together is merged into one, each file path starting with its repo key; a `references` repo is still read when you click Extract on the UI level.
 
 ![Code map](docs/codemap.png)
 

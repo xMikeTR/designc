@@ -38,7 +38,7 @@
   "properties": {
     "schema": { "const": "designc.ui.graph/1" },
     "extractedAt": { "type": "string", "description": "Only in asbuilt/ui-<key>.json: when the references repo was read (ISO time). facts.ui has it on facts instead." },
-    "repo": { "type": "string", "description": "Which repository: codebase (facts.ui), or the designc.json references key whose patterns were read (asbuilt/ui-<key>.json). One repo per build." },
+    "repo": { "type": "string", "description": "Which repository: codebase (facts.ui), or the designc.json references key whose patterns were read (asbuilt/ui-<key>.json). One repo per build; with designc.json repos, the repo keys joined by ' + ' and every file path starts with its repo key." },
     "screens": {
       "type": "array",
       "items": {
