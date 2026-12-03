@@ -1,5 +1,6 @@
-"""The tombstone a Remove leaves for a bug line: { id, removed: true }. Mirrors renderer/work.js validate."""
-import sys, pathlib
+"""The tombstone a Remove leaves for a bug line: { id, removed: true }. Mirrors renderer/work.js validate.
+A unittest.TestCase so it runs under pytest and, where pytest is absent (the selfcheck image), under unittest."""
+import sys, pathlib, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from designc import work
 
@@ -13,11 +14,14 @@ def item(evidence):
 def problems(evidence): return work.validate(item(evidence), REQS, {'W-x'})
 
 
-def test_removed_line_is_accepted():
-    assert problems([{'bug': 'A', 'id': 'B1'}, {'id': 'B2', 'removed': True}]) == []
+class RemovedLineTombstone(unittest.TestCase):
+    def test_removed_line_is_accepted(self):
+        self.assertEqual(problems([{'bug': 'A', 'id': 'B1'}, {'id': 'B2', 'removed': True}]), [])
+
+    def test_removed_line_must_be_exactly_id_and_true(self):
+        for ev in ([{'id': 'B2', 'removed': True, 'bug': 'x'}], [{'id': 'B2', 'removed': False}], [{'id': 'B 2', 'removed': True}]):
+            self.assertTrue(any('removed line' in m for m in problems(ev)), ev)
 
 
-def test_removed_line_must_be_exactly_id_and_true():
-    assert any('removed line' in m for m in problems([{'id': 'B2', 'removed': True, 'bug': 'x'}]))
-    assert any('removed line' in m for m in problems([{'id': 'B2', 'removed': False}]))
-    assert any('removed line' in m for m in problems([{'id': 'B 2', 'removed': True}]))
+if __name__ == '__main__':
+    unittest.main()

@@ -143,9 +143,9 @@ stages=(
   "tests|${GI}npm test|900"
   "parity-of-rules|node scripts/selfcheck/parity-of-rules.js|300"
 )
-# pytest only where python tests exist in the commit (python/ has none today).
+# pytest only where python tests exist in the commit; an image without pytest runs them with unittest (tests are TestCase classes).
 if [ -n "$(git -C "$(git rev-parse --show-toplevel 2>/dev/null)" ls-tree -r --name-only "$commit" -- python 2>/dev/null | grep -E '(^|/)(test_[^/]*|[^/]*_test)\.py$|(^|/)tests?/' | head -n 1)" ]; then
-  stages+=("pytest|cd python && python3 -m pytest -q|600")
+  stages+=("pytest|cd python && if python3 -c "import pytest" 2>/dev/null; then python3 -m pytest -q; else python3 -m unittest discover -s tests -q; fi|600")
 fi
 if [ -n "$only" ]; then
   keep=()
