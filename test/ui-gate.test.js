@@ -14,7 +14,7 @@ const gate = (ui, ledger = []) => Core.gate({ model: m, diags: [], decisions: []
 
 test('gate: without ui the result is unchanged and carries no notes or coverage', () => {
   const g = gate(null);
-  assert.equal(g.notes, undefined);
+  assert.deepEqual(g.notes, []);
   assert.equal(g.coverage, undefined);
 });
 test('gate: GATE_INPUTS includes ui', () => assert.ok(Core.GATE_INPUTS.includes('ui')));

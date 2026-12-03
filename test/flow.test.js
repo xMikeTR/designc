@@ -27,8 +27,9 @@ test('flow: each step names the one next action, in order', () => {
   assert.equal(done.index, done.total);
 });
 
-test('flow: no acceptance criteria are asked of a requirement with no UI element; the stage is the last step done in order', () => {
-  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'item', 'a plain false still means no UI element');
+test('flow: acceptance criteria are asked of every requirement, UI or not; the stage is the last step done in order', () => {
+  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'acceptance', 'a plain false still means no UI element, and it still needs criteria');
+  assert.equal(next({ elements: 1, scenarios: 1, ui: false, acceptance: 1 }).action, 'item');
   const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
   assert.equal(f.stage, 'mapped', 'acceptance before the scenarios does not move the stage past them');
   assert.equal(f.steps.find(s => s.key === 'specified').done, true);
@@ -49,7 +50,7 @@ test('flow: an untagged React element is a maybe: the step is open and offers th
   const f = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({ likely: ['Orders SPA'] }) });
   assert.equal(step(f, 'specified').state, 'open');
   assert.deepEqual(f.next, { action: 'tagui', label: 'Tag Orders SPA as UI?', element: 'Orders SPA', alt: { action: 'noui', label: 'No UI here' } });
-  assert.equal(f.stage, 'qualified', 'a skipped step counts as passed');
+  assert.equal(f.stage, 'qualified', 'the qualified step is skipped and counts as passed');
   // Once tagged it is yes, and the next step is the acceptance criteria.
   assert.equal(next({ elements: 1, scenarios: 1, ui: sig({ tagged: ['Orders SPA'] }) }).action, 'acceptance');
 });
@@ -61,14 +62,19 @@ test('flow: images only is a maybe that asks to map a UI element', () => {
   assert.equal(n.alt.action, 'noui');
 });
 
-test('flow: ui none recorded is skipped with its reason, never done; backend-only is skipped with no UI element', () => {
+test('flow: with no UI the step is never skipped: it is open until a criterion exists, and no UI element does not make it done', () => {
   const none = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({ none: true, likely: ['Orders SPA'], images: true }) });
-  assert.deepEqual([step(none, 'specified').state, step(none, 'specified').reason, step(none, 'specified').done], ['skipped', 'answered: no UI', true]);
-  assert.equal(none.next.action, 'item');
-  assert.equal(none.index, 4, 'a skipped step counts as passed for progress');
+  assert.deepEqual([step(none, 'specified').state, step(none, 'specified').done], ['open', false]);
+  assert.equal(none.next.action, 'acceptance');
+  assert.equal(none.index, 3);
+  const noneDone = Flow.of({ ...base, elements: 1, scenarios: 1, acceptance: 1, ui: sig({ none: true, likely: ['Orders SPA'] }) });
+  assert.equal(step(noneDone, 'specified').state, 'done');
+  assert.equal(noneDone.next.action, 'item');
   const back = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({}) });
-  assert.deepEqual([step(back, 'specified').state, step(back, 'specified').reason], ['skipped', 'no UI element']);
+  assert.deepEqual([step(back, 'specified').state, step(back, 'specified').reason], ['open', undefined]);
   assert.equal(step(Flow.of({ ...base, elements: 1 }), 'mapped').state, 'done');
+  // an unanswered maybe still asks first, even with criteria written
+  assert.equal(next({ elements: 1, scenarios: 1, acceptance: 1, ui: sig({ likely: ['Orders SPA'] }) }).action, 'tagui');
 });
 
 test('uiSignals: tagged, likely by technology, images, and the recorded answer', () => {
