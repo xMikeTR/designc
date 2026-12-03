@@ -1,13 +1,15 @@
 """Work items: the Python mirror of the file rules in renderer/work.js (validate, states, conflicts).
 A work item is a file in work/. Done is judged in the app, from recorded evidence and git; this mirror
 lets an agent session ask what is active and what clashes: `designc work <registry>`."""
+import json
 import re
 from . import pathpattern
 
 KINDS = ('gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature')
 TARGETS = ('document', 'jira', 'investigation')
 EVIDENCE_KINDS = ('parity', 'jira', 'escape', 'bug')
-BUG_KEYS = ('expected', 'actual')
+BUG_KEYS = ('expected', 'actual', 'id', 'key', 'steps')
+LINE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,31}')
 ITEM_KINDS = ('feature', 'bug', 'performance', 'refactor', 'spike')
 JIRA_KEY = re.compile(r'[A-Z][A-Z0-9_]{0,30}-[0-9]{1,10}')
 
@@ -78,8 +80,12 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
             for i, e in enumerate(ev):
                 n = i + 1
                 ks = list(e.keys()) if isinstance(e, dict) else []
+                if 'moved_to' in ks:  # a tombstone: Split out moved this line away and keeps its id so it is never reused
+                    if any(k not in ('id', 'moved_to') for k in ks) or not isinstance(e.get('id'), str) or not LINE_ID.fullmatch(e['id']) or not isinstance(e.get('moved_to'), str) or not e['moved_to'].strip():
+                        out.append(f'{iid}: evidence entry {n} is a moved line and must be exactly {{ id: <line id>, moved_to: <work item id> }}.')
+                    continue
                 known = [k for k in ks if k in EVIDENCE_KINDS]
-                unknown = [k for k in ks if k not in EVIDENCE_KINDS and not (k == 'step' and 'parity' in known) and not (k in BUG_KEYS and 'bug' in known)]
+                unknown = [k for k in ks if k not in EVIDENCE_KINDS and not (k == 'step' and 'parity' in known) and not (k in BUG_KEYS and 'bug' in known) and not (k == 'id' and 'jira' in known)]
                 if unknown: out.append(f"{iid}: evidence entry {n} has unknown key {', '.join(unknown)}; use parity (with step), jira, escape or bug (with expected and actual)."); continue
                 if len(known) != 1: out.append(f'{iid}: evidence entry {n} must have exactly one of parity, jira, escape or bug.'); continue
                 k = known[0]; v = _str(e[k]).strip()
@@ -94,6 +100,12 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
                 elif k == 'bug':
                     for b in BUG_KEYS:
                         if e.get(b) is not None and not isinstance(e.get(b), str): out.append(f'{iid}: evidence entry {n} (bug) {b} must be text.')
+                if isinstance(e.get('id'), str) and not LINE_ID.fullmatch(e['id']): out.append(f"{iid}: evidence entry {n} has id {json.dumps(e['id'])}: a bug line id is letters, digits, dot, dash or underscore, like B1.")
+            seen = set()
+            for e in ev:
+                if isinstance(e, dict) and isinstance(e.get('id'), str) and e['id']:
+                    if e['id'] in seen: out.append(f"{iid}: two bug lines have id {e['id']}; an id names one line.")
+                    seen.add(e['id'])
     dw = _list(item.get('done_when'))
     if not dw: out.append(f'{iid}: done_when is empty; say what done means with at least one gate, checklist or review entry.')
     kinds = []

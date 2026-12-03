@@ -55,7 +55,7 @@ const bug = (o = {}) => item({ kind: 'bug', evidence: [{ bug: 'Total is wrong', 
 test('bug: each bug line needs a repro test scenario naming it', () => {
   const none = Work.kindGate(bug(), { testScenarios: [] });
   assert.equal(none.clauses.length, 1);
-  assert.equal(none.clauses[0].next.action, 'repro'); assert.match(none.clauses[0].next.label, /Write a repro test for Total is wrong/);
+  assert.equal(none.clauses[0].next.action, 'repro'); assert.match(none.clauses[0].next.label, /Write a repro test for B1: Total is wrong/);
   assert.deepEqual(Work.kindGate(bug(), { testScenarios: [{ id: 't', repro_of: 'Total is wrong', given: ['a'], when: ['b'], then: ['c'] }] }).clauses, []);
   // the item id names the only line; a list works
   assert.deepEqual(Work.kindGate(bug(), { testScenarios: [{ id: 't', repro_of: 'W-x', given: ['a'] }] }).clauses, []);
@@ -79,12 +79,12 @@ test('bug with no bug line asks for a repro naming the item', () => {
 test('reproStub derives what it can and is itself not a repro', () => {
   const b = bug({ requirement: 'DEMO-1' });
   const f = Work.reproStub(b, Work.bugLines(b)[0], []);
-  assert.equal(f.path, 'test-scenarios/W-x-repro-1.yaml');
+  assert.equal(f.path, 'test-scenarios/W-x-repro-B1.yaml');
   const y = require('js-yaml').load(f.text);
-  assert.equal(y.requirement, 'DEMO-1'); assert.equal(y.repro_of, 'Total is wrong'); assert.deepEqual(y.then, ['10']);
+  assert.equal(y.requirement, 'DEMO-1'); assert.equal(y.repro_of, 'W-x#B1'); assert.deepEqual(y.then, ['10']);
   assert.deepEqual(Records.validate('test_scenario', y), []);
   assert.equal(Work.kindGate(b, { testScenarios: [y] }).clauses.length, 1);
-  assert.equal(Work.reproStub(b, Work.bugLines(b)[0], ['W-x-repro-1']).id, 'W-x-repro-2');
+  assert.equal(Work.reproStub(b, Work.bugLines(b)[0], ['W-x-repro-B1']).id, 'W-x-repro-B1-2');
 });
 test('records: a repro test may name no requirement; any other case still must', () => {
   const base = { id: 't', title: 'x', given: ['a'], when: ['b'], then: ['c'] };

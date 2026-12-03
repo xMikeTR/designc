@@ -338,6 +338,16 @@ handle('import:choose', async () => {
   if (root) { state.importDirs = { ...(state.importDirs || {}), [root]: importDir }; saveState(); }
   return importDir;
 });
+// F3: one CSV a person exported from their tracker, picked by them and read here (no token, no network). {name, text} or null when cancelled.
+handle('bugs:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the CSV exported from your tracker', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  try {
+    if (fs.statSync(file).size > 5 * 1024 * 1024) return { error: `${path.basename(file)} is over 5 MB: export fewer bugs.` };
+    return { name: path.basename(file), text: fs.readFileSync(file, 'utf8') };
+  } catch (e) { return { error: `Could not read ${file}: ${e.message}` }; }
+});
 handle('import:remembered', async () => importDir);
 // Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.
 handle('import:use', async rel => {
