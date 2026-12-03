@@ -16,6 +16,7 @@
 
   function mount(el, host) {
     const NS = root.DesigncCanvas;
+    const PT = typeof Patterns !== 'undefined' ? Patterns : (typeof require === 'function' ? require('../patterns.js') : null);
     const V = NS.vocabulary, D = NS.dsl, L = NS.layout, T = NS.templates, R = NS.review, AR = NS.agenticRules;
     const Core = host.core;
     if (!Core || typeof Core.registerRules !== 'function') throw new Error('designc-canvas: pass host.core, the designc compiler (Core) with the registerProperties/registerRules hooks');
@@ -46,10 +47,31 @@
     const $ = s => el.querySelector(s);
     const svg = $('.dcv-svg'), world = $('.dcv-world'), stage = $('.dcv-stage'), insp = $('.dcv-inspector'), inline = $('.dcv-inline');
 
+    // Patterns the model shows (renderer/patterns.js); a host may add pinned domain events and behaviour files.
+    function patternsFor(model) {
+      if (!PT) return [];
+      try { return PT.match(model, host.patternInputs ? host.patternInputs() : {}); } catch { return []; }
+    }
+    // A small chip on the bottom edge of a box: the first pattern's name, +n for more; the tooltip says why and the trade-off.
+    function patternChip(e, p) {
+      const ms = PT ? PT.forElement(S.patterns, e.id) : [];
+      if (!ms.length) return '';
+      const first = ms[0], ent = PT.entry(first.pattern), anti = !!ent.antiPattern, poss = first.confidence === 'possible';
+      const label = `${anti ? '⚠ ' : ''}${ent.name.replace(' (anti-pattern)', '')}${poss ? '?' : ''}${ms.length > 1 ? ` +${ms.length - 1}` : ''}`;
+      const t = trunc(label, 26), w = Math.min(W - 12, t.length * 5.8 + 12);
+      return `<g class="dcv-pat${anti ? ' is-anti' : ''}${poss ? ' is-possible' : ''}" data-pattern="${esc(first.pattern)}"><title>${esc(ms.map(PT.describe).join('\n\n'))}</title><rect x="${p.x + 6}" y="${p.y + H - 9}" width="${w}" height="16" rx="8"/><text x="${p.x + 6 + w / 2}" y="${p.y + H + 2.5}">${esc(t)}</text></g>`;
+    }
+    function patternsHTML(e) {
+      const ms = PT ? PT.forElement(S.patterns, e.id) : [];
+      if (!ms.length) return '';
+      return `<div class="dcv-sect">Patterns</div>${ms.map(m => { const ent = PT.entry(m.pattern); return `<div class="dcv-pattern${ent.antiPattern ? ' is-anti' : ''}"><b>${esc(ent.name)}</b>${m.confidence === 'possible' ? ' <span class="dcv-muted">(possible)</span>' : ''}<div>${esc(ent.why)}</div><div class="dcv-fhint">Trade-off: ${esc(ent.tradeoff)}</div><div class="dcv-fhint">Ask: ${esc(ent.question)}</div>${m.missing && m.missing.length ? `<div class="dcv-fhint">Not shown in the model: ${esc(m.missing.join('; '))}</div>` : ''}</div>`; }).join('')}`;
+    }
+
     // ---------------------------------------------------------------- model sync
     function recompute() {
       S.model = Core.parse(S.text);
       S.diags = host.check ? host.check(S.model) : Core.check(S.model);
+      S.patterns = patternsFor(S.model);
       const sc = scopeEl();
       if (!sc) { S.scope = null; S.shown = []; }
       S.view = L.scoped(S.model, sc && sc.id, { show: S.shown });
@@ -170,6 +192,7 @@
         h += `<g class="dcv-node${on ? ' is-sel' : ''}${m.outside.has(e.id) ? ' is-outside' : ''}" data-id="${esc(e.id)}"><title>${esc(e.name)}</title>${shapeSVG(shape, p.x, p.y, st)}
           ${stencil ? `<text x="${p.x + 10}" y="${p.y + (shape.startsWith('cylinder') ? 30 : 18)}" class="dcv-glyph">${stencil.glyph}</text>` : ''}
           <text x="${p.x + W / 2}" y="${ty}" class="dcv-name">${esc(trunc(e.name, 22))}</text><text x="${p.x + W / 2}" y="${ty + 16}" class="dcv-sub">${esc(trunc(sub, 30))}</text>
+          ${patternChip(e, p)}
           ${elN.get(e.id) ? `<circle cx="${p.x + W - 2}" cy="${p.y + 2}" r="11" fill="${SEV[sev]}"/><text x="${p.x + W - 2}" y="${p.y + 6}" class="dcv-badge">${elN.get(e.id)}</text>` : ''}
           ${handlePoints(p, shape).map(([side, hx, hy]) => `<circle class="dcv-handle" data-side="${side}" cx="${hx}" cy="${hy}" r="7"><title>Drag to connect</title></circle>`).join('')}</g>`;
       }
@@ -216,7 +239,7 @@
     }
     function findingsHTML(list) {
       if (!list.length) return '';
-      return `<div class="dcv-findings">${list.map(f => `<div class="dcv-finding ${f.sev}" data-line="${f.loc.line || ''}"><b>${f.code}</b> ${esc(f.msg)}${f.hint ? `<div class="dcv-fhint">${esc(f.hint)}</div>` : ''}${host.onAsk ? `<button class="dcv-asklnk" data-askfinding="${S.diags.indexOf(f)}">Ask the tutor why</button>` : ''}</div>`).join('')}</div>`;
+      return `<div class="dcv-findings">${list.map(f => `<div class="dcv-finding ${f.sev}" data-line="${f.loc.line || ''}"><b>${f.code}</b> ${esc(f.msg)}${f.hint ? `<div class="dcv-fhint">${esc(f.hint)}</div>` : ''}${PT && PT.principleFor(f.code) ? `<div class="dcv-fhint dcv-why">${esc(PT.principleFor(f.code).principle)} Ask: ${esc(PT.principleFor(f.code).ask)}</div>` : ''}${host.onAsk ? `<button class="dcv-asklnk" data-askfinding="${S.diags.indexOf(f)}">Ask the tutor why</button>` : ''}</div>`).join('')}</div>`;
     }
     function propsHTML(target, node, isEl) {
       const props = V.inspectorProps(target, isEl ? node : null);
@@ -246,6 +269,7 @@
         const parent = s.parent ? m.elements.get(s.parent) : null;
         insp.innerHTML = `<div class="dcv-ihead"><span class="dcv-sglyph">${stencil ? stencil.glyph : '▭'}</span><b>${esc(KIND_LABEL[s.kind])}</b>${parent ? `<span class="dcv-muted"> in ${esc(parent.name)}</span>` : ''}</div>
           ${findingsHTML(S.diags.filter(d => !d.suppressed && involves(d, s.id)))}
+          ${patternsHTML(s)}
           ${field('Name', 'name', s.name)}${field('Description', 'description', s.description)}${s.kind === 'container' || s.kind === 'component' ? field('Technology', 'technology', s.technology, 'e.g. .NET 8') : ''}
           <div class="dcv-field"><span>Tags</span><div class="dcv-tags">${[...s.tags].filter(t => t !== 'Element').map(t => `<span class="dcv-tag">${esc(t)}</span>`).join('')}<input data-addtag placeholder="Add tag"></div></div>
           ${propsHTML('element', s, true)}
@@ -406,7 +430,7 @@
     let lastReview = null;
     function renderReview() {
       const box = $('.dcv-review'); box.hidden = !S.review; if (!S.review) return;
-      lastReview = R.generate(Core, S.model, S.diags, { capacity: S.cap, title: S.model.name });
+      lastReview = R.generate(Core, S.model, S.diags, { capacity: S.cap, title: S.model.name, ...(host.patternInputs ? host.patternInputs() : {}) });
       if (!box.dataset.built) {
         box.innerHTML = `<div class="dcv-rhead"><b>Design review</b><span class="dcv-muted">Generated from the model and its findings. Edit the model, not this.</span><span class="dcv-spacer"></span>
           <button data-ract="copy">Copy Markdown</button>${host.saveReview ? '<button data-ract="save" class="dcv-primary">Save to registry</button>' : ''}<button data-ract="close">Close</button></div>
@@ -533,7 +557,7 @@
       open: (ref) => { const e = ref == null ? null : [...S.model.elements.values()].find(x => x.ident === ref || x.name === ref); if (ref == null || opens(e)) openScope(e); },
       scope: () => S.scope && { ...S.scope },
       insertTemplate, openReview: () => { S.review = true; renderReview(); },
-      review: () => R.generate(Core, S.model, S.diags, { capacity: S.cap }),
+      review: () => R.generate(Core, S.model, S.diags, { capacity: S.cap, ...(host.patternInputs ? host.patternInputs() : {}) }),
       state: () => ({ text: S.text, layout: JSON.parse(JSON.stringify(S.layout)), selection: S.sel, diagnostics: S.diags }),
       destroy: () => { el.innerHTML = ''; el.classList.remove('dcv'); },
     };

@@ -110,6 +110,7 @@ npm start</pre>
   <li>Click a finding. The editor jumps to that line.</li>
   <li>Read one in plain words. "Bookings DB: lost update: 2 containers write "Booking" and at least one has no concurrency control" means two parts of the system write the same data and nothing stops them overwriting each other.</li>
 </ol>
+<p class="note">Under each finding in Problems, and in the Canvas inspector, a grey line gives the principle behind the rule and the question a senior engineer would ask ("Who can call this, and how do we know?"). On the Canvas, a small chip on a box names a design pattern your model shows (publish/subscribe, outbox, cache-aside; a shared database is marked as an anti-pattern). Hover it for why the pattern is used and its trade-off. A dashed chip with a question mark is only possible, and the tooltip says what the model does not show yet. The design review lists them too.</p>
 <p class="note">Some warnings say <em>undeclared property</em>. designc asks for a property only where it needs one to decide. That is not an error in the file: it is a question the design has not answered yet.</p>
 
 <h3>4.3 Fix one finding by editing the model</h3>
