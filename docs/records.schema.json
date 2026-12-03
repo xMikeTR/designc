@@ -64,7 +64,7 @@
       "anyOf": [ { "required": ["requirement"] }, { "required": ["repro_of"] } ],
       "properties": {
         "requirement": { "type": "string", "minLength": 1 },
-        "repro_of": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } ], "description": "F1: the bug this case reproduces: a bug line of a work item (its Jira key or its one line of text) or the work item id. A bug item is frozen only when each of its bug lines has one. A repro case may name no requirement." },
+        "repro_of": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } ], "description": "F1: the bug this case reproduces: a bug line of a work item (<item>#<line id> such as W-7#B2, its Jira key or its one line of text) or the work item id. A bug item is frozen only when each of its bug lines has one. A repro case may name no requirement. A line moved by Split out stays in its old item as a tombstone evidence entry { id, moved_to }, so its id is never reused; repro cases are re-pointed to <new item>#<line id>." },
         "title": { "type": "string", "minLength": 1 },
         "given": { "oneOf": [ { "$ref": "#/$defs/steps" }, { "type": "object" } ] },
         "when": { "$ref": "#/$defs/steps" },

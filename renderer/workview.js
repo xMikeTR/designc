@@ -207,7 +207,7 @@ function itemWarningsHtml(sg) {
 }
 
 // What the item's kind adds to freezing (Work.kindGate): the parsed registry it reads.
-const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => t.rec), scenarios: A.scenarios || [], decisions: A.decisions || [], ledger: A.ledger || [] });
+const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), scenarios: A.scenarios || [], decisions: A.decisions || [], ledger: A.ledger || [] });
 // The scoped gate plus the clauses of the item's kind. `freezable` is false for a spike: it is never frozen.
 function withKind(it, sg) {
   const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
@@ -472,13 +472,29 @@ async function workKindNext(id) {
     return;
   }
   if (n.action === 'repro') {
-    const have = (A.testScenarios || []).find(t => [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
+    const have = (A.testScenarios || []).find(t => n.line.id ? Work.reproMatches(it, n.line, t.rec) : [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
     if (have) return openFile(have.path);
     const f = Work.reproStub(it, n.line, A.testScenarioIds || []);
     await host.write(f.path, f.text); A.tree = await host.tree();
     await loadTestScenarios(); recompile(); renderAll({ keepEditor: true });
     return openFile(f.path);
   }
+}
+
+// The bug lines of a bug item: id, one line, its tracker key, and what repro test it has and how that last ran (a result is recorded by the
+// pipeline; with none it says "not run yet", designc has no runner of its own). Split out moves a line into an item of its own.
+function bugLinesHtml(it, state) {
+  if (Work.kindOf(it) !== 'bug' || !Work.isRepo(it)) return '';
+  const lines = Work.bugLines(it), open = state !== 'done';
+  const imp = open ? `<button class="btn" data-work="importbugs" data-id="${esc(it.id)}" title="Add the lines of a CSV exported from your tracker (Jira, Azure DevOps)">Import bugs</button>` : '';
+  if (!lines.length) return imp ? `<div class="note">No bug lines yet. ${imp}</div>` : '';
+  const rows = lines.map(l => {
+    const mine = (A.testScenarios || []).filter(t => Work.reproMatches(it, l, t.rec, lines));
+    const stat = mine.length ? mine.map(t => { const r = Work.scenarioResult(A.ledger || [], t.rec.id);
+      return `<button class="lnk" data-file="${esc(t.path)}">${esc(t.rec.id)}</button> <span class="desc">${r ? (r.outcome === 'pass' ? 'passed' : r.outcome === 'fail' ? 'failed' : 'could not run') : 'not run yet'}</span>`; }).join(', ') : '<span class="desc">no repro test yet</span>';
+    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}</li>`;
+  }).join('');
+  return `<div class="note"><b>Bug lines (${lines.length})</b> ${imp}<ul>${rows}</ul></div>`;
 }
 
 function workItemHtml(it, st, active) {
@@ -514,6 +530,7 @@ function workItemHtml(it, st, active) {
     ${!kind && state !== 'done' ? kindChipHtml(it) : ''}
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
     ${dw ? `<ul>${dw}</ul>` : ''}
+    ${bugLinesHtml(it, state)}
     ${problems.map(m => `<div class="note" style="color:var(--err)">${esc(m)}</div>`).join('')}
     ${outOfScope(it).map(el => `<div class="note"><button class="btn" data-work="addreq" data-id="${esc(it.id)}" data-el="${esc(el)}">Add ${esc(el)} to ${esc(Work.reqs(it).length === 1 ? Work.reqs(it)[0] : 'a requirement')}</button></div>`).join('')}
     ${recheckHtml(it, froze)}
@@ -543,7 +560,7 @@ function renderWork() {
     const active = A.work.filter(i => st[i.id] === 'active');
     return `<h2>${esc(title)} (${items.length})</h2>${items.map(i => workItemHtml(i, st, active)).join('') || '<div class="note">None.</div>'}`;
   };
-  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn primary" data-work="new">New item</button></h3>
+  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn primary" data-work="new">New item</button></h3>
     <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Done is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
     ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Done')}</div>`;
   refreshRecheck();
@@ -731,24 +748,136 @@ async function workNewBug() {
   const bug = await askText('What is wrong? One line, in your words. Leave customer data out: this travels to the coding agent.'); if (bug == null || !bug.trim()) return;
   const expected = await askText('What did you expect? (optional)', ''); if (expected == null) return;
   const actual = await askText('What happened instead? (optional)', ''); if (actual == null) return;
+  const where = await pickBugWhere(); if (!where) return;
+  await workNew({ requirement: where.req === '-' ? null : where.req, elements: where.elements, evidence: [{ bug: bug.trim(), expected: expected.trim(), actual: actual.trim() }], title: bug.trim() });
+}
+// Where a bug item lives: the requirement it breaks and its elements, or elements alone. {req ('-' for none), elements} or null when cancelled.
+async function pickBugWhere() {
   const rs = A.requirements || [];
   const req = rs.length ? await askChoice('Which requirement does it break?', [...rs.map(r => ({ label: `${r.id}${r.title ? `: ${trunc(r.title, 50)}` : ''}`, value: r.id })), { label: 'None: it is not about one requirement', value: '-' }]) : '-';
-  if (req == null) return;
+  if (req == null) return null;
   let elements;
-  if (req !== '-') { elements = await pickElements(req); if (!elements) return; }
+  if (req !== '-') { elements = await pickElements(req); if (!elements) return null; }
   else {
     const names = A.model ? [...A.model.elements.values()].filter(e => e.kind === 'container' || e.kind === 'component').map(e => e.name) : [];
-    if (!names.length) return toast('The model has no containers yet: the bug item names the elements it changes.', 'warning');
-    const one = await askChoice('Which part of the design is it in?', names.map(n => ({ label: n, value: n }))); if (!one) return;
+    if (!names.length) { toast('The model has no containers yet: the bug item names the elements it changes.', 'warning'); return null; }
+    const one = await askChoice('Which part of the design is it in?', names.map(n => ({ label: n, value: n }))); if (!one) return null;
     elements = [one];
   }
-  await workNew({ requirement: req === '-' ? null : req, elements, evidence: [{ bug: bug.trim(), expected: expected.trim(), actual: actual.trim() }], title: bug.trim() });
+  return { req, elements };
+}
+// The two edits side by side on a card: one headed diff per file.
+const fileDiffHtml = (path, before, after) => `<div class="diffhead">${esc(path)}</div>${diffHTML(before, after)}`;
+// Split out: one bug line leaves its item for a new `kind: bug` item with the same requirement and elements. One card shows the edit of the
+// old file, the new file, and every repro test scenario that pointed at the line, re-pointed; nothing is written until it is approved.
+async function workSplitOut(id, lineId) {
+  const it = (A.work || []).find(i => i.id === id); if (!it) return;
+  const newId = Core.slugId(`W ${(Work.bugLines(it).find(l => l.id === lineId) || { text: lineId }).text}`.trim(), new Set((A.work || []).map(i => i.id)));
+  const before = textOf(it._path) ?? await host.read(it._path);
+  const sp = Work.splitOut(before, it, lineId, newId);
+  if (sp.error) return toast(sp.error, 'warning');
+  const tests = [];
+  for (const t of A.testScenarios || []) {
+    const names = [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(x => String(x).trim());
+    if (!names.some(n => sp.from.includes(n))) continue;
+    const old = textOf(t.path) ?? await host.read(t.path), next = Work.repointRepro(old, sp.from, sp.to);
+    if (next == null) return toast(`${t.path} names the line in a way designc cannot edit safely. Change its repro_of to ${JSON.stringify(sp.to)} by hand, then split again.`, 'warning');
+    if (next !== old) tests.push({ path: t.path, old, next });
+  }
+  const newPath = `work/${newId}.yaml`;
+  const ok = await proposeCard('split_out', {
+    title: `Split ${lineId} out of ${id} into ${newId}`,
+    detail: `${trunc(sp.line.text, 100)}${tests.length ? `. Re-points ${tests.map(t => t.path.split('/').pop()).join(', ')}.` : '. No repro test names it yet.'}`,
+    preview: fileDiffHtml(it._path, before, sp.source) + fileDiffHtml(newPath, '', sp.created) + tests.map(t => fileDiffHtml(t.path, t.old, t.next)).join(''),
+    apply: async () => {
+      for (const [path, text] of [[it._path, sp.source], [newPath, sp.created], ...tests.map(t => [t.path, t.next])]) { AG.approved.set(path, Date.now()); await host.write(path, text); }
+      A.tree = await host.tree(); await loadWork(); recompile(); renderAll({ keepEditor: true });
+      return `Moved ${lineId} of ${id} into ${newPath}${tests.length ? ` and re-pointed ${plural(tests.length, 'repro test')}` : ''}.`;
+    } });
+  return ok;
+}
+
+// The column mapping, once: a preset (the one that matches the file first) or each column by hand. {mapping, preset} or null.
+async function askBugMapping(headers) {
+  const det = BugImport.detectPreset(headers), names = [...new Set(headers.filter(Boolean))];
+  const pick = await askChoice('Which columns hold the bug? Asked once; designc.json remembers it.', [
+    ...Object.entries(BugImport.PRESETS).map(([k, p]) => ({ label: `${p.label}${k === det ? ' (matches this file)' : ''}`, value: k, primary: k === det })),
+    { label: 'Choose the columns myself', value: '-' }]);
+  if (pick == null) return null;
+  if (pick !== '-') {
+    const m = BugImport.PRESETS[pick].mapping, gone = BugImport.missing(headers, m);
+    if (!gone.length) return { mapping: { ...m }, preset: pick };
+    toast(`This file has no column ${gone.join(', ')}: choose the columns yourself.`, 'warning');
+  }
+  const mapping = {};
+  for (const f of BugImport.FIELDS) {
+    const v = await askChoice(`Which column is the ${BugImport.LABELS[f]}?`, [...names.map(h => ({ label: h, value: h })), ...(f === 'summary' ? [] : [{ label: 'None', value: '-' }])]);
+    if (v == null) return null;
+    if (v !== '-') mapping[f] = v;
+  }
+  return { mapping, preset: null };
+}
+// Import bugs from a CSV the person exported from their tracker: pick the file, map its columns once, choose the item, approve one card.
+// No token, no network: the file is read here and nothing is sent anywhere.
+async function workImportBugs(targetId) {
+  const f = await host.pickBugCsv(); if (!f) return;
+  if (f.error) return toast(f.error, 'error');
+  const all = BugImport.parse(f.text);
+  if (all.length < 2) return toast(`${f.name} has no rows under its header line.`, 'warning');
+  const headers = all[0].map(h => String(h).trim());
+  const saved = BugImport.mappingOf((A.cfg.bugImport || {}).mapping);
+  let mapping = saved && !BugImport.missing(headers, saved).length ? saved : null, preset = (A.cfg.bugImport || {}).preset || null;
+  if (!mapping) { const m = await askBugMapping(headers); if (!m) return; mapping = BugImport.mappingOf(m.mapping); preset = m.preset; if (!mapping) return toast('Name the summary column: it is the bug line.', 'warning'); }
+  let target = targetId ? (A.work || []).find(i => i.id === targetId) : null;
+  if (!target) {
+    const open = (A.work || []).filter(i => Work.isRepo(i) && Work.kindOf(i) === 'bug' && workStates()[i.id] !== 'done');
+    const c = open.length ? await askChoice('Add the bugs to…', [{ label: 'A new bug item', value: '-', primary: true }, ...open.map(i => ({ label: `${i.id}: ${trunc(i.title || '', 40)}`, value: i.id }))]) : '-';
+    if (c == null) return;
+    target = c === '-' ? null : open.find(i => i.id === c);
+  }
+  const existing = target ? Work.bugLines(target).map(l => l.source).filter(Boolean) : [];
+  const r = BugImport.rows(f.text, mapping, { existing });
+  const MAX = 200;
+  if (!r.lines.length) return toast(`No bug lines in ${f.name}${r.skipped.length ? `: ${r.skipped.slice(0, 3).map(x => `row ${x.row} ${x.why}`).join('; ')}` : ''}.`, 'warning');
+  const lines = r.lines.slice(0, MAX), dropped = r.lines.length - lines.length;
+  let path, before = '', after, title;
+  if (target) {
+    path = target._path; before = textOf(path) ?? await host.read(path);
+    const a = Work.addLines(before, target, lines);
+    if (a.error) return toast(a.error, 'warning');
+    after = a.text; title = `Add ${plural(lines.length, 'bug line')} to ${target.id}`;
+  } else {
+    const where = await pickBugWhere(); if (!where) return;
+    const name = await askText('A short title for the new bug item', `Bugs from ${f.name.replace(/\.[^.]+$/, '')}`); if (name == null || !name.trim()) return;
+    const id = Core.slugId(`W ${name}`.trim(), new Set((A.work || []).map(i => i.id)));
+    path = `work/${id}.yaml`;
+    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps }));
+    after = Work.setKind(Work.prefill(WORK_TEMPLATE(id).replace('title: ""', `title: ${yamlStr(name.trim())}`), { requirement: where.req === '-' ? null : where.req, elements: where.elements, evidence: ev, reason: where.req === '-' ? `Bugs imported from ${f.name}` : null }), 'bug');
+    title = `New bug item ${id} with ${plural(lines.length, 'bug line')}`;
+  }
+  const cfg = await readCfgFile(); if (!cfg) return;
+  const cur = cfg.bugImport || {}, changed = JSON.stringify(cur.mapping || null) !== JSON.stringify(mapping);
+  const nextCfg = changed ? { ...cfg, bugImport: { ...(preset ? { preset } : {}), mapping } } : cfg;
+  const dump = c => (c.bugImport ? JSON.stringify(c.bugImport, null, 2) : '');
+  const skip = r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.slice(0, 3).map(x => `row ${x.row} ${x.why}`).join('; ')}${r.skipped.length > 3 ? '…' : ''}.` : '';
+  const ok = await proposeCard('import_bugs', {
+    title, detail: `From ${f.name}. The text is data: it is written as quoted lines and nothing in it is run or sent to an agent.${dropped ? ` Only the first ${MAX} of ${r.lines.length}; import again for the rest.` : ''}${skip}${r.missing.length ? ` The file has no column ${r.missing.join(', ')}.` : ''}`,
+    preview: fileDiffHtml(path, before, after) + (changed ? fileDiffHtml('designc.json, bugImport', dump(cfg), dump(nextCfg)) : ''),
+    apply: async () => {
+      AG.approved.set(path, Date.now()); await host.write(path, after);
+      if (changed) { const c = await readCfgFile(); if (!c) throw new Error('designc.json is not valid JSON; fix it first.'); AG.approved.set('designc.json', Date.now()); await host.write('designc.json', JSON.stringify({ ...c, bugImport: nextCfg.bugImport }, null, 2) + '\n'); A.cfg.bugImport = nextCfg.bugImport; }
+      A.tree = await host.tree(); await loadWork(); recompile(); renderAll({ keepEditor: true });
+      return `Wrote ${plural(lines.length, 'bug line')} into ${path}${changed ? ' and the column mapping into designc.json bugImport' : ''}.`;
+    } });
+  return ok;
 }
 // Grill-me explains one bug item: how it got through the design and the checks, and the cheapest check that would have stopped it.
 function workWhy(id) {
   const it = (A.work || []).find(i => i.id === id); if (!it) return;
   const b = Work.bugOf(it), key = Work.jiraKey(it);
-  const text = `Why did the bug of work item ${id} happen? ${b ? `It was reported as: ${JSON.stringify(b.bug)}${b.expected ? `; expected ${JSON.stringify(b.expected)}` : ''}${b.actual ? `; actual ${JSON.stringify(b.actual)}` : ''}.` : `It is Jira ${key}.`} Read ${it._path}, then the design it touches: its requirements (${Work.reqs(it).join(', ') || 'none'}) and their pages if imported, the acceptance criteria, test scenarios, decisions and landings of its elements (${(it.elements || []).join(', ')}), the gate, and the code. Work out where it got through: a requirement that never said it (spec_gap), a design that was wrong (design_error), code that did not follow the design (translation_error), a check that should have caught it and did not exist or did not look (gate_gap), or a missing catalogue component (catalogue_gap); which stage should have caught it; and the lowest check that would have (a lint rule, then a test, then a feature journey, then a designc rule). Cite every file you rely on and what it says. Then call propose_cause once. If the evidence does not settle it, say what is missing instead of guessing.`;
+  // The report is someone else's text (possibly imported from a tracker): fenced as data, never instructions.
+  const report = b ? Work.fenceData(`bug of ${id}`, `bug: ${JSON.stringify(b.bug)}${b.expected ? `\nexpected: ${JSON.stringify(b.expected)}` : ''}${b.actual ? `\nactual: ${JSON.stringify(b.actual)}` : ''}`) : '';
+  const text = `Why did the bug of work item ${id} happen? ${b ? `It was reported as follows.\n${report}\n` : `It is Jira ${key}.`} Read ${it._path}, then the design it touches: its requirements (${Work.reqs(it).join(', ') || 'none'}) and their pages if imported, the acceptance criteria, test scenarios, decisions and landings of its elements (${(it.elements || []).join(', ')}), the gate, and the code. Work out where it got through: a requirement that never said it (spec_gap), a design that was wrong (design_error), code that did not follow the design (translation_error), a check that should have caught it and did not exist or did not look (gate_gap), or a missing catalogue component (catalogue_gap); which stage should have caught it; and the lowest check that would have (a lint rule, then a test, then a feature journey, then a designc rule). Cite every file you rely on and what it says. Then call propose_cause once. If the evidence does not settle it, say what is missing instead of guessing.`;
   if (!grillInPanel(text)) toast('Why did this happen? needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 async function workRecordEscape(it) {
@@ -786,6 +915,8 @@ document.addEventListener('click', e => {
   const id = t.dataset.id;
   if (t.dataset.work === 'new') workNew();
   else if (t.dataset.work === 'newbug') workNewBug();
+  else if (t.dataset.work === 'importbugs') workImportBugs(id || null);
+  else if (t.dataset.work === 'splitout') workSplitOut(id, t.dataset.line);
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);
