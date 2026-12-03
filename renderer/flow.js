@@ -49,7 +49,7 @@ const Flow = (() => {
   }
   // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved' (the layer of the open item, or the requirement's own
   //     from before items had layers), scenarios: n, ui: the uiSignals result (a bool still means tagged or not),
-  //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read; scenarios: n naming the requirement},
+  //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read (the step is open, asking for the folder); scenarios: n naming the requirement},
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Acceptance criteria are asked of a requirement with a UI element; with signs of a UI but none tagged, the step is open and asks.
@@ -70,7 +70,7 @@ const Flow = (() => {
       frozen: items.length > 0 && items.every(i => i.frozen || i.state === 'done'),
       done: items.length > 0 && items.every(i => i.state === 'done'),
     };
-    const skip = { qualified: q.concern ? null : q.concern === null ? 'no quality concern on the page' : 'the page has not been read (choose the import folder)', specified: ui === 'no' ? (u.none ? 'answered: no UI' : 'no UI element') : null };
+    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null, specified: ui === 'no' ? (u.none ? 'answered: no UI' : 'no UI element') : null };
     const steps = STEPS.map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
       return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : {}), done: state !== 'open' };
@@ -85,7 +85,8 @@ const Flow = (() => {
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
       described: { action: 'scenarios', label: 'Draft test scenarios' },
-      qualified: { action: 'quality', label: 'Draft quality scenarios' },
+      // An unread page is open, not skipped: designc does not know, so it asks for the folder.
+      qualified: q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' } : { action: 'quality', label: 'Draft quality scenarios' },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
           : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })

@@ -676,6 +676,9 @@ test('a requirement shows where it is and its one next step; New work item is de
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
   fs.writeFileSync(path.join(reg, 'requirements/FARE-3.yaml'), 'id: FARE-3\ntitle: Not mapped yet\nversion: 1\nelements: []\n');
+  // The pages are in the registry's pages/ (the default import folder), so the flow can read them: an unread page would keep the quality step open.
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  for (const [id, t] of [['FARE-1', 'Filter fares by discount code'], ['FARE-3', 'Not mapped yet']]) fs.writeFileSync(path.join(reg, `pages/${id}.md`), `---\nid: ${id}\ntitle: ${t}\nversion: 1\n---\n# ${t}\n\nA clerk can use it.\n`);
   session = await launch(reg);
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
@@ -1627,6 +1630,8 @@ function reactRegistry() {
   const model = path.join(reg, 'model', 'workspace.dsl');
   fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core"', '"React SPA"'));
   fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can request a booking\nsource: ""\nversion: 1\nimages: ["mock.png"]\nelements: [Bookings API]\n');
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'pages/QT-1.md'), '---\nid: QT-1\ntitle: A reseller can request a booking\nversion: 1\n---\n# A reseller can request a booking\n\nA reseller requests a booking.\n');
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'test-scenarios/QT-1-ts-01.yaml'), 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: Booked\ngiven:\n  - a reseller\nwhen:\n  - they request a booking\nthen:\n  - it is priced\nby: qa\n');
   return { reg, model };

@@ -153,7 +153,9 @@ test('flow: qualified is open with a concern and no scenario, done once one name
   const none = Flow.of({ ...base, elements: 1, scenarios: 1 });
   assert.deepEqual([step(none, 'qualified').state, step(none, 'qualified').reason, step(none, 'qualified').done], ['skipped', 'no quality concern on the page', true]);
   const unread = Flow.of({ ...base, elements: 1, scenarios: 1, quality: { scenarios: 0 } });
-  assert.deepEqual([step(unread, 'qualified').state, step(unread, 'qualified').reason], ['skipped', 'the page has not been read (choose the import folder)']);
+  assert.deepEqual([step(unread, 'qualified').state, step(unread, 'qualified').done], ['open', false]);
+  assert.deepEqual(unread.next, { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' });
+  assert.equal(unread.stage, 'described');
 });
 
 test('qualityConcern: finds a stated quality concern, not plain behaviour', () => {

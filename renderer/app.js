@@ -1045,6 +1045,12 @@ async function importFeature() {
   if (!ok) return;
   try { await writeTestScenarioFiles(built.files); toast(`Wrote ${plural(built.files.length, 'test scenario')} for ${id}.`); } catch (e) { toast(e.message, 'warning'); }
 }
+// The flow's quality step cannot tell without the page: choose the import folder, read the pages' concerns, draw the flow again.
+async function chooseFolderForConcerns() {
+  const dir = await host.chooseImportFolder(); if (!dir) return;
+  A.importDir = dir; A.concerns = {};
+  await loadPageConcerns(); renderAll({ keepEditor: true });
+}
 // The tracker's one-click next step (renderer/flow.js). Each runs what the step already had: a card or dialog still asks where it decides.
 function flowNext(action, req, item, el) {
   if (action === 'tagui') return tagUi(req, el);
@@ -1054,6 +1060,7 @@ function flowNext(action, req, item, el) {
   if (action === 'land') return askLanding(item || req, 'propose');
   if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
   if (action === 'scenarios') return draftTestScenarios(req);
+  if (action === 'readpage') return chooseFolderForConcerns();
   if (action === 'quality') return draftQualityScenarios(req);
   if (action === 'acceptance') return draftAcceptance(req);
   if (action === 'item') return workFromRequirement(req);

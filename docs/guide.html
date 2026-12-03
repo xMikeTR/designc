@@ -237,6 +237,16 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 </ol>
 <div class="tip">With many tickets, start with one module's query, map those, and freeze one work item end to end before importing the rest.</div>
 
+<h3>6.7 Follow the guided flow</h3>
+<p>designc works out what it can, asks when it is not sure, and never skips a step without saying so. Each requirement in the Design sidebar shows eight steps: mapped to elements, test scenarios, quality scenarios, acceptance criteria, work item, where it lands approved, frozen, done. <strong>Next</strong> is the first step not passed yet.</p>
+<ul>
+  <li><strong>Done, skipped, open.</strong> Done is a filled dot and open is an empty dot. Skipped is a muted dash: the step does not apply. Hover it to see why. A skipped step counts as passed, but is never drawn as done.</li>
+  <li><strong>The UI question.</strong> If an element is tagged UI, acceptance criteria are asked. If none is tagged but an element looks like a web front end (React, Angular, Vue, Blazor and similar) or the page has mock-up images, the step stays open and asks <strong>Tag X as UI?</strong> or <strong>No UI here</strong>. Tagging shows an approval card with the model change. <em>No UI here</em> records <code>ui: none</code> on the requirement and skips the step. Importing a changed page again drops it, so the question returns.</li>
+  <li><strong>Quality scenarios.</strong> designc reads the page for a stated quality concern, such as a time limit, availability or volume. If it finds one, Next is <strong>Draft quality scenarios</strong>. Grill-me asks, one question at a time, the stimulus, the environment, the response and the measure. It never invents a number. If you do not know the measure, it proposes one and the scenario is marked <code>measure_status: proposed</code>. Scenarios shows it as "measure proposed". If the page states no concern, the step is skipped and says so.</li>
+  <li><strong>The page must be read.</strong> Until an import folder is known, designc cannot check the page. The step is then open, not skipped, and Next is <strong>Choose the import folder to check the page for quality concerns</strong>. Pick the folder and the flow redraws.</li>
+  <li><strong>New scenario.</strong> The New scenario button in Scenarios is still there for writing one by hand.</li>
+</ul>
+
 <h2 id="agents">7. Agents (optional)</h2>
 <p>The speech bubble at the bottom of the activity bar opens the agent panel.</p>
 <figure><img src="guide/agent-panel.png" alt="The agent panel on the right with a picker for the agent and the role, three starter questions and a message box"><figcaption>The agent panel. Top left picks the agent, top right the role.</figcaption></figure>
