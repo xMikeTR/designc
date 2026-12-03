@@ -11,6 +11,7 @@ const roles = require('./ui-roles');
 const { resolveTag, propsBinding, environment, INTERACTIVE } = require('./ui-follow');
 const behaviour = require('./ui-behaviour');
 const formats = require('./ui-formats');
+const UiScreens = require('../renderer/ui-screens');
 
 const SCHEMA = 'designc.ui.graph/1';
 const SOURCE_RE = /\.(tsx|ts|jsx|js|mjs|cjs)$/i;
@@ -328,20 +329,20 @@ function roleMapOf(map, out) {
    screen is unresolved). files: repo-relative source files from the walk. Returns facts.ui. */
 function build({ repo, files, ui, key = 'codebase', keys = [] }) {
   const out = { schema: SCHEMA, repo: key, screens: [], components: [], controls: [], formats: [], forms: [], unresolved: [] };
-  const screens = ui && ui.screens && typeof ui.screens === 'object' ? ui.screens : {};
   let ts;
   try { ts = loadTs(); } catch (e) { out.unresolved.push(issue(`The TypeScript compiler could not be loaded (${e.message}), so no screen was read`, 'designc.json', 1, 'ui.screens')); return out; }
   const tsconfig = ui && ui.tsconfig && typeof ui.tsconfig === 'object' ? ui.tsconfig[key] : null;
   const options = compilerOptions(ts, repo, tsconfig, out.unresolved, key === 'codebase' ? 'codebase' : `${key} repository`);
   const roleMap = roleMapOf(ui && ui.roles, out.unresolved);
-  const known = new Set(['codebase', ...keys]);
+  // ui.screens in any of its forms (renderer/ui-screens.js), reduced to this repo's patterns per screen name.
+  const read = UiScreens.entries(ui && ui.screens, keys);
+  for (const i of read.issues) out.unresolved.push(issue(i.what, 'designc.json', 1, `ui.screens.${i.name}`, i.name));
+  const screens = new Map();
+  for (const e of read.entries) if (e.repo === key) screens.set(e.name, (screens.get(e.name) || []).concat(e.patterns));
   const sources = files.filter(isSource);
   const seen = new Map();
-  for (const [name, def] of Object.entries(screens)) {
-    for (const k of Object.keys(def || {})) if (!known.has(k)) out.unresolved.push(issue(`ui.screens.${name}.${k}: "${k}" is not a designc.json references key`, 'designc.json', 1, `ui.screens.${name}`, name));
-    // A screen with no patterns for this repo is not part of its graph (it may live only in another repo).
-    if (!def || def[key] == null) continue;
-    const pats = [].concat(def[key]);
+  // A screen with no patterns for this repo is not part of its graph (it may live only in another repo).
+  for (const [name, pats] of screens) {
     const roots = new Set();
     for (const p of pats) {
       const bad = typeof p === 'string' ? glob.problem(p) : 'not a string';
@@ -371,4 +372,37 @@ function build({ repo, files, ui, key = 'codebase', keys = [] }) {
   return out;
 }
 
-module.exports = { build, SCHEMA };
+// Several repos read together (designc.json `repos`): each repo is built on its own root, then merged into one graph. Every
+// file path gets the repo key as a prefix (Web/src/pages/Tags/TagsPage.tsx), the same virtual tree the rest of the facts use;
+// a screen named in two repos becomes one screen with the roots of both. `repos`: [{key, root, files}] with repo-relative
+// source files. The flat form means "the codebase", which a repos design does not have, so it is listed in `unresolved`.
+function buildRepos({ repos, ui, keys = [] }) {
+  const all = [...new Set([...repos.map(r => r.key), ...keys])];
+  const out = { schema: SCHEMA, repo: repos.map(r => r.key).join(' + '), screens: [], components: [], controls: [], formats: [], forms: [], unresolved: [] };
+  const seen = new Set();
+  const note = u => { const k = JSON.stringify(u); if (!seen.has(k)) { seen.add(k); out.unresolved.push(u); } };
+  for (const e of UiScreens.entries(ui && ui.screens, all).entries) {
+    if (e.repo === 'codebase') note(issue(`ui.screens.${e.name} names the codebase, but this design reads repos (${repos.map(r => r.key).join(', ')}); name the repo, for example "${repos[0].key}": {"${e.name}": [...]}`, 'designc.json', 1, `ui.screens.${e.name}`, e.name));
+  }
+  const re = /[\w@.\-/]+\.(?:tsx|ts|jsx|js|mjs|cjs)/g;
+  for (const r of repos) {
+    const g = build({ repo: r.root, files: r.files, ui, key: r.key, keys: all });
+    const set = new Set(r.files), pre = s => (typeof s === 'string' ? s.replace(re, m => (set.has(m) ? `${r.key}/${m}` : m)) : s);
+    const walkp = v => (Array.isArray(v) ? v.map(walkp) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walkp(x)])) : pre(v));
+    const p = walkp(g);
+    for (const sc of p.screens) {
+      const have = out.screens.find(x => x.name === sc.name);
+      if (!have) out.screens.push(sc);
+      else for (const f of ['roots', 'components', 'followed']) have[f] = [...new Set([...have[f], ...sc[f]])].sort();
+    }
+    for (const c of p.components) if (!out.components.some(x => x.id === c.id)) out.components.push(c);
+    out.controls.push(...p.controls); out.formats.push(...p.formats); out.forms.push(...p.forms);
+    p.unresolved.forEach(note);
+  }
+  out.components.sort((a, b) => a.id.localeCompare(b.id));
+  const byPlace = (a, b) => a.screen.localeCompare(b.screen) || a.file.localeCompare(b.file) || a.line - b.line;
+  out.formats.sort(byPlace); out.forms.sort(byPlace);
+  return out;
+}
+
+module.exports = { build, buildRepos, SCHEMA };

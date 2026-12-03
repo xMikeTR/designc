@@ -15,6 +15,7 @@ const coverage = require('./coverage');
 const intent = require('./intent');
 const glob = require('./glob');
 const ui = require('./ui');
+const UiScreens = require('../renderer/ui-screens');
 const endpoints = require('./endpoints');
 
 const SKIP = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', 'packages', 'TestResults', 'artifacts', '.venv',
@@ -158,7 +159,6 @@ async function extract(target, opts = {}) {
   const cov = multi ? { files: [], problems: opts.coverage ? ['extract.coverage is not supported with repos yet; coverage is not applied'] : [], map: new Map() } : await coverage.load(roots[0].root, opts.coverage);
   const covStats = cov.files.length ? { reports: cov.files, ...coverage.apply({ types: codeFacts.types }, cov.map) } : null;
   const splitNotes = !multi ? [] : [
-    ...(opts.ui && opts.ui.screens ? ['ui.screens is not supported with repos yet; no UI graph was built'] : []),
     ...(opts.intent ? ['extract.intent is not supported with repos yet; it was not read'] : []),
   ].map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'repos' }));
   const covProblems = [...splitNotes, ...exclProblems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.exclude' })), ...cov.problems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.coverage' }))];
@@ -188,6 +188,8 @@ async function extract(target, opts = {}) {
     ...(opts.intent && !multi ? { intent: intent.read(roots[0].root, opts.intent) } : {}),
     // designc.json ui.screens: the UI graph of each named screen (extract/ui.js). Opt-in; absent means no `ui` key.
     ...(opts.ui && opts.ui.screens && !multi ? { ui: ui.build({ repo: roots[0].root, files: perRoot[0].files.map(perRoot[0].rel), ui: opts.ui, keys: opts.uiKeys || [] }) } : {}),
+    // With repos, each repo is built on its own root and merged, paths prefixed with the repo key (ui.buildRepos).
+    ...(opts.ui && opts.ui.screens && multi ? { ui: ui.buildRepos({ repos: perRoot.map(p => ({ key: p.r.key, root: p.r.root, files: p.files.map(f => path.relative(p.r.root, f).split(path.sep).join('/')) })), ui: opts.ui, keys: opts.uiKeys || [] }) } : {}),
     files: listed.slice().sort(), // every file walked, what d.code areas are judged against (Core.codeAreaDrift)
   };
   return { dsl: renderedDsl, facts, stats: { projects: projects.length, deployables: projects.filter(p => ['web', 'worker', 'app'].includes(p.kind)).length, tests: projects.filter(p => p.kind === 'test').length, elements: els.length, edges: edges.length, unresolved: unresolved.length } };
@@ -197,8 +199,8 @@ async function extract(target, opts = {}) {
    so it does not go through extract(). opts: {ui (designc.json ui), key (the references key), keys (all of them)}.
    {ui} or {error}. Read-only, like extract(). */
 async function extractUi(repo, opts = {}) {
-  const key = opts.key, screens = opts.ui && opts.ui.screens && typeof opts.ui.screens === 'object' ? opts.ui.screens : {};
-  if (!Object.values(screens).some(d => d && d[key] != null)) return { error: `no screen names "${key}" in designc.json ui.screens; add its patterns there, for example "${key}": ["src/pages/Tags/**"]` };
+  const key = opts.key;
+  if (!UiScreens.reposNamed(opts.ui && opts.ui.screens, opts.keys || []).has(key)) return { error: `no screen names "${key}" in designc.json ui.screens; add its patterns there, for example "${key}": ["src/pages/Tags/**"]` };
   const files = await walk(repo, [], []);
   const rel = f => path.relative(repo, f).split(path.sep).join('/');
   return { ui: { ...ui.build({ repo, files: files.map(rel), ui: opts.ui, key, keys: opts.keys || [] }), extractedAt: new Date().toISOString() } };

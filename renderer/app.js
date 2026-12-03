@@ -2560,6 +2560,7 @@ document.addEventListener('click', async e => {
   if (a === 'improvedash') return openSpecial('special:improve');
   if (a === 'design') return setActivity('design');
   if (a === 'extract') return extractCodebase();
+  if (a === 'findscreens') return findScreens();
   if (a === 'extractrefui') return extractReferenceUi(d.key);
   if (a === 'extractref') return extractReference(d.key);
   if (a === 'choosecode') { if (await chooseCodebase()) return extractCodebase(); return; }

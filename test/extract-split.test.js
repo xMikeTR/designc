@@ -60,9 +60,8 @@ test('one folder still extracts with no prefix', async () => {
 });
 
 test('settings that need one repo say they are not applied to a split extraction', async () => {
-  const r = await extract({ Api: API, Ui: UI }, { ui: { screens: { x: { Ui: ['src/**'] } } }, intent: 'docs/intent.md', coverage: ['cov.xml'] });
+  const r = await extract({ Api: API, Ui: UI }, { intent: 'docs/intent.md', coverage: ['cov.xml'] });
   const what = r.facts.unresolved.map(u => u.what).join('\n');
-  assert.match(what, /ui\.screens is not supported with repos/);
   assert.match(what, /extract\.intent is not supported with repos/);
   assert.match(what, /extract\.coverage is not supported with repos/);
   assert.equal(r.facts.ui, undefined);

@@ -824,6 +824,17 @@ const agentLabel = () => AG.agent === 'builtin' ? 'designc' : isAgui() ? ((AG.ag
 const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: AG.role, system: ROLES[AG.role].system, session: AG.session });
 function waitFor(chip) { return new Promise(res => AG.pending.push({ chip, resolve: v => { AG.pending = AG.pending.filter(x => x.chip !== chip); res(v); } })); }
 
+// A deterministic proposal (no model) shown as the same approval card an agent's write gets, in the agent panel: Approve runs
+// card.apply(), Decline changes nothing. Used by Find screens. Returns apply()'s text, or null when declined or failed.
+async function proposeCard(name, card) {
+  const c = chat(), chip = { kind: 'tool', name, args: {}, verdict: 'ask', status: 'waiting', card };
+  c.items.push(chip); toggleAgent(true); renderAgent();
+  const ok = await waitFor(chip);
+  if (!ok) { chip.status = 'declined'; renderAgent(); return null; }
+  chip.status = 'applying'; renderAgent();
+  try { const out = await approveCard(card); chip.status = 'approved'; chip.result = out; renderAgent(); return out; }
+  catch (e) { chip.status = 'error'; chip.result = `Error while applying: ${e.message}`; renderAgent(); toast(e.message, 'error'); return null; }
+}
 // One execution path for designc tools, used by the built-in agent and by ACP agents over MCP.
 // person: the person pressed a button (the flow's UI answers), so no role is asked; the card and its approval are the same.
 async function runTool(role, name, args, c, { showReads = true, person = false } = {}) {

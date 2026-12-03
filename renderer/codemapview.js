@@ -179,9 +179,9 @@ function cmAdoptBtn(builtId) {
 function cmHasComponents() { return !!A.asbuiltFull && [...A.asbuiltFull.elements.values()].some(e => e.kind === 'component'); }
 // The UI level's repos (7e): the codebase, then each designc.json references key that a ui.screens entry names.
 function cmUiRepos() {
-  const refs = Dispatch.references(A.cfg.references), screens = (A.cfg.ui && A.cfg.ui.screens) || {};
-  const named = k => Object.values(screens).some(d => d && typeof d === 'object' && d[k] != null);
-  return ['codebase', ...(refs && refs.refs ? refs.refs.map(r => r.key).filter(named) : [])];
+  const refs = Dispatch.references(A.cfg.references), keys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
+  const named = UiScreens.reposNamed(A.cfg.ui && A.cfg.ui.screens, keys);
+  return ['codebase', ...keys.filter(k => named.has(k))];
 }
 const cmUiHasScreens = g => !!(g && g.screens && g.screens.length);
 // The graph shown: facts.ui for the codebase, else asbuilt/ui-<key>.json (null until that repo is extracted).
@@ -227,7 +227,8 @@ function cmUp() {
 function cmSeg() {
   const has = cmHasComponents();
   const hasCode = cmHasCode(), hasUi = cmHasUi();
-  const b = (lv, name) => `<button class="${A.cmLevel === lv ? 'on' : ''}" data-a="cmlevel" data-level="${lv}" ${lv === 'component' && !has ? 'disabled title="No components were found"' : ''} ${lv === 'code' && !hasCode ? 'disabled title="No types were found. Re-extract to read them."' : ''} ${lv === 'ui' && !hasUi ? 'disabled title="No screens were read. Name them in designc.json ui.screens, then re-extract."' : ''}>${name}</button>`;
+  if (!hasUi) cmFindScan();
+  const b = (lv, name) => `<button class="${A.cmLevel === lv ? 'on' : ''}" ${lv === 'ui' && !hasUi ? '' : 'data-a="cmlevel"'} data-level="${lv}" ${lv === 'component' && !has ? 'disabled title="No components were found"' : ''} ${lv === 'code' && !hasCode ? 'disabled title="No types were found. Re-extract to read them."' : ''} ${lv === 'ui' && !hasUi ? `data-a="findscreens" title="${esc(cmFindTip())}"` : ''}>${name}</button>`;
   const sc = A.cmScope && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope);
   const cc = A.cmLevel === 'code' && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope), cp = cc && A.asbuiltFull.elements.get(cc.parent);
   const crumb = A.cmLevel === 'code' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${cp ? ` ▸ <button class="cm-all" data-a="cmcontainer" data-id="${esc(cp.id)}">${esc(cp.name)}</button>` : ''}${cc ? ` ▸ <b>${esc(cc.name)}</b>` : ''}</span>` : A.cmLevel === 'component' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${sc ? ` ▸ <b>${esc(sc.name)}</b>` : ''}</span>` : '';
@@ -343,6 +344,60 @@ async function extractReference(key) {
 function cmUiTagRef() {
   if (A.cmRepo === 'codebase' || !A.cmRepo) return;
   document.querySelectorAll('#cmui [data-code], #cmside [data-code]').forEach(n => { n.dataset.ref = A.cmRepo; });
+}
+// Find screens: with no screens read, the UI tab is not grey. A scan of each repo (main, read-only) says what it would
+// propose, or that the front end is a framework designc has no reader for; the tab's tooltip says which before any click.
+function cmFindScan() {
+  if (!A.facts || A.uiFindFor === A.facts) return;
+  A.uiFindFor = A.facts; A.uiFind = null;
+  const mine = A.facts;
+  host.findScreens().then(r => { if (A.uiFindFor !== mine) return; A.uiFind = r; if (A.active === 'special:codemap') renderCodemap(); }, () => {});
+}
+function cmFindTip() {
+  const r = A.uiFind, repos = r && r.repos ? Object.values(r.repos) : [];
+  const notes = repos.filter(x => x.note).map(x => x.note);
+  if (repos.some(x => Object.keys(x.screens).length)) return 'No screens were read. Click to find screens: designc proposes page folders to add to designc.json ui.screens.';
+  if (notes.length) return notes.join(' ') + ' Click for details.';
+  return 'No screens were read. Click to look for page, view and screen folders of React files.';
+}
+// The Find screens action: propose screens per repo as a diff of designc.json ui.screens; one approval writes it and re-extracts.
+async function findScreens() {
+  if (A.findingScreens) return;
+  A.findingScreens = true;
+  try {
+    const r = await host.findScreens();
+    if (r.error) return toast(r.error, 'error');
+    const cfg = await readCfgFile(); if (!cfg) return;
+    const notes = Object.values(r.repos).filter(x => x.note).map(x => x.note);
+    const propose = c => {
+      let screens = (c.ui && c.ui.screens) || {}; const added = {};
+      for (const [key, res] of Object.entries(r.repos)) {
+        if (!Object.keys(res.screens).length) continue;
+        const m = UiScreens.add(screens, r.known, key, res.screens);
+        if (m.error) { notes.push(m.error); continue; }
+        screens = m.screens; if (m.added.length) added[key] = m.added;
+      }
+      return { next: { ...c, ui: { ...(c.ui || {}), screens } }, added };
+    };
+    const p = propose(cfg), n = Object.values(p.added).reduce((a, x) => a + x.length, 0);
+    if (!n) return toast(notes.length ? notes.join(' ') : 'No page, view, screen or route folders of React files were found. Name screens in designc.json ui.screens.', 'warning');
+    const dump = c => (c.ui ? JSON.stringify(c.ui, null, 2) : '');
+    const ok = await proposeCard('find_screens', {
+      title: `Add ${plural(n, 'screen')} to designc.json`,
+      detail: Object.entries(p.added).map(([k, v]) => `${k}: ${v.join(', ')}`).join('; ') + (notes.length ? `. ${notes.join(' ')}` : ''),
+      preview: `<div class="diffhead">designc.json, ui</div>${diffHTML(dump(cfg), dump(p.next))}`,
+      apply: async () => {
+        const cur = await readCfgFile(); if (!cur) throw new Error('designc.json is not valid JSON; fix it first.');
+        const again = propose(cur);
+        await host.write('designc.json', JSON.stringify(again.next, null, 2) + '\n');
+        A.cfg.ui = again.next.ui;
+        return `Added ${plural(n, 'screen')} to designc.json ui.screens. Re-extracting the code map.`;
+      } });
+    if (ok == null) return;
+    A.uiFindFor = null;
+    await extractCodebase();
+    if (cmHasUi()) cmGo('ui');
+  } finally { A.findingScreens = false; }
 }
 function drawUi() {
   const box = $('#cmui'); if (!box || !cmHasUi()) return;

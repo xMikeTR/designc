@@ -141,6 +141,34 @@ test('user can add a second repo from the code map @critical', async () => {
   expect(cfg().repos).toEqual({ Api: '../designc-sample-codebase' });
 });
 
+test('user can find screens in a second repo and see them on the UI tab @critical', async () => {
+  // The front end is its own repo (React, made-up); designc.json names no screens, so the UI tab used to be grey.
+  const { reg } = copyRegistry('fixtures/screens/registry', { siblings: ['fixtures/fullstack/api', 'fixtures/screens/web'] });
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const special = page.locator('#special');
+  const tab = special.getByRole('button', { name: 'UI', exact: true });
+  await expect(tab).toBeEnabled();
+  await expect(tab).toHaveAttribute('title', /Click to find screens/);
+  await tab.click();
+  // The proposal is a diff of designc.json in the agent panel; nothing is written until it is approved.
+  const card = page.locator('#agent .agcard').filter({ hasText: 'Add 2 screens to designc.json' });
+  await expect(card).toContainText('Web: Orders, Settings');
+  const cfg = () => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8'));
+  expect(cfg().ui).toBeUndefined();
+  await card.getByRole('button', { name: 'Approve' }).click();
+  const table = special.getByRole('table', { name: 'Controls on Orders' });
+  await expect(table).toBeVisible();
+  expect(cfg().ui.screens).toEqual({ Web: { Orders: ['src/pages/Orders/**'], Settings: ['src/views/Settings/**'] } });
+  await expect(table.getByRole('row').filter({ hasText: 'Search orders' }).first()).toContainText('searchbox');
+  const facts = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts.json'), 'utf8'));
+  expect(facts.ui.screens.map(x => x.name)).toEqual(['Orders', 'Settings']);
+  expect(facts.ui.controls.every(c => c.file.startsWith('Web/src/'))).toBe(true);
+});
+
 test('user can see the UI graph of a screen @critical', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry', { codebase: 'fixtures/ui-app', siblings: ['fixtures/ui-legacy'] });
   session = await launch(reg);
