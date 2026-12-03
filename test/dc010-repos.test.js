@@ -39,3 +39,12 @@ test('an undeclared repo is an error', () => {
 test('an element without d.code needs no repo', () => {
   assert.deepEqual(dc010(model({}), REPOS), []);
 });
+
+test('a d.code pattern that repeats its repo is a DC000 error with the fix in the text', () => {
+  const ds = Core.check(Core.parse(model({ 'd.repo': 'Ui', 'd.code': 'Ui/src/**, lib/**', 'd.risk': 'low' })), { chainHops: 4, repos: REPOS }).filter(d => d.code === 'DC000');
+  assert.equal(ds.length, 1);
+  assert.equal(ds[0].sev, 'error');
+  assert.match(ds[0].msg, /"Ui\/src\/\*\*" starts with its repo Ui.*write "src\/\*\*"/);
+  assert.ok(ds[0].hint);
+  assert.deepEqual(Core.check(Core.parse(model({ 'd.repo': 'Ui', 'd.code': 'Ui/src/**', 'd.risk': 'low' })), { chainHops: 4 }).filter(d => d.code === 'DC000'), []);
+});

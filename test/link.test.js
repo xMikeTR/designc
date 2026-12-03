@@ -63,3 +63,28 @@ test('a consume whose owner is not an element goes to unresolved instead of thro
   assert.equal(edges.length, 0);
   assert.equal(unresolved.length, 1);
 });
+
+test('a binding on an env var whose calls carry a path makes that element a gateway', () => {
+  const ev = (file, line) => ({ file, line, text: 'x' });
+  const els = () => new Map([['ui', { name: 'ui', kind: 'container' }], ['api', { name: 'Api', kind: 'container', ports: [] }]]);
+  const consumes = [{ owner: 'ui', kind: 'http', key: '/api/v1/programmes/search', env: 'VITE_API_BASE_URL', evidence: ev('ui/pricing.ts', 3) }];
+  const provides = [{ owner: 'api', kind: 'http', key: '/api/v1/programmes/search', evidence: ev('api/P.cs', 9) }];
+  const bindings = { VITE_API_BASE_URL: 'API Management' };
+
+  const r = link.link({ elements: els(), consumes, provides }, { bindings });
+  const up = r.edges.find(e => e.from === 'ui' && e.to === keyOf('API Management'));
+  assert.ok(up && up.label === 'Calls' && up.tech === 'HTTPS' && up.kind === 'sync', 'missing ui -> gateway edge');
+  assert.deepEqual(up.evidence.map(e => e.file), ['designc.json']);
+  const down = r.edges.find(e => e.from === keyOf('API Management') && e.to === 'api');
+  assert.ok(down && down.label === 'Routes to', 'missing gateway -> api edge');
+  assert.equal(r.edges.some(e => e.from === 'ui' && e.to === 'api'), false, 'no direct ui -> api edge');
+  assert.deepEqual(r.unresolved, []);
+
+  const none = link.link({ elements: els(), consumes, provides: [] }, { bindings });
+  assert.equal(none.unresolved.length, 1);
+  assert.match(none.unresolved[0].what, /API Management.*\/api\/v1\/programmes\/search/);
+  assert.equal(none.unresolved[0].where, 'API Management');
+
+  const plain = link.link({ elements: els(), consumes, provides }, {});
+  assert.ok(plain.edges.find(e => e.from === 'ui' && e.to === 'api'), 'without a binding the direct edge stays');
+});

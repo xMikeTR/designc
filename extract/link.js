@@ -6,6 +6,8 @@
 //   grouped by provider deployable: exactly one -> one sync/realtime edge; more than one ->
 //   tie-break by the consume's devTarget port against each candidate's element.ports, else one
 //   unresolved entry naming every candidate and no edge; no match -> unresolved.
+// - gateway: a keyed consume whose env is in opts.bindings goes consumer -> bound element ("Calls", HTTPS)
+//   and the key's provider match becomes bound element -> provider ("Routes to"); no direct consumer edge.
 // - bindings: a consume with no key (env-only: a hub/http var, or an unresolved "%Name%" queue
 //   setting) whose env matches a key in opts.bindings links to the element with that binding's
 //   name (created if it doesn't exist yet), with synthetic evidence pointing at designc.json.
@@ -35,12 +37,21 @@ function link(facts, opts = {}) {
   };
 
   // ---- http (sync) and hub (realtime) route linking, keyed consumes only
+  const gatewayOf = name => {
+    const k = keyOf(name);
+    if (!elements.has(k)) elements.set(k, { name, kind: 'external', tech: 'External system', evidence: [] });
+    return k;
+  };
   function linkRouted(kind, edgeKind, tech) {
     const cs = consumes.filter(c => c.kind === kind && c.key != null);
     const ps = provides.filter(p => p.kind === kind && p.key != null);
     const agg = new Map(); // `${from}|${to}` -> Set of matched consume keys
 
     for (const c of cs) {
+      // A binding on an env var whose calls also carry a path makes the bound element a gateway: consumer -> gateway -> provider.
+      const gwName = c.env && bindings[c.env];
+      const gwKey = gwName ? gatewayOf(gwName) : null;
+      if (gwKey) addEdge(c.owner, gwKey, edgeKind, 'Calls', 'HTTPS', { file: 'designc.json', line: 1, text: `binding ${c.env} -> ${gwName} (declared in designc.json, not extracted)` }, { from: c.evidence, to: null, call: c.key });
       const exact = ps.filter(p => p.key === c.key);
       let matches = exact;
       if (!matches.length) {
@@ -51,7 +62,7 @@ function link(facts, opts = {}) {
         }
       }
       if (!matches.length) {
-        unresolved.push({ where: nameOf(c.owner), what: `calls "${c.key}" but no provider of it was found in this repo`, ...c.evidence });
+        unresolved.push({ where: gwKey ? gwName : nameOf(c.owner), what: gwKey ? `gateway "${gwName}" routes "${c.key}" but no provider of it was found in this repo` : `calls "${c.key}" but no provider of it was found in this repo`, ...c.evidence });
         continue;
       }
       const owners = [...new Set(matches.map(p => p.owner))];
@@ -68,12 +79,13 @@ function link(facts, opts = {}) {
         unresolved.push({ where: nameOf(c.owner), what: `calls "${c.key}", which is provided by more than one deployable (${names}) and could not be disambiguated`, ...c.evidence });
         continue;
       }
-      const aggKey = `${c.owner}|${targetOwner}`;
+      const from = gwKey || c.owner;
+      const aggKey = `${from}|${targetOwner}`;
       if (!agg.has(aggKey)) agg.set(aggKey, new Set());
       agg.get(aggKey).add(c.key);
       const provider = matches.find(p => p.owner === targetOwner);
-      const e = addEdge(c.owner, targetOwner, edgeKind, 'Calls', tech, c.evidence, { from: c.evidence, to: provider.evidence, call: c.key });
-      e.label = `Calls ${agg.get(aggKey).size} endpoint(s)`;
+      const e = addEdge(from, targetOwner, edgeKind, gwKey ? 'Routes to' : 'Calls', tech, c.evidence, { from: c.evidence, to: provider.evidence, call: c.key });
+      if (!gwKey) e.label = `Calls ${agg.get(aggKey).size} endpoint(s)`;
     }
   }
   linkRouted('http', 'sync', 'HTTP');

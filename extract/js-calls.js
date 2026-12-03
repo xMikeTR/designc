@@ -11,10 +11,12 @@ const TEST_RE = /\.(test|spec)\.[cm]?[jt]sx?$|[\\/]__tests__[\\/]/i;
 
 const keyOf = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 
-// lowercase; collapse '//'; strip trailing '/'; every parameter form becomes '{}'
+// lowercase; drop any query string or fragment; collapse '//'; strip trailing '/'; every parameter form becomes '{}'
+// (the C# and Express provide normalisers keep '?': `{id?}` and `:id?` mark optional parameters there)
 function normaliseRoute(r) {
   let s = String(r).toLowerCase();
-  s = s.replace(/\$\{[^}]*\}/g, '{}');
+  s = s.replace(/\$\{[^}]*\}/g, '{}'); // first, so a '?' inside ${a ? b : c} is not taken for a query string
+  s = s.replace(/[?#].*$/s, '');
   s = s.replace(/:[a-z0-9_]+/g, '{}');
   s = s.replace(/\{[^}]*\}/g, '{}');
   s = s.replace(/\/{2,}/g, '/');
@@ -175,7 +177,7 @@ const KY_RE = /\bky\.(get|post|put|patch|delete)\s*\(/g;
 const WITHURL_RE = /\.withUrl\s*\(/g;
 const SENDER_RE = /\bcreateSender\s*\(/g;
 const RECEIVER_RE = /\b(?:createReceiver|subscribe)\s*\(/g;
-const MEMBER_CALL_RE = /\b([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*\(/g;
+const MEMBER_CALL_RE = /\b([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\s*(?:<[^()]*?>)?\s*\(/g; // optional generic: api.get<T[]>(
 const BASE_RE = /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:import\.meta\.env\.(\w+)|process\.env\.(\w+))\s*(?:\|\||\?\?)\s*(['"`])((?:(?!\4).)*)\4/;
 
 async function scan(ctx, packages) {
@@ -197,7 +199,7 @@ async function scan(ctx, packages) {
   // ---- wrapper modules: const base = import.meta.env.X (or process.env.X) || '<lit>', plus a
   // same-file `${base}${something}` template — the module's own fetch call is plumbing, not a
   // call site to report; real call sites are wherever the exported object is imported and used.
-  const wrappers = new Map(); // file -> { exportName, base: { literal, env } }
+  const wrappers = new Map(); // file -> { base: { literal, env } }
   for (const f of files) {
     const t = text.get(f);
     const baseM = BASE_RE.exec(t);
@@ -205,9 +207,9 @@ async function scan(ctx, packages) {
     const [, varName, envA, envB, , literal] = baseM;
     const tmplRe = new RegExp('`\\$\\{\\s*' + varName + '\\s*\\}\\$\\{');
     if (!tmplRe.test(t)) continue;
-    const expM = /export\s+const\s+(\w+)\s*=\s*\{/.exec(t);
-    if (!expM) continue;
-    wrappers.set(f, { exportName: expM[1], base: { literal, env: envA || envB } });
+    // any exported object literal makes it a wrapper (the client need not be the first); call sites are gated by importing this file
+    if (!/export\s+const\s+\w+\s*=\s*\{/.test(t)) continue;
+    wrappers.set(f, { base: { literal, env: envA || envB } });
   }
 
   // ---- dev proxy targets from vite.config.*
