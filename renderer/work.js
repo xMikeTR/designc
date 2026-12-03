@@ -8,6 +8,8 @@ const Work = (() => {
   const LG = typeof Ledger !== 'undefined' ? Ledger : require('./ledger.js');
   const KINDS = ['gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature'];
   const TARGETS = ['document', 'jira', 'investigation'];
+  // What kind of work an item is (the item's `kind:`, optional). Not the done_when entry kinds above: those say how one "done when" is judged.
+  const ITEM_KINDS = ['feature', 'bug', 'performance', 'refactor', 'spike'];
   const EVIDENCE_KINDS = ['parity', 'jira', 'escape', 'bug'];
   // A bug entry is what QA (or anyone) saw, in their own words, when there is no Jira issue: one line, plus expected and actual.
   const BUG_KEYS = ['expected', 'actual'];
@@ -54,6 +56,7 @@ const Work = (() => {
         }
       }
     }
+    if (item.kind != null && !ITEM_KINDS.includes(item.kind)) out.push(`${id}: kind must be one of ${ITEM_KINDS.join(', ')}.`);
     if (!hasTarget && !list(item.elements).length) out.push(`${id}: a repo item needs elements, the design elements it changes.`);
     for (const d of list(item.depends_on)) {
       if (!items.includes(d)) out.push(`${id}: depends_on ${d} is not a work item.`);
@@ -267,8 +270,10 @@ const Work = (() => {
   // Everything still missing before this item may be recorded done. [] means it may.
   // events: ledger events; commit: the commit being declared done (repo items); onMain: true, false or
   // null (could not be checked); ticks: entryKey strings a person ticked; scenarios: ids in parity/scenarios/.
-  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {} } = {}) {
+  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {}, decisions = null } = {}) {
     const out = [];
+    // A spike is done when it has a recorded finding (a decision naming it). `decisions` is passed where they are known.
+    if (item.kind === 'spike' && Array.isArray(decisions) && !findingsOf(item, decisions).length) out.push(`${item.id || 'This spike'} has no recorded finding. Record the finding: a decision with item: ${item.id}.`);
     const repo = isRepo(item);
     if (repo) {
       if (!commit) out.push('No commit given: say which commit finished this item.');
@@ -535,6 +540,122 @@ const Work = (() => {
     return `${lines.join('\n').replace(/\s*$/, '')}\n${dump({ cause: keep(cause) }, { lineWidth: -1, noRefs: true })}`;
   }
 
-  return { COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  // ---------- item kinds (F1): what an item is, and what "done" means for freezing ----------
+  const kindOf = item => (item && ITEM_KINDS.includes(item.kind) ? item.kind : null);
+  const trunc = (t, n) => (String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t));
+  // The bug lines of an item: its `bug` evidence entries (keyed by their one line) and its Jira ones (keyed by the Jira key).
+  // F3 replaces these with real lines that have ids.
+  function bugLines(item) {
+    return list(item && item.evidence).map(e => {
+      if (e && typeof e.bug === 'string' && e.bug.trim()) return { key: e.bug.trim(), text: e.bug.trim(), expected: typeof e.expected === 'string' ? e.expected.trim() : '', actual: typeof e.actual === 'string' ? e.actual.trim() : '' };
+      if (e && typeof e.jira === 'string' && e.jira.trim()) return { key: e.jira.trim(), text: e.jira.trim(), expected: '', actual: '' };
+      return null;
+    }).filter(Boolean);
+  }
+  // A guess at the item's kind, for the person to confirm: {kind, why} or null. Evidence of a bug wins; then a requirement
+  // (a feature); then the words of the title; then a target of investigation.
+  function suggestKind(item, { requirements = [] } = {}) {
+    if (!item || typeof item !== 'object') return null;
+    const title = String(item.title || '');
+    if (bugLines(item).length) return { kind: 'bug', why: 'it carries bug or Jira evidence' };
+    if (reqs(item).length) return { kind: 'feature', why: `it builds ${reqs(item).length === 1 ? `requirement ${reqs(item)[0]}` : 'requirements'}` };
+    let m = /\b(bug|defect|fix|fixes|broken)\b/i.exec(title);
+    if (m) return { kind: 'bug', why: `the title says "${m[1].toLowerCase()}"` };
+    m = /\b(slow|latency|performance|timeouts?)\b/i.exec(title);
+    if (m) return { kind: 'performance', why: `the title says "${m[1].toLowerCase()}"` };
+    if (item.target && typeof item.target === 'object' && item.target.investigation !== undefined) return { kind: 'spike', why: 'its target is an investigation' };
+    m = /\b(refactor\w*|tidy\w*|clean ?up)\b/i.exec(title);
+    if (m) return { kind: 'refactor', why: `the title says "${m[1].toLowerCase()}"` };
+    return null;
+  }
+  // The item file with `kind: <kind>` set, every other line kept (no re-serialising). null when kind is unknown or the
+  // layout cannot be edited safely (the caller says so).
+  function setKind(text, kind) {
+    if (!ITEM_KINDS.includes(kind)) return null;
+    const lines = String(text).split('\n');
+    const at = lines.findIndex(l => /^kind:/.test(l));
+    if (at >= 0) { lines[at] = `kind: ${kind}`; return lines.join('\n'); }
+    const t = lines.findIndex(l => /^title:/.test(l));
+    if (t >= 0 && !/^title:\s*[|>]/.test(lines[t]) && !/^\s/.test(lines[t + 1] || 'x')) { lines.splice(t + 1, 0, `kind: ${kind}`); return lines.join('\n'); }
+    return String(text).replace(/\s*$/, '') + `\nkind: ${kind}\n`;
+  }
+  // Decisions that name a spike (`item: <id>`) and still stand: its recorded finding.
+  const findingsOf = (item, decisions) => list(decisions).filter(d => d && String(d.item) === String(item && item.id) && !['rejected', 'superseded'].includes(String(d.status)));
+  const reproOfs = rec => [].concat(rec && rec.repro_of != null ? rec.repro_of : []).map(x => String(x).trim()).filter(Boolean);
+  // A repro that is still the stub (a TODO sentence) is not a repro.
+  const isStub = rec => ['given', 'when', 'then'].some(f => Array.isArray(rec && rec[f]) && rec[f].some(x => /^\s*TODO\b/.test(String(x))));
+  const hasMeasure = s => !!s && ((typeof s.measure === 'string' && s.measure.trim() !== '') || (s.measure && typeof s.measure === 'object' && Object.keys(s.measure).length > 0));
+  // A repro test scenario file for one bug line: the ids and sentences designc can derive, TODOs for the rest. {path, text}.
+  function reproStub(item, line, taken = []) {
+    const q = v => JSON.stringify(String(v));
+    let n = 1, id; do { id = `${item.id}-repro-${n++}`; } while (list(taken).map(String).includes(id));
+    const r = reqs(item)[0];
+    const text = [`id: ${id}`, `title: ${q(`Repro: ${trunc(line.text, 70)}`)}`, ...(r ? [`requirement: ${q(r)}`] : []), `repro_of: ${q(line.key)}`, 'by: person',
+      `given: [${q(line.actual ? `TODO the state in which this happens (seen: ${line.actual})` : 'TODO the state in which the bug happens')}]`,
+      'when: ["TODO what the person does"]', `then: [${q(line.expected || 'TODO what should happen')}]`, ''].join('\n');
+    return { id, path: `test-scenarios/${id}.yaml`, text };
+  }
+  // What the kind adds to freezing. ctx: testScenarios (parsed records), scenarios (quality scenarios, parsed, with _path), decisions
+  // (parsed, with _path), ledger (derived events). Returns { kind, freezable, clauses: [{kind: 'item_kind', text, next}], notes }:
+  // each clause is one unmet "done" thing and `next` the one click that moves it ({action, label, ...}); notes never block.
+  // A feature adds nothing: its acceptance criteria are already blocking through the scoped gate.
+  function kindGate(item, { testScenarios = [], scenarios = [], decisions = [], ledger = [] } = {}) {
+    const kind = kindOf(item), out = { kind, freezable: kind !== 'spike', clauses: [], notes: [] };
+    if (!kind || kind === 'feature') return out;
+    const id = (item && item.id) || 'This item', els = list(item.elements);
+    const add = (text, next) => out.clauses.push({ kind: 'item_kind', item: id, text, next });
+    if (kind === 'bug') {
+      const lines = bugLines(item);
+      const mine = list(testScenarios).filter(t => t && reproOfs(t).length && !isStub(t));
+      if (!lines.length) {
+        if (!mine.some(t => reproOfs(t).includes(id))) add(`${id} is a bug item with no bug line (evidence: bug or jira) and no repro test scenario naming it (repro_of: ${id}).`, { action: 'repro', label: `Write a repro test for ${id}`, line: { key: id, text: item.title || id, expected: '', actual: '' } });
+      } else for (const l of lines) {
+        // With one bug line the item id names it too.
+        if (!mine.some(t => reproOfs(t).includes(l.key) || (lines.length === 1 && reproOfs(t).includes(id)))) add(`Bug "${trunc(l.text, 60)}" has no repro test scenario (a test scenario with repro_of: ${JSON.stringify(l.key)}).`, { action: 'repro', label: `Write a repro test for ${trunc(l.text, 40)}`, line: l });
+      }
+    } else if (kind === 'performance') {
+      const onIt = list(scenarios).filter(s => s && els.includes(s.artifact));
+      const good = onIt.filter(s => hasMeasure(s) && s.measure_status !== 'proposed');
+      if (!good.length) {
+        const bad = onIt.find(s => !hasMeasure(s)), prop = onIt.find(s => s.measure_status === 'proposed');
+        if (!onIt.length) add(`${id} is a performance item with no quality scenario on its elements (${els.join(', ') || 'none'}). Draft one with a measure.`, { action: 'quality', label: 'Draft a quality scenario', requirement: reqs(item)[0] || null });
+        else if (bad) add(`Quality scenario ${bad.id} has no measure. Give it one.`, { action: 'open', label: `Give ${bad.id} a measure`, path: bad._path });
+        else add(`Quality scenario ${prop.id} has only a proposed measure (measure_status: proposed). Agree a real one with the business.`, { action: 'open', label: `Agree the measure of ${prop.id}`, path: prop._path });
+      }
+    } else if (kind === 'refactor') {
+      // Nothing that passed when this item was last frozen may fail now. Judged from the ledger, per fitness scenario and per decision check.
+      const freezes = list(ledger).filter(e => e.kind === 'handover' && e.item === item.id).sort((a, b) => (a._ts || 0) - (b._ts || 0));
+      const base = freezes.length ? freezes[freezes.length - 1]._ts || 0 : null;
+      if (base == null) out.notes.push(`${id} has not been frozen before, so there is nothing to compare checks and fitness against. The scoped gate still applies.`);
+      else {
+        const latest = (match, atOrBefore) => list(ledger).filter(e => match(e) && (atOrBefore == null || (e._ts || 0) <= atOrBefore)).sort((a, b) => (a._ts || 0) - (b._ts || 0)).pop();
+        const subjects = [
+          ...list(scenarios).filter(s => s && els.includes(s.artifact)).map(s => ({ label: `fitness ${s.id}`, path: s._path, match: e => e.kind === 'fitness' && e.scenario === s.id })),
+          ...list(decisions).filter(d => d && list(d.binds).some(b => els.includes(b))).map(d => ({ label: `the check of ${d.id}`, path: d._path, match: e => e.kind === 'check' && e.decision === d.id })),
+        ];
+        for (const x of subjects) {
+          const was = latest(x.match, base), now = latest(x.match, null);
+          if (was && was.outcome === 'pass' && now && now.outcome !== 'pass') add(`${x.label} passed when ${id} was last frozen and fails now.`, { action: 'open', label: `Look at ${x.label}`, path: x.path });
+        }
+        if (!subjects.length) out.notes.push(`No fitness scenario or decision check touches ${id}'s elements, so there was nothing to re-compare.`);
+      }
+    } else if (kind === 'spike') {
+      if (!findingsOf(item, decisions).length) add(`${id} is a spike: it is never frozen. Its result is a recorded finding, a decision with item: ${id}.`, { action: 'finding', label: 'Record the finding' });
+    }
+    return out;
+  }
+
+  // The one next step for an item of a known kind: its first unmet "done" thing, as {action, label, ...}; null when it has no kind or
+  // nothing is unmet. clauses: kindGate's clauses and the scoped gate's (a missing acceptance criterion comes after the kind's own).
+  function nextFor(item, clauses) {
+    if (!kindOf(item)) return null;
+    const own = list(clauses).find(c => c && c.kind === 'item_kind' && c.next);
+    if (own) return own.next;
+    const ac = list(clauses).find(c => c && c.kind === 'acceptance' && c.requirement != null);
+    return ac ? { action: 'acceptance', label: `Draft acceptance criteria for ${ac.requirement}`, requirement: ac.requirement } : null;
+  }
+  const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
+
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, suggestKind, setKind, findingsOf, reproStub, kindGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

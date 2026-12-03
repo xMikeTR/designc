@@ -352,11 +352,11 @@ For offline demos, `node dev/mock-gateway.js` serves a scripted session: set `ll
 | `model/workspace.dsl` | C4 model with `d.*` design properties |
 | `behaviour/*.p` | P models, one per protocol |
 | `requirements/*.yaml` | Jira keys the design answers |
-| `decisions/*.yaml` | Decisions: `minted`, then `bound` by a human, each with `checks` |
+| `decisions/*.yaml` | Decisions: `minted`, then `bound` by a human, each with `checks`; optional `item: <work item id>` names the spike this decision is the finding of |
 | `requirements/*.yaml` from import | Requirement stubs made from exported pages (`.html`, `.md`) with the ⇩ button in the Requirements section: a review shows new, changed, unchanged and not importable pages, and page text is never stored. Word, PDF, Confluence and Jira converters are in `scripts/` (`convert-pages.py`, `fetch-confluence.py`, `fetch-jira.py`, `sweep-jira.py`); see `docs/requirement-import.md` |
 | `jira-mapping.yaml` | Optional. Maps Jira labels and components to a requirement's `risk`, `data_class` and `repo` at import (highest risk wins). Ships empty; `fetch-jira.py --discover` lists the names in use. See `docs/requirement-import.md` |
 | `inbox/<KEY>.yaml` | Jira issues swept by `scripts/sweep-jira.py` (yours, created or updated recently), waiting in the Work view for you to accept (becomes a new work item) or dismiss (`inbox/dismissed/`, never swept again). Nothing is written to `work/` without you |
-| `work/*.yaml` | Work items: a requirement with elements, or a target of `document`, `jira` or `investigation`, plus `repo`, `writes`, `depends_on`, `done_when` and, on a repo item, `evidence` (what is wrong that it fixes: `{ parity: <scenario>, step: <n> }`, `{ jira: KEY }` or `{ escape: <id> }`; New item from a failing Parity step and Fix as repo item in the Inbox write it). Human-written (Work view, New item) |
+| `work/*.yaml` | Work items: a requirement with elements, or a target of `document`, `jira` or `investigation`, an optional `kind` (`feature`, `bug`, `performance`, `refactor`, `spike`; confirmed in the Work view, which writes the one line), plus `repo`, `writes`, `depends_on`, `done_when` and, on a repo item, `evidence` (what is wrong that it fixes: `{ parity: <scenario>, step: <n> }`, `{ jira: KEY }` or `{ escape: <id> }`; New item from a failing Parity step and Fix as repo item in the Inbox write it). Human-written (Work view, New item) |
 | `acceptance/*.yaml` | Acceptance criteria per requirement. `verified_by` lists how each is checked: `ui` (the default, so older files mean what they did), `api`, `event` or `p`. A UI criterion names an element and carries states, locators and cases; any other needs only `given`/`then` cases (`when` optional), an element is optional, and `terms` may list the domain-pack names it uses (an unknown term is a note, not a blocker). Gate input; a handover copies them all and turns the UI ones into Playwright spec skeletons |
 | `design-tokens/tokens.json` | W3C design tokens, judged by the gate for text size and copied into every handover |
 | `scenarios/*.yaml` | Quality attribute scenarios with fitness functions, optional `importance` and `difficulty` |
@@ -444,7 +444,7 @@ A team's domain model (aggregates, value objects, events, invariants as text) li
 
 ### From requirement to work item
 
-Set up offers the recommended folders (`requirements/`, `decisions/`, `acceptance/`, `test-scenarios/`, `landings/`, `work/` and `pages/`). `pages/` holds the exported requirement pages and their images, is git-ignored (page text may be confidential), and is the import folder by default, so Import requirements reads it with no dialog (Another folder… in the review picks a different one).
+Set up offers the recommended folders (`requirements/`, `decisions/`, `acceptance/`, `test-scenarios/` (a scenario that reproduces a bug carries `repro_of:`, naming the bug line or the work item, and then needs no `requirement`), `landings/`, `work/` and `pages/`). `pages/` holds the exported requirement pages and their images, is git-ignored (page text may be confidential), and is the import folder by default, so Import requirements reads it with no dialog (Another folder… in the review picks a different one).
 
 Each requirement in the Design sidebar shows where it is on the way from page to built (mapped, acceptance criteria, test scenarios, work item, where it lands approved, frozen, done) and one **Next** button that runs that step: Map to elements, Draft acceptance criteria, Draft test scenarios, New work item, Extract the code map, Propose or Review where the item lands, or open the item in Work. Cards and dialogs still ask you wherever a decision is yours. A requirement a parity scenario proves also shows its parity line.
 
@@ -468,6 +468,20 @@ designc works out what it can, asks when it is not sure, and never skips a step 
 A repo item does not need a requirement. A bug, a performance fix or a debugging finding names the elements it changes and says why: `reason:` (one line) or `evidence:`. **New bug** in Work asks what is wrong, what you expected and what happened (in your own words, no customer data: it travels to the coding agent), then which requirement it breaks or, for none, which part of the design it is in, and writes the item with `evidence: [{ bug, expected, actual }]`. A Jira bug from the Inbox (Fix as repo item) works the same way with `{ jira }`.
 
 On a bug item, **Why did this happen?** asks Grill-me to read the bug against the design (the requirement and its page, acceptance criteria, test scenarios, decisions, landings, the gate and the code) and propose, as a card: the origin (spec gap, design error, translation error, gate gap, catalogue gap), the stage that should have caught it, why, the files that show it, and the lowest check that would have stopped it (a lint rule, a test, a feature journey or a designc rule). A cited file that does not exist refuses the card. Approved, it is written as the item's `cause:`, and the card offers a work item for the countermeasure. At Done, one confirm records the escape and its classification from the approved cause, so Improve needs no hand classification for it.
+
+### What kind of work is it
+
+An item may say `kind: feature | bug | performance | refactor | spike`. It is optional: an item without one behaves exactly as before. In the Work view an item with no kind shows one chip, for example **Looks like a bug: confirm**, with a menu for another kind. designc guesses from evidence (a bug or Jira entry), a requirement, and words in the title (bug, fix, slow, refactor), and an investigation target reads as a spike. Confirming writes one `kind:` line into the file; nothing else in it changes. The kind decides what "done" means for freezing, and the card's **Next:** line names the first thing still missing:
+
+| Kind | Done means (what freezing needs) | Next offers |
+|---|---|---|
+| feature | Acceptance criteria on each requirement (as today) | Draft acceptance criteria |
+| bug | Each bug line (a `bug` or `jira` evidence entry) has a repro test scenario naming it with `repro_of:` (an unfinished stub with a TODO does not count) | Write a repro test for the bug |
+| performance | A quality scenario on one of the item's elements with a real measure (`measure_status: proposed` does not count) | Draft a quality scenario |
+| refactor | The scoped gate is ready, and nothing that passed when the item was last frozen (fitness on its elements, checks of decisions that bind them) fails now. With no earlier freeze it says so and never blocks | The first thing that regressed |
+| spike | Never frozen. Done is a recorded finding: a decision with `item: <id>` | Record the finding (Grill-me) |
+
+A test scenario that reproduces a bug carries `repro_of: <bug line or work item id>`; it may name no requirement. Design review is only offered for performance items (a later step builds it).
 
 ### Dispatching a handover to a coding agent
 

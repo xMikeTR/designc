@@ -591,9 +591,11 @@ const ACP_PRESETS = {
   copilot: { label: 'GitHub Copilot', command: 'copilot', args: ['--acp', '--stdio'], inherit: ['GH_TOKEN', 'GITHUB_TOKEN'] },
 };
 function readSettings() { try { return JSON.parse(fs.readFileSync(inside('designc.json'), 'utf8')); } catch { return {}; } }
+// In e2e mode the built-in presets (claude, codex, gemini, copilot) are not offered: a click must never start a real, paid agent.
+// A test opts in by naming the agent, with its command, in designc.json acpAgents.
 function acpSpecs() {
   const cfg = readSettings().acpAgents || {};
-  const out = {}; for (const [k, v] of Object.entries({ ...ACP_PRESETS, ...cfg })) if (v && v.command && v.enabled !== false) out[k] = v;
+  const out = {}; for (const [k, v] of Object.entries({ ...(E2E ? {} : ACP_PRESETS), ...cfg })) if (v && v.command && v.enabled !== false) out[k] = v;
   return out;
 }
 const hub = new AcpHub({

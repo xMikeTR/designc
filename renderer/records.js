@@ -100,6 +100,7 @@
   // How many options a decision records: its non-empty string entries (a lone string counts 1).
   const optionsCount = rec => rec ? list(rec.options).filter(str).length : 0;
 
+  const reproOk = v => (Array.isArray(v) ? v.length > 0 && v.every(str) : str(v));
   function validate(kind, rec) {
     const errs = [];
     if (!KINDS.includes(kind)) return [`kind: must be one of ${KINDS.join('|')}`];
@@ -132,6 +133,7 @@
           errs.push(`enforced_by: ${e} is not a check id, gate:<clause kind> or mlang:<rule id>`);
       }
     }
+    if (kind === 'decision' && rec.item != null && !str(rec.item)) errs.push('item: the id of the work item this decision records the finding of (a spike)');
     if (kind === 'requirement' && !str(rec.title)) errs.push('title: required');
     if (kind === 'requirement') {
       for (const f of ['risk', 'data_class', 'repo']) if (rec[f] != null && !str(rec[f])) errs.push(`${f}: must be a non-empty string`);
@@ -145,7 +147,9 @@
       if (rec.commit != null && typeof rec.commit !== 'string') errs.push('commit: must be a string');
     }
     if (kind === 'test_scenario') {
-      if (!str(rec.requirement)) errs.push('requirement: required (the id of the requirement this case proves)');
+      // A repro test of a bug (repro_of) may belong to no requirement; every other case proves one.
+      if (!str(rec.requirement) && !(rec.repro_of != null && reproOk(rec.repro_of))) errs.push('requirement: required (the id of the requirement this case proves)');
+      if (rec.repro_of != null && !reproOk(rec.repro_of)) errs.push('repro_of: the bug line (its Jira key or one line of text) or the work item id this case reproduces, or a list of them');
       if (!str(rec.title)) errs.push('title: required');
       if (isStructuredScenario(rec)) structuredScenarioErrors(rec, errs);
       else for (const f of ['given', 'when', 'then']) if (!list(rec[f]).length || !list(rec[f]).every(str)) errs.push(`${f}: a non-empty list of strings`);

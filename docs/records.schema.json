@@ -36,6 +36,7 @@
       "properties": {
         "statement": { "type": "string", "minLength": 1 },
         "rationale": { "type": "string" },
+        "item": { "type": "string", "minLength": 1, "description": "F1: the work item this decision records the finding of. A spike is done when a decision names it" },
         "options": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "array", "items": { "type": "string", "minLength": 1 } } ],
           "description": "The options considered before deciding, each a short phrase" },
         "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } },
@@ -59,9 +60,11 @@
       "title": "test_scenario",
       "description": "test-scenarios/<id>.yaml: one case that proves part of a requirement, written by an agent from the requirement's page or by QA. The requirement must be a requirement record (Records.lint). Flat: given, when and then are lists of sentences. Structured (any of screen, steps, effect): screen, steps and effect.operation are required, given may be a mapping of data, when and then are optional. status is minted or bound; a person binds. Display only, never a gate input until B4.",
       "allOf": [ { "$ref": "#/$defs/envelope" } ],
-      "required": ["requirement", "title"],
+      "required": ["title"],
+      "anyOf": [ { "required": ["requirement"] }, { "required": ["repro_of"] } ],
       "properties": {
         "requirement": { "type": "string", "minLength": 1 },
+        "repro_of": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } ], "description": "F1: the bug this case reproduces: a bug line of a work item (its Jira key or its one line of text) or the work item id. A bug item is frozen only when each of its bug lines has one. A repro case may name no requirement." },
         "title": { "type": "string", "minLength": 1 },
         "given": { "oneOf": [ { "$ref": "#/$defs/steps" }, { "type": "object" } ] },
         "when": { "$ref": "#/$defs/steps" },
