@@ -33,7 +33,7 @@ test('flow: acceptance criteria are asked of every requirement, UI or not; the s
   const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
   assert.equal(f.stage, 'specified', 'acceptance is the second step, so it moves the stage on');
   assert.equal(f.steps.find(s => s.key === 'specified').done, true);
-  assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'specified', 'described', 'qualified', 'itemised', 'landed', 'frozen', 'done']);
+  assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'specified', 'described', 'qualified', 'itemised', 'landed', 'reviewed', 'frozen', 'done']);
 });
 
 const sig = o => ({ tagged: [], likely: [], images: false, none: false, ...o });
@@ -170,4 +170,27 @@ test('qualityConcern: finds a stated quality concern, not plain behaviour', () =
   assert.equal(Flow.qualityConcern('Intro. The service must be 99.9% available. Other.'), 'The service must be 99.9% available.');
   for (const t of ['The user clicks Save and sees a confirmation.', 'When the order is empty, show the empty state.', 'The Save button is available when the form is valid.', 'Each order has a customer and a list of lines.', '', null])
     assert.equal(Flow.qualityConcern(t), null, String(t));
+});
+
+test('flow: the design review is required for a structural item, offered for a performance item, skipped otherwise', () => {
+  const W = [{ id: 'W-1', frozen: false, state: 'backlog' }];
+  const at = review => Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: W, review });
+  const step = f => f.steps.find(x => x.key === 'reviewed');
+  const none = at({ structural: false, performance: false, recorded: false });
+  assert.equal(step(none).state, 'skipped');
+  assert.equal(step(none).reason, 'no structural change');
+  assert.equal(none.next.action, 'freeze', 'a skipped review never stands between the item and the freeze');
+  assert.equal(at(undefined).next.action, 'freeze', 'an unknown review is skipped');
+  const s = at({ structural: true, performance: false, recorded: false });
+  assert.equal(step(s).state, 'open');
+  assert.equal(s.stage, 'landed');
+  assert.deepEqual(s.next, { action: 'review', label: 'Review the design of W-1', item: 'W-1' }, 'a structural review has no way round it');
+  const p = at({ structural: false, performance: true, recorded: false });
+  assert.equal(step(p).state, 'open');
+  assert.deepEqual(p.next.alt, { action: 'noreview', label: 'Not needed', item: 'W-1' });
+  const done = at({ structural: true, performance: false, recorded: true });
+  assert.equal(step(done).state, 'done');
+  assert.equal(done.next.action, 'freeze');
+  const frozen = Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: [{ id: 'W-1', frozen: true, state: 'active' }], review: { structural: true, recorded: false } });
+  assert.equal(step(frozen).state, 'done', 'an item already frozen is past its review');
 });
