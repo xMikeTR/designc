@@ -501,8 +501,8 @@ function bugLinesHtml(it, state) {
   const rows = lines.map(l => {
     const mine = (A.testScenarios || []).filter(t => Work.reproMatches(it, l, t.rec, lines));
     const stat = mine.length ? mine.map(t => { const r = Work.scenarioResult(A.ledger || [], t.rec.id);
-      return `<button class="lnk" data-file="${esc(t.path)}">${esc(t.rec.id)}</button> <span class="desc">${r ? (r.outcome === 'pass' ? 'passed' : r.outcome === 'fail' ? 'failed' : 'could not run') : 'not run yet'}</span>`; }).join(', ') : '<span class="desc">no repro test yet</span>';
-    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open ? ` <button class="lnk" data-work="addts" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Open a pre-filled test scenario that reproduces this line (repro_of is set)">+ Add test scenario</button>` : ''}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}</li>`;
+      return `<button class="lnk" data-file="${esc(t.path)}">${esc(t.rec.id)}</button> <button class="lnk" data-work="rmts" data-id="${esc(t.rec.id)}" title="Remove this test scenario; one card shows every file it changes">Remove</button> <span class="desc">${r ? (r.outcome === 'pass' ? 'passed' : r.outcome === 'fail' ? 'failed' : 'could not run') : 'not run yet'}</span>`; }).join(', ') : '<span class="desc">no repro test yet</span>';
+    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open ? ` <button class="lnk" data-work="addts" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Open a pre-filled test scenario that reproduces this line (repro_of is set)">+ Add test scenario</button>` : ''}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}${open ? ` <button class="lnk" data-work="rmbug" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Remove this line; its id is kept so it is never reused. One card shows every file it changes">Remove</button>` : ''}</li>`;
   }).join('');
   return `<div class="note"><b>Bug lines (${lines.length})</b> ${add} ${imp}<ul>${rows}</ul></div>`;
 }
@@ -928,6 +928,8 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'newbug') workNewBug();
   else if (t.dataset.work === 'importbugs') workImportBugs(id || null);
   else if (t.dataset.work === 'splitout') workSplitOut(id, t.dataset.line);
+  else if (t.dataset.work === 'rmbug') proposeRemove({ kind: 'bug', item: id, line: t.dataset.line });
+  else if (t.dataset.work === 'rmts') proposeRemove({ kind: 'ts', id });
   else if (['addbug', 'addts', 'addac', 'addqas'].includes(t.dataset.work)) {
     const it = (A.work || []).find(x => x.id === id); if (!it) return;
     const w = t.dataset.work, req = (A.requirements || []).find(r => r.id === t.dataset.req);

@@ -976,12 +976,58 @@ async function deleteFile(path, note = '') {
   if (path === A.cfg.model) await loadModel(); else await loadRegistry();
   recompile(); renderAll({ keepEditor: A.active !== null }); toast(`Deleted ${path}.`);
 }
-// What still names a requirement, so its Delete confirmation can say what will start complaining. Handovers keep their own copy.
-function deleteRequirement(r) {
-  const uses = [...(A.work || []).filter(w => Work.reqs(w).includes(r.id)).map(w => `work item ${w.id}`),
-    ...A.decisions.filter(d => d.requirement === r.id).map(d => `decision ${d.id}`),
-    ...(A.acceptance || []).filter(c => c.requirement === r.id).map(c => `acceptance criterion ${c.id}`)];
-  return deleteFile(r._path, uses.length ? `\n\nStill named by ${uses.join(', ')}. ${uses.length === 1 ? 'It' : 'They'} will report a missing requirement until changed.` : '');
+// Remove (F2b): one approval card holds the removal and every dependent change (renderer/remove-plan.js), each as a diff or "Delete <path>".
+// The texts are read fresh each time (an open buffer counts), so Approve plans again and refuses to write if anything changed since the card.
+async function removeCtx(extra = {}) {
+  const texts = {}, modelPath = A.cfg.model;
+  texts[modelPath] = textOf(modelPath) ?? await readText(modelPath) ?? '';
+  for (const dir of RemovePlan.DIRS) {
+    let files = []; try { files = await host.list(dir, ['.yaml', '.yml']); } catch { /* no such folder */ }
+    for (const f of files) texts[f.path] = textOf(f.path) ?? f.text;
+  }
+  return { texts, modelPath, model: Core.parse(texts[modelPath]), yamlLoad: jsyaml.load, ...extra };
+}
+// Returns {plan} or null (nothing to remove, or a toast said why). `choice` is an element's 'delete' | 'repoint'.
+async function proposeRemove(target, { choice, cardOnly = false } = {}) {
+  const plan = RemovePlan.plan(target, await removeCtx({ choice }));
+  if (plan.error) { toast(plan.error, 'warning'); return null; }
+  if (cardOnly && !plan.dependents) return { plan, done: null };
+  const preview = plan.changes.map(c => c.after === null ? `<div class="diffhead">Delete ${esc(c.path)}</div>` : `<div class="diffhead">${esc(c.path)}</div>${diffHTML(...croppedDiff(c.before, c.after))}`).join('');
+  const done = proposeCard('remove', { title: plan.title, detail: plan.detail, preview, apply: async () => {
+    const now = RemovePlan.plan(target, await removeCtx({ choice }));
+    if (now.error || JSON.stringify(now.changes) !== JSON.stringify(plan.changes)) throw new Error('The files changed since this card was made. Nothing was written; remove it again.');
+    for (const c of plan.changes) {
+      AG.approved.set(c.path, Date.now() + 2000);
+      const b = A.buffers.get(c.path);
+      if (c.after === null) {
+        await host.remove(c.path);
+        if (b) { b.model.dispose(); A.buffers.delete(c.path); }
+        A.tabs = A.tabs.filter(t => t !== c.path); if (A.active === c.path) activate(A.tabs[A.tabs.length - 1] || null);
+      } else {
+        await host.write(c.path, c.after);
+        if (b) { b.disk = c.after; if (b.model.getValue() !== c.after) b.model.setValue(c.after); b.dirty = false; }
+      }
+    }
+    A.tree = await host.tree(); await loadModel(); await loadRegistry(); recompile(); renderAll({ keepEditor: A.active !== null });
+    return `Removed: ${plan.title.replace(/^Remove /, '')} (${plural(plan.changes.length, 'file')} changed).`;
+  } });
+  return { plan, done };
+}
+const deleteRequirement = r => r && proposeRemove({ kind: 'requirement', id: String(r.id) });
+const removeRecord = (kind, id) => proposeRemove({ kind, id: String(id) });
+// The canvas hands its Delete here. With dependents it asks the one question that needs asking, then shows the card; without, null leaves the direct edit.
+async function removeElementCard(ref) {
+  const ctx = await removeCtx(), id = ref.ident || [...ctx.model.elements.values()].find(e => e.line === ref.line && e.name === ref.name)?.id;
+  if (!id || !ctx.model.elements.has(id)) return null;
+  const ask = RemovePlan.choiceFor({ kind: 'element', id }, ctx);
+  let choice;
+  if (ask) {
+    choice = await askChoice(`${ask.count} acceptance criteria or quality scenarios sit on ${ctx.model.elements.get(id).name}`, [{ label: 'Delete them', value: 'delete', primary: true }, { label: `Re-point them to ${ask.parent}`, value: 'repoint' }, { label: 'Cancel', value: null }]);
+    if (!choice) return { handled: true, done: Promise.resolve(false) };
+  }
+  const r = await proposeRemove({ kind: 'element', id }, { choice, cardOnly: true });
+  if (!r) return { handled: true, done: Promise.resolve(false) };
+  return r.done ? { handled: true, done: r.done.then(x => x != null) } : null;
 }
 // Human only, like bindDecision: a bound decision made by mistake stops counting, and its file stays as the record.
 async function supersedeDecision(d) {
@@ -1883,11 +1929,11 @@ function designSidebar() {
     const an = r.analytic;
     const state = r.status === 'unresolved' ? 'fail' : an.status === 'not-met' || r.fitness.status === 'failing' ? 'fail' : an.status === 'met' || r.fitness.status === 'passing' ? 'pass' : '';
     const note = r.status === 'unresolved' ? `artifact "${esc(r.artifact)}" is not in the model` : an.status === 'met' || an.status === 'not-met' ? `availability ≈ ${an.value.toFixed(2)}%` : an.status === 'unknown' ? `declare d.availability on ${esc(an.missing.join(', '))}` : '';
-    return `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="dot ${state}"></span><span class="id">${esc(r.id)}</span><span class="tag">${esc(r.attribute || '')}</span>${r.importance ? `<span class="tag" title="Importance">imp ${esc(r.importance)}</span>` : ''}${r.difficulty ? `<span class="tag" title="Difficulty">diff ${esc(r.difficulty)}</span>` : ''}${r.measureStatus === 'proposed' ? '<span class="tag warning" title="The measure is a proposal the business has not agreed yet (measure_status: proposed)">measure proposed</span>' : ''}</div><div class="l2">${esc(r.title)}${note ? ` · ${note}` : ''}${r.fitness.status !== 'none' ? ` · fitness ${r.fitness.status}` : ''}</div></div>`;
+    return `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="dot ${state}"></span><span class="id">${esc(r.id)}</span><span class="tag">${esc(r.attribute || '')}</span>${r.importance ? `<span class="tag" title="Importance">imp ${esc(r.importance)}</span>` : ''}${r.difficulty ? `<span class="tag" title="Difficulty">diff ${esc(r.difficulty)}</span>` : ''}${r.measureStatus === 'proposed' ? '<span class="tag warning" title="The measure is a proposal the business has not agreed yet (measure_status: proposed)">measure proposed</span>' : ''}</div><div class="l2">${esc(r.title)}${note ? ` · ${note}` : ''}${r.fitness.status !== 'none' ? ` · fitness ${r.fitness.status}` : ''}</div><div class="acts"><button class="lnk" data-rmrec="qas:${esc(r.id)}" title="Remove this quality scenario; one card shows every file it changes">Remove</button></div></div>`;
   };
   const rated = rows.some(r => r.importance || r.difficulty);
   const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
-  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}</div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
+  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}<div class="acts"><button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
   const depsRow = testDepsHtml();
   const evr = Core.evalReport({ model: A.model, evals: A.evals, ledger: A.ledger });
   const evs = evr.map(r => {
@@ -2254,6 +2300,7 @@ function canvasHostFor() {
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     pick: askChoice,
+    removeElement: removeElementCard,
     // A change the person approves on a diff card (the agent panel's approval card) before the canvas writes it.
     propose: async ({ title, detail, before, after }) => (await proposeCard('canvas_edit', { title, detail, preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`, apply: async () => title })) != null,
     onAsk: (question) => askTutor(question),
@@ -2512,6 +2559,7 @@ document.addEventListener('click', async e => {
   if (d.toggle && !e.target.closest('.acts')) { A.collapsed.has(d.toggle) ? A.collapsed.delete(d.toggle) : A.collapsed.add(d.toggle); renderSidebar(); return; }
   if (d.dir) { A.expanded.has(d.dir) ? A.expanded.delete(d.dir) : A.expanded.add(d.dir); renderSidebar(); return; }
   if (d.delfile) { e.stopPropagation(); return deleteFile(d.delfile); }
+  if (d.rmrec) { e.stopPropagation(); const [k, ...id] = d.rmrec.split(':'); return removeRecord(k, id.join(':')); }
   if (d.delreq) { e.stopPropagation(); return deleteRequirement(A.requirements.find(r => r.id === d.delreq)); }
   if (d.supersede) { e.stopPropagation(); return supersedeDecision(A.decisions.find(x => x.id === d.supersede)); }
   if (d.file) return openFile(d.file);
