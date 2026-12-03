@@ -281,7 +281,107 @@
     if (snippet.relationships) src = splice(src, atRels, atRels, reindent(snippet.relationships));
     return { text: src, prefix: p };
   }
+
+  // ---------------------------------------------------------------- details and move
+  // The header strings an element takes, in order: [name, description, technology, tags] or, for people and systems, [name, description, tags].
+  const HEADER = { person: ['name', 'description', 'tags'], softwareSystem: ['name', 'description', 'tags'], container: ['name', 'description', 'technology', 'tags'], component: ['name', 'description', 'technology', 'tags'] };
+  // A Monaco snippet over an element's header strings: each field is a tab stop whose placeholder is its current value, so Tab walks the fields.
+  // Returns the range to replace (absolute offsets in src) and the snippet template. Pure: the editor does the insert.
+  const snip = s => String(s).replace(/[\\$}]/g, '\\$&');
+  function detailsSnippet(src, ref) {
+    const loc = locate(src), el = findElement(loc, ref);
+    if (!el) throw new Error('element not found');
+    const fields = HEADER[el.kind];
+    const parts = fields.map((f, i) => `"\${${i + 1}:${snip(q(el.strs[i] ? el.strs[i].v : '').slice(1, -1))}}"`);
+    const start = el.strs.length ? el.strs[0].s : el.headerEnd, end = el.headerEnd;
+    return { start, end, template: (el.strs.length ? '' : ' ') + parts.join(' ') + '$0', fields, line: el.line, ident: el.ident, name: el.name };
+  }
+  // Where an offset sits in an element's header strings: { field, from, to, prefix, el } when it is inside one, else null.
+  // from/to are the offsets of the word being typed (tags are a comma list, so a word is one tag); prefix is what is typed of it.
+  function stringContext(src, offset) {
+    const loc = locate(src);
+    for (const el of loc.elements) {
+      const fields = HEADER[el.kind];
+      for (let i = 0; i < el.strs.length && i < fields.length; i++) {
+        const t = el.strs[i], closed = t.e - t.s >= 2 && src[t.e - 1] === '"';
+        const inner = t.s + 1, innerEnd = closed ? t.e - 1 : t.e;
+        if (offset < inner || offset > innerEnd) continue;
+        let from = inner;
+        if (fields[i] === 'tags') { const c = src.lastIndexOf(',', offset - 1); if (c >= inner) from = c + 1; }
+        while (from < offset && src[from] === ' ') from++;
+        return { field: fields[i], from, to: offset, prefix: src.slice(from, offset), el };
+      }
+    }
+    return null;
+  }
+  // The tags and technologies a model already uses, from the header strings (so it works on one file's text).
+  function usedVocabulary(src) {
+    const tags = new Set(), tech = new Set();
+    for (const el of locate(src).elements) {
+      const f = HEADER[el.kind];
+      el.strs.forEach((t, i) => {
+        if (f[i] === 'tags') t.v.split(',').map(x => x.trim()).filter(Boolean).forEach(x => tags.add(x));
+        else if (f[i] === 'technology' && t.v.trim()) tech.add(t.v.trim());
+      });
+    }
+    return { tags: [...tags], technologies: [...tech] };
+  }
+  const PARENT_KIND = { container: 'softwareSystem', component: 'container' };
+  // The elements `ref` may move into: a container into a software system, a component into a container, never where it already is.
+  function legalParents(src, ref) {
+    const loc = locate(src), el = findElement(loc, ref);
+    if (!el) throw new Error('element not found');
+    const want = PARENT_KIND[el.kind]; if (!want) return [];
+    return loc.elements.filter(e => e.kind === want && e !== el.parent && e !== el).map(e => ({ id: e.id, ident: e.ident, name: e.name, line: e.line }));
+  }
+  // Move an element, with its children, properties and comments, into another parent's body, re-indented.
+  // Returns { text, warnings }. A move that is not legal throws. Relationships that name the element or its children by identifier keep working
+  // (identifiers are global); ones that name them by a dotted path (hierarchical identifiers) would break, and are listed in warnings.
+  function moveInto(src, ref, newParentRef) {
+    const loc = locate(src), el = findElement(loc, ref), target = findElement(loc, newParentRef);
+    if (!el) throw new Error('element not found');
+    if (!target) throw new Error('the new parent was not found');
+    const want = PARENT_KIND[el.kind];
+    if (!want) throw new Error(`a ${el.kind} stays at the top of the model; only containers and components move`);
+    if (target.kind !== want) throw new Error(`a ${el.kind} goes into a ${want}, not a ${target.kind}`);
+    if (el.parent === target) throw new Error(`${el.name} is already inside ${target.name}`);
+    if (target.start >= el.start && target.end <= el.end) throw new Error(`${el.name} cannot move into its own contents`);
+    // The lines the element owns, with the comment lines directly above it and a trailing line comment.
+    const ls = lineStart(src, el.start);
+    if (src.slice(ls, el.start).trim() !== '') throw new Error(`${el.name} shares its line with other statements; move it in the DSL`);
+    let le = src.indexOf('\n', el.end); if (le < 0) le = src.length;
+    if (!/^\s*(?:(?:\/\/|#).*)?$/.test(src.slice(el.end, le))) throw new Error(`${el.name} shares its last line with other statements; move it in the DSL`);
+    let cs = ls;
+    while (cs > 0) { const pl = lineStart(src, cs - 1), t = src.slice(pl, cs - 1).trim(); if (/^(\/\/|#)/.test(t)) cs = pl; else break; }
+    const ce = Math.min(le + 1, src.length);
+    const oldInd = indentAt(src, el.start), u = unit(src), newInd = indentAt(src, target.start) + u;
+    // lines that begin inside a multi-line string keep their text: re-indenting them would change the string
+    const inString = new Set();
+    for (const t of tokenize(src)) if (t.t === 'str') for (let i = src.indexOf('\n', t.s); i >= 0 && i < t.e - 1; i = src.indexOf('\n', i + 1)) inString.add(i + 1);
+    let off = cs;
+    const lines = src.slice(cs, ce).replace(/\n$/, '').split('\n').map(l => {
+      const at = off; off += l.length + 1;
+      if (inString.has(at) || !l.trim()) return l.trim() ? l : '';
+      return newInd + (l.startsWith(oldInd) ? l.slice(oldInd.length) : l.trimStart());
+    });
+    const block = lines.join('\n') + '\n';
+    // the edits, on the original offsets: the later one first
+    const tInd = indentAt(src, target.start); const edits = [{ s: cs, e: ce, text: '' }];
+    if (!target.open) edits.push({ s: target.headerEnd, e: target.headerEnd, text: ` {\n${block}${tInd}}` });
+    else if (!src.slice(target.open.e, target.close.s).includes('\n')) {
+      if (src.slice(target.open.e, target.close.s).trim()) throw new Error(`${target.name} has its contents on one line; move it in the DSL`);
+      edits.push({ s: target.open.e, e: target.close.s, text: `\n${block}${tInd}` });
+    } else { const at = lineStart(src, target.close.s); edits.push({ s: at, e: at, text: block }); }
+    edits.sort((a, b) => b.s - a.s);
+    let out = src; for (const e of edits) out = splice(out, e.s, e.e, e.text);
+    // never save a result that lost or gained a statement, or that did not land in the new parent
+    const l2 = locate(out), e2 = el.ident ? l2.elements.find(e => e.ident === el.ident) : null;
+    if (l2.elements.length !== loc.elements.length || l2.relationships.length !== loc.relationships.length || (el.ident && (!e2 || !e2.parent || (e2.parent.ident || e2.parent.id) !== (target.ident || target.id)))) throw new Error('the move would have damaged the model, so nothing was changed');
+    const warnings = []; const inside = new Set(); const walk = e => { if (e.ident) inside.add(e.ident); e.children.forEach(walk); }; walk(el);
+    for (const r of loc.relationships) for (const side of [r.srcRef, r.dstRef]) if (side.includes('.') && inside.has(side.slice(side.lastIndexOf('.') + 1))) warnings.push(`line ${r.line} names ${side} by its path, which changes with the move; point it at the identifier`);
+    return { text: out, warnings };
+  }
   const EMPTY = 'workspace "New system" {\n  model {\n  }\n}\n';
 
-  return { tokenize, locate, findElement, findRelationship, ensureIdent, addElement, addRelationship, setProperty, readBack, setField, deleteElement, deleteRelationship, addTag, insertSnippet, identFor, EMPTY };
+  return { tokenize, locate, findElement, findRelationship, ensureIdent, addElement, addRelationship, setProperty, readBack, setField, deleteElement, deleteRelationship, addTag, insertSnippet, identFor, detailsSnippet, stringContext, usedVocabulary, legalParents, moveInto, EMPTY };
 });

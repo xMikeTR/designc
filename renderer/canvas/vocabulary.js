@@ -44,6 +44,8 @@
   const TAG_SHAPES = [['Human Approval', 'diamond'], ['Agent', 'hexagon'], ['LLM', 'llm'], ['Gateway', 'gateway'], ['MCP Server', 'tool'], ['Tool', 'tool'],
     ['Policy Engine', 'shield'], ['Queue', 'queue'], ['Cache', 'cylinder-dashed'], ['Vector Store', 'cylinder'], ['Database', 'cylinder'], ['Blob Store', 'cylinder'],
     ['Search', 'cylinder'], ['Trace Store', 'cylinder'], ['Web App', 'browser']];
+  // The tags offered when typing a tag in the DSL: every stencil's, every shape-bearing one, and the ones designc reads (UI, External).
+  const COMMON_TAGS = [...new Set(['UI', 'External', 'Database', 'Queue', ...STENCILS.flatMap(s => s.tags), ...TAG_SHAPES.map(t => t[0])])];
   function shapeFor(el) {
     if (el.kind === 'person' && !el.tags.has('Human Approval')) return 'person';
     for (const [tag, shape] of TAG_SHAPES) if (el.tags.has(tag)) return shape;
@@ -199,5 +201,5 @@
     ['Microsoft, STRIDE threat model', 'https://learn.microsoft.com/azure/security/develop/threat-modeling-tool-threats'],
   ];
 
-  return { STENCILS, shapeFor, isAgent, PROPERTIES: [...PROP.values()], PROP, CORE_PROPS, coreSpecs, propsList, inspectorProps, NFR_QUESTIONS, STRIDE, OWASP_ASI, PATTERNS, SOURCES };
+  return { STENCILS, COMMON_TAGS, shapeFor, isAgent, PROPERTIES: [...PROP.values()], PROP, CORE_PROPS, coreSpecs, propsList, inspectorProps, NFR_QUESTIONS, STRIDE, OWASP_ASI, PATTERNS, SOURCES };
 });

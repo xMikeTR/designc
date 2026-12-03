@@ -14,6 +14,7 @@ const Core = require('../renderer/core.js');
 const Refactor = require('../renderer/refactor.js');
 const DslAssist = require('../renderer/dsl-assist.js');
 const Vocabulary = require('../renderer/canvas/vocabulary.js');
+const Dsl = require('../renderer/canvas/dsl-edit.js');
 const P = require('./providers.js');
 
 const argv = process.argv.slice(2);
@@ -24,7 +25,7 @@ const PROPS = DslAssist.props(Vocabulary), PROP = DslAssist.byKey(PROPS);
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
-const roots = new Map(); // root -> {timer, published: Set<uri>}
+const roots = new Map(); // root -> {timer, published: Set<uri>, model: the last parsed model}
 let folders = [], initRegistry = null, related = false, watch = false, docChanges = false, canCreate = false;
 const exists = p => fs.existsSync(p);
 const fsPathOf = uri => { try { return fileURLToPath(uri); } catch { return null; } };
@@ -43,7 +44,7 @@ connection.onInitialize(params => {
   return { capabilities: {
     textDocumentSync: { openClose: true, change: TextDocumentSyncKind.Incremental, save: { includeText: false } },
     hoverProvider: true,
-    completionProvider: { triggerCharacters: ['"', '.'] },
+    completionProvider: { triggerCharacters: ['"', '.', ','] },
     definitionProvider: true,
     referencesProvider: true,
     renameProvider: { prepareProvider: true },
@@ -62,6 +63,7 @@ function recompute(root) {
     for (const d of documents.all()) { const rel = P.relOf(root, d.uri); if (rel) overlay[rel] = d.getText(); }
     const s = Headless.checkState(root, { overlay });
     let next = new Map();
+    if (!s.error) e.model = s.model;
     if (s.error) log(s.error);
     else {
       const groups = Problems.rows({ model: s.model, diags: s.diags, cfgModel: s.cfg.model, decisions: s.assembled.gateInputs.decisions, yamlErrors: s.assembled.yamlErrors, ledgerErrors: s.assembled.ledgerErrors, proposals: s.assembled.proposals });
@@ -103,8 +105,21 @@ connection.onHover(({ textDocument, position }) => {
 });
 connection.onCompletion(({ textDocument, position }) => {
   const t = lineOf(textDocument.uri, position.line);
-  return t == null ? null : P.toCompletion(DslAssist.completeAt(t, position.character, PROP, PROPS), position.line);
+  if (t == null) return null;
+  const r = DslAssist.completeAt(t, position.character, PROP, PROPS);
+  return r ? P.toCompletion(r, position.line) : guarded(elementStrings)(textDocument.uri, position);
 });
+// Tags and technology inside an element declaration: the common tags, what the model already uses, and the technologies of the code map.
+function elementStrings(uri, position) {
+  const doc = documents.get(uri); if (!doc) return null;
+  const root = rootOf(uri), model = root && roots.get(root) && roots.get(root).model;
+  const local = Dsl.usedVocabulary(doc.getText()), els = model ? [...model.elements.values()] : [];
+  let built = []; try { const text = root && readDisk(root, 'asbuilt/workspace.dsl'); if (text) built = [...Core.parse(text).elements.values()].map(e => e.technology); } catch { /* no code map yet */ }
+  const r = P.elementStringCompletion(Dsl, doc.getText(), doc.offsetAt(position), {
+    tags: { common: Vocabulary.COMMON_TAGS, used: [...els.flatMap(e => [...e.tags]), ...local.tags] },
+    technologies: { built, used: [...els.map(e => e.technology), ...local.technologies] } });
+  return r ? P.toCompletion(r, position.line) : null;
+}
 
 // ---- L2: definition, references, rename, code actions. Read-only: every change is a WorkspaceEdit the client applies.
 const failed = msg => new ResponseError(LSPErrorCodes.RequestFailed, msg);

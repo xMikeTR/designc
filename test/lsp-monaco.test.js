@@ -85,7 +85,7 @@ test('bindMonaco against the real server: markers, overlay, hover, completion, d
   const comp = await F.providers.completion.structurizr.provideCompletionItems(mW, { lineNumber: 100, column: 4 });
   const retry = comp.suggestions.find(s => s.label === 'd.retry');
   assert.ok(retry); assert.equal(retry.insertTextRules, 4); assert.equal(retry.kind, 9);
-  assert.deepEqual(F.providers.completion.structurizr.triggerCharacters, ['"', '.']);
+  assert.deepEqual(F.providers.completion.structurizr.triggerCharacters, ['"', '.', ',']);
   mW.setValue(original);
   await until(() => mk().length === 8);
 
