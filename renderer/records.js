@@ -136,6 +136,7 @@
     if (kind === 'requirement') {
       for (const f of ['risk', 'data_class', 'repo']) if (rec[f] != null && !str(rec[f])) errs.push(`${f}: must be a non-empty string`);
       if (rec.jira != null && (typeof rec.jira !== 'object' || Array.isArray(rec.jira))) errs.push('jira: must be a mapping');
+      if (rec.ui != null && String(rec.ui).trim().toLowerCase() !== 'none') errs.push('ui: only "none" (the person answered that this requirement has no UI)');
       if (rec.images != null && !(Array.isArray(rec.images) && rec.images.every(str))) errs.push('images: a list of image file names (from the page\'s .assets folder)');
     }
     if (kind === 'verdict') {

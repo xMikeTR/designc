@@ -133,3 +133,27 @@ test('an external absolute URL is still an external system', async () => {
   const r = await scanSource({ '/r/web/src/x.ts': "fetch('https://pokeapi.co/api/v2/pokemon/1');" });
   assert.deepEqual(r.elements.map(e => e.name), ['pokeapi.co']);
 });
+
+// The Workbench-MaPS shape: a wrapper whose client is not the first export, called with a generic and a query string.
+const GENERIC_CLIENT = "let _apiBase = import.meta.env.VITE_API_BASE_URL || '/api';\nexport const setApiBase = { set: (b) => { _apiBase = b; } };\n"
+  + "async function get(endpoint, signal) {\n  const url = `${_apiBase}${endpoint}`;\n  const response = await fetch(url, { signal });\n  return response.json();\n}\nexport const apiClient = { get };\n";
+const GENERIC_CALLER = "import { apiClient } from './apiClient';\nexport const a = (qs, signal) => apiClient.get<ProgrammeResponse[]>(`/v1/programmes/search?${qs.toString()}`, signal);\n";
+async function scanGeneric() {
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'dc-generic-'));
+  fs.writeFileSync(path.join(dir, 'apiClient.ts'), GENERIC_CLIENT);
+  fs.writeFileSync(path.join(dir, 'pricing.ts'), GENERIC_CALLER);
+  const files = [path.join(dir, 'apiClient.ts'), path.join(dir, 'pricing.ts')];
+  const ctx = { repo: dir, files, rel: f => path.relative(dir, f), read: f => fsp.readFile(f, 'utf8'), opts: {} };
+  try { return await jsCalls.scan(ctx, [{ key: 'ui', name: 'ui', dir, kind: 'spa', deps: [], files }]); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+test('a wrapper call with a generic type argument and a query string gives a consume on the bare path', async () => {
+  const r = await scanGeneric();
+  const c = r.consumes.filter(x => x.kind === 'http');
+  assert.equal(c.length, 1, JSON.stringify(r.unresolved));
+  assert.equal(c[0].key, '/api/v1/programmes/search');
+  assert.equal(c[0].env, 'VITE_API_BASE_URL');
+  const link = require('../extract/link.js');
+  const els = new Map([['ui', { name: 'ui', kind: 'container' }], ['api', { name: 'Api', kind: 'container', ports: [] }]]);
+  const l = link.link({ elements: els, consumes: r.consumes, provides: [{ owner: 'api', kind: 'http', key: '/api/v1/programmes/search', evidence: { file: 'P.cs', line: 1, text: 'x' } }] }, {});
+  assert.ok(l.edges.find(e => e.from === 'ui' && e.to === 'api' && e.kind === 'sync'), 'missing ui -> api edge');
+});

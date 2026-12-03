@@ -88,3 +88,20 @@ test('F#: a module and a type of one container link by name, qualified calls nam
   assert.ok(edge('class:Engine', 'module:Rates'));
   assert.ok(edge('class:Engine', 'class:Repo'));
 });
+
+test('a JS module is identified by its path: two files of one name are two modules, each import links to its own', async () => {
+  const F = {
+    'src/utils/layerTree.ts': 'export function build() { return 1; }\n',
+    'src/pages/x/layerSets/layerTree.ts': 'export function other() { return 2; }\n',
+    'src/utils/a.ts': "import { build } from './layerTree';\nexport function a() { return build(); }\n",
+    'src/pages/x/b.ts': "import { other } from './layerSets/layerTree';\nexport function b() { return other(); }\n",
+  };
+  const r = await code.build({ components: [{ id: 'c_ui', container: 'Ui', files: Object.keys(F) }], read: async f => F[f] });
+  const idOf = f => r.types.find(t => t.kind === 'module' && t.files.some(x => x.file === f)).id;
+  assert.notEqual(idOf('src/utils/layerTree.ts'), idOf('src/pages/x/layerSets/layerTree.ts'));
+  const edge = (a, b) => r.typeEdges.some(e => e.from === idOf(a) && e.to === idOf(b));
+  assert.ok(edge('src/utils/a.ts', 'src/utils/layerTree.ts'));
+  assert.ok(edge('src/pages/x/b.ts', 'src/pages/x/layerSets/layerTree.ts'));
+  assert.ok(!edge('src/utils/a.ts', 'src/pages/x/layerSets/layerTree.ts'));
+  assert.deepEqual(r.unresolved, []);
+});

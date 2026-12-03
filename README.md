@@ -4,7 +4,7 @@ A system design IDE in which **the design is the source and code is a build outp
 
 The rule behind every feature: **probabilistic components propose; deterministic components and humans decide.** Agents (LLMs) can draft and suggest. Nothing they produce is written without a policy check and your explicit approval, and the gate that says "ready for handover" is plain code, not a model.
 
-New here? Open [docs/guide.html](docs/guide.html) for a start-to-finish walkthrough of designc and the S2 pipeline. Trying one module first? [docs/test-drive.md](docs/test-drive.md) takes it from code map to parity to a build without clearing the whole gate.
+New here? Open [docs/guide.html](docs/guide.html) for a start-to-finish walkthrough of designc and the S2 pipeline. For the daily loop (one requirement to one handover, without the rest of the design blocking you) read section 9 of the guide. Trying one module first? [docs/test-drive.md](docs/test-drive.md) takes it from code map to parity to a build without clearing the whole gate.
 
 ![Explorer](docs/explorer.png)
 
@@ -90,6 +90,12 @@ The .NET extractor reads:
 | Service Bus `CreateSender` / `CreateProcessor` | Async edges, matched on queue or topic name |
 
 It never guesses. Anything it sees but can't tie to an element, such as a queue with no consumer in the repo or an HTTP client whose URL matches nothing, is listed under **Unresolved** with its file and line, not drawn.
+
+**Excluding vendored code.** `"extract": { "exclude": ["Ui/public/tinymce/**"] }` in `designc.json` keeps files out of the code map: they are not scanned (no calls, types or Unresolved lines from them) and do not count for `d.code` areas, since an agent never writes vendored files. Patterns mean what `d.code` patterns mean (see Code areas) but are matched against the path the code map lists, so with `repos` they start with the repo key (`Ui/public/...`). A malformed pattern matches nothing and is listed under Unresolved.
+
+**Endpoint handlers from a factory.** A handler argument that is a call with no arguments, `Name()` or `Type.Name()`, resolves to that field, property or method of the enclosing (or named) type: the handler node points at its declaration. If that declaration answers `Status501NotImplemented`, `StatusCode(501)` or `statusCode: 501`, the endpoint carries `not_implemented: true`, is shown with a "(not implemented)" label in the landing sidebar, and has no Unresolved line.
+
+**Bindings and gateways.** A call whose target is only an environment variable (a SignalR hub URL, a base URL with no path) cannot be traced in the code. Name what it points at in `designc.json`: `"extract": { "bindings": { "VITE_HUB_URL": "Notifications Hub" } }` draws an edge to that element, created as an external system if the code has none. When the calls through that variable also carry a path (`apiClient.get("/v1/orders")` on `VITE_API_BASE_URL`), the bound element is a **gateway**: the caller gets an edge to it (`Calls`, HTTPS), the path is still matched to the routes the API provides, and the match is drawn from the gateway to the API (`Routes to`) instead of from the caller. There is then no direct caller-to-API edge. A path no provider matches is listed under Unresolved with the gateway named.
 
 Matching to the design is by normalised name (`Escalation.Worker` matches `Escalation Worker`). When code and design use different names for the same thing, put `"d.aka" "<code name>"` on the designed element. Drift appears in the Code map sidebar, as amber on the map, in the sheet's title block, and in the Build dashboard:
 
@@ -434,6 +440,16 @@ Each requirement in the Design sidebar shows where it is on the way from page to
 
 **New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` (the item's change layer is drawn next), and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
 
+### Guided flow
+
+designc works out what it can, asks when it is not sure, and never skips a step without saying so. Each requirement in the Design sidebar shows eight steps, in order: mapped to elements, test scenarios, quality scenarios, acceptance criteria, work item, where it lands approved, frozen, done. **Next** is the first step that is not passed.
+
+- **Done** is a filled dot. **Open** is an empty dot. **Skipped** is a muted dash: the step does not apply, and the reason shows in its tooltip and beside the count (for example "no quality concern on the page"). A skipped step counts as passed, but is never drawn as done.
+- **The UI question.** Acceptance criteria are asked of a requirement with a UI element. If an element is tagged UI, they are asked. If none is tagged but an element looks like a web front end (React, Angular, Vue, Blazor and similar in its technology) or the page has mock-up images, the step stays open and asks **Tag X as UI?** (an approval card shows the model change), or **No UI here**, which records `ui: none` on the requirement and skips the step. Importing a changed page again drops `ui: none`, so the question returns.
+- **Quality scenarios.** designc reads the page for a stated quality concern (a time limit, availability, volume, security). If it finds one and no scenario names the requirement, the step is open and Next is **Draft quality scenarios**. Grill-me asks, one question at a time, the stimulus, the environment, the response and the measure. It never invents a number. If you do not know the measure, it proposes one with its reasoning and the scenario is written with `measure_status: proposed`, shown as "measure proposed" in Scenarios, so it is visibly not agreed. If the page states no concern, the step is skipped with that reason.
+- **The page must be read.** The quality check needs the requirement page. Until an import folder is known, the step is open, not skipped, and Next is **Choose the import folder to check the page for quality concerns**. Choosing the folder reads the pages and the flow redraws.
+- **New scenario** in Scenarios stays for writing a scenario by hand.
+
 ### Bugs and other work no requirement asks for
 
 A repo item does not need a requirement. A bug, a performance fix or a debugging finding names the elements it changes and says why: `reason:` (one line) or `evidence:`. **New bug** in Work asks what is wrong, what you expected and what happened (in your own words, no customer data: it travels to the coding agent), then which requirement it breaks or, for none, which part of the design it is in, and writes the item with `evidence: [{ bug, expected, actual }]`. A Jira bug from the Inbox (Fix as repo item) works the same way with `{ jira }`.
@@ -500,7 +516,7 @@ Patterns are repo-relative and comma-separated: `*` and `?` match within one fol
 
 With split repos (`repos` in `designc.json`) a pattern is relative to the repo that `d.repo` names, on the element or its nearest container: `d.code` `src/Orders/**` with `d.repo` `Ui` means `Ui/src/Orders/**` in the code map's file list. An element with no `d.repo` is matched against the whole prefixed path.
 
-- **DC000 (error).** A pattern the contract rejects (absolute, `..`, `.`, empty folder names, `[...]`, `{...}`, `a**b`), an empty list or blank entry, or `d.code` without `d.risk`.
+- **DC000 (error).** A pattern the contract rejects (absolute, `..`, `.`, empty folder names, `[...]`, `{...}`, `a**b`), an empty list or blank entry, or `d.code` without `d.risk`. With `repos` declared, a pattern whose first segment is its own repo (`Ui/src/**` under `d.repo` Ui) is also an error: patterns are relative to the repo.
 - **DC009 (error), reserved path.** A `d.code` that may overlap `tests/acceptance/**`, where the generated acceptance specs live.
 - **DC009 (error).** `d.code` declared on an element inside one that also declares it (one level per branch: a container or its components, not both), or two unrelated elements whose areas may overlap. Overlap is judged by the path pattern contract, so two wildcard segments count as overlapping (`src/*.cs` and `src/a*`). One finding per pair, on the element declared later; suppress with `d.suppress` when the overlap is intended.
 - **DC011 (warning, error).** A relationship that crosses a repo or a zone (both ends declare one, inherited from the container, and they differ) and names neither `d.operation` nor `d.message` is an unknown (warning). A `d.operation` that is not in exactly one pinned OpenAPI file, or a `d.message` that no pinned pack (or more than one) defines, is an error. Person ends and parent/child pairs are skipped; suppress with `d.suppress`.
@@ -512,7 +528,7 @@ With split repos (`repos` in `designc.json`) a pattern is relative to the repo t
 
 Each handover also carries `dependencies.json`, an allow list derived from the relationships: per element with `d.code`, the other coded elements its code may depend on (a relationship between containers applies to the code areas inside them). Add a relationship to allow a new dependency; it is a new handover.
 
-The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components` and `extract.coverage` in `designc.json` use the same meaning.
+The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components`, `extract.coverage` and `extract.exclude` in `designc.json` use the same meaning.
 
 ## Agent contracts
 

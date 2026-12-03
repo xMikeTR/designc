@@ -518,7 +518,8 @@ function flowState(req) {
     elements: names.length, codeMap: !!A.facts,
     landing: approved ? 'approved' : drawn ? 'proposed' : 'none',
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length,
-    ui: els.some(e => e.tags && e.tags.has('UI')),
+    ui: Flow.uiSignals(req, els, e => (e.parent && A.model ? A.model.elements.get(e.parent) : null)),
+    quality: { concern: (A.concerns || {})[id], scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length },
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
   };
@@ -526,9 +527,13 @@ function flowState(req) {
 function flowHtml(reqId) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return '';
   const f = Flow.of(flowState(req));
-  const dots = f.steps.map(x => `<span class="flowdot ${x.done ? 'done' : ''}" title="${esc(x.label)}${x.done ? ': done' : ''}">${x.done ? '●' : '○'}</span>`).join('');
-  return `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps done`)}">${dots} <span class="desc">${f.index} of ${f.total}</span>`
-    + (f.next ? ` · <button class="lnk" data-flow="${esc(f.next.action)}" data-req="${esc(reqId)}"${f.next.item ? ` data-item="${esc(f.next.item)}"` : ''}>Next: ${esc(f.next.label)}</button>` : ' · <span class="tag pass">done</span>') + '</div>';
+  // A done step is a filled dot; a skipped one is a muted dash with its reason, never the done mark.
+  const dot = x => x.state === 'skipped' ? `<span class="flowdot skipped" title="${esc(`${x.label}: skipped, ${x.reason}`)}">–</span>`
+    : `<span class="flowdot ${x.done ? 'done' : ''}" title="${esc(x.label)}${x.done ? ': done' : ''}">${x.done ? '●' : '○'}</span>`;
+  const skipped = f.steps.filter(x => x.state === 'skipped');
+  const btn = (n, lead) => `<button class="lnk" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
+  return `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}</span>`
+    + (f.next ? ` · ${btn(f.next, 'Next: ')}${f.next.alt ? ` ${btn(f.next.alt, '')}` : ''}` : ' · <span class="tag pass">done</span>') + '</div>';
 }
 // A repo item for one requirement, derived from the model (Work.fromRequirement): the person names it, then checks the scope in the file.
 async function workFromRequirement(reqId) {

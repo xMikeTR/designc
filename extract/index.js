@@ -13,6 +13,7 @@ const components = require('./components');
 const code = require('./code');
 const coverage = require('./coverage');
 const intent = require('./intent');
+const glob = require('./glob');
 const ui = require('./ui');
 const endpoints = require('./endpoints');
 
@@ -61,11 +62,21 @@ async function extract(target, opts = {}) {
     return r ? path.join(r.root, vrel.slice(i + 1)) : path.join(roots[0].root, vrel);
   };
   const readV = f => read(diskOf(f));
+  // designc.json extract.exclude: vendored paths (a bundled editor, say), matched against the prefixed paths the code map lists.
+  // An excluded file is neither read nor counted for d.code areas. A bad entry matches nothing and is reported in unresolved.
+  const exclProblems = [];
+  let exclude = [];
+  if (opts.exclude != null) {
+    if (!Array.isArray(opts.exclude) || opts.exclude.some(g => typeof g !== 'string' || !g)) exclProblems.push('extract.exclude must be a list of path patterns, for example ["Ui/public/tinymce/**"].');
+    else for (const g of opts.exclude) { const why = glob.problem(g); if (why) exclProblems.push(`extract.exclude: ${why}`); else exclude.push(g); }
+  }
+  const excluded = v => exclude.some(g => glob.match(g, v));
   const listed = [], perRoot = [];
   for (const r of roots) {
-    const mine = [], files = await walk(r.root, [], mine);
-    listed.push(...mine.map(relOf(r)));
-    perRoot.push({ r, files, rel: relOf(r), ctx: { repo: r.root, files, rel: relOf(r), read, opts } });
+    const rel = relOf(r), mine = [], all = await walk(r.root, [], mine);
+    const files = all.filter(f => !excluded(rel(f)));
+    listed.push(...mine.map(rel).filter(v => !excluded(v)));
+    perRoot.push({ r, files, rel, ctx: { repo: r.root, files, rel, read, opts } });
   }
   const rel = f => relOf(roots[0])(f);
 
@@ -150,7 +161,7 @@ async function extract(target, opts = {}) {
     ...(opts.ui && opts.ui.screens ? ['ui.screens is not supported with repos yet; no UI graph was built'] : []),
     ...(opts.intent ? ['extract.intent is not supported with repos yet; it was not read'] : []),
   ].map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'repos' }));
-  const covProblems = [...splitNotes, ...cov.problems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.coverage' }))];
+  const covProblems = [...splitNotes, ...exclProblems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.exclude' })), ...cov.problems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.coverage' }))];
 
   const repoName = multi ? roots.map(r => r.key).join(' + ') : path.basename(roots[0].root);
   const renderedDsl = dsl.render(repoName, elements, edges, comp.components, comp.componentEdges);
