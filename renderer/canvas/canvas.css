@@ -97,3 +97,10 @@
 .dcv .dcv-ask:hover{color:var(--accent,#2c5aa0);border-color:var(--accent,#2c5aa0)}
 .dcv .dcv-asklnk{display:block;margin-top:4px;padding:0;border:0;background:none;color:var(--accent,#2c5aa0);font-size:11.5px;cursor:pointer}
 .dcv-asklnk:hover{text-decoration:underline}
+
+.dcv-pat rect{fill:var(--paper,#eef3fa);stroke:var(--accent,#2c5aa0);stroke-width:1}
+.dcv-pat text{font:600 10px var(--ui,system-ui);fill:var(--accent,#2c5aa0);text-anchor:middle;pointer-events:none}
+.dcv-pat.is-possible rect{stroke-dasharray:3 2}
+.dcv-pat.is-anti rect{stroke:var(--warn,#9e6310)}.dcv-pat.is-anti text{fill:var(--warn,#9e6310)}
+.dcv-pattern{margin:0 0 8px;font-size:12.5px}.dcv-pattern.is-anti b{color:var(--warn,#9e6310)}
+.dcv-why{font-style:italic}

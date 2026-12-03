@@ -4,10 +4,11 @@
    OWASP agentic checks per agent, a capacity and agent-cost estimate, and decisions to record.
    Output is plain data plus Markdown, so a host can render it or save it as a file. */
 (function (root, factory) {
-  const m = factory(typeof require === 'function' && typeof module === 'object' ? require('./vocabulary.js') : root.DesigncCanvas.vocabulary);
+  const node = typeof require === 'function' && typeof module === 'object';
+  const m = factory(node ? require('./vocabulary.js') : root.DesigncCanvas.vocabulary, node ? require('../patterns.js') : Patterns);
   if (typeof module === 'object' && module.exports) module.exports = m;
   else (root.DesigncCanvas = root.DesigncCanvas || {}).review = m;
-})(typeof self !== 'undefined' ? self : this, function (V) {
+})(typeof self !== 'undefined' ? self : this, function (V, P) {
   'use strict';
 
   function role(Core, e) {
@@ -55,7 +56,7 @@
       if (!zs || !zd || zs === zd) continue;
       const facts = { authenticated: g(r, 'd.authenticated'), encrypted: g(r, 'd.encrypted') };
       threats.push({ flow: `${model.elements.get(r.src).name} → ${model.elements.get(r.dst).name}`, crossing: `${zs} → ${zd}`, line: r.line,
-        stride: V.STRIDE.map(([cat, question, gap]) => ({ category: cat, question, gap: !!gap(facts) })) });
+        stride: V.STRIDE.map(([cat, question, gap]) => ({ category: cat, question, gap: !!gap(facts), ...(P.strideFor(cat) || {}) })) });
     }
 
     const agentic = agents.map(a => {
@@ -76,7 +77,7 @@
         ASI09: writes.some(r => g(r, 'd.approval') === 'human') ? 'review: approvals must show evidence, not just a yes/no' : 'ok: no human approvals to rubber-stamp',
         ASI10: g(a, 'd.agent.tracing') === 'yes' ? 'ok: traced' : 'risk: not traced',
       };
-      return { agent: a.name, autonomy: g(a, 'd.agent.autonomy') || 'undeclared', model: g(a, 'd.agent.model') || 'undeclared', tools, owasp: V.OWASP_ASI.map(([id, title, mitigation]) => ({ id, title, mitigation, status: check[id] })) };
+      return { agent: a.name, autonomy: g(a, 'd.agent.autonomy') || 'undeclared', model: g(a, 'd.agent.model') || 'undeclared', tools, owasp: V.OWASP_ASI.map(([id, title, mitigation]) => ({ id, title, mitigation, status: check[id], ...(P.owaspFor(id) || {}) })) };
     });
 
     const decisions = [];
@@ -86,10 +87,17 @@
       for (const x of q.questions.filter(x => x.status === 'open' && wanted.includes(x.attr))) decisions.push(`${q.element}: ${x.question}`);
     }
 
+    // Patterns the model shows, by name, with the trade-off; and each one's elements by name for the reader.
+    const designPatterns = P.match(model, { domain: opts.domain, behaviour: opts.behaviour }).map(x => {
+      const p = P.entry(x.pattern);
+      return { id: x.pattern, name: p.name, antiPattern: !!p.antiPattern, confidence: x.confidence, elements: x.elements.map(i => model.elements.get(i).name), why: p.why, tradeoff: p.tradeoff, question: p.question, evidence: x.evidence, missing: x.missing || [] };
+    });
+
     const cap = capacity(opts.capacity);
     const review = { title: opts.title || model.name, date: opts.date || new Date().toISOString().slice(0, 10),
       summary: { elements: els.length, agents: agents.length, relationships: model.rels.length, boundaryCrossings: threats.length, errors: live.filter(d => d.sev === 'error').length, warnings: live.filter(d => d.sev === 'warning').length },
-      findings: live.map(d => ({ code: d.code, severity: d.sev, where: d.loc.label, line: d.loc.line, message: d.msg, hint: d.hint })),
+      findings: live.map(d => ({ code: d.code, severity: d.sev, where: d.loc.label, line: d.loc.line, message: d.msg, hint: d.hint, ...(P.principleFor(d.code) || {}) })),
+      designPatterns,
       quality, threats, agentic, capacity: cap, decisions: decisions.slice(0, 40), patterns: V.PATTERNS, sources: V.SOURCES };
     review.markdown = toMarkdown(review);
     return review;
@@ -102,8 +110,13 @@
     const L = [];
     L.push(`# Design review: ${r.title}`, '', `${r.date}. ${pl(r.summary.elements, 'element')} (${pl(r.summary.agents, 'agent')}), ${pl(r.summary.relationships, 'relationship')}, ${pl(r.summary.boundaryCrossings, 'trust-boundary crossing')}. ${pl(r.summary.errors, 'error')} and ${pl(r.summary.warnings, 'warning')} open.`, '');
     L.push('## Open findings', '');
-    if (r.findings.length) { L.push('| Code | Severity | Where | Finding |', '| --- | --- | --- | --- |'); r.findings.forEach(f => L.push(`| ${f.code} | ${f.severity} | ${c_(f.where)} (line ${f.line}) | ${c_(f.message + (f.hint ? `. ${f.hint}` : ''))} |`)); }
+    if (r.findings.length) { L.push('| Code | Severity | Where | Finding | Principle and the question to ask |', '| --- | --- | --- | --- | --- |'); r.findings.forEach(f => L.push(`| ${f.code} | ${f.severity} | ${c_(f.where)} (line ${f.line}) | ${c_(f.message + (f.hint ? `. ${f.hint}` : ''))} | ${c_(f.principle ? `${f.principle} Ask: ${f.question}` : '')} |`)); }
     else L.push('None.');
+    L.push('', '## Patterns in this design', '');
+    if (r.designPatterns.length) {
+      L.push('Recognised from what the model shows. A possible match says what the model does not show yet.', '', '| Pattern | Where | Confidence | Evidence | Trade-off | Ask |', '| --- | --- | --- | --- | --- | --- |');
+      r.designPatterns.forEach(p => L.push(`| ${c_(p.name)}${p.antiPattern ? ' (anti-pattern)' : ''} | ${c_(p.elements.join(', '))} | ${p.confidence === 'match' ? 'match' : `possible: not shown: ${c_(p.missing.join('; '))}`} | ${c_(p.evidence.join('; '))} | ${c_(p.tradeoff)} | ${c_(p.question)} |`));
+    } else L.push('No catalogue patterns are visible in the model yet.');
     L.push('', '## Decisions to record', '');
     if (r.decisions.length) r.decisions.forEach((d, i) => L.push(`${i + 1}. ${d}`)); else L.push('None outstanding.');
     L.push('', '## Quality attributes', '');
@@ -115,15 +128,15 @@
     L.push('## Threat model (STRIDE per trust-boundary crossing)', '');
     if (!r.threats.length) L.push('No crossings found. Declare d.zone on elements (children inherit it) to find them.', '');
     for (const t of r.threats) {
-      L.push(`### ${t.flow} (${t.crossing}, line ${t.line})`, '', '| Threat | Question | Model says |', '| --- | --- | --- |');
-      t.stride.forEach(s => L.push(`| ${s.category} | ${c_(s.question)} | ${s.gap ? 'gap' : 'check in review'} |`));
+      L.push(`### ${t.flow} (${t.crossing}, line ${t.line})`, '', '| Threat | Question | Model says | Senior question |', '| --- | --- | --- | --- |');
+      t.stride.forEach(s => L.push(`| ${s.category} | ${c_(s.question)} | ${s.gap ? 'gap' : 'check in review'} | ${c_(s.principle ? `${s.principle} Ask: ${s.ask}` : '')} |`));
       L.push('');
     }
     L.push('## Agentic review (OWASP Top 10 for Agentic Applications 2026)', '');
     if (!r.agentic.length) L.push('No agents in the model. Tag an element "Agent" to include it.', '');
     for (const a of r.agentic) {
-      L.push(`### ${a.agent}`, '', `Autonomy: ${a.autonomy}. Model: ${a.model}. Tools: ${a.tools.join(', ') || 'none declared'}.`, '', '| Risk | Status | Mitigation |', '| --- | --- | --- |');
-      a.owasp.forEach(o => L.push(`| ${o.id} ${o.title} | ${c_(o.status)} | ${c_(o.mitigation)} |`));
+      L.push(`### ${a.agent}`, '', `Autonomy: ${a.autonomy}. Model: ${a.model}. Tools: ${a.tools.join(', ') || 'none declared'}.`, '', '| Risk | Status | Mitigation | Senior question |', '| --- | --- | --- | --- |');
+      a.owasp.forEach(o => L.push(`| ${o.id} ${o.title} | ${c_(o.status)} | ${c_(o.mitigation)} | ${c_(o.ask || '')} |`));
       L.push('');
     }
     const c = r.capacity, i = c.input;
