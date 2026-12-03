@@ -106,3 +106,30 @@ test('rangeFromPos, toLocation and toWorkspaceEdit shapes (L2)', () => {
     { kind: 'create', uri: 'file:///r/decisions/x.yaml', options: { overwrite: false, ignoreIfExists: false } },
     { textDocument: { uri: 'file:///r/decisions/x.yaml', version: null }, edits: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: 'id: x\n' }] }]);
 });
+
+// Completion inside the tags and technology strings of an element declaration.
+test('elementStringCompletion offers common and used tags, never the ones already on the element', () => {
+  const D = require('../renderer/canvas/dsl-edit.js');
+  const src = 'workspace { model {\n  s = container "S" "d" ".NET" "UI, Da"\n}}';
+  const off = src.indexOf('Da') + 2, ls = src.lastIndexOf('\n', off) + 1;
+  const r = P.elementStringCompletion(D, src, off, { tags: { common: ['UI', 'Database', 'Queue'], used: ['Data Lake', 'Element'] } });
+  assert.deepEqual(r.items.map(i => i.label), ['Database', 'Queue', 'Data Lake']);
+  assert.equal(src.slice(ls + r.from, ls + r.to), 'Da');
+  assert.equal(r.items[0].detail, 'common tag'); assert.equal(r.items[2].detail, 'used in this model');
+  assert.ok(r.items[0].sortText < r.items[2].sortText);
+});
+
+test('elementStringCompletion offers the code map technologies before the ones the model uses', () => {
+  const D = require('../renderer/canvas/dsl-edit.js');
+  const src = 'workspace { model {\n  s = container "S" "d" "A"\n}}';
+  const r = P.elementStringCompletion(D, src, src.indexOf('"A"') + 2, { technologies: { built: ['ASP.NET', null], used: ['ASP.NET', 'Azure SQL'] } });
+  assert.deepEqual(r.items.map(i => [i.label, i.detail]), [['ASP.NET', 'seen in the code map'], ['Azure SQL', 'used in this model']]);
+  assert.equal(P.toCompletion(r, 1)[0].sortText, '0ASP.NET');
+});
+
+test('elementStringCompletion stays out of names, descriptions and relationships', () => {
+  const D = require('../renderer/canvas/dsl-edit.js');
+  const src = 'workspace { model {\n  s = container "Name" "Desc" "Tech"\n  s -> s "Uses" "HTTP"\n}}';
+  for (const at of [src.indexOf('Name') + 2, src.indexOf('Desc') + 2, src.indexOf('Uses') + 2, src.indexOf('HTTP') + 2, 3])
+    assert.equal(P.elementStringCompletion(D, src, at, { tags: { common: ['UI'] }, technologies: { built: ['X'] } }), null);
+});

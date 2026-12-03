@@ -26,7 +26,7 @@
     // shown: elements added at model level while something is open, kept in view until it closes.
     const S = { text: '', model: null, view: null, scope: null, shown: [], diags: [], layout: L.empty(), pos: new Map(), bounds: [], sel: null, zoom: 1, pan: { x: 40, y: 30 },
       history: [], future: [], drag: null, review: false, cap: { ...R.CAP_DEFAULTS }, raf: 0, hover: null };
-    const HINT = 'Drag a stencil in. Drag from a box\'s handle to connect. Double-click a system or container to open it. F2 renames.';
+    const HINT = 'Drag a stencil in. Drag from a box\'s handle to connect. Double-click a system or container to open it. Enter edits details. F2 renames.';
 
     el.classList.add('dcv');
     el.innerHTML = `
@@ -273,7 +273,7 @@
           ${field('Name', 'name', s.name)}${field('Description', 'description', s.description)}${s.kind === 'container' || s.kind === 'component' ? field('Technology', 'technology', s.technology, 'e.g. .NET 8') : ''}
           <div class="dcv-field"><span>Tags</span><div class="dcv-tags">${[...s.tags].filter(t => t !== 'Element').map(t => `<span class="dcv-tag">${esc(t)}</span>`).join('')}<input data-addtag placeholder="Add tag"></div></div>
           ${propsHTML('element', s, true)}
-          <div class="dcv-actions"><button data-act="reveal">Show in DSL</button>${host.onAsk ? '<button data-act="ask">Ask the tutor</button>' : ''}<button data-act="delete" class="dcv-danger">Delete</button></div>`;
+          <div class="dcv-actions"><button data-act="details" title="Edit details (Enter): jump to it in the DSL and Tab through its fields">Edit details</button>${D.legalParents(S.text, s.ident || { line: s.line, name: s.name }).length ? '<button data-act="moveinto" title="Move this into another parent">Move into…</button>' : ''}<button data-act="reveal">Show in DSL</button>${host.onAsk ? '<button data-act="ask">Ask the tutor</button>' : ''}<button data-act="delete" class="dcv-danger">Delete</button></div>`;
       } else {
         insp.innerHTML = `<div class="dcv-ihead"><b>${esc(m.elements.get(s.src).name)} → ${esc(m.elements.get(s.dst).name)}</b></div>
           ${findingsHTML(S.diags.filter(d => !d.suppressed && d.loc.kind === 'relationship' && d.loc.id === s.id))}
@@ -300,6 +300,8 @@
     insp.addEventListener('click', ev => {
       const t = ev.target.closest('button, .dcv-finding'); if (!t) return;
       if (t.dataset.act === 'delete') return removeSelection();
+      if (t.dataset.act === 'details') return editDetails();
+      if (t.dataset.act === 'moveinto') return moveIntoSel();
       if (t.dataset.askprop) { ev.preventDefault(); return host.onAsk(askProp(t.dataset.askprop)); }
       if (t.dataset.askfinding) { const f = S.diags[+t.dataset.askfinding]; return f && host.onAsk(askFinding(f)); }
       if (t.dataset.act === 'ask') return host.onAsk(askSelection());
@@ -309,6 +311,52 @@
 
     // ---------------------------------------------------------------- actions
     function uniqueName(base) { const names = new Set([...S.model.elements.values()].map(e => e.name)); if (!names.has(base)) return base; let i = 2; while (names.has(`${base} ${i}`)) i++; return `${base} ${i}`; }
+    // Edit details: the host opens the element's declaration in the DSL editor with tab stops on its fields (a Monaco snippet).
+    // The element's own file is named, so an element in an included file opens that file.
+    function editDetails() {
+      const s = selected(); if (!s || S.sel.kind !== 'element') return;
+      if (!host.onEditDetails) return flash('Edit details needs the DSL editor.');
+      host.onEditDetails({ file: s.file || null, ident: s.ident, line: s.line, name: s.name });
+    }
+    // Move into: pick a legal parent, see the change as a diff card, and only then write it (as one undoable step).
+    async function moveIntoSel() {
+      const s = selected(); if (!s || S.sel.kind !== 'element') return;
+      const ref = s.ident || { line: s.line, name: s.name };
+      let targets; try { targets = D.legalParents(S.text, ref); } catch (e) { return flash(e.message); }
+      if (!targets.length) return flash(`${s.name} has nowhere else to go: ${s.kind === 'container' ? 'a container goes into a software system' : s.kind === 'component' ? 'a component goes into a container' : 'only containers and components move'}.`);
+      if (!host.pick || !host.propose) return flash('Move into needs the app to show a diff card.');
+      const choice = await host.pick(`Move ${s.name} into`, targets.map((t, i) => ({ value: i, label: t.name })));
+      if (choice == null) return;
+      const before = S.text; let r;
+      try { r = D.moveInto(before, ref, targets[choice].ident || { line: targets[choice].line, name: targets[choice].name }); } catch (e) { return flash(e.message); }
+      const ok = await host.propose({ title: `Move ${s.name} into ${targets[choice].name}`, detail: r.warnings.length ? `Check before approving: ${r.warnings.join('; ')}.` : `${s.name}, with everything inside it, goes into ${targets[choice].name}. Relationships keep pointing at it.`, before, after: r.text });
+      if (!ok) return;
+      if (S.text !== before) return flash('The model changed while the card was open. Try the move again.');
+      commit(r.text, `Move ${s.name}`);
+      const e2 = [...S.model.elements.values()].find(x => s.ident ? x.ident === s.ident : x.name === s.name && x.kind === s.kind);
+      if (e2) selectEl(e2.id);
+    }
+    // Right-click on a box: the actions that would otherwise be a form.
+    let menu = null;
+    const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+    svg.addEventListener('contextmenu', ev => {
+      const n = ev.target.closest('.dcv-node, .dcv-boundary'); if (!n) return;
+      ev.preventDefault(); closeMenu(); selectEl(n.dataset.id);
+      const s = selected(); if (!s) return;
+      const can = D.legalParents(S.text, s.ident || { line: s.line, name: s.name }).length > 0;
+      const b = stage.getBoundingClientRect();
+      menu = document.createElement('div'); menu.className = 'dcv-menu'; menu.setAttribute('role', 'menu');
+      menu.style.left = ev.clientX - b.left + 'px'; menu.style.top = ev.clientY - b.top + 'px';
+      menu.innerHTML = `<button role="menuitem" data-m="details">Edit details<kbd>Enter</kbd></button><button role="menuitem" data-m="rename">Rename<kbd>F2</kbd></button><button role="menuitem" data-m="moveinto"${can ? '' : ' disabled'}>Move into…</button>`;
+      menu.addEventListener('click', e => {
+        const t = e.target.closest('button[data-m]'); if (!t || t.disabled) return; closeMenu();
+        if (t.dataset.m === 'details') editDetails(); else if (t.dataset.m === 'moveinto') moveIntoSel(); else if (t.dataset.m === 'rename') startRename(selected());
+      });
+      stage.appendChild(menu); menu.querySelector('button').focus();
+    });
+    const menuAway = ev => { if (menu && !menu.contains(ev.target)) closeMenu(); };
+    document.addEventListener('pointerdown', menuAway, true);
+    stage.addEventListener('keydown', ev => { if (menu && ev.key === 'Escape') { ev.stopPropagation(); closeMenu(); stage.focus(); } }, true);
     function flash(msg) { const h = $('.dcv-hint'); h.textContent = msg; h.classList.add('is-err'); setTimeout(() => { h.classList.remove('is-err'); h.textContent = HINT; }, 3500); }
     function systemAt(x, y) {
       const inBox = (b, px, py) => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h;
@@ -532,6 +580,7 @@
       if (ev.key === 'Backspace' && !S.sel && S.scope) { ev.preventDefault(); return up(); }
       if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); return removeSelection(); }
       if (ev.key === 'Escape') { S.sel = null; S.drag = null; return render(); }
+      if (ev.key === 'Enter' && S.sel && S.sel.kind === 'element') { ev.preventDefault(); return editDetails(); }
       if (ev.key === 'F2') { const s = selected(); if (s && S.sel.kind === 'element') startRename(s); else if (s) startRelLabel(s); return; }
       const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
       if (arrows && S.sel && S.sel.kind === 'element') { ev.preventDefault(); const s = selected(), step = ev.shiftKey ? 40 : 10; const p = S.pos.get(s.id); if (p) { pinAll(); setPos(s.id, p.x + arrows[0] * step, p.y + arrows[1] * step); S.bounds = L.boundaries(S.view, S.pos); saveLayout(); renderSVG(); } }
@@ -559,7 +608,7 @@
       insertTemplate, openReview: () => { S.review = true; renderReview(); },
       review: () => R.generate(Core, S.model, S.diags, { capacity: S.cap, ...(host.patternInputs ? host.patternInputs() : {}) }),
       state: () => ({ text: S.text, layout: JSON.parse(JSON.stringify(S.layout)), selection: S.sel, diagnostics: S.diags }),
-      destroy: () => { el.innerHTML = ''; el.classList.remove('dcv'); },
+      destroy: () => { document.removeEventListener('pointerdown', menuAway, true); el.innerHTML = ''; el.classList.remove('dcv'); },
     };
   }
   return { mount };

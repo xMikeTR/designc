@@ -1698,3 +1698,75 @@ test('No UI here records ui: none on the requirement and shows the step as skipp
   await expect(skipped).toHaveAttribute('title', 'acceptance criteria: skipped, answered: no UI');
   await expect(flow.locator('[data-flow="item"]')).toHaveText('Next: New work item');
 });
+
+// F6: on the canvas the person changes an element's details and its parent in a few keystrokes, never through a form.
+const openCanvas = async page => {
+  await page.getByRole('button', { name: 'Canvas', exact: true }).click();
+  await expect(page.locator('.dcv-node').first()).toBeVisible({ timeout: 15000 });
+};
+const pickNode = async (page, name) => { await page.locator('.dcv-node', { hasText: name }).first().click(); await expect(page.locator('.dcv-inspector [data-field="name"]')).toHaveValue(name); };
+
+test('Edit details on the canvas jumps to the element in the DSL and Tab walks its fields', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const W = 'model/workspace.dsl', read = () => fs.readFileSync(path.join(reg, W), 'utf8');
+  await expect.poll(() => lspMarkers(page, 'designc-lsp', W), { timeout: 20000 }).not.toHaveLength(0);   // the language server is up
+  await openCanvas(page);
+  await pickNode(page, 'Escalation Worker');
+  await page.keyboard.press('Enter');   // Enter on a selected element is Edit details; F2 and double-click rename
+  await expect(page.locator('#tabs .tab.active')).toContainText('workspace.dsl', { timeout: 15000 });
+  const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
+  await expect.poll(selected).toBe('Escalation Worker');
+  await page.keyboard.press('Tab');                       // description (empty)
+  await page.keyboard.type('Retries failed bookings');
+  await page.keyboard.press('Tab');                       // technology, with its current value selected
+  await expect.poll(selected).toBe('.NET 8');
+  await page.keyboard.type('.NET 9');
+  await page.waitForTimeout(1500); await page.keyboard.press('Escape');   // close any technology suggestion so Tab moves on instead of accepting it
+  await page.keyboard.press('Tab');                       // tags
+  await page.keyboard.type('Wor');
+  const widget = page.locator('.suggest-widget.visible');   // common tags and the model's own, as the language server offers them
+  await expect(widget.getByText('Worker', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press('Enter');                     // accept it
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => /escalations = container "Escalation Worker" "Retries failed bookings" ".NET 9" "Worker"/.test(read())).toBe(true);
+  // the usual parse and gate refresh follow: the canvas shows the saved details
+  await page.locator('#tabs [data-tab="special:canvas"]').click();
+  await pickNode(page, 'Escalation Worker');
+  await expect(page.locator('.dcv-inspector [data-field="technology"]')).toHaveValue('.NET 9');
+  await expect(page.locator('.dcv-inspector [data-field="description"]')).toHaveValue('Retries failed bookings');
+  await expect(page.locator('.dcv-inspector .dcv-tags')).toContainText('Worker');
+});
+
+test('Move into on the canvas re-parents an element behind a diff card', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const W = 'model/workspace.dsl', read = () => fs.readFileSync(path.join(reg, W), 'utf8');
+  await openCanvas(page);
+  await pickNode(page, 'Escalation Worker');
+  await page.locator('.dcv-node', { hasText: 'Escalation Worker' }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Move into/ }).click();
+  const ask = page.locator('.askcard');
+  await expect(ask).toContainText('Move Escalation Worker into');
+  await expect(ask.getByRole('button', { name: 'Fares Platform' })).toHaveCount(0);   // where it already is
+  await expect(ask.getByRole('button', { name: 'Fares API' })).toHaveCount(0);        // a container does not go into a container
+  await ask.getByRole('button', { name: 'Weather Feed Vendor' }).click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Move Escalation Worker into Weather Feed Vendor', { timeout: 15000 });
+  await expect(card.locator('.dl.add').first()).toBeVisible();
+  const onDisk = read();
+  await card.getByRole('button', { name: 'Approve' }).click();
+  // the model shows the change (the canvas wrote the buffer), and nothing was saved behind the person's back
+  await expect(page.locator('#tabs [data-tab="model/workspace.dsl"]')).toHaveClass(/dirty/);
+  expect(read()).toBe(onDisk);
+  await page.evaluate(() => { const m = monaco.editor.getModels().find(x => x.uri.path === '/model/workspace.dsl'); window.__after = m.getValue(); });
+  const after = await page.evaluate(() => window.__after);
+  const vendor = after.slice(after.indexOf('catVendor = softwareSystem'), after.indexOf('fares = softwareSystem'));
+  expect(vendor).toContain('escalations = container "Escalation Worker"');
+  expect(after.slice(after.indexOf('fares = softwareSystem'))).not.toContain('escalations = container');
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => read().includes('escalations = container')).toBe(true);
+  await expect(page.locator('.dcv-inspector')).toContainText('in Weather Feed Vendor');
+});

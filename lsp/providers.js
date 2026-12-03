@@ -77,7 +77,23 @@ function toCompletion(r, line) {
   if (!r) return null;
   const range = { start: { line, character: r.from }, end: { line, character: r.to } };
   return r.items.map(i => ({ label: i.label, kind: i.kind === 'value' ? 20 : 10, ...(i.detail ? { detail: i.detail } : {}), documentation: i.documentation,
-    ...(i.snippet ? { insertTextFormat: 2 } : {}), textEdit: { range, newText: i.insertText } }));
+    ...(i.snippet ? { insertTextFormat: 2 } : {}), ...(i.sortText ? { sortText: i.sortText } : {}), textEdit: { range, newText: i.insertText } }));
+}
+// Completion inside the tags or technology string of an element declaration (dsl-edit.stringContext reads the position).
+// tags: {common, used}, technologies: {built, used}: lists of strings. The code map's and the common ones come first. null elsewhere.
+function elementStringCompletion(D, src, offset, { tags = {}, technologies = {} } = {}) {
+  const ctx = D.stringContext(src, offset);
+  if (!ctx || (ctx.field !== 'tags' && ctx.field !== 'technology')) return null;
+  const ls = src.lastIndexOf('\n', ctx.from - 1) + 1;
+  if (src.slice(ctx.from, offset).includes('\n')) return null;
+  const tagField = ctx.field === 'tags';
+  const lists = tagField ? [[tags.common, 'common tag'], [tags.used, 'used in this model']] : [[technologies.built, 'seen in the code map'], [technologies.used, 'used in this model']];
+  const tok = ctx.el.strs.find(t => t.s < ctx.from && ctx.from <= t.e);
+  const here = new Set(tagField && tok ? src.slice(tok.s + 1, ctx.from).split(',').map(x => x.trim()) : []);
+  const typed = src.slice(ctx.from, offset).trim();   // what is being typed is in the buffer, so it would otherwise offer itself as 'used'
+  const seen = new Set(), items = [];
+  lists.forEach(([list, detail], rank) => { for (const t of list || []) { if (!t || t === 'Element' || seen.has(t) || here.has(t) || (rank === 1 && t === typed)) continue; seen.add(t); items.push({ label: t, kind: 'value', detail, sortText: rank + t, insertText: t, snippet: false }); } });
+  return { from: ctx.from - ls, to: offset - ls, items };
 }
 function toHover(h, line) {
   if (!h) return null;
@@ -101,4 +117,4 @@ function toWorkspaceEdit(plan, { root, versions = {}, documentChanges = false })
   return { documentChanges: out };
 }
 
-module.exports = { rangeFromPos, toLocation, toWorkspaceEdit, uri, relOf, rootFor, isRegistry, severity, rangeOf, toDiagnostics, withClears, toCompletion, toHover };
+module.exports = { rangeFromPos, toLocation, toWorkspaceEdit, uri, relOf, rootFor, isRegistry, severity, rangeOf, toDiagnostics, withClears, toCompletion, elementStringCompletion, toHover };

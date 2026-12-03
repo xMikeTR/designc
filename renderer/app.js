@@ -669,6 +669,7 @@ function setupMonaco(monaco) {
     automaticLayout: true, fontFamily: 'Cascadia Code, JetBrains Mono, Consolas, Menlo, DejaVu Sans Mono, monospace', fontSize: 13, lineHeight: 20,
     minimap: { enabled: true, scale: 1 }, renderWhitespace: 'selection', scrollBeyondLastLine: false, tabSize: 2, insertSpaces: true,
     fixedOverflowWidgets: true, lightbulb: { enabled: 'on' }, quickSuggestions: { strings: true, other: true, comments: false },
+    suggest: { snippetsPreventQuickSuggestions: false },   // Edit details is a snippet: tags and technology complete while Tab walks its fields
   });
   editor.onDidChangeCursorPosition(e => { A.cursor = e.position; renderStatus(); });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
@@ -2230,6 +2231,10 @@ function canvasHostFor() {
     getLayout: () => A.canvasLayout,
     setLayout: (lay) => { A.canvasLayout = lay; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
+    onEditDetails: editDetails,
+    pick: askChoice,
+    // A change the person approves on a diff card (the agent panel's approval card) before the canvas writes it.
+    propose: async ({ title, detail, before, after }) => (await proposeCard('canvas_edit', { title, detail, preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`, apply: async () => title })) != null,
     onAsk: (question) => askTutor(question),
     // Pinned domain events and behaviour files let the pattern matcher tell a notification from a state transfer.
     patternInputs: () => ({ domain: (A.packs || []).map(p => Domain.read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack), behaviour: A.packBehaviour || [] }),
@@ -2239,6 +2244,27 @@ function canvasHostFor() {
       catch (e) { toast(`Couldn't save the review: ${e.message}`, 'error'); }
     },
   };
+}
+// Edit details (canvas, Enter): open the element's declaration, in the file it is declared in, and select its header strings as a
+// snippet whose tab stops are name, description, technology and tags, each holding its current value. Tab walks them; Save is the usual one.
+async function editDetails(ref) {
+  const file = ref.file || A.cfg.model;
+  await openFile(file);
+  const b = A.buffers.get(file); if (!b || !editor || editor.getModel() !== b.model) return;
+  let sn; try { sn = DesigncCanvas.dsl.detailsSnippet(b.model.getValue(), { ident: ref.ident, line: ref.line, name: ref.name }); }
+  catch (e) { return toast(`Can't edit ${ref.name} here: ${e.message}`, 'warning'); }
+  const a = b.model.getPositionAt(sn.start), z = b.model.getPositionAt(sn.end);
+  editor.setSelection(new monacoRef.Selection(a.lineNumber, a.column, z.lineNumber, z.column));
+  editor.revealLineInCenter(a.lineNumber); editor.focus();
+  editor.getContribution('snippetController2').insert(sn.template, { adjustWhitespace: false });
+}
+// Two texts cut down to the changed lines and `ctx` lines around them, for a diff card on a long file.
+function croppedDiff(a, b, ctx = 3) {
+  const x = a.split('\n'), y = b.split('\n');
+  let pre = 0; while (pre < x.length && pre < y.length && x[pre] === y[pre]) pre++;
+  let suf = 0; while (suf < x.length - pre && suf < y.length - pre && x[x.length - 1 - suf] === y[y.length - 1 - suf]) suf++;
+  const from = Math.max(0, pre - ctx), tailX = Math.min(x.length, x.length - suf + ctx), tailY = Math.min(y.length, y.length - suf + ctx);
+  return [x.slice(from, tailX).join('\n'), y.slice(from, tailY).join('\n')];
 }
 function latestTag(id) { const l = Core.latestCheck(A.ledger, id); return l ? `<span class="tag ${l.outcome === 'pass' ? 'pass' : 'fail'}">${l.outcome === 'pass' ? 'passing' : 'failing'} · ${when(l.ts)} · ${esc(l.source || '')}</span>` : '<span class="tag">no result</span>'; }
 function telemetryBlock() {

@@ -141,3 +141,169 @@ test('readBack says whether a property landed inside the block', () => {
   assert.equal(D.readBack(landed, tgt, 'd.interaction', ''), false);
   assert.equal(D.readBack(stray, tgt, 'd.approval', ''), true);
 });
+
+// ---------------------------------------------------------------- details snippet, completion context, move into
+const MOVE = `workspace "W" {
+  model {
+    u = person "User"
+    a = softwareSystem "A" {
+      // the web tier
+      web = container "Web" "Serves pages" "React" "UI" {
+        properties {
+          "d.store" "no"
+        }
+        page = component "Page" "A page" "TSX"
+      }
+      api = container "Api" "Multi line
+   description" "ASP.NET"
+    }
+    b = softwareSystem "B" {
+    }
+    c = softwareSystem "C"
+    u -> web "Uses"
+    api -> web "Calls" "HTTP"
+  }
+}
+`;
+
+test('detailsSnippet puts a tab stop on every header string, with the current value as its placeholder', () => {
+  const s = D.detailsSnippet(MOVE, 'web');
+  assert.deepEqual(s.fields, ['name', 'description', 'technology', 'tags']);
+  assert.equal(s.template, '"${1:Web}" "${2:Serves pages}" "${3:React}" "${4:UI}"$0');
+  assert.equal(MOVE.slice(s.start, s.end), '"Web" "Serves pages" "React" "UI"');
+  const p = D.detailsSnippet(MOVE, 'u');   // a person has no technology
+  assert.equal(p.template, '"${1:User}" "${2:}" "${3:}"$0');
+  const c = D.detailsSnippet(MOVE, 'c');
+  assert.equal(MOVE.slice(c.start, c.end), '"C"');
+  // an element with no strings still gets a snippet, after the keyword
+  const bare = 'workspace { model {\n  s = softwareSystem\n} }';
+  const b = D.detailsSnippet(bare, 's');
+  assert.ok(b.template.startsWith(' ')); assert.equal(b.start, b.end);
+});
+
+test('detailsSnippet escapes snippet syntax and quotes in the current values', () => {
+  const src = 'workspace { model {\n  s = softwareSystem "A \\"q\\" $x }" "d\\\\e"\n} }';
+  const s = D.detailsSnippet(src, 's');
+  assert.equal(s.template, '"${1:A \\\\"q\\\\" \\$x \\}}" "${2:d\\\\\\\\e}" "${3:}"$0');
+});
+
+test('detailsSnippet finds an element by line and name when it has no identifier', () => {
+  const src = 'workspace { model {\n  softwareSystem "Anon" "d"\n} }';
+  assert.equal(D.detailsSnippet(src, { line: 2, name: 'Anon' }).name, 'Anon');
+  assert.throws(() => D.detailsSnippet(src, 'nope'), /not found/);
+});
+
+test('stringContext names the field and the word being typed', () => {
+  const at = (needle, extra = 0) => MOVE.indexOf(needle) + extra;
+  let c = D.stringContext(MOVE, at('"UI"', 3));   // after "UI"
+  assert.equal(c.field, 'tags'); assert.equal(c.prefix, 'UI'); assert.equal(c.el.ident, 'web');
+  c = D.stringContext(MOVE, at('"React"', 3));
+  assert.equal(c.field, 'technology'); assert.equal(c.prefix, 'Re');
+  assert.equal(D.stringContext(MOVE, at('"Serves pages"', 2)).field, 'description');
+  assert.equal(D.stringContext(MOVE, at('u -> web')), null);
+  assert.equal(D.stringContext(MOVE, at('"Uses"', 2)), null, 'a relationship string is not an element field');
+});
+
+test('stringContext in a tag list starts at the last comma and skips the space', () => {
+  const src = 'workspace { model {\n  s = softwareSystem "S" "d" "External, Da"\n  t = softwareSystem "T" "d" "A,B"\n} }';
+  const c = D.stringContext(src, src.indexOf('Da') + 2);
+  assert.equal(c.prefix, 'Da'); assert.equal(src.slice(c.from, c.to), 'Da');
+  const d = D.stringContext(src, src.indexOf('"A,B"') + 3);   // right after the comma, nothing typed yet
+  assert.equal(d.prefix, ''); assert.equal(D.stringContext(src, src.indexOf('"A,B"') + 1).prefix, '');
+});
+
+test('stringContext tolerates a string that is not closed yet', () => {
+  const src = 'workspace { model {\n  s = container "S" "d" "Rea';
+  const c = D.stringContext(src, src.length);
+  assert.equal(c.field, 'technology'); assert.equal(c.prefix, 'Rea');
+});
+
+test('usedVocabulary lists the tags and technologies already in the model', () => {
+  const v = D.usedVocabulary(MOVE);
+  assert.deepEqual(v.tags, ['UI']); assert.deepEqual(v.technologies, ['React', 'TSX', 'ASP.NET']);
+});
+
+test('legalParents lists only the kinds a thing may sit in, and never where it is', () => {
+  assert.deepEqual(D.legalParents(MOVE, 'api').map(p => p.ident), ['b', 'c']);
+  assert.deepEqual(D.legalParents(MOVE, 'page').map(p => p.ident), ['api']);
+  assert.deepEqual(D.legalParents(MOVE, 'a'), []); assert.deepEqual(D.legalParents(MOVE, 'u'), []);
+});
+
+test('moveInto moves a container with its children, properties and comment into another system', () => {
+  const r = D.moveInto(MOVE, 'web', 'b'); const m = ok(r.text);
+  assert.equal(m.elements.get('web').parent, 'b'); assert.equal(m.elements.get('page').parent, 'web');
+  assert.equal(m.elements.get('web').props['d.store'], 'no');
+  assert.equal(m.rels.length, 2);
+  assert.deepEqual(r.warnings, []);
+  assert.ok(r.text.includes(`    b = softwareSystem "B" {
+      // the web tier
+      web = container "Web" "Serves pages" "React" "UI" {
+        properties {
+          "d.store" "no"
+        }
+        page = component "Page" "A page" "TSX"
+      }
+    }`), r.text);
+  assert.ok(!/softwareSystem "A" \{\n\s*\/\/ the web tier/.test(r.text));
+});
+
+test('moveInto the last child leaves the old parent with an empty body', () => {
+  const r = D.moveInto(MOVE, 'api', 'b'); const m = ok(r.text);
+  assert.equal(m.elements.get('api').parent, 'b');
+  assert.equal(m.elements.get('web').parent, 'a');
+});
+
+test('moveInto a parent with no body, and one with an empty one-line body, gives it a body', () => {
+  let m = ok(D.moveInto(MOVE, 'web', 'c').text); assert.equal(m.elements.get('web').parent, 'c');
+  const one = MOVE.replace('softwareSystem "B" {\n    }', 'softwareSystem "B" { }');
+  const r = D.moveInto(one, 'web', 'b'); m = ok(r.text);
+  assert.equal(m.elements.get('web').parent, 'b'); assert.match(r.text, /softwareSystem "B" \{\n      \/\/ the web tier/);
+});
+
+test('moveInto keeps a multi-line description byte for byte', () => {
+  const r = D.moveInto(MOVE, 'api', 'b'); const m = ok(r.text);
+  assert.equal(m.elements.get('api').description, 'Multi line\n   description');
+  assert.ok(r.text.includes('"Multi line\n   description"'));
+});
+
+test('moveInto a component into another container re-indents it one level', () => {
+  const r = D.moveInto(MOVE, 'page', 'api'); const m = ok(r.text);
+  assert.equal(m.elements.get('page').parent, 'api');
+  assert.ok(r.text.includes('      api = container "Api" "Multi line\n   description" "ASP.NET" {\n        page = component "Page" "A page" "TSX"\n      }'), r.text);
+});
+
+test('moveInto refuses what the model does not allow', () => {
+  assert.throws(() => D.moveInto(MOVE, 'web', 'u'), /goes into a softwareSystem/);
+  assert.throws(() => D.moveInto(MOVE, 'web', 'api'), /goes into a softwareSystem/);
+  assert.throws(() => D.moveInto(MOVE, 'page', 'b'), /goes into a container/);
+  assert.throws(() => D.moveInto(MOVE, 'a', 'b'), /stays at the top/);
+  assert.throws(() => D.moveInto(MOVE, 'u', 'b'), /stays at the top/);
+  assert.throws(() => D.moveInto(MOVE, 'web', 'a'), /already inside/);
+  assert.throws(() => D.moveInto(MOVE, 'web', 'ghost'), /new parent was not found/);
+  assert.throws(() => D.moveInto(MOVE, 'ghost', 'b'), /element not found/);
+});
+
+test('moveInto refuses an element that shares its line with other statements', () => {
+  const src = MOVE.replace('    c = softwareSystem "C"\n', '    c = softwareSystem "C" { x = container "X" }\n');
+  assert.throws(() => D.moveInto(src, 'x', 'b'), /shares its line/);
+});
+
+test('moveInto keeps relationships that name the element by identifier, and the ones inside its block', () => {
+  const src = MOVE.replace('page = component "Page" "A page" "TSX"', 'page = component "Page" "A page" "TSX" {\n          -> api "Loads"\n        }');
+  const r = D.moveInto(src, 'web', 'b'); const m = ok(r.text);
+  assert.equal(m.rels.length, 3); assert.ok(m.rels.some(x => x.src === 'page' && x.dst === 'api'));
+  assert.ok(m.rels.some(x => x.src === 'u' && x.dst === 'web'));
+});
+
+test('moveInto reports relationships that name the element by a dotted path', () => {
+  const src = MOVE.replace('u -> web "Uses"', 'u -> a.web "Uses"');
+  const r = D.moveInto(src, 'web', 'b');
+  assert.equal(r.warnings.length, 1); assert.match(r.warnings[0], /a\.web/);
+});
+
+test('moveInto keeps tab indentation and the order of everything else', () => {
+  const src = MOVE.replace(/^( +)/gm, m => '\t'.repeat(m.length / 2));
+  const r = D.moveInto(src, 'api', 'b'); ok(r.text);
+  assert.ok(r.text.includes('\t\tb = softwareSystem "B" {\n\t\t\tapi = container'), r.text);
+  assert.ok(r.text.indexOf('u = person') < r.text.indexOf('a = softwareSystem') && r.text.indexOf('b = softwareSystem') < r.text.indexOf('c = softwareSystem'));
+});

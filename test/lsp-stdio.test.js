@@ -22,7 +22,7 @@ test('the language server over stdio: diagnostics, overlay, hover, completion, d
   const init = await c.request('initialize', { processId: process.pid, rootUri: pathToFileURL(dir).href, workspaceFolders: [{ uri: pathToFileURL(dir).href, name: 'r' }],
     capabilities: { textDocument: { publishDiagnostics: { relatedInformation: true } }, workspace: { didChangeWatchedFiles: { dynamicRegistration: true } } } });
   assert.ok(init.capabilities.hoverProvider);
-  assert.deepEqual(init.capabilities.completionProvider.triggerCharacters, ['"', '.']);
+  assert.deepEqual(init.capabilities.completionProvider.triggerCharacters, ['"', '.', ',']);
   assert.equal(init.capabilities.textDocumentSync.change, 2);
   c.notify('initialized', {});
 
