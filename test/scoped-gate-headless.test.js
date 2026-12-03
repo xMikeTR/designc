@@ -88,12 +88,13 @@ test('warnings on an item\'s elements do not block; errors do', () => {
   for (const [idem, ready] of [['\n      d.idempotent no', false], ['', true]]) {
     const dsl = withRel(idem);
     const model = Core.parse(dsl), diags = Core.check(model, {});
-    const g = Core.gate({ model, diags, decisions: [], requirements: [], ledger: [] });
+    const g = Core.gate({ model, diags, decisions: [], requirements: [{ id: 'R-1', elements: ['Bookings API', 'Bus'] }], ledger: [], acceptance: [{ id: 'AC-1', requirement: 'R-1', verified_by: ['api'], cases: [{ given: 'g', then: 't' }] }] });
     const js = Core.scopedGate(g, { model, elements: ['Bookings API', 'Bus'], requirement: 'R-1', decisions: [] });
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-scope-'));
     put(root, 'designc.json', '{}');
     put(root, 'model/workspace.dsl', dsl);
     put(root, 'requirements/R-1.yaml', 'id: R-1\ntitle: t\nversion: 1\nelements: [Bookings API, Bus]\n');
+    put(root, 'acceptance/AC-1.yaml', 'id: AC-1\nrequirement: R-1\nverified_by: [api]\ncases:\n  - given: g\n    then: t\n');
     put(root, 'work/W-1.yaml', 'id: W-1\nrequirement: R-1\nelements: [Bookings API, Bus]\ndone_when:\n  - gate: x\n');
     const py = JSON.parse(spawnSync(process.execPath, [CORE, 'check', root, '--item', 'W-1', '--json'], { encoding: 'utf8' }).stdout);
     assert.equal(js.ready, ready, JSON.stringify(js.clauses.map(c => c.text)));

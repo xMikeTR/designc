@@ -52,7 +52,7 @@ const Flow = (() => {
   //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read (the step is open, asking for the folder); scenarios: n naming the requirement},
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
-  // Acceptance criteria are asked of a requirement with a UI element; with signs of a UI but none tagged, the step is open and asks.
+  // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
   // Returns {steps: [{key, label, state, reason?, done (not open: counts toward progress)}], stage (the last step passed in order, or
   // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}} | null}.
   function of(s) {
@@ -65,12 +65,12 @@ const Flow = (() => {
       landed: s.landing === 'approved',
       described: s.scenarios > 0,
       qualified: q.scenarios > 0,
-      specified: ui === 'yes' && s.acceptance > 0,
+      specified: ui !== 'maybe' && s.acceptance > 0,
       itemised: items.length > 0,
       frozen: items.length > 0 && items.every(i => i.frozen || i.state === 'done'),
       done: items.length > 0 && items.every(i => i.state === 'done'),
     };
-    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null, specified: ui === 'no' ? (u.none ? 'answered: no UI' : 'no UI element') : null };
+    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null };
     const steps = STEPS.map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
       return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : {}), done: state !== 'open' };

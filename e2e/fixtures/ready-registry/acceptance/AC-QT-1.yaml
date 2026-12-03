@@ -1,0 +1,7 @@
+id: AC-QT-1
+requirement: QT-1
+verified_by: [api]
+cases:
+  - given: a reseller with a valid session
+    when: they request a booking
+    then: the booking is accepted

@@ -1335,7 +1335,7 @@ async function freezeOnce(item) {
   const touches = names => !item || (names || []).some(n => inScope.has(n));
   const boundIds = new Set(A.decisions.filter(d => d.status === 'bound' && touches(d.binds)).map(d => d.id));
   const read = async (dir, exts) => (await host.list(dir, exts)).map(f => ({ path: f.path, text: f.text }));
-  const acKeep = a => { if (!item) return true; const el = Core.resolveElement(A.model, a.element); return Work.reqs(item).includes(a.requirement) && !!el && touches([el.name]); };
+  const acKeep = a => { if (!item) return true; if (!Work.reqs(item).includes(a.requirement)) return false; if (a.element == null || a.element === '') return true; const el = Core.resolveElement(A.model, a.element); return !!el && touches([el.name]); };
   const only = (files, loaded, keep) => { const ok = new Set(loaded.filter(keep).map(x => x._path)); return files.filter(f => ok.has(f.path)); };
   const decisions = [];
   for (const d of A.decisions.filter(d => boundIds.has(d.id))) decisions.push({ path: d._path, text: (await host.read(d._path)) || '' });
@@ -1840,12 +1840,19 @@ async function suggestCodeAreas() {
 // Label for a finding raised only by what the code map wrote into the model (Core.fromExtraction). Display only.
 const EXTRACTED_TITLE = 'Everything this finding looks at is exactly what the code map extracted: nobody has declared anything here yet. Declare what is true (for example d.interaction or d.availability), or accept it.';
 const extractedTag = f => (Core.fromExtraction(f, A.model, A.asbuiltFull) ? ` <span class="tag" title="${esc(EXTRACTED_TITLE)}">from code map</span>` : '');
+// A requirement with no acceptance criteria does not block the project-wide gate; it blocks freezing a work item that carries it.
+function scopedOnlyHtml(g) {
+  const list = g.scopedOnly || [];
+  if (!list.length) return '';
+  return `<div class="note"><b>${plural(list.length, 'requirement')} without acceptance criteria, not blocking the gate.</b> Freezing a work item with ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until it has ACs.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+}
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
   let gate;
   if (!hasModel) gate = `<div class="hint">No model at <b>${esc(A.cfg.model)}</b>.</div><button class="btn block" data-a="newmodel">Create ${esc(A.cfg.model)}</button>`;
   else gate = `<div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
     gateOrder(g.clauses).map(({ c, i }, n) => `<div class="clause" data-clause="${i}"><span class="k">${n === 0 ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') +
+    scopedOnlyHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
     codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze handover</button>' : '') + dispatchButton();
   const decs = A.decisions.map(d => `<div class="item" data-open="${esc(d._path)}">

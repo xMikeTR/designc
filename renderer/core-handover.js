@@ -170,6 +170,7 @@ ${tests.join('\n\n')}
     const files = [], byEl = new Map();
     for (const a of criteria) {
       if (!a || !a.id || !Array.isArray(a.cases)) continue;
+      if (!(Core.verifiedBy(a) || []).includes('ui')) continue; // api, event and p criteria have no screen to drive
       const el = resolveElement(model, a.element);
       if (!el) continue;
       const locs = a.locators && typeof a.locators === 'object' ? a.locators : {};

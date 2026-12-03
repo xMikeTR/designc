@@ -726,9 +726,13 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect.poll(() => fs.existsSync(dir) && fs.readdirSync(dir).length).toBe(1);
   const item = yaml.load(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
   expect([item.requirement, item.elements, item.repo, item.writes, item.done_when]).toEqual(['FARE-1', ['Shop.Api'], '../designc-api', ['src/Shop.Api/**'], [{ gate: 'dotnet test' }, { review: 'landing' }]]);
-  // With its scenarios written (Shop.Api is no UI: no acceptance asked), the next step is the item's change layer; with no code map, extracting it first.
+  // With its scenarios written, the next step is its acceptance criteria (Shop.Api has no UI, so they are not UI ones); once one exists it is the item's change layer, and with no code map, extracting it first.
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
+  await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
+  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft acceptance criteria');
+  fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'acceptance/FARE-1-ac-01.yaml'), 'id: FARE-1-ac-01\nrequirement: FARE-1\nverified_by: [api]\ncases:\n  - given: fares exist\n    when: a code is sent\n    then: only discounted fares return\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
   await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
@@ -1301,6 +1305,7 @@ test('a work item carries one change layer for its requirements, each change nam
   const Landing = require('../renderer/landing.js');
   const { reg, dir } = copyRegistry('e2e/fixtures/ready-registry');
   fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-QT-2.yaml'), 'id: AC-QT-2\nrequirement: QT-2\nverified_by: [api]\ncases:\n  - given: a booking\n    then: it can be cancelled\n');
   const repo = path.join(dir, 'repo');
   const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
@@ -1429,6 +1434,8 @@ test('a swept Jira issue can become a repo item that names it as evidence', asyn
 test('freezing a work item with parity and Jira evidence puts it in the handover without any app values', async () => {
   const { reg } = copyRegistry('fixtures/parity-registry');
   fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can request a booking\nsource: ""\nversion: 1\nelements: [Bookings API]\n');
+  fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-QT-1.yaml'), 'id: AC-QT-1\nrequirement: QT-1\nverified_by: [api]\ncases:\n  - given: a reseller\n    then: the booking is accepted\n');
   fs.writeFileSync(path.join(reg, 'work/W-fix.yaml'), ['id: W-fix', 'title: Fix the tags list', 'requirement: QT-1', 'elements: [Bookings API]', 'repo: ../repo', 'writes: ["src/**"]',
     'evidence:', '  - { parity: tags-list, step: 1 }', '  - { jira: ZZ-7 }', 'done_when:', '  - gate: "true"', ''].join('\n'));
   fs.mkdirSync(path.join(reg, 'inbox'));
@@ -1655,6 +1662,7 @@ test('a narrow Problems panel keeps the message readable and its actions off it'
 // Fix: the flow asks about a UI it can infer instead of skipping acceptance criteria when nobody tagged the element.
 function reactRegistry() {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.rmSync(path.join(reg, 'acceptance'), { recursive: true, force: true }); // these journeys are about the step while it is open
   const model = path.join(reg, 'model', 'workspace.dsl');
   fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core"', '"React SPA"'));
   fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can request a booking\nsource: ""\nversion: 1\nimages: ["mock.png"]\nelements: [Bookings API]\n');
@@ -1684,7 +1692,7 @@ test('an untagged React element on a requirement with a mock-up stops Next at th
   await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
 });
 
-test('No UI here records ui: none on the requirement and shows the step as skipped, not done', async () => {
+test('No UI here records ui: none on the requirement; the acceptance step stays open and asks for non-UI criteria', async () => {
   const { reg } = reactRegistry();
   session = await launch(reg);
   const { page } = session;
@@ -1693,8 +1701,8 @@ test('No UI here records ui: none on the requirement and shows the step as skipp
   await flow.locator('[data-flow="noui"]').click();
   await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toContain('ui: none');
-  const skipped = flow.locator('.flowdot.skipped[title^="acceptance criteria"]');
-  await expect(skipped).toHaveCount(1);
-  await expect(skipped).toHaveAttribute('title', 'acceptance criteria: skipped, answered: no UI');
-  await expect(flow.locator('[data-flow="item"]')).toHaveText('Next: New work item');
+  const open = flow.locator('.flowdot[title^="acceptance criteria"]');
+  await expect(open).toHaveCount(1);
+  await expect(open).not.toHaveClass(/skipped/);
+  await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
 });

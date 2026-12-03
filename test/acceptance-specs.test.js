@@ -84,3 +84,13 @@ test('a shared fixture fails every spec on console errors, failed API calls and 
   assert.match(a, /\["a noise", "b noise"\]/, 'allow-list is sorted, so the file is deterministic');
   assert.equal(Core.acceptanceSpecs({ model, criteria: [] }).files.length, 0, 'no criteria, no fixture');
 });
+
+test('only criteria verified by ui get a spec; an api criterion naming an element gets none', () => {
+  const model = Core.parse(DSL);
+  const api = { id: 'AC-api', requirement: 'R-1', verified_by: ['api'], element: 'Bookings/Bookings API', _path: 'acceptance/AC-api.yaml', cases: [{ given: 'g', then: 't' }] };
+  const apiNoEl = { ...api, id: 'AC-api2', element: undefined };
+  const r = Core.acceptanceSpecs({ model, criteria: [crit('AC-1', 'Bookings/Booking UI'), api, apiNoEl, crit('AC-2', 'Bookings/Portal', { verified_by: ['api', 'ui'] })] });
+  assert.deepEqual(r.files.map(f => f.path).filter(p => /\.spec\.ts$/.test(p)), ['tests/acceptance/bookings-booking-ui/AC-1.spec.ts', 'tests/acceptance/bookings-portal/AC-2.spec.ts'].filter(p => r.files.some(f => f.path === p)));
+  assert.ok(!r.files.some(f => /AC-api/.test(f.path)));
+  assert.equal(r.files.filter(f => /\.spec\.ts$/.test(f.path)).length, 2);
+});

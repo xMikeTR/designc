@@ -978,23 +978,25 @@ const Core = (() => {
     }
     clauses.push(...Core.evalClauses({ model, evals, ledger, now }));
     clauses.push(...acceptanceClauses({ model, acceptance, requirements, decisions }));
+    // A requirement with no acceptance criterion blocks only the work items that carry it (scopedGate), never the project-wide gate.
+    const scopedOnly = requirements.filter(r => r && r.id != null && !acceptance.some(a => a && typeof a === 'object' && a.requirement === r.id))
+      .map(r => ({ kind: 'acceptance', requirement: r.id, text: `${r.id} has no acceptance criteria` }));
+    const notes = [];
     clauses.push(...tokenClauses(tokens, minTextSize));
     clauses.push(...contractGaps.map(g => ({ kind: 'contracts', text: g.text, about: [g.name] })));
     // B4: structured test scenarios (ui specs name the commits transitions, testScenarios are the parsed test-scenarios/*.yaml with _path).
     clauses.push(...TS().clauses({ specs: ui ? ui.specs : [], testScenarios }));
-    if (!domains && !ui) return { ready: clauses.length === 0, clauses };
-    const notes = [];
-    if (domains) { const dc = domainClauses({ model, ledger, ...domains }); clauses.push(...dc.clauses); notes.push(...dc.notes); }
-    if (!ui) return { ready: clauses.length === 0, clauses, notes };
+    if (domains) { const dc = domainClauses({ model, ledger, ...domains }); clauses.push(...dc.clauses); notes.push(...dc.notes); notes.push(...termNotes(acceptance, domains.packs || [])); }
+    if (!ui) return { ready: clauses.length === 0, clauses, notes, scopedOnly };
     // ui: {pack: {components, templates}, specs, holdouts, tokens, sources, scenarios (parsed parity/scenarios)}. Opt-in: nothing runs without a pack or a spec.
     // A criterion joins a spec by its element's component name: the last segment of its elements.json id.
-    const uiAcceptance = acceptance.filter(a => a && typeof a === 'object' && a.element).map(a => ({ a, el: Core.resolveElement(model, a.element) })).filter(x => x.el)
+    const uiAcceptance = acceptance.filter(a => a && typeof a === 'object' && a.element && (verifiedBy(a) || []).includes('ui')).map(a => ({ a, el: Core.resolveElement(model, a.element) })).filter(x => x.el)
       .map(({ a, el }) => ({ id: String(a.id), component: model.label(el.id).split('/').pop(), states: Array.isArray(a.states) ? a.states : [], cases: Array.isArray(a.cases) ? a.cases : [] }));
     // Check 4 (previews approved) joins an element tagged UI to a spec by name.
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
     const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...ui, decisions, ledger, hash: hash16 });
     clauses.push(...uc.clauses); notes.push(...uc.notes);
-    return { ready: clauses.length === 0, clauses, notes, coverage: uc.coverage };
+    return { ready: clauses.length === 0, clauses, notes, scopedOnly, coverage: uc.coverage };
   }
   // ---------- domain packs ----------
   // domains: {listed, packs: [{key, path, text}], sources: {key: text|null}, behaviour: [{path, text}]}. The owners
@@ -1086,21 +1088,56 @@ const Core = (() => {
   // Locator contract (slice 29): a case names the locators it uses (`uses`), each declared in `locators`
   // {name: {role, name}} with a role from this closed list; `label` is Playwright's getByLabel.
   const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
+  // How a criterion is verified: a list drawn from VERIFIED_BY; absent means ['ui'], so every file written before the field means what it did.
+  // null when the field is there but is not a non-empty list of known values (acceptanceClauses says so).
+  const VERIFIED_BY = ['ui', 'api', 'event', 'p'];
+  function verifiedBy(a) {
+    if (!a || typeof a !== 'object' || a.verified_by == null) return ['ui'];
+    const v = a.verified_by;
+    return Array.isArray(v) && v.length && v.every(x => VERIFIED_BY.includes(x)) ? v : null;
+  }
+  // Notes (never clauses) for acceptance `terms` that no pinned domain pack defines: an aggregate, value object or event, bare or as pack/Name.
+  function termNotes(acceptance, packs) {
+    const known = new Set();
+    for (const p of packs) {
+      const r = DM.read(p.text, p.load, p.key);
+      if (r.error || !r.pack) continue;
+      const id = r.pack.id || p.key;
+      for (const n of [...r.pack.aggregates, ...r.pack.values, ...r.pack.events].map(x => x.name)) { known.add(n); known.add(`${id}/${n}`); }
+    }
+    if (!known.size) return [];
+    const out = [];
+    for (const a of acceptance) {
+      if (!a || typeof a !== 'object' || !Array.isArray(a.terms)) continue;
+      for (const t of a.terms) if (typeof t === 'string' && t.trim() && !known.has(t.trim())) out.push(`${a.id || 'an acceptance criterion'}: term "${t}" is not in the pinned domain packs`);
+    }
+    return out;
+  }
   function acceptanceClauses({ model, acceptance = [], requirements = [], decisions = [] }) {
     const out = [];
-    const say = (text, about) => out.push({ kind: 'acceptance', text, ...(about ? { about } : {}) });
+    const say = (text, about, requirement) => out.push({ kind: 'acceptance', text, ...(about ? { about } : {}), ...(requirement != null ? { requirement } : {}) });
     const inside = (m, id, root) => { for (let c = m.elements.get(id); c; c = c.parent ? m.elements.get(c.parent) : null) if (c.id === root) return true; return false; };
     const authBoundary = el => model.rels.some(r => get(r, 'd.authenticated') === 'yes' && inside(model, r.dst, el.id));
     const valid = [];
     for (const a of acceptance) {
       const id = a && a.id ? a.id : null;
-      if (!a || typeof a !== 'object' || !id || !a.requirement || !a.element || !Array.isArray(a.states) || !Array.isArray(a.cases)) {
-        say(`${id || 'an acceptance criterion'}: needs requirement, element, states and cases`); continue;
+      const vb = a && typeof a === 'object' ? verifiedBy(a) : ['ui'];
+      if (!vb) { say(`${id || 'an acceptance criterion'}: verified_by must list at least one of ${VERIFIED_BY.join(', ')}`, null, a.requirement); continue; }
+      const isUi = vb.includes('ui'), req = a && typeof a === 'object' && !isUi && a.requirement ? a.requirement : null;
+      if (!a || typeof a !== 'object' || !id || !a.requirement || (isUi && (!a.element || !Array.isArray(a.states))) || !Array.isArray(a.cases)) {
+        say(isUi ? `${id || 'an acceptance criterion'}: needs requirement, element, states and cases` : `${id || 'an acceptance criterion'}: needs requirement and cases`, null, req); continue;
       }
-      if (!requirements.some(r => r.id === a.requirement)) say(`${id}: requirement ${a.requirement} is not in the registry`);
-      if (a.decision && !decisions.some(d => d.id === a.decision)) say(`${id}: decision ${a.decision} is not in the registry`);
-      const el = Core.resolveElement(model, a.element);
-      if (!el) { say(`${id}: element "${a.element}" is not in the model`, [String(a.element)]); continue; }
+      if (!requirements.some(r => r.id === a.requirement)) say(`${id}: requirement ${a.requirement} is not in the registry`, null, req);
+      if (a.decision && !decisions.some(d => d.id === a.decision)) say(`${id}: decision ${a.decision} is not in the registry`, null, req);
+      if (a.terms != null && (!Array.isArray(a.terms) || a.terms.some(t => typeof t !== 'string' || !t.trim()))) say(`${id}: terms must be a list of names`, null, req ?? a.requirement);
+      const el = a.element == null || a.element === '' ? null : Core.resolveElement(model, a.element);
+      if (!el && (isUi || (a.element != null && a.element !== ''))) { say(`${id}: element "${a.element}" is not in the model`, [String(a.element)], req); continue; }
+      if (!isUi) {
+        for (const c of a.cases) if (!c || typeof c !== 'object' || !c.given || !c.then) say(`${id}: a case needs given and then`, el ? [el.name] : null, req);
+        if (!a.cases.length) say(`${id}: needs at least one case`, el ? [el.name] : null, req);
+        if (el) valid.push({ a, el });
+        continue;
+      }
       valid.push({ a, el });
       for (const st of a.states) if (!UI_STATES.includes(st)) say(`${id}: unknown state "${st}" (use ${UI_STATES.join(', ')})`, [el.name]);
       for (const c of a.cases) {
@@ -1141,7 +1178,7 @@ const Core = (() => {
       for (const n of req.elements || []) {
         for (const el of model.elements.values()) {
           if (el.name !== n || !el.tags.has('UI')) continue;
-          if (!valid.some(v => v.a.requirement === req.id && v.el.id === el.id)) say(`${req.id}: ${el.name} is a UI element with no acceptance criterion`, [el.name]);
+          if (!valid.some(v => v.a.requirement === req.id && v.el.id === el.id && verifiedBy(v.a).includes('ui'))) say(`${req.id}: ${el.name} is a UI element with no acceptance criterion`, [el.name]);
         }
       }
     }
@@ -1163,11 +1200,12 @@ const Core = (() => {
       if (c.kind === 'parse' || c.kind === 'registry' || c.kind === 'duplicate') return true;
       if (c.kind === 'requirement') return wanted.includes(c.requirement);
       if (c.kind === 'scenario' && c.requirement != null) return wanted.includes(c.requirement);
+      if (c.kind === 'acceptance' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.decision != null) { const d = decisions.find(x => x.id === c.decision); return !d || touches(d.binds || []); }
       return c.about ? touches(c.about) : true;
     });
     const isWarning = c => c.kind === 'finding' && c.finding && c.finding.sev === 'warning';
-    const clauses = kept.filter(c => !isWarning(c));
+    const clauses = [...kept.filter(c => !isWarning(c)), ...(g.scopedOnly || []).filter(c => wanted.includes(c.requirement))];
     return { ready: clauses.length === 0, clauses, warnings: kept.filter(isWarning), scoped: true, outside: g.clauses.length - kept.length };
   }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
@@ -1322,7 +1360,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

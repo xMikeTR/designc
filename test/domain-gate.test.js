@@ -16,7 +16,7 @@ const gate = (domains, ledger = []) => Core.gate({ model: m, diags: [], decision
 
 test('gate: without domains the result is unchanged and carries no notes', () => {
   const g = gate(null);
-  assert.equal(g.notes, undefined);
+  assert.deepEqual(g.notes, []);
 });
 test('gate: domain clauses join the gate when packs are listed', () => {
   const g = gate({ listed: ['fares'], packs: [{ key: 'fares', path: 'domain/fares.yaml', text: PACK }] });
