@@ -1320,7 +1320,8 @@ async function freezeHandover(item) {
   try { await freezeOnce(item); } finally { A.freezing = false; }
 }
 async function freezeOnce(item) {
-  const scoped = item ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions }) : null;
+  const scoped = item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
+  if (item && scoped.freezable === false) { toast(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning'); return; }
   if (item && scoped && !scoped.ready) { toast(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }]); return; }
   if (!item && (!A.gate || !A.gate.ready)) { toast(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }, { label: 'Open Work', run: () => setActivity('work') }]); return; }
   if (dirtyBuffers()) { toast('Save your open files before freezing: a handover copies what is on disk.', 'warning'); return; }

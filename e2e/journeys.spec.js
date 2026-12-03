@@ -1784,3 +1784,53 @@ test('Move into on the canvas re-parents an element behind a diff card', async (
   await expect.poll(() => read().includes('escalations = container')).toBe(true);
   await expect(page.locator('.dcv-inspector')).toContainText('in Weather Feed Vendor');
 });
+
+// F1: an item has a kind. designc suggests it, one click confirms it, and the kind decides the one Next step.
+test('a work item titled with "bug": confirm the suggested kind, then Next asks for a repro test', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-bug.yaml'), [
+    'id: W-bug', 'title: Fix the bug in booking totals', 'reason: "totals are wrong"', 'elements: [Bookings API]',
+    'done_when:', '  - gate: "true"', '',
+  ].join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  // No built-in agent (claude, codex, gemini, copilot) is offered in e2e mode: a click must never start a paid agent.
+  expect(await page.evaluate(() => window.host.acpAgents())).toEqual({});
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-bug"]');
+  await expect(item.locator('[data-kindnext]')).toHaveCount(0);
+  await item.getByRole('button', { name: 'Looks like a bug: confirm' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'work/W-bug.yaml'), 'utf8')).toContain('\nkind: bug\n');
+  expect(fs.readFileSync(path.join(reg, 'work/W-bug.yaml'), 'utf8')).toBe(['id: W-bug', 'title: Fix the bug in booking totals', 'kind: bug', 'reason: "totals are wrong"', 'elements: [Bookings API]', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  await expect(item.locator('[data-kind="bug"]')).toBeVisible();
+  await expect(item.getByRole('button', { name: /Looks like/ })).toHaveCount(0);
+  // Freezing a bug needs its repro test; Next asks for it.
+  await expect(item.getByRole('button', { name: 'Write a repro test for W-bug' })).toBeVisible();
+  await item.getByRole('button', { name: 'Write a repro test for W-bug' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'test-scenarios/W-bug-repro-1.yaml'))).toBe(true);
+  expect(fs.readFileSync(path.join(reg, 'test-scenarios/W-bug-repro-1.yaml'), 'utf8')).toContain('repro_of: "W-bug"');
+});
+
+test('a spike is never offered Freeze; Next asks to record the finding', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-spike.yaml'), [
+    'id: W-spike', 'title: Can the vendor feed carry our load', 'kind: spike', 'target: { investigation: "can the vendor feed carry our load" }',
+    'done_when:', '  - checklist: "Finding written up"', '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(reg, 'work/W-plain.yaml'), [
+    'id: W-plain', 'title: Booking endpoint', 'requirement: QT-1', 'elements: [Bookings API]', 'done_when:', '  - gate: "true"', '',
+  ].join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const spike = page.locator('[data-workitem="W-spike"]');
+  await expect(spike.locator('[data-kind="spike"]')).toBeVisible();
+  await expect(spike.getByRole('button', { name: 'Record the finding' })).toBeVisible();
+  await expect(spike.getByRole('button', { name: /Freeze/ })).toHaveCount(0);
+  // An item with no kind behaves as before: no Next line, and it keeps the Freeze button when it can be frozen.
+  const plain = page.locator('[data-workitem="W-plain"]');
+  await expect(plain.locator('[data-kindnext]')).toHaveCount(0);
+  await expect(plain.getByRole('button', { name: /Freeze/ })).toHaveCount(1);
+});

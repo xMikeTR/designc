@@ -8,6 +8,7 @@ KINDS = ('gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature')
 TARGETS = ('document', 'jira', 'investigation')
 EVIDENCE_KINDS = ('parity', 'jira', 'escape', 'bug')
 BUG_KEYS = ('expected', 'actual')
+ITEM_KINDS = ('feature', 'bug', 'performance', 'refactor', 'spike')
 JIRA_KEY = re.compile(r'[A-Z][A-Z0-9_]{0,30}-[0-9]{1,10}')
 
 
@@ -62,6 +63,7 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
             for el in _list(item.get('elements')):
                 if el not in named:
                     out.append(f'{iid}: {_str(el)} is not an element of {which}. {fix}, or take it out of this item.')
+    if item.get('kind') is not None and item.get('kind') not in ITEM_KINDS: out.append(f"{iid}: kind must be one of {', '.join(ITEM_KINDS)}.")
     if not has_target and not _list(item.get('elements')): out.append(f'{iid}: a repo item needs elements, the design elements it changes.')
     for d in _list(item.get('depends_on')):
         if _str(d) not in item_ids: out.append(f'{iid}: depends_on {_str(d)} is not a work item.')

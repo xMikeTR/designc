@@ -331,6 +331,16 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
   <li><strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
   <li><strong>Dispatch</strong>, if a dispatch command is set on the Set up page. designc types the command into the terminal, and you press Enter.</li>
 </ol>
+<h3>What kind of work is it?</h3>
+<p>An item may say <code>kind: feature | bug | performance | refactor | spike</code>. It is optional: an item without one behaves as before. In the Work view an item with no kind shows one chip, for example <strong>Looks like a bug: confirm</strong>, and a menu for another kind. designc guesses from bug or Jira evidence, a requirement, and words in the title; confirming writes a single <code>kind:</code> line into the file. The kind decides what "done" means for freezing, and the card's <strong>Next:</strong> line names the first thing still missing.</p>
+<table>
+<tr><th>Kind</th><th>Done means (what freezing needs)</th><th>Next offers</th></tr>
+<tr><td>feature</td><td>Acceptance criteria on each requirement (as today)</td><td>Draft acceptance criteria</td></tr>
+<tr><td>bug</td><td>Each bug line (a <code>bug</code> or <code>jira</code> evidence entry) has a repro test scenario naming it with <code>repro_of:</code>; an unfinished stub with a TODO does not count</td><td>Write a repro test for the bug</td></tr>
+<tr><td>performance</td><td>A quality scenario on one of the item's elements with a real measure; <code>measure_status: proposed</code> does not count</td><td>Draft a quality scenario</td></tr>
+<tr><td>refactor</td><td>The item's gate is ready, and nothing that passed when it was last frozen fails now. With no earlier freeze designc says so and never blocks</td><td>The first thing that regressed</td></tr>
+<tr><td>spike</td><td>Never frozen. Done is a recorded finding: a decision with <code>item: &lt;id&gt;</code></td><td>Record the finding (Grill-me)</td></tr>
+</table>
 <h3>9.1 Something I did not touch blocks my item</h3>
 <p>The scoped gate still keeps a line when:</p>
 <ul>

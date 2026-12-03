@@ -51,3 +51,8 @@ test('isolated env also drops LANGFUSE_* variables', () => {
   const env = isolatedEnv({ PATH: '/usr/bin', LANGFUSE_SECRET_KEY: 'x', LANGFUSE_HOST: 'x', LANGFUSE_PUBLIC_KEY: 'x', HOME: '/h' }, '/shims');
   assert.deepStrictEqual(Object.keys(env).sort(), ['HOME', 'PATH']);
 });
+
+test('in e2e mode main.js offers no built-in agent preset unless designc.json names the agent with a command', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main.slice(main.indexOf('function acpSpecs')), /\{ \.\.\.\(E2E \? \{\} : ACP_PRESETS\), \.\.\.cfg \}/);
+});

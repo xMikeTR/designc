@@ -206,15 +206,22 @@ function itemWarningsHtml(sg) {
   return `<div class="note"><b>${plural(sg.warnings.length, 'warning')} to check, not blocking.</b><ul>${sg.warnings.slice(0, 6).map(c => `<li>${esc(`${c.finding.code} on ${c.finding.loc.label}: ${c.finding.msg}`)}</li>`).join('')}</ul>${sg.warnings.length > 6 ? `and ${sg.warnings.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`;
 }
 
+// What the item's kind adds to freezing (Work.kindGate): the parsed registry it reads.
+const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => t.rec), scenarios: A.scenarios || [], decisions: A.decisions || [], ledger: A.ledger || [] });
+// The scoped gate plus the clauses of the item's kind. `freezable` is false for a spike: it is never frozen.
+function withKind(it, sg) {
+  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...kg.clauses];
+  return { ...sg, clauses, ready: clauses.length === 0, freezable: kg.freezable, kindNotes: kg.notes };
+}
 function itemGate(it) {
   if (!A.gate || !A.model || !Work.isRepo(it)) return null;
-  return Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions });
+  return withKind(it, Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions }));
 }
 
 // Open repo items whose scoped gate is ready: they can be frozen while the whole gate still says no.
 function itemsReadyToFreeze() {
   const st = workStates();
-  return (A.work || []).filter(it => st[it.id] !== 'done' && (it.elements || []).length && (itemGate(it) || {}).ready);
+  return (A.work || []).filter(it => st[it.id] !== 'done' && (it.elements || []).length && (itemGate(it) || {}).ready && itemGate(it).freezable);
 }
 // Shown under a gate that is not ready: freezing one work item checks only its scope, which is how to try one piece.
 function itemFreezeHint() {
@@ -439,6 +446,41 @@ function verdictsHtml(it) {
   return `<div class="note"${warn ? ' style="color:var(--warn)"' : ''}>Verdicts: ${esc(parts.join(', '))}.${list ? `<ul>${list}</ul>` : ''}</div>`;
 }
 
+// An item with no kind: designc's guess as one click, and a menu for another kind. Confirming writes `kind:` into the file.
+function kindChipHtml(it) {
+  const g = Work.suggestKind(it, { requirements: A.requirements || [] });
+  const opts = Work.ITEM_KINDS.filter(k => !g || k !== g.kind).map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+  return `<div class="note" data-kindchip>${g ? `<button class="btn primary" data-work="setkind" data-id="${esc(it.id)}" data-kind="${esc(g.kind)}" title="Writes kind: ${esc(g.kind)} into the file">Looks like ${esc(Work.KIND_LABELS[g.kind])}: confirm</button> <span class="desc">${esc(g.why)}</span> `
+    : '<span class="desc">What kind of work is this? It decides what done means.</span> '}<select data-kindpick="${esc(it.id)}" aria-label="Choose another kind"><option value="">${g ? 'Another kind…' : 'Choose a kind…'}</option>${opts}</select></div>`;
+}
+async function workSetKind(id, kind) {
+  const it = (A.work || []).find(i => i.id === id); if (!it) return;
+  const done = await editYaml(it._path, t => Work.setKind(t, kind));
+  if (done === null) toast(`Could not edit ${it._path}. Add kind: ${kind} to it by hand.`, 'warning');
+}
+// The one click of Next: each action is one that already exists, or opens the file that needs the edit.
+async function workKindNext(id) {
+  const it = (A.work || []).find(i => i.id === id); if (!it) return;
+  const kg = Work.kindGate(it, kindCtx()), sg = itemGate(it);
+  const n = Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]); if (!n) return;
+  if (n.action === 'acceptance') return draftAcceptance(n.requirement);
+  if (n.action === 'quality') return n.requirement ? draftQualityScenarios(n.requirement) : openFile(it._path);
+  if (n.action === 'open') return n.path ? openFile(n.path) : openFile(it._path);
+  if (n.action === 'finding') {
+    const text = `Record the finding of spike ${id} ("${it.title || id}"). Ask me, one question at a time, what we learned and what it means for the design, then call mint_decision once with item "${id}" and the finding as its statement (effect "accept" unless it changes the design). Mint nothing until I have answered.`;
+    if (!grillInPanel(text)) toast('Record the finding needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    return;
+  }
+  if (n.action === 'repro') {
+    const have = (A.testScenarios || []).find(t => [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
+    if (have) return openFile(have.path);
+    const f = Work.reproStub(it, n.line, A.testScenarioIds || []);
+    await host.write(f.path, f.text); A.tree = await host.tree();
+    await loadTestScenarios(); recompile(); renderAll({ keepEditor: true });
+    return openFile(f.path);
+  }
+}
+
 function workItemHtml(it, st, active) {
   const state = st[it.id] || 'backlog';
   const problems = A.workErrors.filter(e => e.path === it._path).map(e => e.msg);
@@ -461,12 +503,15 @@ function workItemHtml(it, st, active) {
   const ds = froze && state !== 'done' ? dispatchSetting() : null;
   if (ds) btn.unshift(ds.error ? `<button class="btn" disabled title="${esc(ds.error)}">Dispatch</button>`
     : `<button class="btn" data-work="dispatch" data-id="${esc(it.id)}" title="${esc(dispatchTitle(ds, froze.handover))}">${esc(ds.label)}</button>`);
-  if (sg && state !== 'done') btn.unshift(`<button class="btn" data-work="freeze" data-id="${esc(it.id)}" ${sg.ready ? '' : 'disabled title="Clear the blocking items below first"'}>${froze ? 'Freeze again' : 'Freeze item'}</button>`);
+  if (sg && state !== 'done' && sg.freezable !== false) btn.unshift(`<button class="btn" data-work="freeze" data-id="${esc(it.id)}" ${sg.ready ? '' : 'disabled title="Clear the blocking items below first"'}>${froze ? 'Freeze again' : 'Freeze item'}</button>`);
   if (state === 'backlog') btn.unshift(`<button class="btn primary" data-work="start" data-id="${esc(it.id)}" ${problems.length ? 'disabled title="Fix the problems in the file first"' : ''}>Start</button>`);
   // A bug item (Jira or a reported bug) not yet explained: Grill-me proposes why it got through and what check would have stopped it.
   if (state !== 'done' && Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) btn.push(it.cause ? `<span class="tag pass" title="${esc(`${it.cause.origin || ''}: ${it.cause.why || ''}`)}">cause: ${esc(it.cause.origin || 'recorded')}</span>` : `<button class="btn" data-work="why" data-id="${esc(it.id)}" title="Grill-me reads the bug against the design and proposes how it got through and the check that would have stopped it; you approve">Why did this happen?</button>`);
   if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}">Done</button>`);
-  return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span><span class="tag">${esc(state)}</span></h3>
+  const kind = Work.kindOf(it), kg = state !== 'done' ? Work.kindGate(it, kindCtx()) : null;
+  const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]) : null;
+  return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span>${kind ? `<span class="tag" data-kind="${esc(kind)}" title="What kind of work this is. It decides what done means for freezing">${esc(kind)}</span> ` : ''}<span class="tag">${esc(state)}</span></h3>
+    ${!kind && state !== 'done' ? kindChipHtml(it) : ''}
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
     ${dw ? `<ul>${dw}</ul>` : ''}
     ${problems.map(m => `<div class="note" style="color:var(--err)">${esc(m)}</div>`).join('')}
@@ -479,6 +524,8 @@ function workItemHtml(it, st, active) {
       ? `<div class="note">Gate for this item: ready.${sg.outside ? ` ${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.` : ''}</div>`
       : `<div class="note" style="color:var(--warn)"><b>Gate for this item: ${plural(sg.clauses.length, 'blocking clause')}.</b><ul>${sg.clauses.slice(0, 6).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${sg.clauses.length > 6 ? `and ${sg.clauses.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`) : ''}
     ${sg && state !== 'done' ? itemWarningsHtml(sg) : ''}
+    ${kg && kg.notes.length ? `<div class="note">${kg.notes.map(esc).join(' ')}</div>` : ''}
+    ${next ? `<div class="note" data-kindnext><b>Next:</b> <button class="lnk" data-work="kindnext" data-id="${esc(it.id)}">${esc(next.label)}</button></div>` : ''}
     ${clashes.map(c => `<div class="note" style="color:var(--warn)">Conflicts with ${esc(c.with)}: ${esc(c.detail)}</div>`).join('')}
     ${deps.map(d => `<div class="note" style="color:var(--warn)">Depends on ${esc(d)}, which is not done.</div>`).join('')}
     ${refused.length ? `<div class="note" style="color:var(--err)"><b>Not done yet:</b><ul>${refused.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
@@ -660,7 +707,7 @@ async function workDone(id) {
     if (k === 'review' && Work.landed(it, e, landings)) continue;
     if (confirm(`${id}\n\n${k === 'review' ? `Has ${e[k]} reviewed this?` : `Is this true: ${e[k]}?`}\n\nOK records that you checked it.`)) ticks.push(Work.entryKey(e));
   }
-  const problems = [...notes, ...Work.doneProblems(it, { events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy })];
+  const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy })];
   WK.refused[id] = problems;
   if (problems.length) {
     toast(`${id} is not done: ${problems.length} thing${problems.length === 1 ? '' : 's'} missing. See the Work view.`, 'warning');
@@ -739,6 +786,8 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'newbug') workNewBug();
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
+  else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);
+  else if (t.dataset.work === 'kindnext') workKindNext(id);
   else if (t.dataset.work === 'gates') workRunGates(id);
   else if (t.dataset.work === 'done') workDone(id);
   else if (t.dataset.work === 'freeze') { const it = (A.work || []).find(i => i.id === id); if (it) freezeHandover(it); }
@@ -751,4 +800,9 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'inboxfix') workInboxFix(t.dataset.key);
   else if (t.dataset.work === 'inboxdismiss') workInboxDismiss(t.dataset.key);
   else if (t.dataset.work === 'newfor') workNew({ requirement: t.dataset.req, elements: [t.dataset.el] });
+});
+
+document.addEventListener('change', e => {
+  const t = e.target.closest && e.target.closest('[data-kindpick]');
+  if (t && t.value) workSetKind(t.dataset.kindpick, t.value);
 });
