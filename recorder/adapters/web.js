@@ -7,7 +7,14 @@
 // open({params, readOnly, allowRequests, har?: HAR file path})
 // Feature journeys add three things (parity never sends them): act {press: '<keys>'} (keyboard), act {wait: {role, name|text}}
 // (waits until visible; a timeout is {missing}), and session.request({method, path}) -> {status} (an API call with the page's cookies).
-// params: { baseUrl, viewport?: {width, height}, locale?, timezoneId?, clock?: ISO time, headless? }
+// params: { baseUrl, viewport?: {width, height}, locale?, timezoneId?, clock?: ISO time, headless?,
+//           auth?: absolute path of a designc.auth/1 file saved by scripts/auth-save.js (cookies, localStorage and sessionStorage
+//                  are restored; the file must be for baseUrl's origin, port included; a bad file stops the run before the browser starts),
+//           apiScope?: the OAuth scope of the API, e.g. api://<id>/.default; with auth, session.request sends the page's live MSAL
+//                  access token for that scope as a bearer, to the app's own origin, or to apiBaseUrl's origin, and to no other,
+//           apiBaseUrl?: absolute URL of the API when it is served from another origin than the UI (UI :5174, API :5000);
+//                  session.request resolves its path against it instead of baseUrl; a value that is not a URL stops the run before the browser starts }
+const Auth = require('../auth.js');
 const IGNORED = new Set(['InlineTextBox', 'LineBreak']);
 
 async function settle(page, ms) {
@@ -95,13 +102,16 @@ function create(name = 'web', { timeout = 10000 } = {}) {
     // search that is sent as a POST, say); each abort is listed in the next capture as blockedRequests.
     async open({ params = {}, readOnly = true, allowRequests = [], har = null }) {
       if (!params.baseUrl) throw new Error('no baseUrl in params');
+      const auth = params.auth ? Auth.load(params.auth, params.baseUrl) : null;
+      const apiOrigin = Auth.apiOrigin(params.apiBaseUrl);
       const { chromium } = require('playwright-core');
       const browser = await chromium.launch({ headless: params.headless !== false });
       const viewport = params.viewport || { width: 1280, height: 800 };
       // har: a file path. Playwright saves the HAR only when the context closes (close() below), and it holds page data, so
       // the caller keeps it out of git. Only requests to the app's own origin are recorded.
       const recordHar = har ? { path: har, content: 'embed', mode: 'minimal', urlFilter: `${new URL(params.baseUrl).origin}/**` } : undefined;
-      const ctx = await browser.newContext({ viewport, locale: params.locale || 'en-GB', timezoneId: params.timezoneId || 'Europe/London', ...(recordHar ? { recordHar } : {}) });
+      const ctx = await browser.newContext({ viewport, locale: params.locale || 'en-GB', timezoneId: params.timezoneId || 'Europe/London', ...(recordHar ? { recordHar } : {}), ...(auth ? { storageState: auth.storageState } : {}) });
+      if (auth && Object.keys(auth.sessionStorage).length) await ctx.addInitScript(Auth.restoreScript, { origin: auth.origin, entries: auth.sessionStorage });
       // Tier 2 needs the same pixels twice: a frozen clock (params.clock, an ISO time) so dates and "x minutes ago" do not move.
       await ctx.clock.setFixedTime(new Date(params.clock || '2024-01-15T10:00:00Z'));
       const page = await ctx.newPage();
@@ -149,7 +159,16 @@ function create(name = 'web', { timeout = 10000 } = {}) {
           return settled();
         },
         async request({ method, path }) {
-          const r = await page.request.fetch(new URL(path, params.baseUrl).href, { method });
+          const url = new URL(path, params.apiBaseUrl || params.baseUrl);
+          const headers = {};
+          // The live storage, not the file: MSAL may have refreshed the token. Sent only to the auth origin or the apiBaseUrl origin.
+          if (auth && params.apiScope && Auth.bearerAllowed(url.href, auth.origin, apiOrigin)) {
+            const snap = await page.evaluate(() => ({ ...sessionStorage, ...localStorage })).catch(() => ({}));
+            const t = Auth.msalAccessToken(snap, params.apiScope);
+            if (!t.token) throw new Error(t.reason);
+            headers.authorization = `Bearer ${t.token}`;
+          }
+          const r = await page.request.fetch(url.href, { method, headers });
           return { status: r.status() };
         },
         async capture() {

@@ -8,6 +8,8 @@ const http = require('http');
 const path = require('path');
 const R = require('../recorder/index.js');
 const Web = require('../recorder/adapters/web.js');
+const J = require('../recorder/journey.js');
+const Auth = require('../recorder/auth.js');
 
 const dir = path.join(__dirname, '..', 'fixtures', 'parity-legacy');
 const find = (n, role, name) => n.role === role && n.name === name ? n : (n.children || []).map(c => find(c, role, name)).find(Boolean) || null;
@@ -16,6 +18,8 @@ const has = (tree, text) => JSON.stringify(tree).includes(text);
 let skip = false;
 let server;
 let baseUrl;
+let apiServer;
+let apiOrigin;
 const posts = [];
 test.before(async () => {
   try { await (await require('playwright-core').chromium.launch()).close(); }
@@ -26,6 +30,16 @@ test.before(async () => {
     if (page === '/sso') { res.statusCode = 302; res.setHeader('location', `http://localhost:${server.address().port}/tags.html`); res.end(); return; }
     if (page === '/api/items') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify([{ name: 'Secret Item', qty: 12 }])); return; }
     if (page === '/fetching') { res.setHeader('content-type', 'text/html'); res.end('<title>f</title><h1>Items</h1><script>fetch("/api/items")</script>'); return; }
+    if (page === '/app') { // shows a password field unless sessionStorage.k is set
+      res.setHeader('content-type', 'text/html');
+      res.end('<title>app</title><h1 id="h">Home</h1><script>if (!sessionStorage.getItem("k")) document.body.insertAdjacentHTML("beforeend", \'<input type="password">\')</script>');
+      return;
+    }
+    if (page === '/api/me') {
+      const ok = req.headers.authorization === 'Bearer good';
+      res.statusCode = ok ? 200 : 401; res.setHeader('content-type', 'application/json'); res.end('{}');
+      return;
+    }
     if (page === '/login' || page === '/change') {
       res.setHeader('content-type', 'text/html');
       res.end(`<title>x</title><input type="password"><input ${page === '/change' ? 'type="password"' : 'type="hidden"'}>`);
@@ -37,8 +51,12 @@ test.before(async () => {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   baseUrl = `http://127.0.0.1:${server.address().port}/`;
+  // The API on a second port (another origin): 200 only with Bearer good.
+  apiServer = http.createServer((req, res) => { res.statusCode = req.headers.authorization === 'Bearer good' ? 200 : 401; res.end('{}'); });
+  await new Promise(r => apiServer.listen(0, '127.0.0.1', r));
+  apiOrigin = `http://127.0.0.1:${apiServer.address().port}`;
 });
-test.after(() => server && server.close());
+test.after(() => { if (server) server.close(); if (apiServer) apiServer.close(); });
 
 const bulk = [
   { goto: { path: 'tags.html' } },
@@ -121,4 +139,67 @@ test('har: the HAR is saved when the session closes, holds the page\'s data requ
   assert.ok(JSON.stringify(doc).includes('Secret Item'), 'content is embedded');
   const reqs = require('../renderer/parity.js').requests(doc, { baseUrl });
   assert.deepStrictEqual(reqs, [{ method: 'GET', path: '/api/items', status: 200, request: null, response: [{ name: 'text:Aa', qty: 'num:?0' }] }]);
+});
+
+// A saved sign-in: sessionStorage restored before the page's scripts run, and the page's live MSAL token sent as a bearer.
+const msal = secret => JSON.stringify({ credentialType: 'AccessToken', target: 'api://x/.default', expiresOn: String(Math.floor(Date.now() / 1000) + 3600), secret });
+const saveAuth = (origin, sessionStorage) => {
+  const f = path.join(require('os').tmpdir(), `web-auth-${process.pid}-${Math.random().toString(36).slice(2)}.json`);
+  fs.writeFileSync(f, JSON.stringify({ kind: Auth.KIND, origin, savedAt: 'now', storageState: { cookies: [], origins: [] }, sessionStorage }));
+  return f;
+};
+const READY = { goto: 'app', expect: { role: 'heading', name: 'Home' }, api: { method: 'GET', path: '/api/me' } };
+const feature = { id: 'f', journeys: [{ id: 'j', steps: [], proves: {} }] };
+
+test('auth: with a saved sign-in the ready probe passes and request() sends the bearer; without it the run is a login wall', async t => {
+  if (skip) return t.skip(skip);
+  const origin = new URL(baseUrl).origin;
+  const file = saveAuth(origin, { k: '1', tok: msal('good') });
+  try {
+    const params = { baseUrl, auth: file, apiScope: 'api://x/.default' };
+    const r = await J.runFeature({ feature, adapter: Web.create(), params, ready: READY, screenshots: false });
+    assert.strictEqual(r.outcome, 'pass', JSON.stringify(r.journeys[0].failures));
+    const s = await Web.create().open({ params });
+    try {
+      await s.act({ goto: { path: 'app' } });
+      assert.deepStrictEqual(await s.request({ method: 'GET', path: '/api/me' }), { status: 200 });
+    } finally { await s.close(); }
+    const none = await J.runFeature({ feature, adapter: Web.create(), params: { baseUrl }, ready: { goto: 'app' }, screenshots: false });
+    assert.strictEqual(none.outcome, 'could_not_run');
+    assert.match(none.journeys[0].failures[0].msg, /login wall: .*asks for a password/);
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
+test('auth: a file for another port is refused by name before the browser starts; a wrong or expired token never leaks', async t => {
+  if (skip) return t.skip(skip);
+  const other = saveAuth('http://127.0.0.1:1', { k: '1' });
+  const expired = saveAuth(new URL(baseUrl).origin, { k: '1', tok: JSON.stringify({ credentialType: 'AccessToken', target: 'api://x/.default', expiresOn: '1', secret: 'SECRET-OLD' }) });
+  try {
+    const r = await J.runFeature({ feature, adapter: Web.create(), params: { baseUrl, auth: other }, ready: READY, screenshots: false });
+    assert.strictEqual(r.outcome, 'could_not_run');
+    assert.match(r.journeys[0].failures[0].msg, /saved for http:\/\/127\.0\.0\.1:1, this run is .*port included/);
+    const e = await J.runFeature({ feature, adapter: Web.create(), params: { baseUrl, auth: expired, apiScope: 'api://x/.default' }, ready: READY, screenshots: false });
+    assert.strictEqual(e.outcome, 'could_not_run');
+    assert.match(e.journeys[0].failures[0].msg, /has expired/);
+    assert.ok(!JSON.stringify(e).includes('SECRET-OLD'));
+  } finally { fs.rmSync(other, { force: true }); fs.rmSync(expired, { force: true }); }
+});
+
+test('auth: apiBaseUrl sends the bearer to the API on another port; without it that port gets no token; a bad apiBaseUrl stops before the browser', async t => {
+  if (skip) return t.skip(skip);
+  const file = saveAuth(new URL(baseUrl).origin, { k: '1', tok: msal('good') });
+  try {
+    const params = { baseUrl, auth: file, apiScope: 'api://x/.default' };
+    const s = await Web.create().open({ params: { ...params, apiBaseUrl: `${apiOrigin}/` } });
+    try {
+      await s.act({ goto: { path: 'app' } });
+      assert.deepStrictEqual(await s.request({ method: 'GET', path: '/api/me' }), { status: 200 });
+    } finally { await s.close(); }
+    const n = await Web.create().open({ params });
+    try {
+      await n.act({ goto: { path: 'app' } });
+      assert.deepStrictEqual(await n.request({ method: 'GET', path: `${apiOrigin}/api/me` }), { status: 401 });
+    } finally { await n.close(); }
+    await assert.rejects(Web.create().open({ params: { ...params, apiBaseUrl: 'not a url' } }), /apiBaseUrl .* is not a URL/);
+  } finally { fs.rmSync(file, { force: true }); }
 });
