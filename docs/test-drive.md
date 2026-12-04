@@ -39,7 +39,7 @@ The recorder needs designc running from source, not an installer.
 1. **Draft from legacy tests**, or **New scenario** to write one by hand (`docs/parity-contract.md`).
 2. **Record legacy, all scenarios**. This is read-only, so committing clicks and non-GET requests are blocked.
    It asks for the address the first time.
-   Start legacy with sign-in off first (mock mode): the recorder does not sign in, and stops at a login wall without writing a baseline.
+   Start legacy with sign-in off first (mock mode): the recorder stops at a login wall without writing a baseline.
    See "Recording legacy parity" in the README.
 3. **Parity** lists each scenario and shows whether it has a baseline.
 
