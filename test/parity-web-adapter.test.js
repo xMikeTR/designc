@@ -18,6 +18,8 @@ const has = (tree, text) => JSON.stringify(tree).includes(text);
 let skip = false;
 let server;
 let baseUrl;
+let apiServer;
+let apiOrigin;
 const posts = [];
 test.before(async () => {
   try { await (await require('playwright-core').chromium.launch()).close(); }
@@ -49,8 +51,12 @@ test.before(async () => {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   baseUrl = `http://127.0.0.1:${server.address().port}/`;
+  // The API on a second port (another origin): 200 only with Bearer good.
+  apiServer = http.createServer((req, res) => { res.statusCode = req.headers.authorization === 'Bearer good' ? 200 : 401; res.end('{}'); });
+  await new Promise(r => apiServer.listen(0, '127.0.0.1', r));
+  apiOrigin = `http://127.0.0.1:${apiServer.address().port}`;
 });
-test.after(() => server && server.close());
+test.after(() => { if (server) server.close(); if (apiServer) apiServer.close(); });
 
 const bulk = [
   { goto: { path: 'tags.html' } },
@@ -177,4 +183,23 @@ test('auth: a file for another port is refused by name before the browser starts
     assert.match(e.journeys[0].failures[0].msg, /has expired/);
     assert.ok(!JSON.stringify(e).includes('SECRET-OLD'));
   } finally { fs.rmSync(other, { force: true }); fs.rmSync(expired, { force: true }); }
+});
+
+test('auth: apiBaseUrl sends the bearer to the API on another port; without it that port gets no token; a bad apiBaseUrl stops before the browser', async t => {
+  if (skip) return t.skip(skip);
+  const file = saveAuth(new URL(baseUrl).origin, { k: '1', tok: msal('good') });
+  try {
+    const params = { baseUrl, auth: file, apiScope: 'api://x/.default' };
+    const s = await Web.create().open({ params: { ...params, apiBaseUrl: `${apiOrigin}/` } });
+    try {
+      await s.act({ goto: { path: 'app' } });
+      assert.deepStrictEqual(await s.request({ method: 'GET', path: '/api/me' }), { status: 200 });
+    } finally { await s.close(); }
+    const n = await Web.create().open({ params });
+    try {
+      await n.act({ goto: { path: 'app' } });
+      assert.deepStrictEqual(await n.request({ method: 'GET', path: `${apiOrigin}/api/me` }), { status: 401 });
+    } finally { await n.close(); }
+    await assert.rejects(Web.create().open({ params: { ...params, apiBaseUrl: 'not a url' } }), /apiBaseUrl .* is not a URL/);
+  } finally { fs.rmSync(file, { force: true }); }
 });

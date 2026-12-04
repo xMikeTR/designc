@@ -56,4 +56,16 @@ function msalAccessToken(entries, scope, { now = Date.now() / 1000, marginSecond
   return { reason: `no access token for ${scope} in the saved session; open a page that calls the API before saving` };
 }
 
-module.exports = { KIND, parse, load, restoreScript, msalAccessToken };
+// The origin of params.apiBaseUrl (null when unset); a value that is not an absolute URL is a named error.
+function apiOrigin(apiBaseUrl) {
+  if (apiBaseUrl === undefined || apiBaseUrl === null || apiBaseUrl === '') return null;
+  try { return new URL(apiBaseUrl).origin; } catch { throw new Error(`apiBaseUrl "${apiBaseUrl}" is not a URL; give the API's absolute address, e.g. http://localhost:5000`); }
+}
+
+// The bearer goes to the auth origin or the API's origin, and nowhere else.
+function bearerAllowed(url, authOrigin, apiOriginOrNull) {
+  const o = new URL(url).origin;
+  return o === authOrigin || (apiOriginOrNull !== null && o === apiOriginOrNull);
+}
+
+module.exports = { apiOrigin, bearerAllowed, KIND, parse, load, restoreScript, msalAccessToken };

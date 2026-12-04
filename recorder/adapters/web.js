@@ -11,7 +11,9 @@
 //           auth?: absolute path of a designc.auth/1 file saved by scripts/auth-save.js (cookies, localStorage and sessionStorage
 //                  are restored; the file must be for baseUrl's origin, port included; a bad file stops the run before the browser starts),
 //           apiScope?: the OAuth scope of the API, e.g. api://<id>/.default; with auth, session.request sends the page's live MSAL
-//                  access token for that scope as a bearer, to the app's own origin only }
+//                  access token for that scope as a bearer, to the app's own origin, or to apiBaseUrl's origin, and to no other,
+//           apiBaseUrl?: absolute URL of the API when it is served from another origin than the UI (UI :5174, API :5000);
+//                  session.request resolves its path against it instead of baseUrl; a value that is not a URL stops the run before the browser starts }
 const Auth = require('../auth.js');
 const IGNORED = new Set(['InlineTextBox', 'LineBreak']);
 
@@ -101,6 +103,7 @@ function create(name = 'web', { timeout = 10000 } = {}) {
     async open({ params = {}, readOnly = true, allowRequests = [], har = null }) {
       if (!params.baseUrl) throw new Error('no baseUrl in params');
       const auth = params.auth ? Auth.load(params.auth, params.baseUrl) : null;
+      const apiOrigin = Auth.apiOrigin(params.apiBaseUrl);
       const { chromium } = require('playwright-core');
       const browser = await chromium.launch({ headless: params.headless !== false });
       const viewport = params.viewport || { width: 1280, height: 800 };
@@ -156,10 +159,10 @@ function create(name = 'web', { timeout = 10000 } = {}) {
           return settled();
         },
         async request({ method, path }) {
-          const url = new URL(path, params.baseUrl);
+          const url = new URL(path, params.apiBaseUrl || params.baseUrl);
           const headers = {};
-          // The live storage, not the file: MSAL may have refreshed the token. Never sent to another origin.
-          if (auth && params.apiScope && url.origin === auth.origin) {
+          // The live storage, not the file: MSAL may have refreshed the token. Sent only to the auth origin or the apiBaseUrl origin.
+          if (auth && params.apiScope && Auth.bearerAllowed(url.href, auth.origin, apiOrigin)) {
             const snap = await page.evaluate(() => ({ ...sessionStorage, ...localStorage })).catch(() => ({}));
             const t = Auth.msalAccessToken(snap, params.apiScope);
             if (!t.token) throw new Error(t.reason);

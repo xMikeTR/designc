@@ -100,3 +100,20 @@ test('auth-save: parseArgs wants the right flags', () => {
   assert.throws(() => S.parseArgs(['token', '--base-url', base, '--file', 'f']), /--api-scope/);
   assert.strictEqual(S.parseArgs(['check', '--base-url', base, '--file', 'f']).file, 'f');
 });
+
+test('apiOrigin: a URL gives its origin, null when unset, a named error when not a URL', () => {
+  assert.strictEqual(Auth.apiOrigin(undefined), null);
+  assert.strictEqual(Auth.apiOrigin('http://localhost:5000/v1/'), 'http://localhost:5000');
+  assert.throws(() => Auth.apiOrigin('not a url'), /apiBaseUrl .* is not a URL/);
+  assert.throws(() => Auth.apiOrigin('/api'), /apiBaseUrl .* is not a URL/);
+});
+
+test('bearerOrigins: only the auth origin and the apiBaseUrl origin may get the bearer', () => {
+  const ok = Auth.bearerAllowed;
+  assert.ok(ok('http://localhost:5174/a', base, null));
+  assert.ok(!ok('http://localhost:5000/a', base, null));
+  assert.ok(ok('http://localhost:5000/a', base, 'http://localhost:5000'));
+  assert.ok(ok('http://localhost:5174/a', base, 'http://localhost:5000'));
+  assert.ok(!ok('http://localhost:5001/a', base, 'http://localhost:5000'));
+  assert.ok(!ok('http://evil.example/a', base, 'http://localhost:5000'));
+});
