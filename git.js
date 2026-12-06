@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const PathPattern = require('./renderer/pathpattern.js');
 
 const HASH = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.pager=cat', '-c', 'core.untrackedCache=false'];
@@ -263,4 +264,20 @@ async function isAncestor(dir, commit, branch) {
   return { onMain: !r.error, commit: c };
 }
 
-module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, hasLedgerUnion, addLedgerUnion, run, within, HASH };
+// Did any file under an element's code paths change between `commit` and HEAD? Read-only, for property evidence freshness.
+// `patterns` are d.code entries (docs/path-patterns.json); each becomes a `:(glob)` pathspec, and one the contract rejects
+// (absolute, `..`) is never passed to git. Answers true (changed), false (unchanged) or null (cannot tell: not a repo,
+// unknown commit, no valid paths). A directory pattern covers everything under it.
+function codeSpecs(patterns) {
+  const out = [];
+  for (const raw of Array.isArray(patterns) ? patterns : []) { const p = PathPattern.create(raw); if (!p.ok) return null; out.push(`:(glob)${p.value}`); }
+  return out.length ? out : null;
+}
+async function changedSince(dir, commit, patterns) {
+  const specs = codeSpecs(patterns);
+  if (!specs || typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/.test(commit) || typeof dir !== 'string' || !fs.existsSync(dir)) return null;
+  const r = await run(dir, ['diff', '--name-only', '-z', commit, 'HEAD', '--', ...specs]);
+  return r.error ? null : r.out.split('\0').some(Boolean);
+}
+
+module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };

@@ -2150,6 +2150,69 @@ test('a P criterion runs from the Design sidebar and its result lands in the led
   await expect(sidebar.getByText('has no run recorded yet')).toHaveCount(0);
 });
 
+test('an element proves its idempotent property in the P model and the badge says so', async () => {
+  // Same stand-ins as the P criterion journey: the real toolchain is the selfcheck's job.
+  const { reg, dir } = copyRegistry('sample-registry');
+  const bin = path.join(dir, 'fake-bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\necho 8.0.0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'p'), '#!/bin/sh\npwd >> "$(dirname "$0")/p-ran-in"\necho "p $*"\nexit 0\n', { mode: 0o755 });
+  const dslFile = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dslFile, fs.readFileSync(dslFile, 'utf8').replace('bookings = container "Bookings DB" "" "Azure SQL" "Database"', 'bookings = container "Bookings DB" "" "Azure SQL" "Database" {\n        properties {\n          "d.idempotent" "yes"\n          "d.idempotent.p" "tcIdempotent"\n        }\n      }'));
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try { session = await launch(reg); } finally { process.env.PATH = oldPath; }
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody [data-prop]').filter({ hasText: 'Bookings DB' });
+  await expect(row.locator('[data-propstatus]')).toHaveText('idempotent: declared');
+  await row.getByRole('button', { name: 'Prove in model' }).click();
+  await expect(row.locator('[data-propstatus]')).toHaveText('idempotent: verified in model');
+  const ev = readLedger(reg, 'checks.jsonl').find(e => e.property === 'idempotent');
+  expect(ev).toMatchObject({ kind: 'check', property: 'idempotent', proof: 'model', outcome: 'pass', check: 'p compile && p check -tc tcIdempotent' });
+  expect(ev.element).toMatch(/Bookings DB$/);
+  expect(ev.p_hash).toMatch(/^[0-9a-f]{14}$/);
+  expect(ev.decision).toBeUndefined();
+  // It ran in the folder of the project that lists the file.
+  expect(fs.readFileSync(path.join(bin, 'p-ran-in'), 'utf8').split('\n').filter(Boolean).slice(-2)).toEqual([path.join(reg, 'behaviour'), path.join(reg, 'behaviour')]);
+});
+
+// The same badge, in code: a ledger check on the code at a commit is "verified in code" while nothing under the element's d.code
+// changed since that commit, and falls back once the code repo commits a change there. The code root is a real temp git repo.
+test('a code check is verified in code until the element\'s code changes', async () => {
+  const { execFileSync } = require('child_process');
+  const { reg, dir } = copyRegistry('sample-registry');
+  const code = path.join(dir, 'code');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: code, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(path.join(code, 'src/bookings'), { recursive: true }); fs.mkdirSync(path.join(code, 'src/other'));
+  fs.writeFileSync(path.join(code, 'src/bookings/Store.cs'), 'class Store {}\n'); fs.writeFileSync(path.join(code, 'src/other/O.cs'), 'class O {}\n');
+  git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'one');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../code' }, null, 2));
+  const dslFile = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dslFile, fs.readFileSync(dslFile, 'utf8').replace('bookings = container "Bookings DB" "" "Azure SQL" "Database"', 'bookings = container "Bookings DB" "" "Azure SQL" "Database" {\n        properties {\n          "d.idempotent" "yes"\n          "d.idempotent.p" "tcIdempotent"\n          "d.code" "src/bookings/**"\n          "d.risk" "low"\n        }\n      }'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody [data-prop]').filter({ hasText: 'Bookings DB' });
+  const tag = row.locator('[data-propstatus]');
+  await expect(tag).toHaveText('idempotent: declared');
+  const id = await row.getAttribute('data-prop');
+  const head = git('rev-parse', 'HEAD');
+  expect((await page.evaluate(([element, commit]) => recordEvent('check', { element, property: 'idempotent', proof: 'code', check: 'dotnet test --filter Idempotent', commit, outcome: 'pass', source: 'local' }), [id, head])).ok).toBe(true);
+  await expect(tag).toHaveText('idempotent: verified in code');
+  // A change elsewhere in the repo is not a change to this element's code.
+  fs.writeFileSync(path.join(code, 'src/other/O.cs'), 'class O { int x; }\n'); git('commit', '-qam', 'other');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(1500);
+  await expect(tag).toHaveText('idempotent: verified in code');
+  // A commit under d.code makes the old check say nothing about the code as it is now.
+  fs.writeFileSync(path.join(code, 'src/bookings/Store.cs'), 'class Store { int x; }\n'); git('commit', '-qam', 'bookings');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(tag).toHaveText('idempotent: declared');
+});
+
 test('user can step through a work item wizard and see the design follow @critical', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   // One item for two requirements, each mapped to its own element; QT-1 has its behaviour, QT-2 has none yet.

@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('host', {
   gitAddUnion: () => ipcRenderer.invoke('git:addUnion'),
   appendLedgerEvent: ev => ipcRenderer.invoke('ledger:event', ev),
   runCheck: (id, cmd, cwd, opts) => ipcRenderer.invoke('check:run', id, cmd, cwd, opts),
+  gitChangedSince: arg => ipcRenderer.invoke('git:changedSince', arg),
   workHead: rel => ipcRenderer.invoke('work:head', rel),
   workOnMain: (rel, commit) => ipcRenderer.invoke('work:onMain', rel, commit),
   workRun: (id, rel, cmd) => ipcRenderer.invoke('work:run', id, rel, cmd),

@@ -700,6 +700,24 @@ node audit/audit.js record --out /path/to/registry --element <element id> --prop
 
 This appends to `evidence.json`, stamped with the repo's HEAD commit. Re-run rollup to refresh `health.json`. Status is computed, never stored: *unknown*, *inferred*, *declared*, *verified* (a passing check) or *violated* (a failing one). A check counts as fresh only while no file under the element's paths changed since the commit it ran at; after that it falls back to *declared*.
 
+#### Prove it in the model, then in code
+
+`idempotent` has a second route that nobody types: the element names the P test case whose spec monitor proves it.
+
+```
+"d.idempotent" "yes"
+"d.idempotent.p" "tcIdempotent"      // the P test case in behaviour/*.p
+"d.idempotency.key" "Idempotency-Key" // optional: the request header that carries the key
+```
+
+- **Declared.** `d.idempotent.p` must name a test case declared in `behaviour/*.p`. When it does not, the gate says so as a *note* (never a blocking clause), and the Design sidebar shows the warning on the element.
+- **Verified in model.** The Design sidebar lists each element that names a test case under *Properties*, with a **Prove in model** button; Run > Run All Decision Checks proves them too. It runs the same plan as a P criterion (`p compile`, `p check -tc <test>`, trusted folder, `DOTNET_ROLL_FORWARD`). The result is a `check` event `{element, property: idempotent, proof: model, p_hash, outcome}`. It counts while `p_hash` (the `.pproj` and the `.p` files it lists) is unchanged; after a model edit it falls back until you prove it again.
+- **Verified in code.** The Factory generates an xUnit test from the handover (`property_tests` in `handover.yaml`, `properties` on the element in `elements.json`: the same request twice, same key, same answer) and writes a `check` event `{element, property: idempotent, proof: code, commit, source: pipeline}` to `checks.jsonl`. `audit.js record` stays as the manual path; the status reads both. A code proof is fresh while no file under the element's `d.code` paths changed since its commit. The app asks git (read-only `git diff --name-only <commit> HEAD -- <d.code paths>`, in the `d.repo` repo from `repos` in designc.json, else the `codebase`; the folder must be trusted) for each commit in the ledger or `health.json`, keeps the answer for the session, and asks again when the window regains focus or after a commit from the Git tab. Until git answers, or when it cannot (no repo, unknown commit, no `d.code`), the code proof reads as stale and the badge shows what the model proof earns.
+- **The badge** shows the furthest fresh proof: *declared*, then *verified in model*, then *verified in code*; *violated* when either fresh proof fails.
+- **Handover.** An element that declares `d.idempotent: yes` gets `properties: {idempotent: {key?, p?}}` in `elements.json` (every other entry is unchanged), and `handover.yaml` gets `property_tests: [{element, property, operation, key?}]` for each in-scope element of that kind that serves an HTTP operation (a pinned OpenAPI `d.operation` on an incoming relationship). Absent when there is none.
+
+The sample registry ships the fixture: `behaviour/idempotent-consumer.p` (monitor `AtMostOnceEffect`; `tcIdempotent` passes, `tcNoDedupe` fails), run by the selfcheck `p-behaviour` stage.
+
 ### Gate a branch in CI
 
 ```

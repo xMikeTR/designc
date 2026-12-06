@@ -709,6 +709,17 @@ function workRepo(rel) {
   if (!fs.existsSync(d)) throw new Error(`${p} does not exist. Check repo in the work item or codebase in designc.json.`);
   return d;
 }
+// Property evidence freshness (read-only): did a file under the element's d.code change between a recorded commit and HEAD?
+// `repo` is the element's d.repo key (designc.json repos); with no such key the codebase is the code root. true / false / null (cannot tell, which the caller treats as stale).
+handle('git:changedSince', async arg => {
+  if (!gitTrusted()) return null;
+  const { commit, paths, repo } = arg && typeof arg === 'object' ? arg : {};
+  const s = readSettings(), repos = repoRoots();
+  let dir = null;
+  if (repo && repos && Object.prototype.hasOwnProperty.call(repos, repo)) dir = repos[repo];
+  else if (typeof s.codebase === 'string' && s.codebase) dir = codebaseDir(s.codebase);
+  return dir ? git.changedSince(dir, commit, paths) : null;
+});
 handle('work:head', async rel => {
   if (!gitTrusted()) return NOT_TRUSTED;
   try { return await git.head(workRepo(rel)); } catch (e) { return { error: e.message }; }

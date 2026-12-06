@@ -52,6 +52,8 @@ this marking is a reading of how the files are written and checked.
 | Escape | Entity | A defect that got past the stage that should have caught it |
 | Caught-by | Value Object | The stage that should have caught an escape |
 | False positive | Entity | A recorded case of a rule firing wrongly; feeds rule health |
+| Verified in model | Value | A design property (first: `idempotent`) whose P test case, named by `d.idempotent.p`, passed under `p check`. Counts while the `.pproj` and the `.p` files it lists are unchanged (`p_hash`). Evidence is a ledger `check` with `element`, `property` and `proof: model` |
+| Verified in code | Value | The same property proved on the code: the Factory's generated test passed at a commit (ledger `check` with `proof: code`, or `audit.js record`). Counts while no file under the element's paths changed since. The badge shows the furthest fresh proof: declared, verified in model, verified in code; violated on any fresh fail |
 | Code map | Aggregate (generated) | The as-built model and its evidence in `asbuilt/`, extracted from the codebase |
 | As-built | Qualifier | What the code actually is, as opposed to the design |
 | Facts | Value | The extractor's output: projects, elements, edges, components, component edges, unresolved |

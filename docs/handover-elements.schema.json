@@ -26,7 +26,8 @@
             "minItems": 1
           },
           "repo": { "description": "d.repo, from the element or its nearest container: the repo its code lives in (a key of designc.json repos). Present only when declared.", "type": "string", "minLength": 1 },
-          "risk": { "description": "d.risk: how risky a change here is. Present only when declared, and always present when code is (designc refuses d.code without d.risk, DC000).", "enum": ["low", "medium", "high"] }
+          "risk": { "description": "d.risk: how risky a change here is. Present only when declared, and always present when code is (designc refuses d.code without d.risk, DC000).", "enum": ["low", "medium", "high"] },
+          "properties": { "description": "Design properties the element declares, for the Factory to prove. Present only on an element that declares d.idempotent: yes; every other entry is unchanged.", "type": "object", "additionalProperties": false, "properties": { "idempotent": { "type": "object", "additionalProperties": false, "properties": { "key": { "type": "string", "description": "d.idempotency.key: the request header carrying the idempotency key. Present only when declared." }, "p": { "type": "string", "description": "d.idempotent.p: the P test case whose spec monitor proves it in the model. Present only when declared." } } } } }
         }
       }
     },
