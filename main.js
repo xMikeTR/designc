@@ -678,11 +678,12 @@ async function ensureTrusted({ button, title, message, detail }) {
   return true;
 }
 // Decision checks are shell commands from the repository, so the folder must be trusted first.
-handle('check:run', async (runId, cmd) => {
+// cwd (optional) is a folder inside the registry, relative: a P criterion runs in the folder of its .pproj. No cwd means the registry root.
+handle('check:run', async (runId, cmd, cwd) => {
   if (!await ensureTrusted({ button: 'Trust folder and run', title: 'Run commands from this folder?',
     message: `Decision checks are shell commands written in this repository.`,
     detail: `Only trust ${root} if you trust whoever can edit its decisions.\n\nFirst command:\n${cmd}` })) return { code: null, cancelled: true };
-  return runShell(runId, cmd, root);
+  return runShell(runId, cmd, cwd ? inside(cwd) : root);
 });
 function runShell(runId, cmd, cwd) {
   const t0 = Date.now();

@@ -6,9 +6,13 @@ const PModel = require('../renderer/pmodel.js');
 
 // Slice 1 of the P link: a criterion verified by p names a P test case and the P events it covers; the gate checks them statically.
 const bookings = { path: 'behaviour/bookings-writes.p', text: fs.readFileSync(__dirname + '/../sample-registry/behaviour/bookings-writes.p', 'utf8') };
+const pproj = { path: 'behaviour/Bookings.pproj', text: fs.readFileSync(__dirname + '/../sample-registry/behaviour/Bookings.pproj', 'utf8') };
+const PRun = require('../renderer/prun.js');
+// Slice 2: a p criterion also needs a passing run recorded against the current files (test/p-run.test.js tests each case).
+const ran = a => ({ kind: 'check', criterion: 'AC-p', check: 'p compile && p check -tc tcOptimistic', outcome: 'pass', source: 'local', p_hash: PRun.plan(a, [bookings, pproj]).hash, _ts: 5 });
 const dsl = 'workspace "B" { model { s = softwareSystem "Bookings" { api = container "Bookings API" "" "C#" } } }';
 const pAc = (o = {}) => ({ id: 'AC-p', requirement: 'R-1', verified_by: ['p'], p: { test: 'tcOptimistic', events: ['eCommitted'] }, cases: [{ given: 'two writers', then: 'no update is lost' }], _path: 'acceptance/AC-p.yaml', ...o });
-const gate = (acceptance, behaviour = [bookings]) => Core.gate({ model: Core.parse(dsl), diags: [], decisions: [], requirements: [{ id: 'R-1', elements: ['Bookings API'] }, { id: 'R-2', elements: ['Bookings API'] }], ledger: [], acceptance, behaviour });
+const gate = (acceptance, behaviour = [bookings, pproj]) => Core.gate({ model: Core.parse(dsl), diags: [], decisions: [], requirements: [{ id: 'R-1', elements: ['Bookings API'] }, { id: 'R-2', elements: ['Bookings API'] }], ledger: acceptance.filter(a => a && a.id === 'AC-p' && a.p && a.p.test === 'tcOptimistic').map(ran), acceptance, behaviour });
 const scoped = (g, req = 'R-1') => Core.scopedGate(g, { model: Core.parse(dsl), elements: ['Bookings API'], requirement: req, decisions: [] }).clauses.map(c => c.text);
 
 test('PModel.read lists events, machines, spec monitors and test cases of the fixture, with lines', () => {
@@ -58,10 +62,10 @@ test('with no behaviour files at all the link is a clause, and a non-p criterion
 });
 
 test('handover.yaml lists the linked P test cases', () => {
-  const plan = Core.handoverPlan({ date: '2026-12-06', now: '2026-12-06T09:00:00.000Z', by: 'm', model: { path: 'model/workspace.dsl', text: 'workspace {}' }, behaviour: [bookings],
+  const plan = Core.handoverPlan({ date: '2026-12-06', now: '2026-12-06T09:00:00.000Z', by: 'm', model: { path: 'model/workspace.dsl', text: 'workspace {}' }, behaviour: [bookings, pproj],
     acceptance: [{ path: 'acceptance/AC-p.yaml', text: 'id: AC-p\n' }], criteria: [pAc(), pAc({ id: 'AC-other', _path: 'acceptance/AC-other.yaml' })] });
   const y = plan.files.find(f => /handover\.yaml$/.test(f.path)).text;
-  assert.match(y, /^p_tests: \[\{"criterion":"AC-p","test":"tcOptimistic","events":\["eCommitted"\],"file":"behaviour\/bookings-writes\.p"\}\]$/m);
+  assert.match(y, /^p_tests: \[\{"criterion":"AC-p","test":"tcOptimistic","events":\["eCommitted"\],"file":"behaviour\/bookings-writes\.p","pproj":"behaviour\/Bookings\.pproj"\}\]$/m);
   assert.doesNotMatch(y, /AC-other/);
   assert.doesNotMatch(Core.handoverPlan({ date: '2026-12-06', now: 'n', by: 'm', model: { path: 'model/workspace.dsl', text: 'workspace {}' } }).files.find(f => /handover\.yaml$/.test(f.path)).text, /p_tests/);
 });

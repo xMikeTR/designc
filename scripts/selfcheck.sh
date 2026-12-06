@@ -2,7 +2,7 @@
 # selfcheck for designc: a local stand-in for CI. Spec: selfcheck-spec.md (slice 7 of 7). Same shape as the factory's script.
 #
 # Checks what is COMMITTED: a clean `git worktree` of the commit, never the working copy.
-# Runs tests and parity-of-rules (and pytest, if python/ has tests); a failed stage does not stop the later ones.
+# Runs tests and parity-of-rules (and pytest, if python/ has tests; and the P behaviour stage, if sample-registry/behaviour has a .pproj); a failed stage does not stop the later ones.
 # Prints one JSON record on stdout, progress on stderr. Calls no model.
 #
 # Default: the designc-runner image. One `npm ci --ignore-scripts` runs in a container on the bridge (the only moment
@@ -10,7 +10,7 @@
 #
 #   scripts/selfcheck.sh                 check HEAD in the container
 #   scripts/selfcheck.sh --commit <sha>  check another commit
-#   scripts/selfcheck.sh --stage <name>  one stage (tests | pytest | parity-of-rules)
+#   scripts/selfcheck.sh --stage <name>  one stage (tests | pytest | parity-of-rules | p-behaviour)
 #   scripts/selfcheck.sh --local         on the host, no container
 #   scripts/selfcheck.sh --status [sha]  the last recorded result for a commit (default HEAD)
 #   scripts/selfcheck.sh --install-hook  install the pre-push gate (main and release/* need a current container pass)
@@ -146,6 +146,12 @@ stages=(
 # pytest only where python tests exist in the commit; an image without pytest runs them with unittest (tests are TestCase classes).
 if [ -n "$(git -C "$(git rev-parse --show-toplevel 2>/dev/null)" ls-tree -r --name-only "$commit" -- python 2>/dev/null | grep -E '(^|/)(test_[^/]*|[^/]*_test)\.py$|(^|/)tests?/' | head -n 1)" ]; then
   stages+=("pytest|cd python && if python3 -c 'import pytest' 2>/dev/null; then python3 -m pytest -q; else python3 -m unittest discover -s tests -q; fi|600")
+fi
+# P behaviour (Slice 2): only where the commit has a P project in sample-registry/behaviour. tcOptimistic must pass; tcNoControl demonstrates the
+# lost update and must FAIL (a pass there means the model or the checker no longer shows the bug). No network: the image holds dotnet and P, pre-warmed.
+# The stage command has single quotes only: stage commands are one double-quoted bash string.
+if [ -n "$(git -C "$(git rev-parse --show-toplevel 2>/dev/null)" ls-tree -r --name-only "$commit" -- sample-registry/behaviour 2>/dev/null | grep -E '\.pproj$' | head -n 1)" ]; then
+  stages+=("p-behaviour|mkdir -p /tmp/home && cd sample-registry/behaviour && p compile && p check -tc tcOptimistic && if p check -tc tcNoControl; then echo 'tcNoControl passed: it must fail (it shows the lost update)'; exit 1; fi|600")
 fi
 if [ -n "$only" ]; then
   keep=()

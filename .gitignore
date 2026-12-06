@@ -20,3 +20,5 @@ Evaluation Bible*.md
 !fixtures/ui-app/node_modules/
 
 .auth/
+PGenerated/
+PCheckerOutput/

@@ -624,8 +624,10 @@ export { expect };
     return { copies, paths: copies.filter(c => c.path.startsWith('features/')).map(c => c.path).sort(), notes };
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
+  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
     const apiContracts = apiIn || [];
+    // behaviour may carry *.pproj too (the P projects of Slice 2); only the .p files feed the elements doc, and a project is copied only when a handed-over criterion runs through it.
+    const behaviour = behaviourIn.filter(f => !/\.pproj$/.test(f.path)), projects = behaviourIn.filter(f => /\.pproj$/.test(f.path));
     let acceptance = acceptanceIn;
     // A reference is a name and a kind, never a path: paths are machine-local, and they must not change the id of a handover.
     // referenceMaps is {key: RefMap.summary(doc)} for the references that have a code map; the caller reads the disk, core only serialises.
@@ -663,7 +665,15 @@ export { expect };
     const landingItems = (landings || []).filter(l => l && l.record && l.hash).sort((a, b) => (lkey(a) < lkey(b) ? -1 : lkey(a) > lkey(b) ? 1 : 0));
     const evidenceDoc = handoverEvidence(evidence);
     const evidenceFile = evidenceDoc.length ? { path: 'evidence.json', text: JSON.stringify({ schema: 'designc.handover.evidence/1', evidence: evidenceDoc }, null, 2) + '\n' } : null;
-    const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    // The P test cases the handed-over criteria link to, so the Factory knows what to run (static: nothing here runs P).
+    const PM = typeof PModel !== 'undefined' ? PModel : require('./pmodel.js');
+    const pModel = PM.read(behaviour), handed = new Set(acceptance.map(f => f.path));
+    const PR = typeof PRun !== 'undefined' ? PRun : require('./prun.js');
+    const pTests = (criteria || []).filter(a => a && a._path && handed.has(a._path)).map(a => ({ a, l: PM.link(a, pModel) })).filter(x => x.l && x.l.test)
+      .map(({ a, l }) => ({ criterion: String(a.id), test: l.test, events: l.events, file: l.file, pproj: PR.plan(a, behaviourIn).pproj || null })).sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : 0));
+    // The .pproj files those test cases run through travel with the .p files, so the Factory can run them; a project no handed-over criterion uses is not copied (a handover without p criteria is unchanged).
+    const pprojCopies = projects.filter(f => pTests.some(t => t.pproj === f.path));
+    const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...pprojCopies, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item ? [`work_item\0${item.id}`] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
     const dir = `handovers/${id}/`;
     const elements = { path: 'elements.json', text: JSON.stringify(elementsDoc, null, 2) + '\n' };
@@ -682,11 +692,6 @@ export { expect };
     const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: v2 ? 'designc.handover.landing/2' : 'designc.handover.landing/1', landings: landingItems.map(landingEntry) }, null, 2) + '\n' } : null;
     const frozen = [...content, elements, build, ...(depsFile ? [depsFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const q = JSON.stringify;
-    // The P test cases the handed-over criteria link to, so the Factory knows what to run (static: nothing here runs P).
-    const PM = typeof PModel !== 'undefined' ? PModel : require('./pmodel.js');
-    const pModel = PM.read(behaviour), handed = new Set(acceptance.map(f => f.path));
-    const pTests = (criteria || []).filter(a => a && a._path && handed.has(a._path)).map(a => ({ a, l: PM.link(a, pModel) })).filter(x => x.l && x.l.test)
-      .map(({ a, l }) => ({ criterion: String(a.id), test: l.test, events: l.events, file: l.file })).sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : 0));
     const head = `id: ${id}
 revision: ${modelRevision(model.text, includes)}
 created: ${q(now)}

@@ -1448,7 +1448,7 @@ async function freezeOnce(item) {
       model: { path: A.cfg.model, text: modelText, files: modelFilesOnDisk },
       requirements: item ? only(reqs, A.requirements, r => Work.reqs(item).includes(r.id)) : reqs,
       decisions,
-      behaviour: await read('behaviour', ['.p']),
+      behaviour: await read('behaviour', ['.p', '.pproj']),
       vocabulary: await read('vocabulary', ['.yaml', '.yml']),
       evals: item ? only(evs, A.evals, e => touches([e.agent])) : evs,
       scenarios: item ? only(scs, A.scenarios, s => touches([s.artifact])) : scs,
@@ -1502,18 +1502,56 @@ function checkRecords() {
 
 // ---------------------------------------------------------------- checks
 function appendOutput(s) { A.output += s; if (A.panel === 'output' && A.panelOpen) { const pre = $('#panelBody pre'); if (pre) { pre.textContent = A.output; $('#panelBody').scrollTop = 1e9; } else renderPanel(); } }
-async function runChecks(list) {
+// P test cases of acceptance criteria (verified_by p) run through the same trusted runner, in the folder of the .pproj that lists them
+// (renderer/prun.js says what to run; main.js check:run runs it). The result is a `check` event with `criterion` and `p_hash`.
+const pCriteria = () => A.acceptance.filter(a => PModel.link(a, PModel.read([])) !== null);
+async function probeP() {
+  for (const [cmd, what] of [['dotnet --version', 'The .NET SDK'], ['p --version', 'The P tool']]) {
+    appendOutput(`\n▶ toolchain  $ ${cmd}\n`);
+    const r = await host.runCheck(`probe-${Date.now()}`, cmd);
+    if (r.cancelled) return { cancelled: true };
+    if (r.code !== 0) return { reason: `${what} is not available (${cmd} exited ${r.code}). Install the .NET 8 SDK, then run: dotnet tool install --global P --version 3.1.0` };
+  }
+  return {};
+}
+async function runPTargets(ids) {
+  const plans = ids.map(id => PRun.plan(A.acceptance.find(a => a.id === id), A.behaviourFiles || []));
+  for (const pl of plans.filter(x => x.problem)) appendOutput(`\n⚠ ${pl.id} not run. ${pl.problem}.\n`);
+  const runnable = plans.filter(x => !x.problem);
+  if (!runnable.length) return true;
+  const probe = await probeP();
+  if (probe.cancelled) { appendOutput('Cancelled: folder not trusted.\n'); return false; }
+  for (const pl of runnable) {
+    const base = { criterion: pl.id, check: pl.command, source: 'local', p_hash: pl.hash };
+    if (probe.reason) {
+      appendOutput(`✗ ${pl.id} could not run. ${probe.reason}\n`);
+      await recordEvent('check', { ...base, outcome: 'fail', exit_code: 127, reason: PRun.TOOLCHAIN + probe.reason });
+      continue;
+    }
+    appendOutput(`\n▶ ${pl.id}  ${pl.cwd}$ ${pl.command}\n`);
+    const r = await host.runCheck(`${pl.id}-${Date.now()}`, pl.command, pl.cwd);
+    if (r.cancelled) { appendOutput('Cancelled: folder not trusted.\n'); return false; }
+    const ok = r.code === 0;
+    appendOutput(`${ok ? '✓ passed' : `✗ failed (exit ${r.code})`} in ${(r.ms / 1000).toFixed(1)}s\n`);
+    await recordEvent('check', { ...base, outcome: ok ? 'pass' : 'fail', ms: r.ms, exit_code: r.code });
+    appendOutput(`${ok ? '●' : '○'} ${pl.id} ${ok ? 'passing' : 'failing'}\n`);
+  }
+  return true;
+}
+async function runChecks(list, pIds) {
   if (A.running) { toast('Checks are already running.'); return; }
+  // Run All Decision Checks (no list) includes every P criterion; a single decision or criterion runs alone.
+  const ptargets = pIds || (list ? [] : pCriteria().map(a => a.id));
   // A check written as a description is reported and not run: the shell could only fail it, and that failure would say nothing about the decision.
   const written = d => Records.runs(d).filter(c => c && !/^TODO/.test(c));
   const targets = (list || A.decisions).filter(d => written(d).length);
-  if (!targets.length) {
+  if (!targets.length && !ptargets.length) {
     const todo = (list || A.decisions).filter(d => Records.runs(d).some(c => /^TODO/.test(c)));
     toast(todo.length ? `${todo.map(d => d.id).join(', ')} only ${todo.length === 1 ? 'has' : 'have'} a TODO check. Use Write the check on ${todo.length === 1 ? 'it' : 'each'} (in the gate or on the decision): the agent drafts the script and you approve it.` : 'No decision has a runnable check yet.', 'warning');
     return;
   }
   A.running = true; showPanel('output'); renderStatus();
-  appendOutput(`\n── ${new Date().toLocaleTimeString()}  running checks for ${plural(targets.length, 'decision')} in ${A.root.name}\n`);
+  appendOutput(`\n── ${new Date().toLocaleTimeString()}  running checks for ${[targets.length ? plural(targets.length, 'decision') : '', ptargets.length ? plural(ptargets.length, 'P test case') : ''].filter(Boolean).join(' and ')} in ${A.root.name}\n`);
   let skipped = 0;
   try {
     for (const d of targets) {
@@ -1532,6 +1570,7 @@ async function runChecks(list) {
       }
       appendOutput(ran ? `${pass ? '●' : '○'} ${d.id} ${pass ? 'passing' : 'failing'}\n` : `○ ${d.id} not checked: no check is a command yet\n`);
     }
+    if (ptargets.length && !await runPTargets(ptargets)) return;
   } finally { A.running = false; renderStatus(); }
   if (skipped) toast(`${plural(skipped, 'check')} read as descriptions, not commands, and were not run. See Output.`, 'warning', [{ label: 'Show output', run: () => showPanel('output') }]);
 }
@@ -1714,6 +1753,9 @@ function treeHTML(nodes, depth) {
     return `<div class="row ${A.active === n.path ? 'active' : ''}" ${pad} data-file="${esc(n.path)}"><span class="tw"></span><span class="fi">${esc(ch)}</span><span class="lbl" style="${errs ? 'color:var(--err)' : ''}">${esc(n.name)}${b && b.dirty ? ' ●' : ''}</span>${errs ? `<span class="desc" style="color:var(--err)">${errs}</span>` : ''}${/^(ledger|handovers)\//.test(n.path) ? '' : `<button class="rowdel" data-delfile="${esc(n.path)}" title="Delete ${esc(n.name)}">×</button>`}</div>`;
   }).join('');
 }
+const pLast = id => (A.ledger || []).filter(e => e.kind === 'check' && e.criterion === id).sort((a, b) => (b._ts || 0) - (a._ts || 0))[0] || null;
+const pRunState = id => { const l = pLast(id); return l ? (l.outcome === 'pass' ? 'pass' : 'fail') : ''; };
+const pRunTitle = id => { const l = pLast(id); return !l ? 'The P test case has not been run' : l.outcome === 'pass' ? 'The P test case passed on its last run' : l.reason ? `The P test case could not run: ${String(l.reason).replace(PRun.TOOLCHAIN, '')}` : 'The P test case failed on its last run'; };
 function checkState(id) { const l = Core.latestCheck(A.ledger, id); return l ? (l.outcome === 'pass' ? 'pass' : 'fail') : ''; }
 const CLAUSE_LABEL = { parse: 'model', registry: 'file', duplicate: 'duplicate', finding: 'finding', decision: 'decision', evidence: 'evidence', check: 'check', promotion: 'promotion', assumption: 'assumption', requirement: 'requirement', scenario: 'scenario', acceptance: 'acceptance', domain: 'domain', ui: 'UI', tokens: 'tokens', contracts: 'contract', unpinned_contract: 'API contract', eval: 'eval', needs: 'pipeline' };
 const CLAUSE_ORDER = Object.keys(CLAUSE_LABEL);
@@ -1980,7 +2022,7 @@ function pChipsHtml(a, files = A.behaviourFiles) {
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'requirement')} without acceptance criteria, not blocking the gate.</b> Freezing a work item with ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until it has ACs.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} <button class="lnk" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft acceptance criteria</button></li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft acceptance criteria</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
@@ -2008,7 +2050,7 @@ function designSidebar() {
   };
   const rated = rows.some(r => r.importance || r.difficulty);
   const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
-  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}${pChipsHtml(a)}<div class="acts"><button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
+  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1">${PModel.link(a, PModel.read([])) ? `<span class="dot ${pRunState(a.id)}" title="${esc(pRunTitle(a.id))}"></span>` : ''}<span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}${pChipsHtml(a)}<div class="acts">${PModel.link(a, PModel.read([])) ? `<button class="lnk" data-runp="${esc(a.id)}" title="Runs p compile and p check on this criterion's P test case, in the folder of its .pproj, on this machine (the folder must be trusted)">Run P test</button>` : ''}<button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
   const depsRow = testDepsHtml();
   const evr = Core.evalReport({ model: A.model, evals: A.evals, ledger: A.ledger });
   const evs = evr.map(r => {
@@ -2646,6 +2688,7 @@ document.addEventListener('click', async e => {
   if (d.topo) { const e = A.model.elements.get(d.topo); if (e) openFile(Core.locFile(e, A.cfg.model), e.line); return; }
   if (d.review) { e.stopPropagation(); return reviewAssumptions(A.decisions.find(x => x.id === d.review)); }
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
+  if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
   if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; return recordDecision({ statement: q.suggested_decision || '', effect: q.suggested_effect === 'accept' ? 'accept' : 'fix', binds: q.element ? [q.element] : [], resolves: /^DC\d{3}$/.test(q.code || '') ? [q.code] : [], checks: q.suggested_check ? [q.suggested_check] : [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }

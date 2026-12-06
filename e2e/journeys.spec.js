@@ -2115,3 +2115,32 @@ test('Delete an element on the canvas: pick re-point, Approve, the AC names the 
   expect(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).not.toContain('Bookings API');
   expect(fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toMatch(/^elements: \[\]/m);
 });
+
+test('a P criterion runs from the Design sidebar and its result lands in the ledger', async () => {
+  // dotnet and p are stand-ins on PATH (the real toolchain is the selfcheck's job): they prove the click, the trusted runner, the folder
+  // it runs in and the ledger event, without needing .NET on the machine that runs e2e.
+  const { reg, dir } = copyRegistry('sample-registry');
+  const bin = path.join(dir, 'fake-bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\necho 8.0.0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'p'), '#!/bin/sh\npwd >> "$(dirname "$0")/p-ran-in"\necho "p $*"\nexit 0\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-P-1.yaml'), 'id: AC-P-1\nrequirement: DEMO-1234\nelement: "Bookings DB"\nverified_by: [p]\np: {test: tcOptimistic, events: [eCommitted]}\ncases:\n  - {state: ready, given: two writers, when: both write, then: no update is lost}\n');
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try { session = await launch(reg); } finally { process.env.PATH = oldPath; }
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const sidebar = page.locator('#sbBody');
+  await sidebar.getByRole('button', { name: 'Run P test' }).first().click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.criterion === 'AC-P-1').map(e => e.outcome)).toEqual(['pass']);
+  const ev = readLedger(reg, 'checks.jsonl').find(e => e.criterion === 'AC-P-1');
+  expect(ev.check).toBe('p compile && p check -tc tcOptimistic');
+  expect(ev.p_hash).toMatch(/^[0-9a-f]{14}$/);
+  expect(ev.decision).toBeUndefined();
+  // It ran in the folder of the project that lists the file.
+  // The toolchain probe runs at the registry root; compile and check run in the folder of the project that lists the file.
+  expect(fs.readFileSync(path.join(bin, 'p-ran-in'), 'utf8').split('\n').filter(Boolean).slice(-2)).toEqual([path.join(reg, 'behaviour'), path.join(reg, 'behaviour')]);
+  // The run clause is gone: the criterion's requirement no longer lists "no run recorded".
+  await expect(sidebar.getByText('has no run recorded yet')).toHaveCount(0);
+});
