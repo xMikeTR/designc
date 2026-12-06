@@ -314,36 +314,6 @@
  "split-registry": {
   "findings": [
    {
-    "code": "DC009",
-    "sev": "error",
-    "msg": "code area \"src/**\" may overlap \"src/Shop.Api/**\" of \"Shop.Api\"",
-    "loc": {
-     "kind": "element",
-     "id": "ui",
-     "label": "ui",
-     "names": [
-      "ui"
-     ],
-     "line": 7,
-     "file": "model/workspace.dsl"
-    },
-    "related": [
-     {
-      "kind": "element",
-      "id": "api",
-      "label": "Shop.Api",
-      "names": [
-       "Shop.Api"
-      ],
-      "line": 4,
-      "file": "model/workspace.dsl"
-     }
-    ],
-    "hint": "make the areas disjoint: a file in both areas has no single owner",
-    "unknown": false,
-    "suppressed": null
-   },
-   {
     "code": "DC011",
     "sev": "warning",
     "msg": "crosses repo Ui → Api and names no d.operation or d.message",
@@ -378,7 +348,7 @@
     "53a4944f8863be4b"
    ]
   ],
-  "verdict": "51a7cd70d7e6a464",
+  "verdict": "57b420ba2fdca5a6",
   "errors": []
  },
  "include-registry": {

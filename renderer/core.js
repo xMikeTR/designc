@@ -674,11 +674,13 @@ const Core = (() => {
         return out;
       } },
     { code: 'DC009', title: 'Overlapping code areas', source: 'Handover contract: each file belongs to one element\'s d.code (docs/path-patterns.json)',
-      doc: 'Each file belongs to one element. d.code may be declared on one level per branch (a container or its components, not both), and the areas of unrelated elements must not overlap. Overlap is judged by the path pattern contract, so two wildcard segments count as overlapping.',
+      doc: 'Each file belongs to one element. d.code may be declared on one level per branch (a container or its components, not both), and the areas of unrelated elements must not overlap (areas in two different d.repo never do). Overlap is judged by the path pattern contract, so two wildcard segments count as overlapping.',
       fn(m) {
         const out = [], areas = [];
+        const repoOf = e => { for (let c = e; c; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) return String(c.props['d.repo']).trim() || null; return null; };
         for (const e of m.elements.values()) {
           if (e.props['d.code'] == null) continue;
+          const repo = repoOf(e);
           const pats = String(e.props['d.code']).split(',').map(s => PP.create(s)).filter(p => p.ok).map(p => p.value);
           const outer = areas.filter(a => m.isAncestor(a.e.id, e.id)).map(a => a.e);
           if (outer.length) {
@@ -691,11 +693,12 @@ const Core = (() => {
             { hint: 'tests/acceptance/** holds the generated acceptance specs; the agent that writes code never owns them. Narrow the area to the source folder' }));
           for (const a of areas) {
             if (m.isAncestor(a.e.id, e.id) || m.isAncestor(e.id, a.e.id)) continue;
+            if (repo && a.repo && repo !== a.repo) continue; // patterns are relative to d.repo: two repos never share a file
             const hit = pats.flatMap(p => a.pats.filter(q => PP.mayOverlap(p, q)).map(q => [p, q]))[0];
             if (hit) out.push(D('DC009', 'error', `code area "${hit[0]}" may overlap "${hit[1]}" of "${a.e.name}"`, m.locEl(e),
               { hint: 'make the areas disjoint: a file in both areas has no single owner', related: [m.locEl(a.e)] }));
           }
-          areas.push({ e, pats });
+          areas.push({ e, pats, repo });
         }
         return out;
       } },

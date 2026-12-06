@@ -235,9 +235,9 @@
       chosen.push({ id: e.id, name: e.name, kind: e.kind, container: kidsOf ? kidsOf.name : e.name, patterns: pats.sort(), pattern: pats.sort().join(', '), ...(repo ? { repo } : {}), ...(addRepo ? { addRepo: true } : {}), risk, files: fs.length, line: e.line });
     }
     function byLine(t) { const i = info.get(t); return i && i.el ? i.el.line : 0; }
-    // DC009 before it is offered: never against an existing area or another new area. DC009 compares the patterns as written, not
-    // the repo they are relative to, so this does too: two repos that both own "src/**" are reported, not offered.
-    const clash = (x, y) => x.patterns.some(p => y.patterns.some(q => PP.mayOverlap(p, q)));
+    // DC009 before it is offered: never against an existing area or another new area. Patterns are relative to the area's repo, so
+    // areas in two different repos never clash (both may own "src/**"), as DC009 judges it; with no repo on either side, the patterns as written.
+    const clash = (x, y) => !(x.repo && y.repo && x.repo !== y.repo) && x.patterns.some(p => y.patterns.some(q => PP.mayOverlap(p, q)));
     for (const a of chosen) {
       const el = byId(a.id), related = o => isUnder(o, el) || isUnder(el, o);
       const old = existing.find(o => o.e.id !== a.id && !related(o.e) && clash(a, { patterns: o.pats, repo: o.repo }));

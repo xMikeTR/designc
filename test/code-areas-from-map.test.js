@@ -94,13 +94,15 @@ test('d.repo: patterns are relative to the repo, and a repo-less element in a sp
   assert.match(w.text, /"d\.repo" "Ui"/);
 });
 
-test('two repos that would both own the same pattern are reported, not offered (DC009 reads patterns, not repos)', () => {
+test('two repos that both own the same pattern are both offered (DC009 is repo-aware)', () => {
   const m = Core.parse(model('a = container "api"\n u = container "ui"'));
   const f = { ...js, files: ['Api/lib/package.json', 'Api/lib/x.js', 'Ui/app/package.json', 'Ui/lib/y.js'] };
   const r = Core.suggestAreasFromFacts(m, f);
-  assert.equal(r.areas.length, 1);
-  assert.equal(r.skipped.length, 1);
-  assert.match(r.skipped[0].why, /may overlap/);
+  assert.equal(r.areas.length, 2);
+  assert.equal(r.skipped.length, 0);
+  assert.deepEqual(r.areas.map(a => [a.repo, ...a.patterns]), [['Api', 'lib/**'], ['Ui', 'app/**', 'lib/**']]); // lib/** is in both repos
+  const w = Core.applyAreas(model('a = container "api"\n u = container "ui"'), r.areas);
+  assert.ok(!w.error, w.error);
 });
 
 test('extract.exclude keeps vendored files out of the patterns', () => {
