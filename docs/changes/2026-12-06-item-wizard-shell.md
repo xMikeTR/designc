@@ -20,3 +20,5 @@ One wizard per work item, read and navigate only. Slice D1 of `plans/item-wizard
 - Step 6 shows the item's blocking clauses and a Freeze button (the existing confirmation); the BUILD.md preview is a link to the frozen handover's BUILD.md once frozen. A preview before freezing would need `freezeOnce` split from its confirmation, which is a larger change left for later.
 - `next` is the one action of the current step (a Flow action, or `kind`, `file`, `layer`, `review`, `freeze`), as `Flow.next` is.
 - `covered` per requirement is an optional input for D2; until then the item's layer decides step 4 for all of them.
+
+- The existing review journey ("an item that adds a container shows Review the design...") clicked the flow's Next and expected the Work card; it now lands in the wizard's design review step, so the journey opens the review there and then goes to Work. Its assertions are unchanged.

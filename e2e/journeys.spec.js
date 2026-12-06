@@ -1913,6 +1913,10 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(flow.locator('[data-flow="review"]')).toHaveText('Next: Review the design of W-rev');
   await expect(flow.locator('[data-flow="noreview"]')).toHaveCount(0); // a structural change has no "Not needed"
   await flow.locator('[data-flow="review"]').click();
+  // The step is the item's wizard's, so Next opens the wizard at its design review; the card is the item's, in Work.
+  await expect(page.locator('[data-wizard="W-rev"]')).toHaveAttribute('data-wizard-step', 'review');
+  await page.locator('[data-wizard="W-rev"]').locator('[data-dr="open"]').click();
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
 
   // The freeze is blocked, with the one clause that says why.
   const item = page.locator('[data-workitem="W-rev"]');
