@@ -97,13 +97,13 @@ test('the fixture declares tcIdempotent and tcNoDedupe, and the .pproj lists the
 test('PRun plans a property test case like a criterion, and its hash follows the P files', () => {
   const plan = f => PRun.plan({ id: 'Shop/Api idempotent', verified_by: ['p'], p: { test: 'tcIdempotent' } }, f);
   const a = plan(behaviour), b = plan(behaviour.map(f => (f.path.endsWith('idempotent-consumer.p') ? { ...f, text: f.text + '\n// x' } : f)));
-  assert.equal(a.commands[1], 'p check -tc tcIdempotent');
+  assert.equal(a.commands[1], 'p check -tc tcIdempotent -s 1000');
   assert.equal(a.cwd, 'behaviour');
   assert.notEqual(a.hash, b.hash);
 });
 
 // ---- ledger rule (JS; the Python mirror is compared by test/ledger.schema.test.js and run below when python3 is there)
-const base = { kind: 'check', by: 'me', check: 'p compile && p check -tc tcIdempotent', outcome: 'pass', source: 'local' };
+const base = { kind: 'check', by: 'me', check: 'p compile && p check -tc tcIdempotent -s 1000', outcome: 'pass', source: 'local' };
 test('ledger: a check about an element property needs element and property, and proof is model or code', () => {
   const ok = { ...base, element: 'Shop/Api', property: 'idempotent', proof: 'model', p_hash: 'abc', ms: 3, exit_code: 0 };
   assert.deepEqual(Ledger.validate(ok), []);

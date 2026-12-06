@@ -15,14 +15,14 @@ const ac = (o = {}) => ({ id: 'AC-p', requirement: 'R-1', verified_by: ['p'], p:
 const gate = (ledger, behaviour = files, acceptance = [ac()]) => Core.gate({ model: Core.parse(dsl), diags: [], decisions: [], requirements: [{ id: 'R-1', elements: ['Bookings API'] }], ledger, acceptance, behaviour });
 const scoped = g => g.scopedOnly.map(c => c.text);
 const hash = PRun.plan(ac(), files).hash;
-const run = (o = {}) => ({ kind: 'check', criterion: 'AC-p', check: 'p compile && p check -tc tcOptimistic', outcome: 'pass', source: 'local', p_hash: hash, _ts: 10, ...o });
+const run = (o = {}) => ({ kind: 'check', criterion: 'AC-p', check: 'p compile && p check -tc tcOptimistic -s 1000', outcome: 'pass', source: 'local', p_hash: hash, _ts: 10, ...o });
 
 test('plan: compile then check the test case, in the folder of the .pproj that lists the file', () => {
   const p = PRun.plan(ac(), files);
   assert.equal(p.cwd, 'behaviour');
   assert.equal(p.pproj, 'behaviour/Bookings.pproj');
-  assert.deepEqual(p.commands, ['p compile', 'p check -tc tcOptimistic']);
-  assert.equal(p.command, 'p compile && p check -tc tcOptimistic');
+  assert.deepEqual(p.commands, ['p compile', 'p check -tc tcOptimistic -s 1000']);
+  assert.equal(p.command, 'p compile && p check -tc tcOptimistic -s 1000');
   assert.match(p.hash, /^[0-9a-f]{14}$/);
 });
 

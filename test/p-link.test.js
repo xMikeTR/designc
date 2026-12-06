@@ -9,7 +9,7 @@ const bookings = { path: 'behaviour/bookings-writes.p', text: fs.readFileSync(__
 const pproj = { path: 'behaviour/Bookings.pproj', text: fs.readFileSync(__dirname + '/../sample-registry/behaviour/Bookings.pproj', 'utf8') };
 const PRun = require('../renderer/prun.js');
 // Slice 2: a p criterion also needs a passing run recorded against the current files (test/p-run.test.js tests each case).
-const ran = a => ({ kind: 'check', criterion: 'AC-p', check: 'p compile && p check -tc tcOptimistic', outcome: 'pass', source: 'local', p_hash: PRun.plan(a, [bookings, pproj]).hash, _ts: 5 });
+const ran = a => ({ kind: 'check', criterion: 'AC-p', check: 'p compile && p check -tc tcOptimistic -s 1000', outcome: 'pass', source: 'local', p_hash: PRun.plan(a, [bookings, pproj]).hash, _ts: 5 });
 const dsl = 'workspace "B" { model { s = softwareSystem "Bookings" { api = container "Bookings API" "" "C#" } } }';
 const pAc = (o = {}) => ({ id: 'AC-p', requirement: 'R-1', verified_by: ['p'], p: { test: 'tcOptimistic', events: ['eCommitted'] }, cases: [{ given: 'two writers', then: 'no update is lost' }], _path: 'acceptance/AC-p.yaml', ...o });
 const gate = (acceptance, behaviour = [bookings, pproj]) => Core.gate({ model: Core.parse(dsl), diags: [], decisions: [], requirements: [{ id: 'R-1', elements: ['Bookings API'] }, { id: 'R-2', elements: ['Bookings API'] }], ledger: acceptance.filter(a => a && a.id === 'AC-p' && a.p && a.p.test === 'tcOptimistic').map(ran), acceptance, behaviour });
