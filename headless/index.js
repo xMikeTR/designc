@@ -207,7 +207,7 @@ function holdoutSpec(reg, { criterion, case: index } = {}) {
 
 // ---------------------------------------------------------------- check (the compiler as a library)
 // The registry folder's text files, keyed as renderer/gate-inputs.js expects (the app's host.list, from disk).
-const GATE_EXTS = { yaml: ['.yaml', '.yml'], json: ['.json'], jsonl: ['.jsonl'], p: ['.p'] };
+const GATE_EXTS = { yaml: ['.yaml', '.yml'], json: ['.json'], jsonl: ['.jsonl'], p: ['.p'], pAll: ['.p', '.pproj'] };
 function readFilesInto(files, dir, rel, exts) {
   let names = []; try { names = fs.readdirSync(path.join(dir, rel)); } catch { return; }
   for (const n of names.sort()) {
@@ -233,7 +233,7 @@ function gateFiles(dir, cfg) {
   readFilesInto(files, dir, 'ledger', GATE_EXTS.jsonl);
   readFilesInto(files, dir, 'work', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'domain', GATE_EXTS.yaml);
-  readFilesInto(files, dir, 'behaviour', GATE_EXTS.p);
+  readFilesInto(files, dir, 'behaviour', GATE_EXTS.pAll);
   for (const d of ['ui/pack/components', 'ui/pack/templates', 'ui/specs', 'ui/holdout', 'ui/legacy']) readFilesInto(files, dir, d, GATE_EXTS.json);
   readFilesInto(files, dir, 'parity/scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'test-scenarios', GATE_EXTS.yaml);

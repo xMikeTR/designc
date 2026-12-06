@@ -4,6 +4,7 @@ const Core = (() => {
   const PP = typeof require === 'function' && typeof module === 'object' ? require('./pathpattern.js') : PathPattern;
   const RC = typeof require === 'function' && typeof module === 'object' ? require('./records.js') : Records;
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
+  const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
   // Every token carries `line`, `c`, `n` (column, length) and `s`, `e` (absolute offsets, end exclusive). canvas/dsl-edit.js uses this tokenizer too.
@@ -863,7 +864,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, now = Date.now() }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now() }) {
     const clauses = [];
     if (model.errors.length) clauses.push({ kind: 'parse', text: `${model.errors.length} model error(s) must be fixed first`, line: model.errors[0].line, file: model.errors[0].file ?? null });
     for (const [kind, list] of [['decision', decisions], ['requirement', requirements]]) {
@@ -981,6 +982,9 @@ const Core = (() => {
     // A requirement with no acceptance criterion blocks only the work items that carry it (scopedGate), never the project-wide gate.
     const scopedOnly = requirements.filter(r => r && r.id != null && !acceptance.some(a => a && typeof a === 'object' && a.requirement === r.id))
       .map(r => ({ kind: 'acceptance', requirement: r.id, text: `${r.id} has no acceptance criteria` }));
+    // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
+    // it blocks the work items that carry the requirement, never the project-wide gate.
+    scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles }));
     const notes = [];
     clauses.push(...tokenClauses(tokens, minTextSize));
     clauses.push(...contractGaps.map(g => ({ kind: 'contracts', text: g.text, about: [g.name] })));
@@ -1077,6 +1081,17 @@ const Core = (() => {
     return out;
   }
 
+  // ---------- P links ----------
+  // behaviour: [{path, text}] (behaviour/*.p and *.pproj). One clause per problem PModel.link finds, carrying the requirement.
+  function pClauses({ acceptance = [], requirements = [], behaviour = [] }) {
+    const model = PM.read(behaviour), out = [];
+    for (const a of acceptance) {
+      if (!a || typeof a !== 'object' || !a.id || a.requirement == null || !Array.isArray(a.cases) || !requirements.some(r => r.id === a.requirement)) continue;
+      const l = PM.link(a, model);
+      if (l) for (const text of l.problems) out.push({ kind: 'acceptance', requirement: a.requirement, text });
+    }
+    return out;
+  }
   // ---------- UI acceptance criteria ----------
   // acceptance/*.yaml binds a requirement and a C4 element (its elements.json id) to the states a screen must
   // handle, each with a given/when/then case. An element tagged `UI` that a requirement lists needs a
@@ -1353,7 +1368,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

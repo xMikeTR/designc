@@ -682,6 +682,11 @@ export { expect };
     const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: v2 ? 'designc.handover.landing/2' : 'designc.handover.landing/1', landings: landingItems.map(landingEntry) }, null, 2) + '\n' } : null;
     const frozen = [...content, elements, build, ...(depsFile ? [depsFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const q = JSON.stringify;
+    // The P test cases the handed-over criteria link to, so the Factory knows what to run (static: nothing here runs P).
+    const PM = typeof PModel !== 'undefined' ? PModel : require('./pmodel.js');
+    const pModel = PM.read(behaviour), handed = new Set(acceptance.map(f => f.path));
+    const pTests = (criteria || []).filter(a => a && a._path && handed.has(a._path)).map(a => ({ a, l: PM.link(a, pModel) })).filter(x => x.l && x.l.test)
+      .map(({ a, l }) => ({ criterion: String(a.id), test: l.test, events: l.events, file: l.file })).sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : 0));
     const head = `id: ${id}
 revision: ${modelRevision(model.text, includes)}
 created: ${q(now)}
@@ -693,7 +698,7 @@ ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ re
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
-${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
+${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 `;
     return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };

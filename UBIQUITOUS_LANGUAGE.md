@@ -124,6 +124,8 @@ this marking is a reading of how the files are written and checked.
 | Business decision / technical decision | `kind` of a decision: settles a rule in a requirement / constrains the design |
 | Shared fate | Elements that fail together because of nesting or placement |
 | Acceptance criterion | A file in `acceptance/`: what one UI element must do, bound to a requirement and optionally a decision. |
+| P test case | A `test` declared in `behaviour/*.p`. A criterion verified by `p` names one in `p.test`; the gate checks it exists, nothing runs it yet. Not "test scenario" or "case". |
+| P event | An `event` declared in `behaviour/*.p`. A criterion lists the ones it covers in `p.events`; each must be declared, and shows as a chip linking to its line. Not a domain pack event (those are checked against the pack). |
 | Case | One given/when/then entry in an acceptance criterion, for one state. Not "scenario", which is a quality attribute scenario |
 | State | `ready`, `loading`, `empty`, `error` or `forbidden`: a condition of a UI element every criterion must cover |
 | Locator | A declared role and accessible name a case may refer to; the only way a generated spec finds an element |
