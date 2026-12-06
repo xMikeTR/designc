@@ -181,5 +181,5 @@
     });
   }
 
-  Object.assign(Core, { drift, driftModels, driftComponents, codeAreaDrift, intentDrift, resolveElement, fromExtraction });
+  Object.assign(Core, { drift, driftModels, driftComponents, codeAreaDrift, intentDrift, resolveElement, fromExtraction, matchKey: key });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

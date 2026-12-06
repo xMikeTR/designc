@@ -164,6 +164,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 | Module | File Path | Dependent Count | Dependents |
 |--------|-----------|----------------|-----------|
 | Design compiler | `renderer/core.js` | 5 + 16 tests + Python parity (`test/designc-cli.test.js`) | `renderer/app.js`, `renderer/agent.js`, `renderer/canvas/canvas.js` and `app.js` (register canvas properties and AG rules), `agentic-rules.js` and `review.js` (take `Core` as an argument), test suites, Python CLI `python/designc` |
+| Code areas from the map | `renderer/core-areas.js` | 1 (`app.js`) + 1 test file | Part of `Core`, dual-loaded after `core-levels.js`. `suggestAreasFromFacts(model, facts, opts)` and `applyAreas(text, rows)`. Reads only `facts.json` (`projects`, `elements`, `components`, `files`) and the model, never source or a language rule; reuses `PP` and `Core.matchKey` (drift's name matching) and writes with `Core.insertInBlock`. Never throws. |
 | Path patterns | `renderer/pathpattern.js` | 2 + 4 tests + Python mirror + published contract | `renderer/core.js` (DC000, DC009, `codeAreaDrift`), `extract/glob.js` (`extract.components`, `extract.coverage`). A change of meaning must change `docs/path-patterns.json`; consumers conform |
 | Ledger schema | `renderer/ledger.js` | 3 + 5 tests | `ledger-store.js`, `renderer/app.js`, `renderer/agent.js` |
 | Main process | `main.js` | 1 (every `window.host` method) | `preload.js`; indirectly all renderer code |

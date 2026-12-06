@@ -89,6 +89,32 @@ test('user can extract the code map @critical', async () => {
   await expect(page.locator('#special svg text', { hasText: 'Fares.Api' }).first()).toBeVisible();
 });
 
+test('user can suggest code areas from the code map and approve them @critical', async () => {
+  const { reg } = copyRegistry('sample-registry', { codebase: true });
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
+  const before = fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8');
+  expect(before).not.toContain('d.code');
+  // The Design sidebar offers it now there is a code map; the card lists areas, nothing is written until Approve.
+  await page.getByRole('button', { name: 'Design' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Suggest code areas' }).click();
+  const card = page.locator('.askcard');
+  await expect(card).toContainText('Suggested code areas, from the code map');
+  await expect(card.locator('[data-tick]').first()).toBeChecked();
+  expect(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).toBe(before);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).toMatch(/"d\.code" "[^"]+\*\*"/);
+  expect(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).toMatch(/"d\.risk" "medium"/);
+  // Code areas on the code map: every matched area now holds files, so none is empty.
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  const areas = page.locator('#sbBody').getByText(/^Code areas cover \d+ of the/);
+  await expect(areas).toBeVisible();
+  await expect(page.locator('#sbBody').getByText('matches no file in the codebase')).toHaveCount(0);
+});
+
 test('user can extract one code map from an API repo and a UI repo @critical', async () => {
   // Two separate repos (each its own git tree in real life) named under repos in designc.json; no `codebase` at all.
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });

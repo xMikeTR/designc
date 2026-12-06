@@ -231,5 +231,5 @@
   }
 
 
-  Object.assign(Core, { atLevel, view, containerLevelText, spliceComponents, suggestCodeAreas });
+  Object.assign(Core, { atLevel, view, containerLevelText, spliceComponents, suggestCodeAreas, insertInBlock });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);
