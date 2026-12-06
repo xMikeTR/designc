@@ -1870,17 +1870,78 @@ function dispatchButton() {
   return s.error ? `<button class="btn block" disabled title="${esc(s.error)}">${esc('Dispatch')}</button>`
     : `<button class="btn block" data-a="dispatch" data-id="${esc(h.id)}" title="${esc(dispatchTitle(s, h.id))}">${esc(s.label)} ${esc(h.id)}</button>`;
 }
-// A new project: no element says where its code goes, so a coding agent would have nowhere it may write.
+// Code areas from the code map (Core.suggestAreasFromFacts), memoised on the model text and the facts: it walks every file.
+let AREAS_MEMO = null;
+function areasFromMap() {
+  if (!A.facts || !Array.isArray(A.facts.files) || !A.model || A.model.errors.length) return null;
+  if (!AREAS_MEMO || AREAS_MEMO.text !== A.modelText || AREAS_MEMO.facts !== A.facts) AREAS_MEMO = { text: A.modelText, facts: A.facts, res: Core.suggestAreasFromFacts(A.model, A.facts, { exclude: (A.cfg.extract || {}).exclude }) };
+  return AREAS_MEMO.res;
+}
+// Suggest code areas. With a code map: the areas the map and the design agree on, for elements with no d.code yet. Without one (a new
+// project): one folder per container, as before.
 function codeAreasButton() {
   if (!A.model || A.model.errors.length || ![...A.model.elements.values()].some(e => e.kind === 'container')) return '';
-  if ([...A.model.elements.values()].some(e => e.props['d.code'] !== undefined)) return '';
+  const noneDeclared = ![...A.model.elements.values()].some(e => e.props['d.code'] !== undefined);
+  const r = areasFromMap();
+  if (r) {
+    if (!r.areas.length && !noneDeclared) return '';
+    return `<div class="hint">${r.areas.length ? `The code map says where ${plural(r.areas.length, 'element')} without d.code keep${r.areas.length === 1 ? 's' : ''} their code.` : 'No element without d.code matches the code map by name or d.aka.'}</div>
+    <button class="btn block" data-a="suggestcode" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
+  }
+  if (!noneDeclared) return '';
   return `<div class="hint">No element says where its code goes (d.code), so a coding agent has nowhere it may write.</div>
     <button class="btn block" data-a="suggestcode" title="Suggests one folder per container; you see them before anything is written">Suggest code areas</button>`;
+}
+// The card: proposed areas by container, then Shared, No design element and No owner. Resolves to the rows to write, or null.
+function askCodeAreas() {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox';
+    const owners = {}, off = new Set(), risk = {};
+    let res = null;
+    const draw = () => {
+      res = Core.suggestAreasFromFacts(A.model, A.facts, { exclude: (A.cfg.extract || {}).exclude, sharedOwners: owners });
+      const groups = new Map();
+      for (const a of res.areas) { if (!groups.has(a.container)) groups.set(a.container, []); groups.get(a.container).push(a); }
+      const list = (title, hint, body) => body ? `<div class="areahead"><b>${esc(title)}</b> <span class="note">${esc(hint)}</span></div>${body}` : '';
+      const areaRows = [...groups].map(([c, as]) => `<div class="areahead"><b>${esc(c)}</b></div>` + as.map(a => `<label class="arearow"><input type="checkbox" data-tick="${esc(a.id)}" ${off.has(a.id) ? '' : 'checked'}> <span class="areaname">${esc(a.name)}</span> <code title="${esc(a.pattern)}">${esc(trunc(a.pattern, 70))}</code> <span class="note">${plural(a.files, 'file')}${a.addRepo ? `, d.repo ${esc(a.repo)}` : ''}</span> <select data-risk="${esc(a.id)}" aria-label="Risk of ${esc(a.name)}">${['low', 'medium', 'high'].map(v => `<option${(risk[a.id] || a.risk) === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')).join('');
+      const shared = res.shared.map(g => `<div class="arearow">${plural(g.count, 'file')} used by ${esc(g.nodes.join(', '))} ${g.candidates.length ? `<select data-owner="${esc(g.key)}" aria-label="Owner of the shared files"><option value="">choose an owner</option>${g.candidates.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>` : '<span class="note">no designed owner</span>'}</div>`).join('');
+      const unm = res.unmatched.map(u => `<div class="arearow">${esc(u.name)} <span class="note">${esc(u.kind)}${u.container ? ' of ' + esc(u.container) : ''}, ${plural(u.files, 'file')}: add it to the model, or leave it out</span></div>`).join('');
+      const noo = res.noOwner.slice(0, 30).map(g => `<div class="arearow"><code>${esc(g.folder)}</code> <span class="note">${plural(g.count, 'file')}</span></div>`).join('') + (res.noOwner.length > 30 ? `<div class="note">and ${res.noOwner.length - 30} more folders</div>` : '');
+      const skip = res.skipped.map(k => `<div class="arearow">${esc(k.name)} <span class="note">${esc(k.why)}</span></div>`).join('');
+      el.innerHTML = `<div class="askcard wide"><label>Suggested code areas, from the code map</label>
+        <div class="areabody">${areaRows || '<div class="note">No element without d.code matches the code map by name or d.aka.</div>'}
+        ${list('Shared', 'used by two or more; choose an owner, or leave them out', shared)}${list('No design element', 'in the code map, not in the model', unm)}${list('No owner', 'files nothing claims, by top folder; never guessed', noo)}${list('Left out', 'no clean area', skip)}</div>
+        <div class="note">d.risk is medium unless you change it. A code area is part of the design, so bound decisions on these elements say changed since promotion until you re-bind them. Nothing is written until you approve.</div>
+        <div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="yes" ${res.areas.length ? '' : 'disabled'}>Approve</button></div></div>`;
+    };
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.tick) { if (t.checked) off.delete(t.dataset.tick); else off.add(t.dataset.tick); }
+      else if (t.dataset.risk) risk[t.dataset.risk] = t.value;
+      else if (t.dataset.owner != null) { if (t.value) owners[t.dataset.owner] = t.value; else delete owners[t.dataset.owner]; draw(); }
+    });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation();
+      if (b.dataset.ask === 'no') return done(null);
+      done(res.areas.filter(a => !off.has(a.id)).map(a => ({ ...a, risk: risk[a.id] || a.risk })));
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    draw(); document.body.appendChild(el);
+  });
 }
 async function suggestCodeAreas() {
   if (modelSpans()) return toast(spansRefusal(), 'error');
   const b = A.buffers.get(A.cfg.model);
   if (b && b.dirty) return toast(`Save ${A.cfg.model} first. Suggesting code areas writes to the file and would overwrite your unsaved edits.`, 'error');
+  if (areasFromMap()) {
+    const rows = await askCodeAreas();
+    if (!rows) return;
+    const w = Core.applyAreas(A.modelText, rows);
+    if (w.error) return toast(w.error, 'error');
+    await host.write(A.cfg.model, w.text); await loadModel(); recompile(); await openFile(A.cfg.model); renderAll();
+    return toast(`Added ${plural(w.count, 'code area')}. Review them in the model before you freeze.`);
+  }
   const r = Core.suggestCodeAreas(A.modelText);
   if (r.error) return toast(r.error, 'error');
   const names = new Set(r.areas.map(a => a.name));
