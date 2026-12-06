@@ -433,3 +433,8 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .wz-reqs{list-style:none;margin:6px 0;padding:0}.wz-reqs li{padding:4px 6px;border-radius:4px}.wz-reqs li.cur{background:var(--hover,rgba(127,127,127,.12))}
 .wz-nav{display:flex;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid var(--edge)}.wz-nav .spacer{flex:1}
 .wz-right{overflow:auto;min-width:0;padding:12px;background:var(--editor)}
+.wz-right.hl svg .node:not(.hot){opacity:.38}.wz-right.hl svg .node.hot rect,.wz-right.hl svg .node.hot path,.wz-right.hl svg .node.hot ellipse{stroke:var(--accent);filter:drop-shadow(0 0 3px var(--accent))}
+.wz-right.cmode{position:relative;overflow:hidden;padding:0}.wz-right.cmode .cm{position:absolute;inset:0}.wz-right.cmode .cm-main{grid-template-columns:minmax(0,1fr)}
+.wz-banner{font-weight:600;padding:6px 8px;border-left:3px solid var(--accent);background:var(--hover,rgba(127,127,127,.12));border-radius:3px}
+.wz-side{border-left:0;padding:0;background:transparent;overflow:visible}
+.wz-build{max-height:340px;overflow:auto;padding:8px;border:1px solid var(--edge);border-radius:4px;background:var(--paper);font-size:11.5px;white-space:pre-wrap}

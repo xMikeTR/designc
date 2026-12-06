@@ -1010,26 +1010,41 @@ test('a gate clause on a check offers the next step, and the TODO is replaced on
   await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^checks:\n  - "?bash \.\/checks\/b\.sh/m);
 });
 
-// S2: a requirement's change layer, drawn by hand on the code map with real clicks, saved to landings/, drawn again after a reload.
-test('user can draw a requirement change layer on the code map and keep it', async () => {
+// The wizard at a step, reached the way a person does: Work, the item's card, the rail.
+async function wizardAt(page, id, stepName) {
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator(`[data-workitem="${id}"]`).getByRole('button', { name: 'Open wizard' }).click();
+  await page.locator('.wz-rail-step', { hasText: stepName }).click();
+  await expect(page.locator(`[data-wizard="${id}"]`)).toBeVisible();
+}
+const fareItem = (reg, id = 'W-fare') => {
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, `work/${id}.yaml`), `id: ${id}\ntitle: Filter fares by discount code\nkind: feature\nrequirement: FARE-1\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n`);
+};
+
+// S2 (D2): a work item's change layer, drawn by hand on the code map inside the wizard with real clicks, saved to landings/, drawn again after a reload.
+test('user can draw a work item change layer in the wizard and keep it', async () => {
+  test.setTimeout(150000);
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n');
+  fareItem(reg);
   session = await launch(reg);
   let { page } = session;
-  await page.getByRole('button', { name: 'Code map' }).click();
-  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await wizardAt(page, 'W-fare', 'Where it lands');
+  await page.getByRole('button', { name: 'Extract the code map' }).click();
   await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  await expect(page.locator('[data-wizard="W-fare"]')).toHaveAttribute('data-wizard-step', 'lands');
   const facts = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts.json'), 'utf8'));
   expect(facts.endpoints.length).toBeGreaterThan(0);
   const ep = facts.endpoints.find(e => e.container === 'Shop.Api');
   expect(ep).toBeTruthy();
   const box = id => page.locator(`#cmcanvas .node[data-cm="${id}"]`);
   const panel = page.locator('[data-ly-panel]');
-  // None draws as before; picking the layer adds the panel.
-  await expect(panel).toHaveCount(0);
-  await page.getByLabel('Layer').selectOption('FARE-1');
-  await expect(panel).toContainText('Layer FARE-1');
+  // The wizard opens the item's layer by itself: no Layer select, the banner says nothing is placed yet.
+  await expect(page.getByLabel('Layer', { exact: true })).toHaveCount(0);
+  await expect(panel).toContainText('Layer W-fare');
+  await expect(page.locator('.wz-banner[data-wz-banner]')).toHaveText('W-fare · FARE-1 has no change yet');
   // Four steps: ui, the API container's endpoint row, its handler row, the store. The first step is also the entry.
   await box('e_ui').click();
   await panel.getByRole('button', { name: 'Add to path' }).click();
@@ -1047,6 +1062,8 @@ test('user can draw a requirement change layer on the code map and keep it', asy
   await panel.getByRole('button', { name: `${ep.method} ${ep.route}` }).click();
   await panel.getByLabel('What changes here').fill('accept the discount code filter');
   await panel.getByRole('button', { name: 'Change here' }).click();
+  await expect(page.locator('.wz-banner[data-wz-banner]')).toHaveText('W-fare · FARE-1 placed');
+  await expect(panel.getByLabel(/^For requirement|^for$/i)).toHaveCount(0); // no "for" picker: the wizard fixes it
   await panel.getByLabel('Node', { exact: true }).fill('Shop.Api/DiscountFilter');
   await expect(panel.locator('[data-ly-target]')).toContainText('not on the map');
   // The typed node is not sticky: selecting a box drops it and the target is that box.
@@ -1060,8 +1077,10 @@ test('user can draw a requirement change layer on the code map and keep it', asy
   await expect(panel.locator('[data-ly-unsaved]').first()).toBeVisible();
   await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(2);
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved landings/FARE-1.yaml.')).toBeVisible();
-  const text = fs.readFileSync(path.join(reg, 'landings/FARE-1.yaml'), 'utf8');
+  await expect(page.getByText('Saved landings/W-fare.yaml.')).toBeVisible();
+  const text = fs.readFileSync(path.join(reg, 'landings/W-fare.yaml'), 'utf8');
+  expect(text).toMatch(/^item: W-fare/m);
+  expect(text.match(/requirement: FARE-1/g).length).toBe(2); // each change names the requirement it is for
   expect(text).toMatch(/author: human/);
   expect(text).toMatch(/status: proposed/);
   expect(text).toMatch(/accept the discount code filter/);
@@ -1071,9 +1090,7 @@ test('user can draw a requirement change layer on the code map and keep it', asy
   await session.app.close(); session = null;
   session = await launch(reg);
   page = session.page;
-  await page.getByRole('button', { name: 'Code map' }).click();
-  await page.locator('#sbBody').getByRole('button', { name: 'Re-extract' }).waitFor();
-  await page.getByLabel('Layer').selectOption('FARE-1');
+  await wizardAt(page, 'W-fare', 'Where it lands');
   await expect(page.locator('[data-ly-panel] [data-ly-status]')).toContainText('human, proposed');
   await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(2);
   await page.locator('.cm-seg button[data-level="component"]').click();
@@ -1105,10 +1122,11 @@ test('user can approve an agent landing proposal after correcting it', async () 
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
   fs.writeFileSync(path.join(reg, 'requirements/FARE-2.yaml'), 'id: FARE-2\ntitle: Show the discount in the page\nversion: 1\nelements: ["ui"]\n');
+  fareItem(reg);
   session = await launch(reg);
   const { page } = session;
-  await page.getByRole('button', { name: 'Code map' }).click();
-  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await wizardAt(page, 'W-fare', 'Where it lands');
+  await page.getByRole('button', { name: 'Extract the code map' }).click();
   await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
   const ask = (name, args) => page.evaluate(([n, a]) => { toggleAgent(true); runTool('grill', n, a, chat()); }, [name, args]);
   const card = page.locator('#agent .agcard');
@@ -1117,13 +1135,12 @@ test('user can approve an agent landing proposal after correcting it', async () 
   await expect(page.locator('#agent')).toContainText('ui is high-risk: draw this one yourself');
   expect(fs.existsSync(path.join(reg, 'landings/FARE-2.yaml'))).toBe(false);
   // The proposal on a low-risk area comes as a card; Approve writes an agent note, proposed.
-  await ask('propose_landing', { requirement: 'FARE-1', entry: { kind: 'action', node: 'Shop.Api' }, path: [{ stage: 'api', node: 'Shop.Api' }], changes: [{ node: 'Shop.Api', what: 'accept the discount code' }] });
+  await ask('propose_landing', { item: 'W-fare', entry: { kind: 'action', node: 'Shop.Api' }, path: [{ stage: 'api', node: 'Shop.Api' }], changes: [{ node: 'Shop.Api', what: 'accept the discount code', requirement: 'FARE-1' }] });
   await card.getByRole('button', { name: 'Approve' }).click();
-  const file = path.join(reg, 'landings/FARE-1.yaml');
+  const file = path.join(reg, 'landings/W-fare.yaml');
   await expect.poll(() => fs.existsSync(file)).toBe(true);
   expect(fs.readFileSync(file, 'utf8')).toMatch(/author: agent/);
   expect(fs.readFileSync(file, 'utf8')).toMatch(/status: proposed/);
-  await page.getByLabel('Layer').selectOption('FARE-1');
   const panel = page.locator('[data-ly-panel]');
   await expect(panel.locator('[data-ly-status]')).toContainText('agent, proposed');
   await expect(panel.locator('[data-ly-effects]')).toContainText(/\d+ callers/);
@@ -1134,7 +1151,7 @@ test('user can approve an agent landing proposal after correcting it', async () 
   await panel.getByLabel('What changes here').fill('accept the discount code and reject a stale one');
   await panel.getByRole('button', { name: 'Change here' }).click();
   await panel.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved landings/FARE-1.yaml.')).toBeVisible();
+  await expect(page.getByText('Saved landings/W-fare.yaml.')).toBeVisible();
   await expect(panel.locator('[data-ly-correction]')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
   // Draft rule proposal writes proposals/<id>.yaml (lint rule) and records it as the correction.
@@ -1148,7 +1165,7 @@ test('user can approve an agent landing proposal after correcting it', async () 
   await expect(panel.locator('[data-ly-status]')).toContainText('human, approved');
   const rows = () => fs.readdirSync(path.join(reg, 'ledger')).flatMap(f => fs.readFileSync(path.join(reg, 'ledger', f), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l))).filter(r => r.kind === 'landing_approved');
   expect(rows().length).toBe(1);
-  expect(rows()[0]).toMatchObject({ requirement: 'FARE-1', author: 'human', corrected: true });
+  expect(rows()[0]).toMatchObject({ item: 'W-fare', author: 'human', corrected: true });
   expect(fs.readFileSync(file, 'utf8')).toMatch(/status: approved/);
   // Edit: the approval is undone.
   await panel.getByLabel('Node', { exact: true }).fill('Shop.Api');
@@ -2262,4 +2279,150 @@ test('user can step through a work item wizard and see the design follow @critic
   await expect(wiz).toHaveAttribute('data-wizard-step', 'review');
   // The wizard wrote nothing to the registry.
   expect(fs.readdirSync(path.join(reg, 'work'))).toEqual(['W-bundle.yaml']);
+});
+
+// D2: step 4 of the wizard for an item with two requirements. A click on a box adds a change for the current requirement (no "for"
+// picker), the banner counts what is placed, Approve waits for both, and the map is drawn fitted to its pane.
+test('user can place the changes of a two-requirement item in wizard step 4', async () => {
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-2.yaml'), 'id: FARE-2\ntitle: Show the discount in the page\nversion: 1\nelements: ["ui"]\n');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-two.yaml'), 'id: W-two\ntitle: Discounts\nkind: feature\nrequirement: [FARE-1, FARE-2]\nelements: [Shop.Api, ui]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-two', 'Where it lands');
+  await page.getByRole('button', { name: 'Extract the code map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const banner = page.locator('.wz-banner[data-wz-banner]'), panel = page.locator('[data-ly-panel]');
+  const box = id => page.locator(`#cmcanvas .node[data-cm="${id}"]`);
+  await expect(banner).toHaveText('W-two · FARE-1 has no change yet · FARE-2 has no change yet');
+  await expect(page.locator('[data-wz-req="FARE-1"].cur')).toBeVisible();
+  // The map is fitted to its pane.
+  await expect(page.locator('#cmcanvas svg')).toBeVisible();
+  const fits = () => page.evaluate(() => { const c = document.querySelector('#cmcanvas').getBoundingClientRect(), s = document.querySelector('#cmcanvas svg').getBoundingClientRect(); return s.width <= c.width + 1 && s.height <= c.height + 1; });
+  expect(await fits()).toBe(true);
+  // Click a box, say what changes: it is for FARE-1, the first with no change. Approve is off while FARE-2 has none.
+  await box('e_shopapi').click();
+  await panel.getByLabel('What changes here').fill('accept the discount code');
+  await panel.getByRole('button', { name: 'Change here' }).click();
+  await expect(banner).toHaveText('W-two · FARE-1 placed · FARE-2 has no change yet');
+  await expect(page.locator('[data-wz-req="FARE-2"].cur')).toBeVisible();
+  await expect(panel.locator('[data-ly-for="0"]')).toHaveText('for FARE-1');
+  await expect(panel.getByRole('button', { name: 'Approve', exact: true })).toBeDisabled();
+  await box('e_ui').click();
+  await panel.getByLabel('What changes here').fill('show the discount');
+  await panel.getByRole('button', { name: 'Change here' }).click();
+  await expect(banner).toHaveText('W-two · FARE-1 placed · FARE-2 placed');
+  // The wizard can be pointed at another requirement for the next change (a focus, not a picker on the change).
+  await page.locator('[data-wz-req="FARE-2"]').getByRole('button', { name: 'Place a change for FARE-2' }).click();
+  await expect(page.locator('[data-wz-req="FARE-2"].cur')).toBeVisible();
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved landings/W-two.yaml.')).toBeVisible();
+  const text = fs.readFileSync(path.join(reg, 'landings/W-two.yaml'), 'utf8');
+  expect(text).toMatch(/^item: W-two/m);
+  expect(text.match(/requirement: FARE-1/g).length).toBe(1);
+  expect(text.match(/requirement: FARE-2/g).length).toBe(1);
+  await panel.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(panel.locator('[data-ly-status]')).toContainText('human, approved');
+  await expect(page.locator('.wz-rail-step', { hasText: 'Where it lands' })).toHaveAttribute('data-state', 'done');
+  // Step change: the design is drawn, the item's elements in the accent outline and the rest dimmed, fitted to the pane.
+  await page.locator('.wz-rail-step', { hasText: 'Scope' }).click();
+  await expect(page.locator('.wz-right.hl .node.hot').first()).toBeVisible();
+  await page.locator('.wz-rail-step', { hasText: 'Where it lands' }).click();
+  await expect(page.locator('#cmcanvas svg')).toBeVisible();
+  expect(await fits()).toBe(true);
+  if (process.env.DESIGNC_SHOT_STEP4) await page.screenshot({ path: process.env.DESIGNC_SHOT_STEP4 });
+});
+
+// D2: a bug item has no requirement: its changes name none, and the banner counts changes.
+test('user can place the change of a bug item with no requirement in wizard step 4', async () => {
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-bug.yaml'), 'id: W-bug\ntitle: Discount applied twice\nkind: bug\nreason: "the discount is taken off twice"\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-bug', 'Where it lands');
+  await page.getByRole('button', { name: 'Extract the code map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const banner = page.locator('.wz-banner[data-wz-banner]'), panel = page.locator('[data-ly-panel]');
+  await expect(banner).toHaveText('W-bug · no change yet');
+  await page.locator('#cmcanvas .node[data-cm="e_shopapi"]').click();
+  await panel.getByLabel('What changes here').fill('take the discount off once');
+  await panel.getByRole('button', { name: 'Change here' }).click();
+  await expect(banner).toHaveText('W-bug · 1 change placed');
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved landings/W-bug.yaml.')).toBeVisible();
+  const text = fs.readFileSync(path.join(reg, 'landings/W-bug.yaml'), 'utf8');
+  expect(text).toMatch(/^item: W-bug/m);
+  expect(text).not.toMatch(/requirement:/);
+  await panel.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(panel.locator('[data-ly-status]')).toContainText('human, approved');
+});
+
+// D2: a requirement-only landing that a work item lists moves once into the item's layer, by an approval card; the requirement file stays.
+test('user can approve the move of a requirement change layer into its work item', async () => {
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n');
+  fareItem(reg);
+  fs.mkdirSync(path.join(reg, 'landings'), { recursive: true });
+  const old = 'requirement: FARE-1\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: Shop.Api\n    what: filter by code\n';
+  fs.writeFileSync(path.join(reg, 'landings/FARE-1.yaml'), old);
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-fare', 'Where it lands');
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Move the change layer of FARE-1 into W-fare');
+  expect(fs.existsSync(path.join(reg, 'landings/W-fare.yaml'))).toBe(false);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'landings/W-fare.yaml'))).toBe(true);
+  const moved = fs.readFileSync(path.join(reg, 'landings/W-fare.yaml'), 'utf8');
+  expect(moved).toMatch(/^item: W-fare/m);
+  expect(moved).toMatch(/requirement: FARE-1/);
+  expect(moved).toMatch(/filter by code/);
+  expect(moved).toMatch(/status: proposed/);
+  expect(fs.readFileSync(path.join(reg, 'landings/FARE-1.yaml'), 'utf8')).toBe(old);
+  await expect(page.locator('.wz-banner[data-wz-banner]')).toHaveText('W-fare · FARE-1 placed');
+  await expect(page.locator('[data-wz-migrate]')).toHaveCount(0); // offered once
+});
+
+// D2: step 6 shows the real BUILD.md before Freeze; Freeze asks for nothing more and writes exactly what was shown.
+test('user can read the BUILD.md in the wizard before freezing, and it is what is frozen', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'), 'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-api', 'Handover');
+  const build = page.locator('[data-wz-build]');
+  await expect(build).toContainText('W-api');
+  expect(fs.existsSync(path.join(reg, 'handovers'))).toBe(false); // the preview wrote nothing
+  const preview = await build.evaluate(e => e.textContent);
+  await page.evaluate(() => { window.__confirms = 0; const c = window.confirm; window.confirm = m => { window.__confirms++; return c(m); }; });
+  await page.getByRole('button', { name: 'Freeze W-api' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+  const id = fs.readdirSync(path.join(reg, 'handovers'))[0];
+  expect(fs.readFileSync(path.join(reg, 'handovers', id, 'BUILD.md'), 'utf8')).toBe(preview);
+  expect(await page.evaluate(() => window.__confirms)).toBe(0);
+  expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'handover').map(e => e.item)).toEqual(['W-api']);
+});
+
+// D2: a requirement the item lists but the registry lacks is an error in Scope, with two fixes; Scope stays open until it is fixed.
+test('user can fix a work item that lists a requirement the registry lacks', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'), 'id: W-api\ntitle: Bookings API\nkind: feature\nrequirement: [QT-1, QT-9]\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-api', 'Scope');
+  const err = page.locator('[data-wz-missing="QT-9"]');
+  await expect(err).toContainText('QT-9 is listed by W-api but is not in the registry');
+  await expect(page.locator('.wz-rail-step', { hasText: 'Scope' })).toHaveAttribute('data-state', 'open');
+  await expect(err.getByRole('button', { name: 'Import requirements' })).toBeVisible();
+  await err.getByRole('button', { name: 'Remove QT-9 from W-api' }).click();
+  await expect(err).toHaveCount(0);
+  expect(fs.readFileSync(path.join(reg, 'work/W-api.yaml'), 'utf8')).toBe('id: W-api\ntitle: Bookings API\nkind: feature\nrequirement: [QT-1]\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  await expect(page.locator('.wz-rail-step', { hasText: 'Scope' })).toHaveAttribute('data-state', 'done');
 });

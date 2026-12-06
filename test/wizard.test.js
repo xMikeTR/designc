@@ -58,8 +58,9 @@ test('wizard: a bug item with no requirement runs map and where-it-lands once, f
   assert.equal(step(w, 'behaviour').state, 'skipped');
   assert.match(step(w, 'behaviour').reason, /double charge on retry/);
   assert.deepEqual(w.current, { step: 'lands', req: null });
-  assert.equal(w.next.action, 'layer');
+  assert.equal(w.next.action, 'place');
   assert.equal(w.next.item, 'W-9');
+  assert.equal(w.next.req, undefined, 'a change of an item with no requirement names none');
   assert.equal(Wizard.of({ item: bug, requirements: [], review, landing: 'approved' }).current.step, 'handover');
   // No elements named yet: the map step is open and points at the file.
   const bare = Wizard.of({ item: { id: 'W-9', kind: 'bug', elements: [], reason: 'x' }, requirements: [] });
@@ -115,4 +116,36 @@ test('wizard: stepForAction sends the flow steps from the change layer onward to
   assert.equal(Wizard.stepForAction('freeze'), 'handover');
   assert.equal(Wizard.stepForAction('acceptance'), null);
   assert.equal(Wizard.indexOf('behaviour'), 2);
+});
+
+test('wizard D2: coverage is per requirement; the first uncovered one is current and next places it', () => {
+  const reqs = covered => [{ id: 'RE-1', flow: flow(READY), covered: covered[0] }, { id: 'RE-3', flow: flow(READY), covered: covered[1] }];
+  const w = Wizard.of({ item, review, landing: 'proposed', requirements: reqs([true, false]) });
+  assert.deepEqual(w.current, { step: 'lands', req: 'RE-3' });
+  assert.deepEqual(step(w, 'lands').perReq.map(p => [p.id, p.state]), [['RE-1', 'done'], ['RE-3', 'open']]);
+  assert.deepEqual(w.next, { action: 'place', label: 'Place where RE-3 changes', item: 'W-7', req: 'RE-3' });
+  // Covered but not approved: approving is next, and the step stays open.
+  const cov = Wizard.of({ item, review, landing: 'proposed', requirements: reqs([true, true]) });
+  assert.equal(step(cov, 'lands').state, 'open');
+  assert.deepEqual(cov.next, { action: 'approve', label: 'Approve where W-7 lands', item: 'W-7' });
+  // Approved and covered: passed.
+  assert.equal(step(Wizard.of({ item, review, landing: 'approved', requirements: reqs([true, true]) }), 'lands').state, 'done');
+  // Without `covered` the item's layer decides for all of them (as in D1).
+  assert.equal(step(Wizard.of({ item, review, landing: 'approved', requirements: [{ id: 'RE-1', flow: flow(READY) }] }), 'lands').state, 'done');
+});
+
+test('wizard D2: an item with no requirement places once, and needs a change before approving', () => {
+  const bug = { id: 'W-9', kind: 'bug', elements: ['A'], reason: 'double charge' };
+  assert.equal(Wizard.of({ item: bug, requirements: [], review, landing: 'proposed', changes: 0 }).next.action, 'place');
+  assert.equal(Wizard.of({ item: bug, requirements: [], review, landing: 'proposed', changes: 2 }).next.action, 'approve');
+});
+
+test('wizard D2: a requirement the item lists but the registry lacks keeps Scope open and is named', () => {
+  const w = Wizard.of({ item, review, missing: ['RE-9'], requirements: [{ id: 'RE-1', flow: flow(READY) }] });
+  const sc = step(w, 'scope');
+  assert.equal(sc.state, 'open');
+  assert.deepEqual(sc.missing, ['RE-9']);
+  assert.deepEqual(w.current, { step: 'scope', req: null });
+  assert.deepEqual(w.next, { action: 'missing', label: 'RE-9 is not in the registry', item: 'W-7' });
+  assert.deepEqual(step(Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: flow(READY) }] }), 'scope').missing, []);
 });

@@ -128,3 +128,54 @@ test('clash on change layers: two items changing the same node, or one inside th
   assert.deepEqual(Work.conflicts({ id: 'W-5', requirement: 'RE-5' }, [items[1]], { nodes }), [], 'an item with no layer has no node clash');
   assert.equal(Work.conflicts({ id: 'W-6' }, [{ id: 'W-7' }], { nodes: { 'W-6': ['Shop.Api2'], 'W-7': ['Shop.Api'] } }).length, 0, 'a name prefix is not a node inside');
 });
+
+// D2: the wizard's step 4 reads coverage per requirement, and the one-time move of requirement layers into item layers is planned purely.
+const reqLayer = (requirement, changes, o = {}) => ({ requirement, author: 'human', status: 'proposed', entry: null, path: [], changes, principle: null, proposed: {}, correction: {}, approved: {}, ...o });
+const itemLayer = (item, changes, o = {}) => ({ item, author: 'human', status: 'proposed', entry: null, path: [], changes, principle: null, proposed: {}, correction: {}, approved: {}, ...o });
+const W7 = { id: 'W-7', requirement: ['RE-1', 'RE-3'] };
+
+test('coverage and banner: per requirement, in the item\'s order', () => {
+  const cov = Landing.coverage(itemLayer('W-7', [{ node: 'a', what: 'x', requirement: 'RE-1' }]), W7);
+  assert.deepEqual(cov.reqs.map(r => [r.id, r.covered]), [['RE-1', true], ['RE-3', false]]);
+  assert.equal(Landing.bannerText('W-7', cov), 'W-7 · RE-1 placed · RE-3 has no change yet');
+  assert.equal(Landing.bannerText('W-7', Landing.coverage(null, W7)), 'W-7 · RE-1 has no change yet · RE-3 has no change yet');
+  const bug = { id: 'W-9' };
+  assert.equal(Landing.bannerText('W-9', Landing.coverage(null, bug)), 'W-9 · no change yet');
+  assert.equal(Landing.bannerText('W-9', Landing.coverage(itemLayer('W-9', [{ node: 'a', what: 'x' }, { node: 'b', what: 'y' }]), bug)), 'W-9 · 2 changes placed');
+});
+
+test('migrationPlan: a requirement layer an item lists moves into the item\'s layer, each change naming the requirement', () => {
+  const l = [{ record: reqLayer('RE-1', [{ node: 'a', what: 'x' }]), path: 'landings/RE-1.yaml' }, { record: reqLayer('RE-3', [{ node: 'b', what: 'y' }]), path: 'landings/RE-3.yml' }, { record: reqLayer('RE-8', [{ node: 'c', what: 'z' }]), path: 'landings/RE-8.yaml' }];
+  const p = Landing.migrationPlan(l, [W7, { id: 'W-2', requirement: 'RE-5' }]);
+  assert.equal(p.moves.length, 1, 'RE-8 is listed by no item; W-2 lists a requirement with no layer');
+  assert.equal(p.moves[0].item, 'W-7');
+  assert.deepEqual(p.moves[0].from, [{ requirement: 'RE-1', path: 'landings/RE-1.yaml' }, { requirement: 'RE-3', path: 'landings/RE-3.yml' }]);
+  assert.deepEqual(p.moves[0].record.changes, [{ node: 'a', what: 'x', requirement: 'RE-1' }, { node: 'b', what: 'y', requirement: 'RE-3' }]);
+  assert.equal(p.moves[0].record.status, 'proposed', 'never carried as approved');
+  assert.equal(p.moves[0].existing, null);
+  assert.deepEqual(Landing.itemProblems(p.moves[0].record, W7), []);
+});
+
+test('migrationPlan: once moved it is not offered again; an item layer already there takes only what is missing', () => {
+  const src = { record: reqLayer('RE-1', [{ node: 'a', what: 'x' }]), path: 'landings/RE-1.yaml' };
+  const first = Landing.migrationPlan([src], [W7]).moves[0];
+  assert.deepEqual(Landing.migrationPlan([src, { record: first.record, path: 'landings/W-7.yaml' }], [W7]), { moves: [], blocked: [] });
+  const own = { record: itemLayer('W-7', [{ node: 'q', what: 'mine', requirement: 'RE-3' }]), path: 'landings/W-7.yaml' };
+  const m = Landing.migrationPlan([src, own], [W7]).moves[0];
+  assert.equal(m.existing, 'landings/W-7.yaml');
+  assert.deepEqual(m.record.changes.map(c => c.requirement), ['RE-3', 'RE-1']);
+});
+
+test('migrationPlan: an agent-written item layer is not edited; the plan says why', () => {
+  const src = { record: reqLayer('RE-1', [{ node: 'a', what: 'x' }]), path: 'landings/RE-1.yaml' };
+  const own = { record: itemLayer('W-7', [], { author: 'agent' }), path: 'landings/W-7.yaml' };
+  const p = Landing.migrationPlan([src, own], [W7]);
+  assert.deepEqual(p.moves, []);
+  assert.equal(p.blocked[0].item, 'W-7');
+  assert.match(p.blocked[0].reason, /agent/);
+});
+
+test('migrationPlan: a document item (target) and an item with no requirement are left alone', () => {
+  const src = { record: reqLayer('RE-1', [{ node: 'a', what: 'x' }]), path: 'landings/RE-1.yaml' };
+  assert.deepEqual(Landing.migrationPlan([src], [{ id: 'W-1', requirement: 'RE-1', target: { document: 'x' } }, { id: 'W-9' }]), { moves: [], blocked: [] });
+});

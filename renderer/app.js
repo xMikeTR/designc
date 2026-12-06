@@ -1370,26 +1370,35 @@ async function computeForecast(modelText) {
   return { forecast, frozen: Core.freezeForecast(forecast, { currency: A.cfg.currency || 'GBP', baseline: base ? base.id : null }) };
 }
 // `item` is a work item: freeze only what it touches, against the gate scoped to its elements .
-async function freezeHandover(item) {
+// confirmed: the caller has already shown freezePrepare's confirmation (the wizard's handover step), so no second dialog.
+async function freezeHandover(item, { confirmed = false } = {}) {
   if (A.freezing) return; // a second click while the first freeze is still writing
   A.freezing = true;
-  try { await freezeOnce(item); } finally { A.freezing = false; }
+  try { await freezeOnce(item, { confirmed }); } finally { A.freezing = false; }
 }
-async function freezeOnce(item) {
+// Everything a freeze decides before it writes, in one place: the gate, git, the plan and the confirmation text. Returns
+// {refused} (said in a toast unless preview), {already} (this design is frozen as that handover), or {plan, st, lr, frozen, confirmText}.
+// preview: the wizard only wants the text, so the git checks that guard the write (unsaved buffers, trust, uncommitted inputs) are
+// skipped and nothing is toasted. The plan is the same one the freeze writes.
+async function freezePrepare(item, { preview = false } = {}) {
+  const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (item) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
-  if (item && scoped.freezable === false) { toast(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning'); return; }
-  if (item && scoped && !scoped.ready) { toast(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => setActivity('design') }]); return; }
-  if (!item && (!A.gate || !A.gate.ready)) { toast(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }, { label: 'Open Work', run: () => setActivity('work') }]); return; }
-  if (dirtyBuffers()) { toast('Save your open files before freezing: a handover copies what is on disk.', 'warning'); return; }
-  let st = await host.gitStatus();
-  if (st.repo && !st.trusted) {
-    if (!await host.gitTrust()) { toast('Freezing needs git to check that what you freeze is committed. Trust this folder, or freeze from a registry outside git.', 'warning'); return; }
+  if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
+  if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => setActivity('design') }]);
+  if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }, { label: 'Open Work', run: () => setActivity('work') }]);
+  let st = { repo: false };
+  if (!preview) {
+    if (dirtyBuffers()) return say('Save your open files before freezing: a handover copies what is on disk.', 'warning');
     st = await host.gitStatus();
+    if (st.repo && !st.trusted) {
+      if (!await host.gitTrust()) return say('Freezing needs git to check that what you freeze is committed. Trust this folder, or freeze from a registry outside git.', 'warning');
+      st = await host.gitStatus();
+    }
+    if (st.repo && st.error) return say(`Cannot read git status: ${st.error}`, 'error');
+    const dirty = st.repo ? Core.dirtyInputs(st.files || [], A.cfg) : [];
+    if (dirty.length) return say(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [{ label: 'Open source control', run: () => setActivity('scm') }]);
   }
-  if (st.repo && st.error) { toast(`Cannot read git status: ${st.error}`, 'error'); return; }
-  const dirty = st.repo ? Core.dirtyInputs(st.files || [], A.cfg) : [];
-  if (dirty.length) { toast(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [{ label: 'Open source control', run: () => setActivity('scm') }]); return; }
   const inScope = new Set(item ? item.elements || [] : []);
   const touches = names => !item || (names || []).some(n => inScope.has(n));
   const boundIds = new Set(A.decisions.filter(d => d.status === 'bound' && touches(d.binds)).map(d => d.id));
@@ -1404,7 +1413,7 @@ async function freezeOnce(item) {
   const { frozen } = item ? { frozen: null } : await computeForecast(modelText);
   const reqs = await read('requirements', ['.yaml', '.yml']), evs = await read('evals', ['.yaml', '.yml']), scs = await read('scenarios', ['.yaml', '.yml']), acs = await read('acceptance', ['.yaml', '.yml']);
   const refs = Dispatch.references(A.cfg.references);
-  if (refs && refs.error) { toast(refs.error, 'error'); return; }
+  if (refs && refs.error) return say(refs.error, 'error');
   // Compiled agent contracts travel with a whole-model handover when a contracts command is configured.
   let contracts = null;
   if (!item && Contracts.settings(A.cfg.contracts) && !Contracts.settings(A.cfg.contracts).error) {
@@ -1412,7 +1421,7 @@ async function freezeOnce(item) {
     const resultText = await readText(Contracts.PATHS.result);
     for (const rel of agentsDoc.agents.length && resultText ? contractFiles(resultText) : []) cache.set(rel, await readText(rel));
     const c = Contracts.forFreeze({ resultText, agentsDoc, agentsText, hash: Core._shared.hash16, read: rel => cache.has(rel) ? cache.get(rel) : null });
-    if (c.error) { toast(c.error, 'warning'); return; }
+    if (c.error) return say(c.error, 'warning');
     contracts = c.contracts || null;
   }
   // The UI half (D5): the gate has already checked the approval against the disk, so the disk hashes are the approved ones. The
@@ -1464,9 +1473,9 @@ async function freezeOnce(item) {
       domain: (A.packs || []).map(p => ({ key: p.key, text: p.text })),
       focus: item ? [] : [...new Set([...A.requirements.flatMap(r => r.elements || []), ...A.decisions.filter(d => boundIds.has(d.id)).flatMap(d => d.binds || [])].map(String))],
     });
-  } catch (e) { toast(String(e.message || e), 'error'); return; }
+  } catch (e) { return say(String(e.message || e), 'error'); }
   const already = Core.frozenAs(plan.id, A.handovers);
-  if (already) { toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return; }
+  if (already) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
@@ -1477,7 +1486,13 @@ async function freezeOnce(item) {
   const uncovered = plan.testsUnmapped && plan.testsUnmapped.length ? `\n\nNo existing test covers: ${plan.testsUnmapped.map(u => u.element).join(', ')}. The tests the agent writes are their only cover (tests.json).` : '';
   const unlanded = lr.skipped.length ? `\n\n${lr.skipped.map(s => `Landing ${s.requirement} is not approved (${s.reason}), so the handover does not carry its landing.`).join(' ')}` : '';
   const noted = (plan.notes || []).length ? `\n\n${plan.notes.join(' ')}` : '';
-  if (!confirm(ask + uncovered + unlanded + noted)) return;
+  return { plan, st, lr, frozen, confirmText: ask + uncovered + unlanded + noted };
+}
+async function freezeOnce(item, { confirmed = false } = {}) {
+  const p = await freezePrepare(item);
+  if (p.refused) return;
+  const { plan, st, frozen } = p;
+  if (!confirmed && !confirm(p.confirmText)) return;
   // Preview pictures are binary: the main process copies them first, re-hashing every one against the id and writing nothing
   // unless all still match (a picture changed since approval refuses the freeze before any file is written).
   if ((plan.binaryCopies || []).length) {
@@ -2923,7 +2938,7 @@ $('#sheetscroll').addEventListener('wheel', e => {
   const svg = $('#sheetscroll svg'); const cur = A.zoom === 'fit' && svg ? svg.width.baseVal.value / svg.viewBox.baseVal.width : A.zoom;
   A.zoom = Math.max(0.3, Math.min(2, cur * (e.deltaY < 0 ? 1.1 : 0.9))); renderSheet();
 }, { passive: false });
-new ResizeObserver(debounce(() => { if (A.zoom === 'fit') renderSheet(); if (A.active === 'special:codemap' && A.cmZoom === 'fit') drawCodemap(); }, 120)).observe($('#workbench'));
+new ResizeObserver(debounce(() => { if (A.zoom === 'fit') renderSheet(); if ((A.active === 'special:codemap' || (A.active === 'special:wizard' && A.wizard.step === 'lands')) && A.cmZoom === 'fit') drawCodemap(); }, 120)).observe($('#workbench'));
 
 // resizable sidebar and panel
 function drag(sashId, onMove) {

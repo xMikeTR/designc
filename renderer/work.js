@@ -217,6 +217,35 @@ const Work = (() => {
     return null;
   }
 
+  // The item file with one requirement id taken out of `requirement:` (a scalar, a flow list or a block list), every other line kept.
+  // null when the line is in a shape that cannot be edited safely (the caller says so); the text unchanged when the id is not there.
+  function removeRequirement(text, id) {
+    const lines = String(text).split('\n'), at = lines.findIndex(l => l.startsWith('requirement:'));
+    if (at < 0) return text;
+    const unq = x => x.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+    const rest = lines[at].slice('requirement:'.length).replace(/\s+#.*$/, '').trim();
+    if (rest.startsWith('[')) {
+      if (!rest.endsWith(']')) return null;
+      const inner = rest.slice(1, -1).trim(), have = inner ? inner.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(unq) : [];
+      if (!have.includes(id)) return text;
+      const left = have.filter(x => x !== id);
+      if (!left.length) lines.splice(at, 1); else lines[at] = `requirement: [${left.map(x => (/^[A-Za-z0-9][A-Za-z0-9 _./()-]*$/.test(x) ? x : JSON.stringify(x))).join(', ')}]`;
+      return lines.join('\n');
+    }
+    if (rest === '') {
+      let end = at + 1; const have = [];
+      while (end < lines.length && /^\s*-\s/.test(lines[end])) { have.push(unq(lines[end].replace(/^\s*-\s+/, ''))); end++; }
+      if (!have.includes(id)) return text;
+      const keep = lines.slice(at + 1, end).filter(l => unq(l.replace(/^\s*-\s+/, '')) !== id);
+      lines.splice(at, end - at, ...(keep.length ? [lines[at], ...keep] : []));
+      return lines.join('\n');
+    }
+    if (/^[|>]/.test(rest)) return null;
+    if (unq(rest) !== id) return text;
+    lines.splice(at, 1);
+    return lines.join('\n');
+  }
+
   // The scenario ids a parity entry asks for: one id, or `all` for every id in parity/scenarios/.
   const parityIds = (e, scenarios) => (String(e.parity).trim() === 'all' ? list(scenarios) : [String(e.parity).trim()]);
   const PARITY_OUTCOMES = ['pass', 'fail', 'could_not_run'];
@@ -852,6 +881,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;
