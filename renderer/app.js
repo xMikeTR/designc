@@ -1508,7 +1508,7 @@ const pCriteria = () => A.acceptance.filter(a => PModel.link(a, PModel.read([]))
 async function probeP() {
   for (const [cmd, what] of [['dotnet --version', 'The .NET SDK'], ['p --version', 'The P tool']]) {
     appendOutput(`\n▶ toolchain  $ ${cmd}\n`);
-    const r = await host.runCheck(`probe-${Date.now()}`, cmd);
+    const r = await host.runCheck(`probe-${Date.now()}`, cmd, undefined, { p: true });
     if (r.cancelled) return { cancelled: true };
     if (r.code !== 0) return { reason: `${what} is not available (${cmd} exited ${r.code}). Install the .NET 8 SDK, then run: dotnet tool install --global P --version 3.1.0` };
   }
@@ -1529,7 +1529,7 @@ async function runPTargets(ids) {
       continue;
     }
     appendOutput(`\n▶ ${pl.id}  ${pl.cwd}$ ${pl.command}\n`);
-    const r = await host.runCheck(`${pl.id}-${Date.now()}`, pl.command, pl.cwd);
+    const r = await host.runCheck(`${pl.id}-${Date.now()}`, pl.command, pl.cwd, { p: true });
     if (r.cancelled) { appendOutput('Cancelled: folder not trusted.\n'); return false; }
     const ok = r.code === 0;
     appendOutput(`${ok ? '✓ passed' : `✗ failed (exit ${r.code})`} in ${(r.ms / 1000).toFixed(1)}s\n`);

@@ -65,6 +65,14 @@ const PRun = (() => {
     }
     return out;
   }
-  return { plan, clauses, hash, norm, TOOLCHAIN };
+  // The environment for a P run: P 3.1.0 needs the .NET 8 runtime and the machines have only a newer one, so ask dotnet to roll forward.
+  // Only when the person has not set DOTNET_ROLL_FORWARD themselves (an empty value counts as not set; names are case-insensitive on Windows).
+  // Returns a new object; set through the spawn env in the main process, never a shell prefix, so it works on Windows too.
+  function env(base) {
+    const out = { ...(base && typeof base === 'object' ? base : {}) };
+    if (!Object.keys(out).some(k => k.toUpperCase() === 'DOTNET_ROLL_FORWARD' && out[k])) out.DOTNET_ROLL_FORWARD = 'Major';
+    return out;
+  }
+  return { plan, clauses, hash, norm, env, TOOLCHAIN };
 })();
 if (typeof module === 'object' && module.exports) module.exports = PRun;

@@ -128,3 +128,22 @@ test('handover: a criterion no pproj lists has pproj null and copies nothing ext
   assert.match(plan.files.find(f => /handover\.yaml$/.test(f.path)).text, /"pproj":null/);
   assert.ok(!plan.files.some(f => /Other\.pproj/.test(f.path)));
 });
+
+test('PRun.env: rolls .NET forward unless the person already chose, without touching the input', () => {
+  const base = { PATH: '/bin', HOME: '/h' };
+  assert.deepEqual(PRun.env(base), { PATH: '/bin', HOME: '/h', DOTNET_ROLL_FORWARD: 'Major' });
+  assert.deepEqual(base, { PATH: '/bin', HOME: '/h' });
+  assert.equal(PRun.env({ DOTNET_ROLL_FORWARD: 'LatestMajor' }).DOTNET_ROLL_FORWARD, 'LatestMajor');
+  assert.equal(PRun.env({ dotnet_roll_forward: 'Minor' }).dotnet_roll_forward, 'Minor');
+  assert.equal(Object.keys(PRun.env({ dotnet_roll_forward: 'Minor' })).length, 1, 'Windows env names are case-insensitive');
+  assert.equal(PRun.env({ DOTNET_ROLL_FORWARD: '' }).DOTNET_ROLL_FORWARD, 'Major');
+  assert.deepEqual(PRun.env(null), { DOTNET_ROLL_FORWARD: 'Major' });
+});
+
+test('main.js gives the roll-forward env to P runs only', () => {
+  const main = fs.readFileSync(__dirname + '/../main.js', 'utf8');
+  assert.match(main, /env: p \? PRun\.env\(childEnv/);
+  assert.match(main, /opts\.p === true/);
+  const app = fs.readFileSync(__dirname + '/../renderer/app.js', 'utf8');
+  assert.equal((app.match(/\{ p: true \}/g) || []).length, 2, 'the toolchain probe and the P run, nothing else');
+});
