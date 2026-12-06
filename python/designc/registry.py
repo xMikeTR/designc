@@ -13,7 +13,7 @@ ENVELOPE_OPTIONAL = {'system', 'session', 'task', 'element', 'payload'}
 
 # Required fields and enums for the ledger kinds the gate reads (renderer/ledger.js FINAL_KIND_FIELDS).
 GATE_KINDS = {
-    'check': (['decision', 'check', 'outcome', 'source'], ['ms', 'exit_code', 'reason'], {'outcome': ['pass', 'fail'], 'source': ['local', 'pipeline']}),
+    'check': (['check', 'outcome', 'source'], ['ms', 'exit_code', 'reason', 'decision', 'criterion', 'p_hash', 'property', 'proof', 'commit'], {'outcome': ['pass', 'fail'], 'source': ['local', 'pipeline'], 'proof': ['model', 'code']}),
     'fitness': (['scenario', 'check', 'outcome', 'source'], ['ms', 'exit_code', 'reason'], {'outcome': ['pass', 'fail'], 'source': ['local', 'pipeline']}),
     'eval': (['eval', 'agent', 'outcome', 'metrics', 'cases', 'source', 'fingerprint', 'eval_hash'], ['ms', 'exit_code', 'reason'], {'outcome': ['pass', 'fail'], 'source': ['local', 'pipeline']}),
     'needs_decision': (['id', 'question', 'status'], ['task', 'element'], {'status': ['open', 'resolved']}),
@@ -142,6 +142,7 @@ def _valid(ev):
     if any(r not in ev for r in required): return False
     if any(f in ev and ev[f] not in vals for f, vals in enums.items()): return False
     if ev['kind'] == 'eval' and not _eval_types_ok(ev): return False
+    if ev['kind'] == 'check' and 'decision' not in ev and 'criterion' not in ev and not ('element' in ev and 'property' in ev): return False  # check_needs_subject
     if ev['kind'] in ('check', 'fitness', 'eval') and ev.get('outcome') == 'fail' and 'exit_code' not in ev and not ev.get('reason'): return False
     return True
 

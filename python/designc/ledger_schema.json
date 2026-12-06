@@ -217,6 +217,7 @@
         "ms",
         "exit_code",
         "reason",
+        "decision",
         "criterion",
         "p_hash",
         "property",
@@ -238,6 +239,7 @@
         ]
       },
       "types": {
+        "decision": "string",
         "criterion": "string",
         "p_hash": "string",
         "property": "string",
