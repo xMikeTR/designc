@@ -110,7 +110,7 @@ async function drJudge(it, fid, verdict) {
 }
 // The flow's "Review the design of ..." and the freeze block both land here: open the card on the item.
 function designReviewOpen(id) {
-  DRV.open[id] = true; setActivity('work');
+  DRV.open[id] = true; if (A.active !== 'special:wizard') setActivity('work');
   renderAll({ keepEditor: true });
   setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(id)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50);
 }

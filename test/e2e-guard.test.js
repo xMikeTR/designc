@@ -25,6 +25,7 @@ const CRITICAL = [
   'user can see health on the C4 sheet @critical',
   'user can mint a structured test scenario and see it blocked from binding by its open questions @critical',
   'editor markers, hover and completion come from the language server @critical',
+  'user can step through a work item wizard and see the design follow @critical',
   'user can rename an element in the editor and every reference follows @critical',
 ];
 const specs = () => fs.readdirSync(DIR).filter(f => f.endsWith('.spec.js'))

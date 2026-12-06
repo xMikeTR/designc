@@ -526,6 +526,7 @@ function workItemHtml(it, st, active) {
   const sg = !problems.length ? itemGate(it) : null;
   const froze = workFrozen()[it.id];
   const btn = [`<button class="btn" data-file="${esc(it._path)}">Open file</button>`];
+  if (state !== 'done' && Work.isRepo(it)) btn.unshift(`<button class="btn" data-wz="open" data-id="${esc(it.id)}" title="Take this item from scope to handover, one step at a time">Open wizard</button>`);
   const ds = froze && state !== 'done' ? dispatchSetting() : null;
   if (ds) btn.unshift(ds.error ? `<button class="btn" disabled title="${esc(ds.error)}">Dispatch</button>`
     : `<button class="btn" data-work="dispatch" data-id="${esc(it.id)}" title="${esc(dispatchTitle(ds, froze.handover))}">${esc(ds.label)}</button>`);

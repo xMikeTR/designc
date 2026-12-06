@@ -171,6 +171,7 @@ this marking is a reading of how the files are written and checked.
 | Digest | The Work view's four buckets: needs a decision, failed a gate, done since last look, waiting |
 | Work item | A file in `work/`: one requirement plus a subset of its elements (repo), or one target (document, jira, investigation), with its `done_when`. Backlog until Start, active until Done |
 | Done-when | The entries that define a work item as done: `gate`, `checklist`, `review`, `judge` (shown, never required, never alone). Not "check", which is a decision's command |
+| Work item wizard | The guided view of one work item, opened from its card or a requirement's flow Next: six item-level steps (Scope, Map, Behaviour, Where it lands, Design review, Handover) joined from its requirements' flows by `Wizard.of` (`renderer/wizard.js`). A per-requirement step is open until every requirement passes it; an item with no requirement runs them once. Display and navigation only: it adds no record and is never a gate input. Not the Guided flow, which is one requirement's nine steps |
 
 ## Slices 10 to 12
 
