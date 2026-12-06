@@ -5,6 +5,7 @@ const Core = (() => {
   const RC = typeof require === 'function' && typeof module === 'object' ? require('./records.js') : Records;
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
+  const PR = typeof require === 'function' && typeof module === 'object' ? require('./prun.js') : PRun;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
   // Every token carries `line`, `c`, `n` (column, length) and `s`, `e` (absolute offsets, end exclusive). canvas/dsl-edit.js uses this tokenizer too.
@@ -987,7 +988,7 @@ const Core = (() => {
       .map(r => ({ kind: 'acceptance', requirement: r.id, text: `${r.id} has no acceptance criteria` }));
     // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
     // it blocks the work items that carry the requirement, never the project-wide gate.
-    scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles }));
+    scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
     const notes = [];
     clauses.push(...tokenClauses(tokens, minTextSize));
     clauses.push(...contractGaps.map(g => ({ kind: 'contracts', text: g.text, about: [g.name] })));
@@ -1085,14 +1086,16 @@ const Core = (() => {
   }
 
   // ---------- P links ----------
-  // behaviour: [{path, text}] (behaviour/*.p and *.pproj). One clause per problem PModel.link finds, carrying the requirement.
-  function pClauses({ acceptance = [], requirements = [], behaviour = [] }) {
+  // behaviour: [{path, text}] (behaviour/*.p and *.pproj). One clause per problem PModel.link finds, carrying the requirement; then PRun.clauses (no run, failed, could not run, stale) from the ledger's check events with a criterion.
+  function pClauses({ acceptance = [], requirements = [], behaviour = [], ledger = [] }) {
     const model = PM.read(behaviour), out = [];
     for (const a of acceptance) {
       if (!a || typeof a !== 'object' || !a.id || a.requirement == null || !Array.isArray(a.cases) || !requirements.some(r => r.id === a.requirement)) continue;
       const l = PM.link(a, model);
       if (l) for (const text of l.problems) out.push({ kind: 'acceptance', requirement: a.requirement, text });
     }
+    // Slice 2: the criterion's P test case must have run and passed (PRun.clauses); same scope.
+    out.push(...PR.clauses({ acceptance, requirements, behaviour, ledger }));
     return out;
   }
   // ---------- UI acceptance criteria ----------

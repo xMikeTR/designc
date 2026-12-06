@@ -73,6 +73,7 @@
     "outcome"
   ],
   "rules": [
+    "check_needs_subject",
     "fail_needs_evidence",
     "failures_shape",
     "journeys_shape",
@@ -208,7 +209,6 @@
     "check": {
       "stream": "checks.jsonl",
       "required": [
-        "decision",
         "check",
         "outcome",
         "source"
@@ -216,7 +216,9 @@
       "optional": [
         "ms",
         "exit_code",
-        "reason"
+        "reason",
+        "criterion",
+        "p_hash"
       ],
       "enums": {
         "outcome": [
@@ -228,8 +230,12 @@
           "pipeline"
         ]
       },
-      "types": {},
+      "types": {
+        "criterion": "string",
+        "p_hash": "string"
+      },
       "rules": [
+        "check_needs_subject",
         "fail_needs_evidence"
       ]
     },

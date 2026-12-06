@@ -104,11 +104,11 @@ const Ledger = (() => {
   // Kinds with a locked-down field set + rules. Grows slice by slice.
   const FINAL_KIND_FIELDS = {
     check: {
-      required: ['decision', 'check', 'outcome', 'source'],
-      optional: ['ms', 'exit_code', 'reason'],
+      required: ['check', 'outcome', 'source'],
+      optional: ['ms', 'exit_code', 'reason', 'criterion', 'p_hash'],
       enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'] },
-
-      rules: ['fail_needs_evidence'],
+      types: { criterion: 'string', p_hash: 'string' },
+      rules: ['check_needs_subject', 'fail_needs_evidence'],
     },
     fitness: {
       required: ['scenario', 'check', 'outcome', 'source'],
@@ -465,6 +465,8 @@ const Ledger = (() => {
   // Conditional rules named in a kind's `rules`; each returns an error (without the kind prefix) or null.
   // Mirrored by id in python/designc/ledger.py.
   const RULES = {
+    // A check is a decision's or an acceptance criterion's (a P test case run: `criterion`, and `p_hash` of the files it ran against).
+    check_needs_subject: ev => (ev.decision === undefined && ev.criterion === undefined ? 'decision: required (or criterion, for an acceptance criterion)' : null),
     fail_needs_evidence: ev => (ev.outcome === 'fail' && ev.exit_code === undefined && !ev.reason ? "exit_code: required when outcome is 'fail' (or give reason)" : null),
     // parity_result.failures: at most 50 of {step, key, kind, msg}; a fail names at least one.
     failures_shape: ev => {

@@ -31,6 +31,7 @@ const { extract, extractUi } = require('./extract');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const RefMap = require('./renderer/refmap.js');
+const PRun = require('./renderer/prun.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
 const { AcpHub } = require('./acp');
 const http = require('http');
@@ -678,16 +679,18 @@ async function ensureTrusted({ button, title, message, detail }) {
   return true;
 }
 // Decision checks are shell commands from the repository, so the folder must be trusted first.
-handle('check:run', async (runId, cmd) => {
+// cwd (optional) is a folder inside the registry, relative: a P criterion runs in the folder of its .pproj. No cwd means the registry root.
+handle('check:run', async (runId, cmd, cwd, opts) => {
   if (!await ensureTrusted({ button: 'Trust folder and run', title: 'Run commands from this folder?',
     message: `Decision checks are shell commands written in this repository.`,
     detail: `Only trust ${root} if you trust whoever can edit its decisions.\n\nFirst command:\n${cmd}` })) return { code: null, cancelled: true };
-  return runShell(runId, cmd, root);
+  return runShell(runId, cmd, cwd ? inside(cwd) : root, !!(opts && opts.p === true));
 });
-function runShell(runId, cmd, cwd) {
+// `p`: a P run (dotnet and the P tool), which gets DOTNET_ROLL_FORWARD unless the person set it (PRun.env). Decision checks never do.
+function runShell(runId, cmd, cwd, p = false) {
   const t0 = Date.now();
   return new Promise(resolve => {
-    const child = spawn(cmd, { cwd, shell: true, env: childEnv(process.env, readSettings().inheritEnv || []) });
+    const child = spawn(cmd, { cwd, shell: true, env: p ? PRun.env(childEnv(process.env, readSettings().inheritEnv || [])) : childEnv(process.env, readSettings().inheritEnv || []) });
     running.set(runId, child);
     const out = chunk => win && win.webContents.send('check:output', runId, chunk.toString());
     child.stdout.on('data', out); child.stderr.on('data', out);
