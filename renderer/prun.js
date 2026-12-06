@@ -5,13 +5,15 @@
 
    plan(criterion, files) -> {id, test, pproj, cwd, commands, command, hash} | {id, problem}
      files: [{path, text}] of behaviour/*.p and *.pproj. pproj is the project that lists the test case's .p file; cwd is its
-     folder (registry-relative); commands is ['p compile', 'p check -tc <test>']; hash covers the project file and the .p files
+     folder (registry-relative); commands is ['p compile', 'p check -tc <test> -s 1000'] (PRun.SCHEDULES); hash covers the schedule count, the project file and the .p files
      it lists, so a run knows what it ran against. problem is a sentence.
    clauses({acceptance, requirements, behaviour, ledger}) -> scoped gate clauses {kind: 'acceptance', requirement, text}
      for a criterion whose P test case has no run, failed, could not run (toolchain), or ran against other files. */
 const PRun = (() => {
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const TOOLCHAIN = 'toolchain: ';
+  // P explores ONE random schedule per `p check` unless told otherwise, so a pass proves little. 1000 schedules takes 1.5-3.5 s and finds the lost update every time.
+  const SCHEDULES = 1000;
   const dirOf = p => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
   // behaviour/./a/../x.p -> behaviour/x.p; backslashes (a .pproj written on Windows) count as slashes.
   function norm(p) {
@@ -41,10 +43,10 @@ const PRun = (() => {
       if (!/^[\w.\- ]+$/.test(base)) return { id, problem: `${id}: the project file name ${base} has characters designc will not pass to a shell` };
       const cwd = norm(dirOf(proj.path));
       const siblings = model.projects.filter(p => norm(dirOf(p.path)) === cwd).length;
-      const commands = [siblings > 1 ? `p compile --pproj "${base}"` : 'p compile', `p check -tc ${l.test}`];
+      const commands = [siblings > 1 ? `p compile --pproj "${base}"` : 'p compile', `p check -tc ${l.test} -s ${SCHEDULES}`];
       const text = new Map(list.map(f => [norm(f.path), String(f.text == null ? '' : f.text)]));
       const parts = [proj.path, ...proj.files.map(f => norm(`${dirOf(proj.path)}/${f}`))].map(p => `${p}\n${text.has(norm(p)) ? text.get(norm(p)) : ''}`);
-      return { id, test: l.test, pproj: proj.path, cwd, commands, command: commands.join(' && '), hash: hash(parts.join('\0')) };
+      return { id, test: l.test, pproj: proj.path, cwd, commands, command: commands.join(' && '), hash: hash(`schedules ${SCHEDULES}\0` + parts.join('\0')) };
     } catch (e) { return { id, problem: `${id}: could not work out how to run its P test case (${e.message})` }; }
   }
   const latest = (ledger, id) => (Array.isArray(ledger) ? ledger : []).filter(e => e && e.kind === 'check' && e.criterion === id)
@@ -85,6 +87,6 @@ const PRun = (() => {
     if (!Object.keys(out).some(k => k.toUpperCase() === 'DOTNET_ROLL_FORWARD' && out[k])) out.DOTNET_ROLL_FORWARD = 'Major';
     return out;
   }
-  return { plan, clauses, state, hash, norm, env, TOOLCHAIN };
+  return { SCHEDULES, plan, clauses, state, hash, norm, env, TOOLCHAIN };
 })();
 if (typeof module === 'object' && module.exports) module.exports = PRun;

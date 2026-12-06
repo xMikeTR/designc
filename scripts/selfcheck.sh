@@ -152,7 +152,7 @@ fi
 # tcIdempotent must pass, tcNoDedupe (no dedupe, so a message is applied twice) must fail. No network: the image holds dotnet and P, pre-warmed.
 # The stage command has single quotes only: stage commands are one double-quoted bash string.
 if [ -n "$(git -C "$(git rev-parse --show-toplevel 2>/dev/null)" ls-tree -r --name-only "$commit" -- sample-registry/behaviour 2>/dev/null | grep -E '\.pproj$' | head -n 1)" ]; then
-  stages+=("p-behaviour|mkdir -p /tmp/home && cd sample-registry/behaviour && p compile && p check -tc tcOptimistic && if p check -tc tcNoControl; then echo 'tcNoControl passed: it must fail (it shows the lost update)'; exit 1; fi && p check -tc tcIdempotent && if p check -tc tcNoDedupe; then echo 'tcNoDedupe passed: it must fail (it applies a message twice)'; exit 1; fi|600")
+  stages+=("p-behaviour|mkdir -p /tmp/home && cd sample-registry/behaviour && p compile && p check -tc tcOptimistic -s 1000 && if p check -tc tcNoControl -s 1000; then echo 'tcNoControl passed: it must fail (it shows the lost update)'; exit 1; fi && p check -tc tcIdempotent -s 1000 && if p check -tc tcNoDedupe -s 1000; then echo 'tcNoDedupe passed: it must fail (it applies a message twice)'; exit 1; fi|600")
 fi
 if [ -n "$only" ]; then
   keep=()

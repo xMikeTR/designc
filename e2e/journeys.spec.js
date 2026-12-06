@@ -2157,7 +2157,7 @@ test('a P criterion runs from the Design sidebar and its result lands in the led
   await sidebar.getByRole('button', { name: 'Run P test' }).first().click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.criterion === 'AC-P-1').map(e => e.outcome)).toEqual(['pass']);
   const ev = readLedger(reg, 'checks.jsonl').find(e => e.criterion === 'AC-P-1');
-  expect(ev.check).toBe('p compile && p check -tc tcOptimistic');
+  expect(ev.check).toBe('p compile && p check -tc tcOptimistic -s 1000');
   expect(ev.p_hash).toMatch(/^[0-9a-f]{14}$/);
   expect(ev.decision).toBeUndefined();
   // It ran in the folder of the project that lists the file.
@@ -2186,7 +2186,7 @@ test('an element proves its idempotent property in the P model and the badge say
   await row.getByRole('button', { name: 'Prove in model' }).click();
   await expect(row.locator('[data-propstatus]')).toHaveText('idempotent: verified in model');
   const ev = readLedger(reg, 'checks.jsonl').find(e => e.property === 'idempotent');
-  expect(ev).toMatchObject({ kind: 'check', property: 'idempotent', proof: 'model', outcome: 'pass', check: 'p compile && p check -tc tcIdempotent' });
+  expect(ev).toMatchObject({ kind: 'check', property: 'idempotent', proof: 'model', outcome: 'pass', check: 'p compile && p check -tc tcIdempotent -s 1000' });
   expect(ev.element).toMatch(/Bookings DB$/);
   expect(ev.p_hash).toMatch(/^[0-9a-f]{14}$/);
   expect(ev.decision).toBeUndefined();
