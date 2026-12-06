@@ -50,7 +50,7 @@ function cmCodeLabel() { return cmRepos() ? 'Repos: ' + Object.keys(cmRepos()).j
 async function extractCodebase() {
   if (!A.root || A.extracting) return;
   if (!A.cfg.codebase && !cmRepos() && !(await chooseCodebase())) return;
-  A.extracting = true; renderSidebar(); if (A.active === 'special:codemap') renderCodemap();
+  A.extracting = true; renderSidebar(); if (A.active === 'special:codemap' || A.active === 'special:wizard') renderCodemap();
   const r = await host.extract(A.cfg.codebase);
   A.extracting = false;
   if (r.error) { toast(r.error, 'error'); renderSidebar(); renderCodemap(); return; }
@@ -61,7 +61,7 @@ async function extractCodebase() {
     await recordEvent('extraction', { repo: r.facts.repo, revision: hash(r.dsl), projects, deployables, tests, elements, edges, unresolved,
       ...(Object.keys(extraStats).length ? { payload: { stats: extraStats } } : {}) });
   }
-  await loadAsbuilt(); recompile(); openSpecial('special:codemap'); renderAll();
+  await loadAsbuilt(); recompile(); if (A.active !== 'special:wizard') openSpecial('special:codemap'); renderAll();
   toast(`Mapped ${plural(r.stats.deployables, 'deployable')}, ${plural(r.stats.edges, 'dependency', )} from ${plural(r.stats.projects, 'project')}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}.`);
 }
 async function adoptAsDesign() {
@@ -236,6 +236,7 @@ function cmSeg() {
 }
 function renderCodemap() {
   const el = $('#special');
+  if (A.active === 'special:wizard' && typeof renderWizard === 'function') return renderWizard(); // step 4 draws the map inside the wizard
   if (A.active !== 'special:codemap') return;
   if (!A.asbuilt) {
     el.innerHTML = `<div class="dash"><h1>Code map</h1><p class="lede">A C4 map of the codebase as it exists, extracted from project files, configuration and code. Every box and arrow links to the lines that prove it. Once there is a design, the map shows where code and design disagree.</p>

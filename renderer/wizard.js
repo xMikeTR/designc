@@ -72,7 +72,7 @@ const Wizard = (() => {
       const perReq = reqs.map(r => ({ id: r.id, state: (r.covered === undefined ? landing === 'approved' : !!r.covered) ? 'done' : 'open' }));
       const firstOpen = perReq.findIndex(p => p.state === 'open');
       const done = landing === 'approved' && firstOpen < 0;
-      const place = firstOpen >= 0 || (!reqs.length && (landing === 'none' || s.changes === 0));
+      const place = firstOpen >= 0 || (!reqs.length && (s.changes === undefined ? landing === 'none' : s.changes === 0));
       out.push({
         ...STEPS[3], state: done ? 'done' : 'open', req: !done && firstOpen >= 0 ? reqs[firstOpen].id : null, perReq,
         // Placing happens on the code map beside this step: a click on a node adds a change for `req`; Approve comes once every requirement has one.

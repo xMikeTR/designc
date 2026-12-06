@@ -2938,7 +2938,7 @@ $('#sheetscroll').addEventListener('wheel', e => {
   const svg = $('#sheetscroll svg'); const cur = A.zoom === 'fit' && svg ? svg.width.baseVal.value / svg.viewBox.baseVal.width : A.zoom;
   A.zoom = Math.max(0.3, Math.min(2, cur * (e.deltaY < 0 ? 1.1 : 0.9))); renderSheet();
 }, { passive: false });
-new ResizeObserver(debounce(() => { if (A.zoom === 'fit') renderSheet(); if (A.active === 'special:codemap' && A.cmZoom === 'fit') drawCodemap(); }, 120)).observe($('#workbench'));
+new ResizeObserver(debounce(() => { if (A.zoom === 'fit') renderSheet(); if ((A.active === 'special:codemap' || (A.active === 'special:wizard' && A.wizard.step === 'lands')) && A.cmZoom === 'fit') drawCodemap(); }, 120)).observe($('#workbench'));
 
 // resizable sidebar and panel
 function drag(sashId, onMove) {

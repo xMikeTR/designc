@@ -27,7 +27,7 @@ async function setup(files, w) {
     Landing, jsyaml: yaml, host, textOf: () => undefined, esc: s => String(s), toast: (m, k) => toasts.push([m, k]), confirm: () => true,
     renderCodemap: () => {}, renderCmSide: () => {}, $: () => null,
     document: { addEventListener: (t, f) => { handlers[t] = f; }, querySelector: () => null, querySelectorAll: () => [] },
-    A: { root: { r: 1 }, active: 'x', cmLevel: 'component', cmSel: null, asbuiltFull: model, asbuilt: model, facts, requirements: [] },
+    A: { root: { r: 1 }, active: 'x', cmLevel: 'component', cmSel: null, asbuiltFull: model, asbuilt: model, facts, requirements: [], wizard: { item: null, focus: null } },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'landingview.js'), 'utf8'), ctx);
   await vm.runInContext('loadLandings()', ctx);
@@ -55,7 +55,7 @@ test('item 2 in the panel: a box whose name is shared has no target, the buttons
   const model = Core.parse('workspace "w" { model { sys = softwareSystem "w" { api = container "Api" "" "x" { a = component "Orders" b = component "Billing" } } } }');
   const facts = { code: { types: [{ id: 't2', key: 'Billing', name: 'Billing', kind: 'class', component: 'a', container: 'Api' }] }, endpoints: [] };
   const s = await setup(new Map(), { facts, model });
-  s.run("lyOpen('R-1')");
+  s.run("lyOpen('R-1')"); s.A.active = 'special:wizard'; s.A.wizard.item = 'R-1';
   s.A.cmSel = 't2';
   assert.equal(s.run('lyTarget()').node, null);
   const html = s.run('lyPanel()');
@@ -162,7 +162,7 @@ test('item 2: a software system, an external system, a person or a vanished box 
   const model = Core.parse('workspace "w" { model { u = person "Shopper" ext = softwareSystem "Pay" "" "External" sys = softwareSystem "w" { api = container "Api" "" "x" { a = component "Orders" } } } }');
   const facts = { code: { types: [] }, endpoints: [] };
   const s = await setup(new Map(), { facts, model });
-  s.run("lyOpen('R-1')");
+  s.run("lyOpen('R-1')"); s.A.active = 'special:wizard'; s.A.wizard.item = 'R-1';
   const ids = [...model.elements.values()].filter(e => e.kind !== 'container' && e.kind !== 'component').map(e => e.id).concat(['gone_box']);
   assert.ok(ids.length >= 3);
   for (const id of ids) {
@@ -239,52 +239,72 @@ for (const [scope, present, absent] of [['Tiny', ['GET /health', 'handler GET /h
   });
 }
 
-// A change layer per work item: the Layer select lists work items first; a new change names the requirement it is for; the panel
-// shows coverage both ways and holds Approve until it is whole; a requirement's layer moves into an item's layer as an unsaved draft.
-test('item layers: open a work item, changes for its requirements, coverage, save as landings/<item>.yaml', async () => {
+// A change layer per work item, edited in the wizard: the wizard fixes the requirement a new change is for, the panel shows coverage
+// both ways and holds Approve until it is whole. Outside the wizard the layer is read-only.
+const inWizard = (s, id) => { s.A.active = 'special:wizard'; s.A.wizard.item = id; s.A.wizard.focus = null; };
+test('item layers: open a work item in the wizard, changes for its requirements, coverage, save as landings/<item>.yaml', async () => {
   const s = await setup(new Map());
   s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1', 'R-2'] }];
   s.A.requirements = [{ id: 'R-1' }, { id: 'R-2' }];
-  const bar = s.run('lyBar()');
-  assert.match(bar, /<optgroup label="Work items"><option value="W-7" >W-7: Discounts<\/option><\/optgroup><optgroup label="Requirements">/);
-  s.run("lyOpen('W-7')");
+  s.run("lyOpen('W-7')"); inWizard(s, 'W-7');
   assert.equal(s.L.draft.item, 'W-7');
   s.A.cmSel = 'e_shopapi'; s.run('lyTarget()');
   let html = s.run('lyPanel()');
   assert.match(html, /requirements R-1, R-2/);
   assert.match(html, /R-1 has no change on the layer/);
-  assert.match(html, /data-ly-forreq[^>]*><option selected>R-1<\/option><option >R-2/);
-  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'filter by code', 'R-1'))");
+  assert.doesNotMatch(html, /data-ly-forreq|data-ly-chreq|data-ly-moveto/, 'no for picker, no per-change select, no move bar');
+  assert.equal(s.run('lyBar()').includes('<select'), false, 'no Layer select');
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'filter by code', lyForReq(rec, ['R-1', 'R-2'])))");
+  assert.deepEqual(s.L.draft.changes.map(c => c.requirement), ['R-1'], 'the first requirement with no change yet');
   html = s.run('lyPanel()');
-  assert.match(html, /<option selected>R-2<\/option>/, 'the next change defaults to the requirement with none yet');
+  assert.match(html, /data-ly-for="0">for R-1/);
   assert.doesNotMatch(html, /R-1 has no change/);
   assert.match(html, /R-2 has no change/);
-  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'export it', 'R-2'))");
-  s.handlers.change({ target: { matches: x => x === '[data-ly-chreq]', dataset: { lyChreq: '1' }, value: '' } });
-  assert.equal('requirement' in s.L.draft.changes[1], false, 'the per-change select can clear it');
-  assert.match(s.run('lyPanel()'), /changes\[2\] \(Shop.Api\) names no requirement/);
-  s.handlers.change({ target: { matches: x => x === '[data-ly-chreq]', dataset: { lyChreq: '1' }, value: 'R-2' } });
+  s.A.wizard.focus = 'R-1';
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'one more', lyForReq(rec, ['R-1', 'R-2'])))");
+  assert.deepEqual(s.L.draft.changes.map(c => c.requirement), ['R-1', 'R-1'], 'the wizard focus wins, then clears');
+  assert.equal(s.A.wizard.focus, null);
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'export it', lyForReq(rec, ['R-1', 'R-2'])))");
+  assert.deepEqual(s.L.draft.changes.map(c => c.requirement), ['R-1', 'R-1', 'R-2']);
   assert.match(s.run('lyPanel()'), /data-ly-cover="ok"/);
   await s.run('lySave()');
   assert.deepEqual(s.writes, ['landings/W-7.yaml']);
   const saved = yaml.load(s.files.get('landings/W-7.yaml'));
   assert.equal(saved.item, 'W-7'); assert.equal('requirement' in saved, false);
-  assert.deepEqual(saved.changes.map(c => c.requirement), ['R-1', 'R-2']);
+  assert.deepEqual(saved.changes.map(c => c.requirement), ['R-1', 'R-1', 'R-2']);
 });
 
-test('item layers: Approve waits for coverage; a requirement layer moves into the item as an unsaved draft and its file stays', async () => {
+test('item layers: an item with no requirement places changes that name none', async () => {
+  const s = await setup(new Map());
+  s.A.work = [{ id: 'W-9', title: 'Bug', kind: 'bug' }];
+  s.run("lyOpen('W-9')"); inWizard(s, 'W-9');
+  s.run("lyEdit(rec => Landing.addChange(rec, 'Shop.Api', 'fix it', lyForReq(rec, [])))");
+  assert.equal('requirement' in s.L.draft.changes[0], false);
+});
+
+test('item layers: outside the wizard the open layer is read-only and links into the wizard', async () => {
+  const s = await setup(new Map([['landings/W-7.yaml', 'item: W-7\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: Shop.Api\n    what: x\n    requirement: R-1\n']]));
+  s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1'] }];
+  s.run("lyOpen('W-7')");
+  const bar = s.run('lyBar()'), html = s.run('lyPanel()');
+  assert.match(bar, /\(read only\)/); assert.match(bar, /data-a="ly-wizard"/);
+  assert.equal(bar.includes('<select'), false);
+  assert.doesNotMatch(html, /data-a="ly-(entry|step|change|save|approve)"|data-ly-what/, 'nothing to edit here');
+  assert.match(html, /Read only here/);
+  assert.match(html, /data-ly-line="change"/);
+});
+
+test('item layers: Approve waits for coverage; the migrated layer is a proposal that leaves the requirement file as it is', async () => {
   const s = await setup(new Map([['landings/R-1.yaml', 'requirement: R-1\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: Shop.Api\n    what: filter by code\n']]));
   s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1', 'R-2'] }];
-  s.run("lyOpen('R-1')");
-  assert.match(s.run('lyPanel()'), /Move into item/);
-  s.handlers.click({ target: { closest: () => ({ dataset: { a: 'ly-move' }, disabled: false }) } });
-  // No select in the stubbed document: nothing moves.
-  assert.equal(s.L.req, 'R-1');
-  await s.run("lyMove('W-7')");
-  assert.equal(s.L.req, 'W-7'); assert.equal(s.L.dirty, true);
+  const mv = Landing.migrationPlan(s.A.landings, s.A.work).moves[0];
+  assert.equal(mv.item, 'W-7');
+  const r = Landing.prepareSave({ draft: mv.record, yaml, file: null });
+  s.files.set(r.path, r.text); await s.run('loadLandings()');
+  assert.ok(s.files.has('landings/R-1.yaml'), 'the requirement file stays');
+  assert.deepEqual(Landing.migrationPlan(s.A.landings, s.A.work), { moves: [], blocked: [] }, 'offered once');
+  s.run("lyOpen('W-7')"); inWizard(s, 'W-7');
   assert.deepEqual(JSON.parse(JSON.stringify(s.L.draft.changes)), [{ node: 'Shop.Api', what: 'filter by code', requirement: 'R-1' }]);
-  assert.ok(s.files.has('landings/R-1.yaml'));
-  await s.run('lySave()');
   const html = s.run('lyPanel()');
   assert.match(html, /R-2 has no change on the layer/);
   assert.match(html, /data-a="ly-approve" disabled title="Cover every requirement first/);
