@@ -105,9 +105,9 @@ const Ledger = (() => {
   const FINAL_KIND_FIELDS = {
     check: {
       required: ['check', 'outcome', 'source'],
-      optional: ['ms', 'exit_code', 'reason', 'criterion', 'p_hash', 'property', 'proof', 'commit'],
+      optional: ['ms', 'exit_code', 'reason', 'decision', 'criterion', 'p_hash', 'property', 'proof', 'commit'],
       enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'], proof: ['model', 'code'] },
-      types: { criterion: 'string', p_hash: 'string', property: 'string', commit: 'string' },
+      types: { decision: 'string', criterion: 'string', p_hash: 'string', property: 'string', commit: 'string' },
       rules: ['check_needs_subject', 'fail_needs_evidence'],
     },
     fitness: {
