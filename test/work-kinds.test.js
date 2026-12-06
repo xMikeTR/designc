@@ -151,3 +151,14 @@ test('nextFor puts the kind own clause before a missing criterion', () => {
   const g = Work.kindGate(b, {});
   assert.equal(Work.nextFor(b, [{ kind: 'acceptance', requirement: 'DEMO-1' }, ...g.clauses]).action, 'repro');
 });
+
+test('removeRequirement: takes one id out of requirement:, whatever its shape, and keeps every other line', () => {
+  const rm = (t, id) => Work.removeRequirement(t, id);
+  assert.equal(rm('id: W-1\nrequirement: [RE-1, RE-9]\nelements: [A]\n', 'RE-9'), 'id: W-1\nrequirement: [RE-1]\nelements: [A]\n');
+  assert.equal(rm('id: W-1\nrequirement: [RE-9]\nelements: [A]\n', 'RE-9'), 'id: W-1\nelements: [A]\n');
+  assert.equal(rm('id: W-1\nrequirement: RE-9\nelements: [A]\n', 'RE-9'), 'id: W-1\nelements: [A]\n');
+  assert.equal(rm('id: W-1\nrequirement:\n  - RE-1\n  - "RE-9"\nelements: [A]\n', 'RE-9'), 'id: W-1\nrequirement:\n  - RE-1\nelements: [A]\n');
+  assert.equal(rm('id: W-1\nrequirement:\n  - RE-9\nelements: [A]\n', 'RE-9'), 'id: W-1\nelements: [A]\n');
+  assert.equal(rm('id: W-1\nrequirement: RE-1\n', 'RE-9'), 'id: W-1\nrequirement: RE-1\n', 'not there: unchanged');
+  assert.equal(rm('id: W-1\nrequirement: >\n  RE-9\n', 'RE-9'), null, 'a shape it cannot edit safely');
+});

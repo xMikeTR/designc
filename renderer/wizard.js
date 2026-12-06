@@ -21,8 +21,8 @@ const Wizard = (() => {
 
   // s: {item: {id, kind, elements: [names], reason?, evidence?},
   //     requirements: [{id, flow: Flow.of(...), covered?: bool (is this requirement's change placed; absent: the item's layer decides)}],
-  //     landing: 'none'|'proposed'|'approved' (the item's layer), review: {structural, performance, recorded} | undefined (not known: skipped),
-  //     frozen: bool, done: bool}.
+  //     landing: 'none'|'proposed'|'approved' (the item's layer), changes?: n (changes on it, for an item with no requirement), review: {structural, performance, recorded} | undefined (not known: skipped),
+  //     missing: [id] (requirements the item lists that the registry lacks: Scope stays open and says so), frozen: bool, done: bool}.
   // Returns {item: id, steps: [{key, label, state: 'done'|'open'|'skipped', reason?, req: id|null (first requirement still open here),
   //   perReq: [{id, state, key?: the Flow step it waits on, next?}] (per-requirement steps only), skips: [{req, label, reason}] (Flow steps skipped
   //   inside a passed step), next: {action, label, item?, req?, element?, alt?} | null}],
@@ -39,8 +39,10 @@ const Wizard = (() => {
       return first && keys.includes(first.key) ? { ...f.next, req: r.id } : null;
     };
     const out = [];
-    // 1 Scope: the item exists; done when its kind is confirmed.
-    out.push({ ...STEPS[0], state: str(item.kind) ? 'done' : 'open', next: str(item.kind) ? null : { action: 'kind', label: 'Confirm what kind of work this is', item: id } });
+    // 1 Scope: the item exists; done when its kind is confirmed and every requirement it lists is in the registry (never dropped silently).
+    const missing = list(s.missing).map(String).filter(Boolean);
+    out.push({ ...STEPS[0], state: str(item.kind) && !missing.length ? 'done' : 'open', missing,
+      next: !str(item.kind) ? { action: 'kind', label: 'Confirm what kind of work this is', item: id } : missing.length ? { action: 'missing', label: `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not in the registry`, item: id } : null });
 
     // 2 Map and 3 Behaviour: per requirement; with none, once for the item.
     for (const key of ['map', 'behaviour']) {
@@ -70,9 +72,12 @@ const Wizard = (() => {
       const perReq = reqs.map(r => ({ id: r.id, state: (r.covered === undefined ? landing === 'approved' : !!r.covered) ? 'done' : 'open' }));
       const firstOpen = perReq.findIndex(p => p.state === 'open');
       const done = landing === 'approved' && firstOpen < 0;
+      const place = firstOpen >= 0 || (!reqs.length && (landing === 'none' || s.changes === 0));
       out.push({
         ...STEPS[3], state: done ? 'done' : 'open', req: !done && firstOpen >= 0 ? reqs[firstOpen].id : null, perReq,
-        next: done ? null : { action: 'layer', label: landing === 'proposed' ? `Review where ${id} lands` : `Propose where ${id} lands`, item: id, ...(firstOpen >= 0 ? { req: reqs[firstOpen].id } : {}) },
+        // Placing happens on the code map beside this step: a click on a node adds a change for `req`; Approve comes once every requirement has one.
+        next: done ? null : place ? { action: 'place', label: firstOpen >= 0 ? `Place where ${reqs[firstOpen].id} changes` : `Place where ${id} changes`, item: id, ...(firstOpen >= 0 ? { req: reqs[firstOpen].id } : {}) }
+          : { action: 'approve', label: `Approve where ${id} lands`, item: id },
       });
     }
 

@@ -215,6 +215,42 @@ const Landing = (() => {
     if (!list(rec.changes).length && !reqs.length) out.push('The layer has no change yet.');
     return out;
   }
+  // Which requirement of the item the layer has a change for (the wizard's step 4, one requirement at a time). rec may be null (no layer yet).
+  // {changes: n, reqs: [{id, changes: n, covered}]}; an item with no requirement has none in reqs.
+  function coverage(rec, item) {
+    const ch = isItemLayer(rec) ? list(rec.changes) : [];
+    return { changes: ch.length, reqs: itemReqs(item).map(id => { const n = ch.filter(c => c && c.requirement != null && String(c.requirement) === id).length; return { id, changes: n, covered: n > 0 }; }) };
+  }
+  // The banner of step 4: "W-7 · RE-1 placed · RE-3 has no change yet" (an item with no requirement: "W-9 · no change yet").
+  function bannerText(itemId, cov) {
+    if (!cov.reqs.length) return `${itemId} · ${cov.changes ? `${cov.changes} change${cov.changes === 1 ? '' : 's'} placed` : 'no change yet'}`;
+    return [String(itemId), ...cov.reqs.map(r => (r.covered ? `${r.id} placed` : `${r.id} has no change yet`))].join(' · ');
+  }
+  // The one-time move of requirement layers (landings/<requirement>.yaml, from before items had layers) into the layer of the work
+  // item that lists the requirement. landings: the loaded {record, path}; items: work items {id, requirement(s)}. Pure: it only says
+  // what would be written. {moves: [{item, from: [{requirement, path}], record (a new draft, proposed, never approved), existing (the item
+  // layer's path or null)}], blocked: [{item, requirement, reason}]}. A requirement layer whose changes the item layer already holds
+  // is not offered again (so the move happens once); requirement files are never touched (another item may still use it).
+  function migrationPlan(landings, items) {
+    const moves = [], blocked = [];
+    for (const it of list(items)) {
+      if (!it || it.id == null || it.target) continue;
+      const rs = itemReqs(it);
+      const own = list(landings).find(l => l && l.record && isItemLayer(l.record) && String(l.record.item) === String(it.id)) || null;
+      let rec = own ? own.record : null, from = [];
+      for (const r of rs) {
+        const src = list(landings).find(l => l && l.record && !isItemLayer(l.record) && String(l.record.requirement) === r);
+        if (!src) continue;
+        if (own && !editable(own.record)) { blocked.push({ item: String(it.id), requirement: r, reason: `${it.id}'s layer was written by an agent: open it in the wizard and correct it first, then move ${r}'s layer into it.` }); continue; }
+        const next = moveIntoItem(rec, src.record, it.id);
+        const grew = !rec || list(next.changes).length > list(rec.changes).length;
+        if (own && !grew) continue; // already there
+        rec = next; from.push({ requirement: r, path: src.path || fileFor(r) });
+      }
+      if (from.length) moves.push({ item: String(it.id), from, record: rec, existing: own ? own.path || fileFor(String(it.id)) : null });
+    }
+    return { moves, blocked };
+  }
   const editable = rec => !!rec && rec.author === 'human';
   // With the ledger, the status is what approvalState says; without one an approval cannot be checked and is said so.
   const statusText = (rec, ledger) => {
@@ -625,7 +661,7 @@ const Landing = (() => {
   }
   const fullNote = notes => notes.map(n => n.text).join('\n');
 
-  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();
