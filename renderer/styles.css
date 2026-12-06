@@ -423,3 +423,13 @@ a.tag.term{cursor:pointer;text-decoration:none}
 a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .tag.term.unknown{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .terms{display:block;margin-top:2px}
+/* The work item wizard: step rail and the step on the left, the highlighted design on the right. */
+.wz{position:absolute;inset:0;display:grid;grid-template-columns:minmax(320px,430px) minmax(0,1fr);min-height:0}
+.wz-left{display:flex;flex-direction:column;gap:10px;padding:16px 18px;overflow:auto;border-right:1px solid var(--edge);min-width:0;overflow-wrap:anywhere}
+.wz-left h2{margin:0;font-size:17px;font-weight:600}.wz-left h3{margin:4px 0 2px;font-size:14.5px;font-weight:600}
+.wz-rail{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}
+.wz-rail-step{font:inherit;font-size:12px;padding:3px 8px;border:1px solid var(--edge);border-radius:12px;background:transparent;color:var(--fg2);cursor:pointer}
+.wz-rail-step.on{border-color:var(--accent);color:var(--fg);font-weight:600}.wz-rail-step[data-state="done"] .wz-mark{color:var(--ok)}.wz-rail-step[data-state="skipped"]{opacity:.65}
+.wz-reqs{list-style:none;margin:6px 0;padding:0}.wz-reqs li{padding:4px 6px;border-radius:4px}.wz-reqs li.cur{background:var(--hover,rgba(127,127,127,.12))}
+.wz-nav{display:flex;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid var(--edge)}.wz-nav .spacer{flex:1}
+.wz-right{overflow:auto;min-width:0;padding:12px;background:var(--editor)}

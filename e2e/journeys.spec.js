@@ -1913,6 +1913,10 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(flow.locator('[data-flow="review"]')).toHaveText('Next: Review the design of W-rev');
   await expect(flow.locator('[data-flow="noreview"]')).toHaveCount(0); // a structural change has no "Not needed"
   await flow.locator('[data-flow="review"]').click();
+  // The step is the item's wizard's, so Next opens the wizard at its design review; the card is the item's, in Work.
+  await expect(page.locator('[data-wizard="W-rev"]')).toHaveAttribute('data-wizard-step', 'review');
+  await page.locator('[data-wizard="W-rev"]').locator('[data-dr="open"]').click();
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
 
   // The freeze is blocked, with the one clause that says why.
   const item = page.locator('[data-workitem="W-rev"]');
@@ -2144,4 +2148,55 @@ test('a P criterion runs from the Design sidebar and its result lands in the led
   expect(fs.readFileSync(path.join(bin, 'p-ran-in'), 'utf8').split('\n').filter(Boolean).slice(-2)).toEqual([path.join(reg, 'behaviour'), path.join(reg, 'behaviour')]);
   // The run clause is gone: the criterion's requirement no longer lists "no run recorded".
   await expect(sidebar.getByText('has no run recorded yet')).toHaveCount(0);
+});
+
+test('user can step through a work item wizard and see the design follow @critical', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  // One item for two requirements, each mapped to its own element; QT-1 has its behaviour, QT-2 has none yet.
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller gets a receipt\nsource: ""\nversion: 1\nelements: [Reseller]\n');
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  for (const id of ['QT-1', 'QT-2']) fs.writeFileSync(path.join(reg, `pages/${id}.md`), `---\nid: ${id}\ntitle: ${id}\nversion: 1\n---\n# ${id}\n\nA reseller can use it.\n`);
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/QT-1-ts-01.yaml'), 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: Requested\ngiven:\n  - a reseller\nwhen:\n  - they request a booking\nthen:\n  - it is priced\nby: qa\n');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-bundle.yaml'), 'id: W-bundle\ntitle: Booking and receipt\nkind: feature\nrequirement: [QT-1, QT-2]\nelements: [Bookings API, Reseller]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator('[data-workitem="W-bundle"]').getByRole('button', { name: 'Open wizard' }).click();
+
+  const wiz = page.locator('[data-wizard="W-bundle"]');
+  const pane = page.locator('.wz-right');
+  const rail = name => page.locator('.wz-rail-step', { hasText: name });
+  // It opens at the step the item is at: scope is confirmed and both requirements are mapped, so the first open step is behaviour, for QT-2.
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'behaviour');
+  await expect(page.locator('[data-wz-req="QT-2"].cur')).toContainText('QT-2');
+  await expect(pane).toHaveAttribute('data-wz-hl', 'Reseller');
+
+  // Step 1: the item's own elements are lit.
+  await rail('Scope').click();
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'scope');
+  await expect(pane).toHaveAttribute('data-wz-hl', 'Bookings API,Reseller');
+  // Next to step 2: the diagram follows to the first requirement's elements.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'map');
+  await expect(pane).toHaveAttribute('data-wz-hl', 'Bookings API');
+  // Next to step 3: the requirement still open is QT-2, so the diagram shows its element.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'behaviour');
+  await expect(pane).toHaveAttribute('data-wz-hl', 'Reseller');
+  await expect(page.locator('[data-wz-req="QT-2"]').getByRole('button', { name: 'Draft acceptance criteria' })).toBeVisible();
+  // The rail jumps to any step, and Back always works.
+  await rail('Handover').click();
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'handover');
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'review');
+  // The step is remembered per item: closing the tab and opening the wizard again returns to it.
+  await page.evaluate(() => { wizardOpen('W-bundle'); });
+  await expect(wiz).toHaveAttribute('data-wizard-step', 'review');
+  // The wizard wrote nothing to the registry.
+  expect(fs.readdirSync(path.join(reg, 'work'))).toEqual(['W-bundle.yaml']);
 });
