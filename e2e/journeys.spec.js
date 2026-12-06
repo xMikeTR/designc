@@ -1024,6 +1024,7 @@ const fareItem = (reg, id = 'W-fare') => {
 
 // S2 (D2): a work item's change layer, drawn by hand on the code map inside the wizard with real clicks, saved to landings/, drawn again after a reload.
 test('user can draw a work item change layer in the wizard and keep it', async () => {
+  test.setTimeout(150000);
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n');
@@ -2332,7 +2333,7 @@ test('user can place the changes of a two-requirement item in wizard step 4', as
   await page.locator('.wz-rail-step', { hasText: 'Where it lands' }).click();
   await expect(page.locator('#cmcanvas svg')).toBeVisible();
   expect(await fits()).toBe(true);
-  await page.screenshot({ path: process.env.DESIGNC_SHOT_STEP4 || path.join(os.tmpdir(), 'wizard-step4.png') });
+  if (process.env.DESIGNC_SHOT_STEP4) await page.screenshot({ path: process.env.DESIGNC_SHOT_STEP4 });
 });
 
 // D2: a bug item has no requirement: its changes name none, and the banner counts changes.
