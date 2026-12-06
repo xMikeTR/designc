@@ -63,9 +63,39 @@ const HealthStatus = (() => {
   // The words on the badge: the plain status, except that a verified property says in what.
   const label = (status, proved = false) => (status === VERIFIED && proved ? 'verified in code' : status);
 
+  // Code evidence is fresh by commit, and only git can say. Git is async, so the answers are fetched ahead and read here
+  // synchronously: ask({commit, paths, repo}) => Promise<true|false|null> (the host's git:changedSince). One answer per
+  // commit + paths + repo is kept for the session; anything not yet fetched, and null, read as "cannot tell" (stale).
+  // expire() marks every answer old (HEAD may have moved): old answers still read, until load() asks again.
+  const freshKey = (commit, paths, repo) => JSON.stringify([commit, [...(paths || [])].sort(), repo || null]);
+  function freshness(ask) {
+    const known = new Map(), pending = new Set(), old = new Set();
+    const read = (commit, paths, repo) => known.get(freshKey(commit, paths, repo));
+    return {
+      key: freshKey,
+      get: read,
+      // changedSince for detail(): the commit's answer for one element's paths; not fetched yet counts as changed.
+      forPaths: (paths, repo) => commit => { const v = read(commit, paths, repo); return v === undefined ? null : v; },
+      // Fetch what is not known (or has expired); resolves with how many answers are new or differ, so a caller redraws only then.
+      async load(items) {
+        const todo = []; let changed = 0;
+        for (const { commit, paths, repo } of items) {
+          const k = freshKey(commit, paths, repo);
+          if (!commit || !Array.isArray(paths) || !paths.length || pending.has(k) || (known.has(k) && !old.has(k))) continue;
+          pending.add(k);
+          todo.push(Promise.resolve().then(() => ask({ commit, paths, repo })).then(v => (v === true || v === false ? v : null), () => null)
+            .then(v => { if (known.get(k) !== v || !known.has(k)) changed++; known.set(k, v); old.delete(k); pending.delete(k); }));
+        }
+        await Promise.all(todo);
+        return changed;
+      },
+      expire() { for (const k of known.keys()) old.add(k); },
+    };
+  }
+
   // Applicable properties not yet verified: the headline number on the map. `statuses` is a list of compute() results.
   const unverified = statuses => statuses.filter(s => s !== NOT_APPLICABLE && s !== VERIFIED).length;
 
-  return { compute, detail, fromLedger, label, unverified, VERIFIED_MODEL, UNKNOWN, INFERRED, DECLARED, VERIFIED, VIOLATED, NOT_APPLICABLE };
+  return { compute, detail, fromLedger, freshness, label, unverified, VERIFIED_MODEL, UNKNOWN, INFERRED, DECLARED, VERIFIED, VIOLATED, NOT_APPLICABLE };
 })();
 if (typeof module !== 'undefined') module.exports = HealthStatus;

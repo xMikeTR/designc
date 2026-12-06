@@ -2038,14 +2038,30 @@ function pChipsHtml(a, files = A.behaviourFiles) {
 }
 // Design properties an element declares with a P test case behind them: the badge (declared -> verified in model -> verified in code), a note when the
 // test case is missing, and the button that proves it in the model. Shown only when an element names a test case (d.idempotent.p).
+// Code evidence is fresh while no file under the element's d.code changed since its commit. Git is asked ahead of drawing
+// (git:changedSince, read-only) and the answers are kept for the session; until one arrives, or when git cannot say, the evidence reads as stale.
+const Fresh = HealthStatus.freshness(a => host.gitChangedSince(a));
+function ensureFreshness() {
+  const areas = Core.codeAreas(A.model), items = [];
+  const want = (id, commit) => { const a = areas.get(id); if (a && commit) items.push({ commit, paths: a.paths, repo: a.repo }); };
+  for (const e of A.ledger || []) if (e && e.kind === 'check' && e.proof === 'code') want(e.element, e.commit);
+  for (const [id, el] of Object.entries((A.health && A.health.elements) || {})) {
+    for (const p of Object.values((el && el.properties) || {})) for (const ev of (p && p.evidence) || []) if (ev && ev.kind === 'check' && ev.proof !== 'model') want(id, ev.commit);
+  }
+  if (items.length) Fresh.load(items).then(n => { if (n) { renderSidebar(); renderSheet(); } });
+}
+// The code repo may have moved on while designc was in the background: ask again when the window is back.
+window.addEventListener('focus', () => { Fresh.expire(); ensureFreshness(); });
+const freshFor = id => { const a = Core.codeAreas(A.model).get(id); return a ? Fresh.forPaths(a.paths, a.repo) : undefined; };
 function idemInfo(x) {
   const plan = idemPlan(x), hs = ((A.health && A.health.elements && A.health.elements[x.id] && A.health.elements[x.id].properties) || {}).idempotent;
-  const d = HealthStatus.detail({ claim: true, evidence: [...((hs && hs.evidence) || []), ...HealthStatus.fromLedger(A.ledger, x.id, 'idempotent')], pHash: plan.hash });
+  const d = HealthStatus.detail({ claim: true, evidence: [...((hs && hs.evidence) || []), ...HealthStatus.fromLedger(A.ledger, x.id, 'idempotent')], pHash: plan.hash, changedSince: freshFor(x.id) });
   return { plan, ...d, label: HealthStatus.label(d.status, true) };
 }
 function propertiesHtml() {
   const list = idemDeclared();
   if (!list.length) return '';
+  ensureFreshness();
   const probs = Core.propertyProblems({ model: A.model, behaviour: A.behaviourFiles || [] });
   const body = list.map(x => {
     const i = idemInfo(x), note = probs.find(p => p.element === x.id);
@@ -2381,7 +2397,8 @@ function renderSheet() {
   // health.json keys are the handover's hierarchical ids (names joined by "/"), which is what m.label builds; the model's own ids are DSL identifiers.
   const byLabel = new Map([...m.elements.values()].map(e => [m.label(e.id), e]));
   const idem = new Map(idemDeclared().map(x => [x.id, x]));
-  const health = A.badges === 'health' ? HealthOverlay.build({ health: A.health, proof: (id, prop) => { const x = prop === 'idempotent' && idem.get(id); if (!x) return {}; const i = idemInfo(x); return { evidence: HealthStatus.fromLedger(A.ledger, id, prop), pHash: i.plan.hash, linked: true }; }, claims: id => { const e = byLabel.get(id); return e ? { idempotent: Core._shared.get(e, 'd.idempotent') === 'yes', cached: Core._shared.get(e, 'd.cached') != null } : {}; } }) : null;
+  if (A.badges === 'health') ensureFreshness();
+  const health = A.badges === 'health' ? HealthOverlay.build({ health: A.health, changedSince: (id, commit) => { const f = freshFor(id); return f ? f(commit) : null; }, proof: (id, prop) => { const x = prop === 'idempotent' && idem.get(id); if (!x) return {}; const i = idemInfo(x); return { evidence: HealthStatus.fromLedger(A.ledger, id, prop), pHash: i.plan.hash, linked: true }; }, claims: id => { const e = byLabel.get(id); return e ? { idempotent: Core._shared.get(e, 'd.idempotent') === 'yes', cached: Core._shared.get(e, 'd.cached') != null } : {}; } }) : null;
   const BLAST_BADGE = { down: ['down', 'var(--err)'], degraded: ['deg', 'var(--warn)'], unknown: ['?', 'var(--ink3)'] };
   host_.innerHTML = drawModel(m, L, {
     attr: 'el', zoom: fitZoom(host_, L, A.zoom),

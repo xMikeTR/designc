@@ -154,3 +154,73 @@ test('handover.yaml: no property_tests without an HTTP operation, or outside the
   const inn = plan({ rest: { item: { id: 'W-1', elements: ['Api', 'Web'] } } });
   assert.match(inn.files[0].text, /^property_tests: /m);
 });
+
+// Freshness of code evidence: git is asked ahead of drawing (git:changedSince), answers are kept for the session.
+test('codeAreas maps each element to its d.code paths and inherited d.repo', () => {
+  const m = Core.parse('workspace { model { s = softwareSystem "S" { properties { "d.repo" "Api" } a = container "A" { properties { "d.code" "src/A/**, lib/*.cs" "d.risk" "low" } } b = container "B" } } }');
+  const areas = Core.codeAreas(m);
+  assert.deepEqual([...areas.keys()], ['S/A']);
+  assert.deepEqual(areas.get('S/A'), { paths: ['src/A/**', 'lib/*.cs'], repo: 'Api' });
+  assert.equal(Core.codeAreas({ elements: {} }).size, 0);
+});
+
+test('freshness asks git once per commit + paths + repo and reads unknown as stale', async () => {
+  const asked = [];
+  const answers = { c1: false, c2: true, c3: null };
+  const F = HS.freshness(async a => { asked.push(a); if (a.commit === 'boom') throw new Error('x'); return answers[a.commit]; });
+  const paths = ['src/a/**'];
+  const f = F.forPaths(paths, null);
+  assert.equal(f('c1'), null, 'not fetched yet reads as cannot tell');
+  const items = ['c1', 'c2', 'c3', 'boom'].map(commit => ({ commit, paths, repo: null }));
+  assert.equal(await F.load([...items, items[0]]), 4, 'a repeat in the same call is asked once');
+  assert.equal(await F.load(items), 0, 'a second load asks nothing');
+  assert.equal(asked.length, 4);
+  assert.deepEqual(['c1', 'c2', 'c3', 'boom'].map(f), [false, true, null, null]);
+  assert.equal(F.forPaths(paths, 'Api')('c1'), null, 'another repo is another key');
+  assert.equal(F.forPaths(['b/**', 'a/**'], null)('c1'), null);
+  assert.equal(F.key('c', ['b', 'a'], null), F.key('c', ['a', 'b'], null), 'path order does not matter');
+  F.expire();
+  assert.equal(f('c2'), true, 'an expired answer still reads');
+  answers.c2 = false;
+  assert.equal(await F.load(items), 1, 'only the answer that changed counts');
+  assert.equal(asked.length, 8, 'but everything was asked again');
+  assert.equal(f('c2'), false);
+});
+
+test('a fresh code check makes the badge verified, and a changed or unknown one does not', () => {
+  const ev = HS.fromLedger([{ kind: 'check', element: 'Shop/Api', property: 'idempotent', proof: 'code', commit: 'abc1234', outcome: 'pass', _ts: 1 }], 'Shop/Api', 'idempotent');
+  const status = changedSince => HS.detail({ claim: true, evidence: ev, changedSince }).status;
+  assert.equal(status(() => false), 'verified');
+  assert.equal(status(() => true), 'declared');
+  assert.equal(status(() => null), 'declared');
+  assert.equal(status(undefined), 'declared');
+});
+
+test('git.changedSince maps patterns to glob pathspecs and answers true, false or null', async () => {
+  const { execFileSync } = require('node:child_process');
+  const os = require('node:os'), path = require('node:path');
+  const git = require('../git.js');
+  assert.deepEqual(git.codeSpecs(['src/Api/**', './lib/*.cs', 'src\\Data/']), [':(glob)src/Api/**', ':(glob)lib/*.cs', ':(glob)src/Data']);
+  assert.equal(git.codeSpecs(['../x']), null);
+  assert.equal(git.codeSpecs(['/etc']), null);
+  assert.equal(git.codeSpecs([]), null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-fresh-'));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const g = (...a) => execFileSync('git', a, { cwd: dir, env, encoding: 'utf8' }).trim();
+  g('init', '-q'); fs.mkdirSync(path.join(dir, 'api/x'), { recursive: true }); fs.mkdirSync(path.join(dir, 'other'));
+  fs.writeFileSync(path.join(dir, 'api/x/a.cs'), '1'); fs.writeFileSync(path.join(dir, 'other/o.cs'), '1');
+  g('add', '-A'); g('commit', '-qm', 'one'); const c1 = g('rev-parse', 'HEAD');
+  assert.equal(await git.changedSince(dir, c1, ['api/**']), false);
+  fs.writeFileSync(path.join(dir, 'other/o.cs'), '2'); g('commit', '-qam', 'other');
+  assert.equal(await git.changedSince(dir, c1, ['api/**']), false, 'a change elsewhere does not count');
+  assert.equal(await git.changedSince(dir, c1, ['other']), true, 'a directory covers what is under it');
+  fs.writeFileSync(path.join(dir, 'api/x/a.cs'), '2'); g('commit', '-qam', 'api');
+  assert.equal(await git.changedSince(dir, c1, ['api/**']), true);
+  assert.equal(await git.changedSince(dir, c1, ['api/*/a.cs']), true);
+  assert.equal(await git.changedSince(dir, g('rev-parse', 'HEAD'), ['api/**']), false);
+  assert.equal(await git.changedSince(dir, 'deadbeefdeadbeef', ['api/**']), null, 'unknown commit');
+  assert.equal(await git.changedSince(dir, '--output=x', ['api/**']), null, 'not hex');
+  assert.equal(await git.changedSince(dir, c1, ['../x']), null);
+  assert.equal(await git.changedSince(path.join(dir, 'nope'), c1, ['api/**']), null);
+  assert.equal(await git.changedSince(os.tmpdir(), c1, ['api/**']), null, 'not a repo');
+});

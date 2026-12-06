@@ -1108,6 +1108,18 @@ const Core = (() => {
     const val = (e, k) => (e.props[k] != null && String(e.props[k]).trim() ? String(e.props[k]).trim() : null);
     return [...model.elements.values()].filter(e => get(e, 'd.idempotent') === 'yes').map(e => ({ id: model.label(e.id), name: e.name, p: val(e, 'd.idempotent.p'), key: val(e, 'd.idempotency.key') }));
   }
+  // Where each element's code lives: label -> {paths, repo}, from d.code (comma list) and d.repo; elements with neither are left out.
+  function codeAreas(model) {
+    const out = new Map();
+    if (!model || !model.elements || typeof model.elements.values !== 'function') return out;
+    const repoOf = e => { for (let c = e; c; c = c.parent ? model.elements.get(c.parent) : null) if (c.props['d.repo'] != null) return String(c.props['d.repo']).trim() || null; return null; };
+    for (const e of model.elements.values()) {
+      const raw = e.props['d.code']; if (raw == null) continue;
+      const paths = String(raw).split(',').map(s => s.trim()).filter(Boolean);
+      if (paths.length && paths.every(s => PP.create(s).ok)) out.set(model.label(e.id), { paths: paths.map(s => PP.create(s).value), repo: repoOf(e) });
+    }
+    return out;
+  }
   // Sentences about d.idempotent.p against behaviour/*.p ([{path, text}]); nothing without behaviour files to look in.
   function propertyProblems({ model, behaviour }) {
     if (!model || !model.elements || typeof model.elements.values !== 'function' || !Array.isArray(behaviour)) return [];
@@ -1397,7 +1409,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;
