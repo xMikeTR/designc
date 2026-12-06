@@ -138,6 +138,7 @@ const GateInputs = (() => {
     const boundary = { operations, events: C.packEvents(packs) };
     const checkOptions = { chainHops: cfg.chainHops || 4, retryAmplification: cfg.retryAmplification || 4, repos: cfg.repos, boundary };
     const gateInputs = {
+      behaviour: list('behaviour', ['.p', '.pproj']),
       model, decisions, requirements, ledger, registryErrors: yamlErrors.map(e => ({ path: e.path, message: e.msg })),
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,

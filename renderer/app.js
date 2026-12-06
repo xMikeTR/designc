@@ -165,6 +165,8 @@ async function loadRegistry() {
 // pin names (read-only); null when it cannot be read, which the gate states as an unknown, never as a block.
 async function loadDomains() {
   A.packs = []; A.packSources = {}; A.packBehaviour = [];
+  // behaviour/*.p and *.pproj, read for the P links of acceptance criteria whether or not domain packs are pinned.
+  A.behaviourFiles = (await host.list('behaviour', ['.p', '.pproj'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   const listed = Array.isArray(A.cfg.domains) ? A.cfg.domains : [];
   for (const f of await host.list('domain', ['.yaml', '.yml'])) A.packs.push({ key: f.path.split('/').pop().replace(/\.ya?ml$/, ''), path: f.path, text: textOf(f.path) ?? f.text, load: jsyaml.load });
   if (!A.packs.length && !listed.length) return;
@@ -548,7 +550,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []) });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [] });
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
   A.areas = A.facts ? Core.codeAreaDrift(A.model, A.facts.files) : null;
@@ -1901,6 +1903,18 @@ function termChipsHtml(terms) {
     : l.known ? `<span class="tag term unknown" title="not in a pinned domain pack (warning only)">&#9888; ${esc(l.term)}</span>`
       : `<span class="tag term">${esc(l.term)}</span>`).join('')}</span>`;
 }
+// The P events (and test case) a criterion names, as chips that open the declaring line in behaviour/*.p. A name the P model
+// does not declare is shown as a warning chip (the gate says the same as a clause).
+function pChipsHtml(a, files = A.behaviourFiles) {
+  const m = PModel.read(files || []), l = PModel.link(a, m);
+  if (!l) return '';
+  const chip = (kind, name, list) => {
+    const d = list.find(x => x.name === name);
+    return d ? `<a class="tag term" data-open="${esc(d.path)}" data-line="${d.line}" title="${esc(`P ${kind} in ${d.path}`)}">${esc(name)} <i>${esc(kind)}</i></a>`
+      : `<span class="tag term unknown" title="${esc(`not declared in behaviour/*.p`)}">&#9888; ${esc(name)}</span>`;
+  };
+  return `<span class="terms">${l.test ? chip('test case', l.test, m.tests) : ''}${l.events.map(e => chip('event', e, m.events)).join('')}</span>`;
+}
 // A requirement with no acceptance criteria does not block the project-wide gate; it blocks freezing a work item that carries it.
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
@@ -1933,7 +1947,7 @@ function designSidebar() {
   };
   const rated = rows.some(r => r.importance || r.difficulty);
   const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
-  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}<div class="acts"><button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
+  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1"><span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}${pChipsHtml(a)}<div class="acts"><button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
   const depsRow = testDepsHtml();
   const evr = Core.evalReport({ model: A.model, evals: A.evals, ledger: A.ledger });
   const evs = evr.map(r => {
