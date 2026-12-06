@@ -218,7 +218,10 @@
         "exit_code",
         "reason",
         "criterion",
-        "p_hash"
+        "p_hash",
+        "property",
+        "proof",
+        "commit"
       ],
       "enums": {
         "outcome": [
@@ -228,11 +231,17 @@
         "source": [
           "local",
           "pipeline"
+        ],
+        "proof": [
+          "model",
+          "code"
         ]
       },
       "types": {
         "criterion": "string",
-        "p_hash": "string"
+        "p_hash": "string",
+        "property": "string",
+        "commit": "string"
       },
       "rules": [
         "check_needs_subject",

@@ -2150,6 +2150,33 @@ test('a P criterion runs from the Design sidebar and its result lands in the led
   await expect(sidebar.getByText('has no run recorded yet')).toHaveCount(0);
 });
 
+test('an element proves its idempotent property in the P model and the badge says so', async () => {
+  // Same stand-ins as the P criterion journey: the real toolchain is the selfcheck's job.
+  const { reg, dir } = copyRegistry('sample-registry');
+  const bin = path.join(dir, 'fake-bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\necho 8.0.0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'p'), '#!/bin/sh\npwd >> "$(dirname "$0")/p-ran-in"\necho "p $*"\nexit 0\n', { mode: 0o755 });
+  const dslFile = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dslFile, fs.readFileSync(dslFile, 'utf8').replace('bookings = container "Bookings DB" "" "Azure SQL" "Database"', 'bookings = container "Bookings DB" "" "Azure SQL" "Database" {\n        properties {\n          "d.idempotent" "yes"\n          "d.idempotent.p" "tcIdempotent"\n        }\n      }'));
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try { session = await launch(reg); } finally { process.env.PATH = oldPath; }
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody [data-prop]').filter({ hasText: 'Bookings DB' });
+  await expect(row.locator('[data-propstatus]')).toHaveText('idempotent: declared');
+  await row.getByRole('button', { name: 'Prove in model' }).click();
+  await expect(row.locator('[data-propstatus]')).toHaveText('idempotent: verified in model');
+  const ev = readLedger(reg, 'checks.jsonl').find(e => e.property === 'idempotent');
+  expect(ev).toMatchObject({ kind: 'check', property: 'idempotent', proof: 'model', outcome: 'pass', check: 'p compile && p check -tc tcIdempotent' });
+  expect(ev.element).toMatch(/Bookings DB$/);
+  expect(ev.p_hash).toMatch(/^[0-9a-f]{14}$/);
+  expect(ev.decision).toBeUndefined();
+  // It ran in the folder of the project that lists the file.
+  expect(fs.readFileSync(path.join(bin, 'p-ran-in'), 'utf8').split('\n').filter(Boolean).slice(-2)).toEqual([path.join(reg, 'behaviour'), path.join(reg, 'behaviour')]);
+});
+
 test('user can step through a work item wizard and see the design follow @critical', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   // One item for two requirements, each mapped to its own element; QT-1 has its behaviour, QT-2 has none yet.

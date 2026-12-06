@@ -1520,15 +1520,15 @@ async function probeP() {
   }
   return {};
 }
-async function runPTargets(ids) {
-  const plans = ids.map(id => PRun.plan(A.acceptance.find(a => a.id === id), A.behaviourFiles || []));
+// plans: PRun.plan results; baseOf(plan) is the ledger event's subject (criterion, or element + property + proof) beside check, source and p_hash.
+async function runPPlans(plans, baseOf) {
   for (const pl of plans.filter(x => x.problem)) appendOutput(`\n⚠ ${pl.id} not run. ${pl.problem}.\n`);
   const runnable = plans.filter(x => !x.problem);
   if (!runnable.length) return true;
   const probe = await probeP();
   if (probe.cancelled) { appendOutput('Cancelled: folder not trusted.\n'); return false; }
   for (const pl of runnable) {
-    const base = { criterion: pl.id, check: pl.command, source: 'local', p_hash: pl.hash };
+    const base = { ...baseOf(pl), check: pl.command, source: 'local', p_hash: pl.hash };
     if (probe.reason) {
       appendOutput(`✗ ${pl.id} could not run. ${probe.reason}\n`);
       await recordEvent('check', { ...base, outcome: 'fail', exit_code: 127, reason: PRun.TOOLCHAIN + probe.reason });
@@ -1544,20 +1544,31 @@ async function runPTargets(ids) {
   }
   return true;
 }
-async function runChecks(list, pIds) {
+const runPTargets = ids => runPPlans(ids.map(id => PRun.plan(A.acceptance.find(a => a.id === id), A.behaviourFiles || [])), pl => ({ criterion: pl.id }));
+// A design property proved in the P model (renderer/health-status.js says what the badge means): the element's d.idempotent.p names the P test case,
+// run like a criterion's. The ledger event is {element, property: idempotent, proof: model, p_hash}.
+const idemDeclared = () => (A.model && A.model.elements && A.model.elements.size ? Core.idempotentDeclared(A.model) : []).filter(x => x.p);
+const idemPlan = x => PRun.plan({ id: `${x.id} idempotent`, verified_by: ['p'], p: { test: x.p } }, A.behaviourFiles || []);
+const runIdemTargets = labels => {
+  const by = new Map(idemDeclared().map(x => [x.id, x]));
+  const plans = labels.filter(l => by.has(l)).map(l => ({ ...idemPlan(by.get(l)), element: l }));
+  return runPPlans(plans, pl => ({ element: pl.element, property: 'idempotent', proof: 'model' }));
+};
+async function runChecks(list, pIds, idemIds) {
   if (A.running) { toast('Checks are already running.'); return; }
   // Run All Decision Checks (no list) includes every P criterion; a single decision or criterion runs alone.
-  const ptargets = pIds || (list ? [] : pCriteria().map(a => a.id));
+  const ptargets = pIds || (list || idemIds ? [] : pCriteria().map(a => a.id));
+  const itargets = idemIds || (list || pIds ? [] : idemDeclared().map(x => x.id));
   // A check written as a description is reported and not run: the shell could only fail it, and that failure would say nothing about the decision.
   const written = d => Records.runs(d).filter(c => c && !/^TODO/.test(c));
   const targets = (list || A.decisions).filter(d => written(d).length);
-  if (!targets.length && !ptargets.length) {
+  if (!targets.length && !ptargets.length && !itargets.length) {
     const todo = (list || A.decisions).filter(d => Records.runs(d).some(c => /^TODO/.test(c)));
     toast(todo.length ? `${todo.map(d => d.id).join(', ')} only ${todo.length === 1 ? 'has' : 'have'} a TODO check. Use Write the check on ${todo.length === 1 ? 'it' : 'each'} (in the gate or on the decision): the agent drafts the script and you approve it.` : 'No decision has a runnable check yet.', 'warning');
     return;
   }
   A.running = true; showPanel('output'); renderStatus();
-  appendOutput(`\n── ${new Date().toLocaleTimeString()}  running checks for ${[targets.length ? plural(targets.length, 'decision') : '', ptargets.length ? plural(ptargets.length, 'P test case') : ''].filter(Boolean).join(' and ')} in ${A.root.name}\n`);
+  appendOutput(`\n── ${new Date().toLocaleTimeString()}  running checks for ${[targets.length ? plural(targets.length, 'decision') : '', ptargets.length ? plural(ptargets.length, 'P test case') : '', itargets.length ? plural(itargets.length, 'idempotent property') : ''].filter(Boolean).join(' and ')} in ${A.root.name}\n`);
   let skipped = 0;
   try {
     for (const d of targets) {
@@ -1577,6 +1588,7 @@ async function runChecks(list, pIds) {
       appendOutput(ran ? `${pass ? '●' : '○'} ${d.id} ${pass ? 'passing' : 'failing'}\n` : `○ ${d.id} not checked: no check is a command yet\n`);
     }
     if (ptargets.length && !await runPTargets(ptargets)) return;
+    if (itargets.length && !await runIdemTargets(itargets)) return;
   } finally { A.running = false; renderStatus(); }
   if (skipped) toast(`${plural(skipped, 'check')} read as descriptions, not commands, and were not run. See Output.`, 'warning', [{ label: 'Show output', run: () => showPanel('output') }]);
 }
@@ -2024,6 +2036,23 @@ function pChipsHtml(a, files = A.behaviourFiles) {
   };
   return `<span class="terms">${l.test ? chip('test case', l.test, m.tests) : ''}${l.events.map(e => chip('event', e, m.events)).join('')}</span>`;
 }
+// Design properties an element declares with a P test case behind them: the badge (declared -> verified in model -> verified in code), a note when the
+// test case is missing, and the button that proves it in the model. Shown only when an element names a test case (d.idempotent.p).
+function idemInfo(x) {
+  const plan = idemPlan(x), hs = ((A.health && A.health.elements && A.health.elements[x.id] && A.health.elements[x.id].properties) || {}).idempotent;
+  const d = HealthStatus.detail({ claim: true, evidence: [...((hs && hs.evidence) || []), ...HealthStatus.fromLedger(A.ledger, x.id, 'idempotent')], pHash: plan.hash });
+  return { plan, ...d, label: HealthStatus.label(d.status, true) };
+}
+function propertiesHtml() {
+  const list = idemDeclared();
+  if (!list.length) return '';
+  const probs = Core.propertyProblems({ model: A.model, behaviour: A.behaviourFiles || [] });
+  const body = list.map(x => {
+    const i = idemInfo(x), note = probs.find(p => p.element === x.id);
+    return `<div class="item" data-prop="${esc(x.id)}"><div class="l1"><span class="dot ${i.status === 'violated' ? 'fail' : /^verified/.test(i.status) ? 'pass' : ''}"></span><span class="id">${esc(x.name)}</span><span class="tag" data-propstatus="${esc(x.id)}">idempotent: ${esc(i.label)}</span></div><div class="l2">P test case ${esc(x.p)}${i.model === 'stale' ? ' · the P model changed since the last run' : ''}${note ? ` · ⚠ ${esc(note.text.replace(/^[^:]*: /, ''))}` : ''}</div><div class="acts"><button class="lnk" data-proveidem="${esc(x.id)}" title="Runs p compile and p check on the P test case this element names, on this machine (the folder must be trusted)">Prove in model</button></div></div>`;
+  }).join('');
+  return section('properties', `Properties (${list.length})`, body, '');
+}
 // A requirement with no acceptance criteria does not block the project-wide gate; it blocks freezing a work item that carries it.
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
@@ -2082,6 +2111,7 @@ function designSidebar() {
     + section('reqs', `Requirements (${A.requirements.length})`, reqs, `<button title="Import requirements from exported pages" data-a="importreq">⇩</button><button title="Import test scenarios from a .feature file" data-a="importfeature">⇧</button><button title="New requirement" data-a="newreq">+</button>`)
     + section('scenarios', `Scenarios (${A.scenarios.length})`, scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
     + section('acceptance', `Acceptance (${A.acceptance.length})`, acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
+    + propertiesHtml()
     + section('tokens', 'Design tokens', `<div class="item" ${A.tokens != null ? `data-open="${TOKENS}"` : ''}><div class="l1"><span class="id">${TOKENS}</span></div><div class="l2">${A.tokens != null ? 'W3C design tokens, copied into every handover. Text sizes below the minimum block the gate.' : 'None yet. A tokens file gives the build one set of sizes and colours, and the gate a minimum text size.'}</div></div>`, A.tokens == null ? `<button title="New design tokens file" data-a="newtokens">+</button>` : '')
     + section('evals', `Evals (${A.evals.length})`, evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
     + contractsSection()
@@ -2350,7 +2380,8 @@ function renderSheet() {
   // Health overlay: claims come from the model (a person wrote them); evidence from health.json. Without git wired in yet, no check counts as fresh.
   // health.json keys are the handover's hierarchical ids (names joined by "/"), which is what m.label builds; the model's own ids are DSL identifiers.
   const byLabel = new Map([...m.elements.values()].map(e => [m.label(e.id), e]));
-  const health = A.badges === 'health' ? HealthOverlay.build({ health: A.health, claims: id => { const e = byLabel.get(id); return e ? { idempotent: Core._shared.get(e, 'd.idempotent') === 'yes', cached: Core._shared.get(e, 'd.cached') != null } : {}; } }) : null;
+  const idem = new Map(idemDeclared().map(x => [x.id, x]));
+  const health = A.badges === 'health' ? HealthOverlay.build({ health: A.health, proof: (id, prop) => { const x = prop === 'idempotent' && idem.get(id); if (!x) return {}; const i = idemInfo(x); return { evidence: HealthStatus.fromLedger(A.ledger, id, prop), pHash: i.plan.hash, linked: true }; }, claims: id => { const e = byLabel.get(id); return e ? { idempotent: Core._shared.get(e, 'd.idempotent') === 'yes', cached: Core._shared.get(e, 'd.cached') != null } : {}; } }) : null;
   const BLAST_BADGE = { down: ['down', 'var(--err)'], degraded: ['deg', 'var(--warn)'], unknown: ['?', 'var(--ink3)'] };
   host_.innerHTML = drawModel(m, L, {
     attr: 'el', zoom: fitZoom(host_, L, A.zoom),
@@ -2390,7 +2421,7 @@ function healthRows(health, byLabel, m) {
 const CHIP_COL = { verified: 'var(--ok)', violated: 'var(--err)', unknown: 'var(--warn)', declared: 'var(--ink3)', inferred: 'var(--ink3)' };
 // One small chip per applicable property under a box, e.g. "idempotent: declared". Unknown and violated are coloured to draw the eye.
 function chipsSvg(n, chips) {
-  return (chips || []).map((c, i) => { const t = `${c.property}: ${c.status}`, w = t.length * 6 + 10, y = n.y + n.h + 6 + i * 17;
+  return (chips || []).map((c, i) => { const t = `${c.property}: ${c.label || c.status}`, w = t.length * 6 + 10, y = n.y + n.h + 6 + i * 17;
     return `<g class="chip"><rect x="${n.x}" y="${y}" width="${w}" height="14" rx="7" fill="none" stroke="${CHIP_COL[c.status] || 'var(--ink3)'}"/><text x="${n.x + 5}" y="${y + 10.5}" font-size="9.5" fill="${CHIP_COL[c.status] || 'var(--ink3)'}">${esc(t)}</text></g>`; }).join('');
 }
 
@@ -2695,6 +2726,7 @@ document.addEventListener('click', async e => {
   if (d.review) { e.stopPropagation(); return reviewAssumptions(A.decisions.find(x => x.id === d.review)); }
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
+  if (d.proveidem) { e.stopPropagation(); return runChecks([], [], [d.proveidem]); }
   if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; return recordDecision({ statement: q.suggested_decision || '', effect: q.suggested_effect === 'accept' ? 'accept' : 'fix', binds: q.element ? [q.element] : [], resolves: /^DC\d{3}$/.test(q.code || '') ? [q.code] : [], checks: q.suggested_check ? [q.suggested_check] : [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }

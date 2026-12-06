@@ -30,6 +30,11 @@
       if (e.props['d.risk'] != null) out.risk = e.props['d.risk'];
       for (let c = e; c && !out.repo; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) out.repo = String(c.props['d.repo']).trim();
       if (inScope) out.in_scope = inScope.includes(e.name);
+      // A design property the element declares and the Factory proves (only elements that declare one carry it; every other entry is unchanged).
+      if (get(e, 'd.idempotent') === 'yes') {
+        const val = k => (e.props[k] != null && String(e.props[k]).trim() ? String(e.props[k]).trim() : null);
+        out.properties = { idempotent: { ...(val('d.idempotency.key') ? { key: val('d.idempotency.key') } : {}), ...(val('d.idempotent.p') ? { p: val('d.idempotent.p') } : {}) } };
+      }
       return out;
     });
     const pairs = new Map();
@@ -671,6 +676,11 @@ export { expect };
     const PR = typeof PRun !== 'undefined' ? PRun : require('./prun.js');
     const pTests = (criteria || []).filter(a => a && a._path && handed.has(a._path)).map(a => ({ a, l: PM.link(a, pModel) })).filter(x => x.l && x.l.test)
       .map(({ a, l }) => ({ criterion: String(a.id), test: l.test, events: l.events, file: l.file, pproj: PR.plan(a, behaviourIn).pproj || null })).sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : 0));
+    // Property tests: an element in scope that declares d.idempotent: yes and serves an HTTP operation (a resolved, pinned OpenAPI operation on an incoming relationship).
+    // The Factory generates the test from the operation and the scenario rows; the key (the header carrying the idempotency key) is left out when the element names none.
+    const propertyTests = elementsDoc.elements.filter(e => (e.in_scope === undefined || e.in_scope) && e.properties && e.properties.idempotent)
+      .flatMap(e => [...new Set((e.interfaces || []).filter(i => i.kind === 'operation' && i.role === 'serves').map(i => i.id))].sort()
+        .map(op => ({ element: e.id, property: 'idempotent', operation: op, ...(e.properties.idempotent.key ? { key: e.properties.idempotent.key } : {}) })));
     // The .pproj files those test cases run through travel with the .p files, so the Factory can run them; a project no handed-over criterion uses is not copied (a handover without p criteria is unchanged).
     const pprojCopies = projects.filter(f => pTests.some(t => t.pproj === f.path));
     const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...pprojCopies, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -703,7 +713,7 @@ ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ re
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
-${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
+${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 `;
     return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };

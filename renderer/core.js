@@ -337,7 +337,9 @@ const Core = (() => {
       'd.aka': { k: 'list' }, 'd.suppress': { k: 'suppress' },
       'd.code': { k: 'list' }, 'd.repo': { k: 'str' }, 'd.risk': { k: 'enum', v: ['low', 'medium', 'high'] },
       'd.style': { k: 'enum', v: ['event-driven', 'request-response'] }, 'd.api': { k: 'enum', v: ['api-first', 'none'] }, 'd.ui': { k: 'enum', v: ['thin', 'none'] }, // N5 principles, inherited
-      'd.idempotent': { k: 'enum', v: YN }, 'd.cached': { k: 'str' }, // claims the health overlay checks; see docs/health.example.json
+      'd.idempotent': { k: 'enum', v: YN }, 'd.cached': { k: 'str' },
+      'd.idempotent.p': { k: 'str' }, 'd.idempotency.key': { k: 'str' }, // the P test case that proves d.idempotent in the model; the request header carrying the idempotency key
+      // claims the health overlay checks; see docs/health.example.json
     },
   };
   function parseSuppress(raw) {
@@ -989,7 +991,8 @@ const Core = (() => {
     // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
     // it blocks the work items that carry the requirement, never the project-wide gate.
     scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
-    const notes = [];
+    // A d.idempotent.p that names no P test case is a note, never a clause: nothing is wrong with the design until the proof is asked for.
+    const notes = propertyProblems({ model, behaviour: pFiles }).map(p => p.text);
     clauses.push(...tokenClauses(tokens, minTextSize));
     clauses.push(...contractGaps.map(g => ({ kind: 'contracts', text: g.text, about: [g.name] })));
     // B4: structured test scenarios (ui specs name the commits transitions, testScenarios are the parsed test-scenarios/*.yaml with _path).
@@ -1096,6 +1099,26 @@ const Core = (() => {
     }
     // Slice 2: the criterion's P test case must have run and passed (PRun.clauses); same scope.
     out.push(...PR.clauses({ acceptance, requirements, behaviour, ledger }));
+    return out;
+  }
+  // ---------- design properties proved in the P model ----------
+  // The elements that declare d.idempotent: yes, as the handover and the app read them: {id (elements.json id), name, p, key}.
+  // p is the P test case named by d.idempotent.p, key the header named by d.idempotency.key; each null when absent.
+  function idempotentDeclared(model) {
+    const val = (e, k) => (e.props[k] != null && String(e.props[k]).trim() ? String(e.props[k]).trim() : null);
+    return [...model.elements.values()].filter(e => get(e, 'd.idempotent') === 'yes').map(e => ({ id: model.label(e.id), name: e.name, p: val(e, 'd.idempotent.p'), key: val(e, 'd.idempotency.key') }));
+  }
+  // Sentences about d.idempotent.p against behaviour/*.p ([{path, text}]); nothing without behaviour files to look in.
+  function propertyProblems({ model, behaviour }) {
+    if (!model || !model.elements || typeof model.elements.values !== 'function' || !Array.isArray(behaviour)) return [];
+    const tests = PM.read(behaviour).tests, out = [];
+    for (const e of model.elements.values()) {
+      const raw = e.props['d.idempotent.p'];
+      if (raw == null) continue;
+      const p = String(raw).trim(), id = model.label(e.id);
+      if (get(e, 'd.idempotent') !== 'yes') out.push({ element: id, text: `${id}: d.idempotent.p names a P test case but d.idempotent is not yes` });
+      else if (!p || !tests.some(t => t.name === p)) out.push({ element: id, text: `${id}: d.idempotent.p names P test case "${p}", which is not declared in behaviour/*.p` });
+    }
     return out;
   }
   // ---------- UI acceptance criteria ----------
@@ -1374,7 +1397,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

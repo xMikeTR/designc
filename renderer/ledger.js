@@ -105,9 +105,9 @@ const Ledger = (() => {
   const FINAL_KIND_FIELDS = {
     check: {
       required: ['check', 'outcome', 'source'],
-      optional: ['ms', 'exit_code', 'reason', 'criterion', 'p_hash'],
-      enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'] },
-      types: { criterion: 'string', p_hash: 'string' },
+      optional: ['ms', 'exit_code', 'reason', 'criterion', 'p_hash', 'property', 'proof', 'commit'],
+      enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'], proof: ['model', 'code'] },
+      types: { criterion: 'string', p_hash: 'string', property: 'string', commit: 'string' },
       rules: ['check_needs_subject', 'fail_needs_evidence'],
     },
     fitness: {
@@ -465,8 +465,10 @@ const Ledger = (() => {
   // Conditional rules named in a kind's `rules`; each returns an error (without the kind prefix) or null.
   // Mirrored by id in python/designc/ledger.py.
   const RULES = {
-    // A check is a decision's or an acceptance criterion's (a P test case run: `criterion`, and `p_hash` of the files it ran against).
-    check_needs_subject: ev => (ev.decision === undefined && ev.criterion === undefined ? 'decision: required (or criterion, for an acceptance criterion)' : null),
+    // A check is a decision's, an acceptance criterion's (a P test case run: `criterion`, and `p_hash` of the files it ran against),
+    // or an element's design property (`element` + `property`, with `proof`: model carrying `p_hash`, code carrying `commit`).
+    check_needs_subject: ev => (ev.decision === undefined && ev.criterion === undefined && !(ev.element !== undefined && ev.property !== undefined)
+      ? 'decision: required (or criterion, for an acceptance criterion)' : null),
     fail_needs_evidence: ev => (ev.outcome === 'fail' && ev.exit_code === undefined && !ev.reason ? "exit_code: required when outcome is 'fail' (or give reason)" : null),
     // parity_result.failures: at most 50 of {step, key, kind, msg}; a fail names at least one.
     failures_shape: ev => {

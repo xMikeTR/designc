@@ -33,7 +33,7 @@ def _is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
 def _rule(rid, ev):
     """Conditional rules named in the schema; mirrored from RULES in renderer/ledger.js."""
     if rid == 'check_needs_subject':
-        if 'decision' not in ev and 'criterion' not in ev:
+        if 'decision' not in ev and 'criterion' not in ev and not ('element' in ev and 'property' in ev):
             return 'decision: required (or criterion, for an acceptance criterion)'
     elif rid == 'fail_needs_evidence':
         if ev.get('outcome') == 'fail' and 'exit_code' not in ev and not ev.get('reason'):
