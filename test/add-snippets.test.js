@@ -224,3 +224,20 @@ test('screen: a file that is not JSON, or has ui.screens of the wrong type, is a
   assert.match(AS.build('screen', {}).error, /could not be read/);
 });
 test('an unknown kind is an error', () => assert.match(AS.build('nope', {}).error, /Unknown kind/));
+
+// --- an element picked on the wizard's diagram replaces the requirement's own guess
+test('element: the picked element wins over the requirement\'s mapped elements, for ac, qas and ts', () => {
+  const ac = AS.build('ac', { requirement, model, taken: [], element: 'Bookings API' });
+  const rec = yaml.load(expand(ac.template));
+  assert.deepEqual([rec.element, rec.verified_by, rec.cases.length], ['Bookings/Bookings API', ['api'], 1], 'the UI element mapped to R-1 is not preferred over the one picked');
+  const q = yaml.load(expand(AS.build('qas', { requirement, model, taken: [], element: 'Booking UI' }).template));
+  assert.equal(q.artifact, 'Booking UI');
+  const ts = yaml.load(expand(AS.build('ts', { requirement, model, taken: [], element: 'Bookings API' }).template, { 1: 't' }));
+  assert.deepEqual([ts.requirement, ts.element], ['R-1', 'Bookings/Bookings API']);
+  assert.deepEqual(Records.validate('test_scenario', ts), []);
+});
+test('element: a requirement with nothing mapped can still author for a picked element; an unknown one falls back', () => {
+  assert.ok(!AS.build('ac', { requirement: { id: 'R-9', elements: [] }, model, taken: [], element: 'Bookings API' }).error);
+  assert.match(AS.build('ac', { requirement: { id: 'R-9', elements: [] }, model, taken: [], element: 'Nowhere' }).error, /no mapped element/);
+  assert.doesNotMatch(AS.build('ts', { requirement, model, taken: [] }).template, /element:/, 'no element, the old file byte for byte');
+});

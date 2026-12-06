@@ -4,7 +4,7 @@
    Step 4 is where a change is placed: the right pane is the code map in the item's layer, the left holds the banner, the requirements and
    the layer's panel (landingview.js). Step 6 shows the real BUILD.md before Freeze. The step it was left at is remembered per item in
    localStorage; the wizard writes to the registry only through the buttons the steps name. Pure logic is renderer/wizard.js. */
-A.wizard = { item: null, step: null, focus: null };
+A.wizard = { item: null, step: null, focus: null, authReq: null };
 const wzDeclined = new Set(); // items whose move-into-item card was declined this session
 
 const wzKey = id => `designc.wizard:${A.root ? JSON.stringify(A.root) : ''}:${id}`;
@@ -73,6 +73,69 @@ function wzCompute(it) {
   return w;
 }
 
+const wzNodeStyle = (e, hot, blast, B) => (hot.has(e.id) ? { stroke: 'var(--accent)', sw: 3.4 } : blast.has(e.id) ? { stroke: B[blast.get(e.id)][1], sw: 2, badge: B[blast.get(e.id)][0], badgeColor: B[blast.get(e.id)][1] } : { stroke: 'var(--ink3)', sw: 1.1 });
+
+// ---- step 3: badges and right-click authoring (Wizard.badges is the pure part)
+const wzReqIds = it => Work.reqs(it).map(String);
+// What an element carries for this item, folded onto the box the sheet draws it in: Map(drawn element id -> {count, state}).
+function wzBadgeMap(it, drawn) {
+  const m = A.model; if (!m) return new Map();
+  const lines = typeof Work.bugLines === 'function' ? Work.bugLines(it) : [];
+  const raw = Wizard.badges({
+    requirements: wzReqIds(it), repros: [String(it.id), ...lines.flatMap(l => [Work.lineRef(it, l), l.key, l.source].filter(Boolean))],
+    acceptance: A.acceptance || [], scenarios: A.scenarios || [], testScenarios: (A.testScenarios || []).map(t => t.rec),
+    resolve: n => { const e = Core.resolveElement(m, n); return e ? e.id : null; }, behaviour: A.behaviourFiles || [], ledger: A.ledger || [],
+  });
+  const out = new Map();
+  for (const [id, b] of Object.entries(raw)) { const d = drawn(id); if (!d) continue; const o = out.get(d) || { count: 0, state: 'neutral' }; o.count += b.count; if (b.state === 'fail') o.state = 'fail'; out.set(d, o); }
+  return out;
+}
+// The requirement a right-click authors for: the one the person chose, else the wizard's current one, else the first.
+function wzAuthReq(it, w) {
+  const ids = wzReqIds(it).filter(id => (A.requirements || []).some(r => String(r.id) === id));
+  const st = w.steps.find(x => x.key === 'behaviour');
+  return [A.wizard.authReq, st && st.req, ids[0]].find(id => id && ids.includes(id)) || null;
+}
+// What each + entry needs, said plainly when it cannot be offered.
+function wzAddOptions(it, w, el) {
+  const req = wzAuthReq(it, w), lines = Work.bugLines(it);
+  const why = 'A criterion belongs to a requirement, and this item has none. Add a requirement to it first.';
+  return [
+    { kind: 'ac', label: '+ Acceptance criterion', off: req ? null : why },
+    { kind: 'ts', label: '+ Test scenario', off: req || lines.length ? null : `A test scenario proves a requirement or reproduces a bug line, and ${it.id} has neither.` },
+    { kind: 'qas', label: '+ Quality scenario', off: req ? null : why },
+  ].map(o => ({ ...o, req, el }));
+}
+let wzMenuEl = null;
+function wzCloseMenu() { if (wzMenuEl) { wzMenuEl.remove(); wzMenuEl = null; } }
+function wzOpenMenu(x, y, it, w, el) {
+  wzCloseMenu();
+  const opts = wzAddOptions(it, w, el), req = opts[0].req;
+  const d = document.createElement('div'); d.className = 'wz-menu'; d.setAttribute('role', 'menu'); d.dataset.wzMenu = el.id;
+  d.innerHTML = `<div class="wz-menu-h">${esc(el.name)}${req ? ` · for ${esc(req)}` : ` · for ${esc(it.id)}`}</div>${opts.map(o => `<button role="menuitem" class="wz-menu-i" data-wz-add="${o.kind}" ${o.off ? 'disabled' : ''} title="${esc(o.off || '')}">${esc(o.label)}</button>${o.off ? `<div class="wz-menu-why">${esc(o.off)}</div>` : ''}`).join('')}`;
+  d.style.left = Math.min(x, innerWidth - 240) + 'px'; d.style.top = Math.min(y, innerHeight - 190) + 'px';
+  document.body.appendChild(d); wzMenuEl = d;
+}
+// The addition, pre-filled with the element and the requirement, opened as the + Add snippet: nothing is written until Save.
+async function wzAdd(kind, elId) {
+  const it = wzItem(), m = A.model; if (!it || !m) return;
+  const w = wzCompute(it), el = m.elements.get(elId); if (!el) return;
+  const req = wzAuthReq(it, w), rec = req && (A.requirements || []).find(r => String(r.id) === req);
+  const ctx = { element: m.label(el.id) };
+  if (rec) ctx.requirement = rec;
+  else if (kind === 'ts') {
+    const lines = Work.bugLines(it);
+    let line = lines.length === 1 ? lines[0] : null;
+    if (!line && lines.length) {
+      const pick = await askChoice('Which bug line does the test reproduce?', [...lines.map(l => ({ label: `${l.id} ${String(l.summary || l.key || '').slice(0, 60)}`, value: l.id })), { label: 'Cancel', value: null }]);
+      line = lines.find(l => l.id === pick) || null;
+    }
+    if (!line) return;
+    Object.assign(ctx, { item: it, line });
+  } else return toast('A criterion or quality scenario belongs to a requirement, and this item has none.', 'warning');
+  return addSnippet(kind, ctx);
+}
+
 // The right pane: the C4 sheet, with what the step is about in the accent colour. Highlight only: nothing on it is clickable.
 function wzDiagram(it, w, step) {
   const m = A.model;
@@ -90,13 +153,17 @@ function wzDiagram(it, w, step) {
   const blast = new Map();
   if (step.key === 'review') for (const id of hot) { const br = Core.blastRadius(m, id, { mode: 'misbehaves' }); for (const [k, l] of [['down', br.down], ['degraded', br.degraded]]) for (const x of l) if (!hot.has(x.id) && blast.get(x.id) !== 'down') blast.set(x.id, k); }
   const B = { down: ['down', 'var(--err)'], degraded: ['deg', 'var(--warn)'] };
+  const bad = step.key === 'behaviour' ? wzBadgeMap(it, drawn) : new Map();
   const svg = drawModel(m, L, {
     attr: 'wzel', zoom: 1,
     edgeStyle: r => ({ color: hot.has(r.src) || hot.has(r.dst) ? 'var(--accent)' : 'var(--ink3)', width: hot.has(r.src) && hot.has(r.dst) ? 2.2 : 1.2, dash: Core.interaction(r) === 'async' ? '6 4' : '', label: r.description }),
-    nodeStyle: e => hot.has(e.id) ? { stroke: 'var(--accent)', sw: 3.4 } : blast.has(e.id) ? { stroke: B[blast.get(e.id)][1], sw: 2, badge: B[blast.get(e.id)][0], badgeColor: B[blast.get(e.id)][1] } : { stroke: 'var(--ink3)', sw: 1.1 },
+    nodeStyle: e => (bad.has(e.id) ? { ...wzNodeStyle(e, hot, blast, B), badge: String(bad.get(e.id).count), badgeColor: bad.get(e.id).state === 'fail' ? 'var(--err)' : 'var(--ink2)' } : wzNodeStyle(e, hot, blast, B)),
   });
   // The highlight is the accent outline on what the step is about, and the rest dimmed (CSS, .wz-right.hl).
-  const marked = svg.replace(/<g class="node" data-wzel="([^"]*)">/g, (x, id) => ([...hot].some(h => esc(h) === id) ? '<g class="node hot" data-wzel="' + id + '">' : x));
+  const marked = svg.replace(/<g class="node" data-wzel="([^"]*)">/g, (x, id) => {
+    const h = [...hot].some(k => esc(k) === id), b = [...bad].find(([k]) => esc(k) === id);
+    return `<g class="node${h ? ' hot' : ''}${b ? ` badged${b[1].state === 'fail' ? ' failing' : ''}` : ''}" data-wzel="${id}"${b ? ` data-wz-count="${b[1].count}" data-wz-state="${b[1].state}"` : ''}>`;
+  });
   return { html: marked, names: [...hot].map(id => m.elements.get(id).name) };
 }
 
@@ -108,6 +175,12 @@ const WZ_ABOUT = {
   review: 'A design review of the change before it is handed over. The diagram shows who is hurt if the changed elements misbehave.',
   handover: 'The handover: what an agent builds from. Freeze writes it, once.',
 };
+// Step 3's hint: right-click an element to author for the requirement named here; the badge says what is already there.
+function wzAuthHint(it, w) {
+  const req = wzAuthReq(it, w), ids = wzReqIds(it);
+  const pick = ids.length > 1 ? ` ${ids.map(id => `<button class="btn${id === req ? ' primary' : ''}" data-wz="authreq" data-wzreq="${esc(id)}">${esc(id)}</button>`).join('')}` : '';
+  return `<div class="note" data-wz-auth>Right-click an element on the diagram to add an acceptance criterion, test scenario or quality scenario for ${req ? `<b>${esc(req)}</b>` : `<b>${esc(it.id)}</b> (it has no requirement, so only a test scenario for a bug line is offered)`}. The badge on an element counts what ${esc(it.id)} already has there; it is red when a P criterion on it fails.${pick ? `<div class="acts">Author for:${pick}</div>` : ''}</div>`;
+}
 const wzMark = s => (s === 'done' ? '✓' : s === 'skipped' ? '–' : '○');
 
 // A button that runs a Flow or wizard action (wizardClick below runs it).
@@ -130,7 +203,7 @@ function wzStepBody(it, w, st) {
     return `<div class="note">${it.title ? `<b>${esc(it.title)}</b><br>` : ''}Kind: ${kind ? `<span class="tag" data-kind="${esc(kind)}">${esc(kind)}</span>` : 'not confirmed'}${w.reqs.length ? `<br>Requirements: ${w.reqs.map(r => esc(r.id)).join(', ')}` : `<br>${esc(it.reason || (Array.isArray(it.evidence) && it.evidence[0]) || 'no requirement, no reason written')}`}<br>Elements: ${esc((it.elements || []).join(', ') || 'none named')}</div>${kind ? '' : kindChipHtml(it)}${(st.missing || []).map(r => `<div class="note" data-wz-missing="${esc(r)}" style="color:var(--err)"><b>${esc(r)}</b> is listed by ${id} but is not in the registry. Remove it from ${id}, or import it.<div class="acts"><button class="btn" data-wz="rmreq" data-wzreq="${esc(r)}">Remove ${esc(r)} from ${id}</button><button class="btn" data-wz="import">Import requirements</button></div></div>`).join('')}<div class="acts"><button class="btn" data-file="${esc(it._path)}">Open file</button></div>`;
   }
   if (st.key === 'map') return wzReqRows(w, st, ['mapped']) + (!w.reqs.length ? (st.state === 'done' ? '' : `<div class="acts">${wzBtn(st.next)}</div>`) : '');
-  if (st.key === 'behaviour') return wzReqRows(w, st, ['specified', 'described', 'qualified']) + (st.skips.length ? `<div class="note">${st.skips.map(x => `${esc(x.req)}: ${esc(x.label)} skipped, ${esc(x.reason)}`).join('<br>')}</div>` : '');
+  if (st.key === 'behaviour') return wzReqRows(w, st, ['specified', 'described', 'qualified']) + wzAuthHint(it, w) + (st.skips.length ? `<div class="note">${st.skips.map(x => `${esc(x.req)}: ${esc(x.label)} skipped, ${esc(x.reason)}`).join('<br>')}</div>` : '');
   if (st.key === 'lands') {
     const ids = w.reqs.map(r => r.id), rec = wzRecord(it) || {}, cur = ids.length ? lyForReq(rec, ids) : null;
     const rows = w.reqs.length ? `<ul class="wz-reqs">${w.cov.reqs.filter(x => ids.includes(x.id)).map(x => `<li data-wz-req="${esc(x.id)}" data-state="${x.covered ? 'done' : 'open'}"${x.id === cur ? ' class="cur"' : ''}><b>${esc(x.id)}</b> <span class="desc">${x.covered ? `${x.changes} change${x.changes === 1 ? '' : 's'} placed` : 'no change yet'}</span>${x.id === cur ? ' <span class="tag">next change is for this</span>' : ` <button class="btn" data-wz="focus" data-wzreq="${esc(x.id)}">Place a change for ${esc(x.id)}</button>`}</li>`).join('')}</ul>` : '<div class="note">No requirement: this item is for its own reason. Its changes name none.</div>';
@@ -221,6 +294,7 @@ document.addEventListener('click', e => {
   if (a === 'work') return setActivity('work');
   if (a === 'go') return wzGo(t.dataset.wzstep);
   if (a === 'back' || a === 'next') { const i = Wizard.indexOf(A.wizard.step); return wzGo(Wizard.KEYS[Math.max(0, Math.min(Wizard.KEYS.length - 1, i + (a === 'next' ? 1 : -1)))]); }
+  if (a === 'authreq') { A.wizard.authReq = t.dataset.wzreq; return renderWizard(); }
   if (a === 'focus') { A.wizard.focus = t.dataset.wzreq; return renderWizard(); }
   if (a === 'migrate') { const it = wzItem(); return it && wzOfferMigration(it, true); }
   if (a === 'import') return importRequirements();
@@ -234,3 +308,19 @@ document.addEventListener('click', e => {
     return flowNext(act, d.wzreq, d.wzitem, d.wzel, true);
   }
 });
+
+// Right-click an element in step 3: the three additions. Elsewhere the browser's own menu is left alone.
+document.addEventListener('contextmenu', e => {
+  const g = e.target.closest && e.target.closest('.wz-right [data-wzel]');
+  const host = g && g.closest('.wz[data-wizard-step="behaviour"]');
+  if (!host || !A.model) return;
+  const it = wzItem(), el = it && A.model.elements.get(g.dataset.wzel); if (!el) return;
+  e.preventDefault();
+  wzOpenMenu(e.clientX, e.clientY, it, wzCompute(it), el);
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-wz-add]');
+  if (b && wzMenuEl && !b.disabled) { const id = wzMenuEl.dataset.wzMenu; wzCloseMenu(); wzAdd(b.dataset.wzAdd, id); return; }
+  if (wzMenuEl && !(e.target.closest && e.target.closest('.wz-menu'))) wzCloseMenu();
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') wzCloseMenu(); });

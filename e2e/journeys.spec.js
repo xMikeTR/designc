@@ -2426,3 +2426,71 @@ test('user can fix a work item that lists a requirement the registry lacks', asy
   expect(fs.readFileSync(path.join(reg, 'work/W-api.yaml'), 'utf8')).toBe('id: W-api\ntitle: Bookings API\nkind: feature\nrequirement: [QT-1]\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
   await expect(page.locator('.wz-rail-step', { hasText: 'Scope' })).toHaveAttribute('data-state', 'done');
 });
+
+// D3: step 3 of the wizard, authoring from the diagram. A right-click on an element offers the three additions, pre-filled with the element and
+// the requirement; Save is the approval; the badge on the element counts what the item has there. A failing P run turns it red.
+const behaviourNode = (page, name) => page.locator('.wz-right [data-wzel]').filter({ has: page.locator('title', { hasText: new RegExp(`^${name}$`) }) });
+test('user can add an acceptance criterion by right-clicking an element in wizard step 3', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-ac.yaml'), 'id: W-ac\ntitle: Book it\nkind: feature\nrequirement: QT-1\nelements: [Bookings API]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-ac', 'Behaviour');
+  const node = () => behaviourNode(page, 'Bookings API');
+  await expect(node()).toBeVisible();
+  await expect(node()).not.toHaveAttribute('data-wz-count', /.*/);
+  await node().click({ button: 'right' });
+  const menu = page.locator('.wz-menu');
+  await expect(menu).toContainText('Bookings API');
+  await expect(menu).toContainText('for QT-1');
+  await menu.getByRole('menuitem', { name: '+ Acceptance criterion' }).click();
+  // The existing + Add flow: a new buffer, nothing on disk until Save.
+  const file = 'acceptance/QT-1-ac-01.yaml', onDisk = path.join(reg, file);
+  await expect(page.locator('#tabs .tab.active')).toContainText('QT-1-ac-01.yaml');
+  expect(fs.existsSync(onDisk)).toBe(false);
+  const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
+  await expect.poll(selected).toBe('api');
+  await page.keyboard.press('Tab');
+  for (const [stop, text] of [['given', 'a reseller with a basket'], ['when', 'they book'], ['then', 'a booking exists']]) {
+    if (await selected() !== stop) await page.keyboard.press('Tab');
+    await expect.poll(selected).toBe(stop);
+    await page.keyboard.type(text);
+    await page.keyboard.press('Tab');
+  }
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => fs.existsSync(onDisk)).toBe(true);
+  const rec = yaml.load(fs.readFileSync(onDisk, 'utf8'));
+  expect([rec.id, rec.requirement, rec.element]).toEqual(['QT-1-ac-01', 'QT-1', 'Bookings/Bookings API']);
+  // Back in the wizard the element counts it.
+  await page.evaluate(() => wizardOpen('W-ac', 'behaviour'));
+  await expect(node()).toHaveAttribute('data-wz-count', '1');
+  await expect(node()).toHaveAttribute('data-wz-state', 'neutral');
+});
+
+test('a failing P run turns the element badge red in wizard step 3', async () => {
+  const { reg, dir } = copyRegistry('sample-registry');
+  const bin = path.join(dir, 'fake-bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'dotnet'), '#!/bin/sh\necho 8.0.0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'p'), '#!/bin/sh\n[ "$1" = "--version" ] && { echo 3.1.0; exit 0; }\necho "p $*"\nexit 1\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-P-1.yaml'), 'id: AC-P-1\nrequirement: DEMO-1234\nelement: "Bookings DB"\nverified_by: [p]\np: {test: tcOptimistic, events: [eCommitted]}\ncases:\n  - {state: ready, given: two writers, when: both write, then: no update is lost}\n');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-p.yaml'), 'id: W-p\ntitle: No lost updates\nkind: feature\nrequirement: DEMO-1234\nelements: ["Bookings DB"]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try { session = await launch(reg); } finally { process.env.PATH = oldPath; }
+  const { page } = session;
+  await wizardAt(page, 'W-p', 'Behaviour');
+  const node = () => behaviourNode(page, 'Bookings DB');
+  await expect(node()).toHaveAttribute('data-wz-count', '1');
+  await expect(node()).toHaveAttribute('data-wz-state', 'neutral');   // no run yet: neutral
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Run P test' }).first().click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.criterion === 'AC-P-1').map(e => e.outcome)).toEqual(['fail']);
+  await page.evaluate(() => wizardOpen('W-p', 'behaviour'));
+  await expect(node()).toHaveAttribute('data-wz-state', 'fail');
+  await expect(node()).toHaveClass(/failing/);
+});

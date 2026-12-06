@@ -65,6 +65,18 @@ const PRun = (() => {
     }
     return out;
   }
+  // The state of one criterion's P run, for a badge (the wizard, step 3), by the rules clauses() uses.
+  // null: not verified by p (or its link is the problem); 'none': nothing has run (or it cannot be planned); 'pass'; 'fail': the last run failed;
+  // 'unrunnable': it could not run (toolchain); 'stale': it passed against files that have changed since.
+  function state(a, behaviour = [], ledger = []) {
+    try {
+      if (!a || typeof a !== 'object' || !a.id || !PM.link(a, PM.read([])) || PM.link(a, PM.read(behaviour)).problems.length) return null;
+      const pl = plan(a, behaviour); if (pl.problem) return 'none';
+      const last = latest(ledger, pl.id); if (!last) return 'none';
+      if (last.outcome !== 'pass') return typeof last.reason === 'string' && last.reason.startsWith(TOOLCHAIN) ? 'unrunnable' : 'fail';
+      return typeof last.p_hash === 'string' && last.p_hash !== pl.hash ? 'stale' : 'pass';
+    } catch { return null; }
+  }
   // The environment for a P run: P 3.1.0 needs the .NET 8 runtime and the machines have only a newer one, so ask dotnet to roll forward.
   // Only when the person has not set DOTNET_ROLL_FORWARD themselves (an empty value counts as not set; names are case-insensitive on Windows).
   // Returns a new object; set through the spawn env in the main process, never a shell prefix, so it works on Windows too.
@@ -73,6 +85,6 @@ const PRun = (() => {
     if (!Object.keys(out).some(k => k.toUpperCase() === 'DOTNET_ROLL_FORWARD' && out[k])) out.DOTNET_ROLL_FORWARD = 'Major';
     return out;
   }
-  return { plan, clauses, hash, norm, env, TOOLCHAIN };
+  return { plan, clauses, state, hash, norm, env, TOOLCHAIN };
 })();
 if (typeof module === 'object' && module.exports) module.exports = PRun;
