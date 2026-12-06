@@ -181,3 +181,29 @@ test('codeAreaDrift hints at a folder inside the named repo', () => {
   const r = Core.codeAreaDrift(Core.parse(model(el('Api', { 'd.code': 'src', 'd.repo': 'Api', 'd.risk': 'low' }))), ['Api/src/a.cs', 'Api/src/b.cs']);
   assert.match(r.areas[0].hint, /folder with 2 files/);
 });
+
+// DC009 is repo-aware: d.code is relative to the element's effective d.repo (its own or the nearest ancestor's).
+const dc9 = text => findings(text, 'DC009');
+test('DC009: the same pattern in two different repos is not an overlap', () => {
+  assert.deepEqual(dc9(model(el('Api', { 'd.code': 'src/**', 'd.risk': 'low', 'd.repo': 'Api' }), el('Ui', { 'd.code': 'src/**', 'd.risk': 'low', 'd.repo': 'Ui' }))), []);
+});
+test('DC009: the same pattern in the same repo is still an overlap', () => {
+  assert.equal(dc9(model(el('A', { 'd.code': 'src/**', 'd.risk': 'low', 'd.repo': 'Api' }), el('B', { 'd.code': 'src/**', 'd.risk': 'low', 'd.repo': 'Api' }))).length, 1);
+});
+test('DC009: with no d.repo on one side the patterns are compared as written', () => {
+  assert.equal(dc9(model(el('A', { 'd.code': 'src/**', 'd.risk': 'low', 'd.repo': 'Api' }), el('B', { 'd.code': 'src/**', 'd.risk': 'low' }))).length, 1);
+  assert.equal(dc9(model(el('A', { 'd.code': 'src/**', 'd.risk': 'low' }), el('B', { 'd.code': 'src/**', 'd.risk': 'low' }))).length, 1);
+});
+test('DC009: d.repo is inherited from the container', () => {
+  const sys = (repoB) => `workspace { model { s = softwareSystem "S" {
+    a = container "A" { properties { "d.repo" "Api" }
+      ac = component "AC" { properties { "d.code" "src/**" "d.risk" "low" } } }
+    b = container "B" { properties { "d.repo" "${repoB}" }
+      bc = component "BC" { properties { "d.code" "src/**" "d.risk" "low" } } }
+  } } }`;
+  assert.deepEqual(dc9(sys('Ui')), []);
+  assert.equal(dc9(sys('Api')).length, 1);
+});
+test('DC009: the reserved acceptance path is still refused in any repo', () => {
+  assert.equal(dc9(model(el('A', { 'd.code': 'tests/**', 'd.risk': 'low', 'd.repo': 'Api' }))).length, 1);
+});
