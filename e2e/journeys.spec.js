@@ -555,6 +555,7 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   await expect(wi.getByText('Gate for this item: ready.', { exact: false })).toBeVisible();
   await wi.getByRole('button', { name: 'Freeze item' }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers', fs.readdirSync(path.join(reg, 'handovers'))[0], 'ui.json'))).toBe(true); // the folder exists before its files are all written
   const hid = fs.readdirSync(path.join(reg, 'handovers'))[0], hdir = path.join(reg, 'handovers', hid);
   const uij = JSON.parse(fs.readFileSync(path.join(hdir, 'ui.json'), 'utf8'));
   expect(uij.schema).toBe('designc.handover.ui/1');
