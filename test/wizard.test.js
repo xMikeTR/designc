@@ -149,3 +149,56 @@ test('wizard D2: a requirement the item lists but the registry lacks keeps Scope
   assert.deepEqual(w.next, { action: 'missing', label: 'RE-9 is not in the registry', item: 'W-7' });
   assert.deepEqual(step(Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: flow(READY) }] }), 'scope').missing, []);
 });
+
+// ---- step 3 badges (Wizard.badges)
+const fs = require('node:fs');
+const PRun = require('../renderer/prun.js');
+const bookings = { path: 'behaviour/bookings-writes.p', text: fs.readFileSync(__dirname + '/../sample-registry/behaviour/bookings-writes.p', 'utf8') };
+const pproj = { path: 'behaviour/Bookings.pproj', text: fs.readFileSync(__dirname + '/../sample-registry/behaviour/Bookings.pproj', 'utf8') };
+const behaviour = [bookings, pproj];
+const resolve = n => ({ 'Bookings API': 'S/API', 'Bookings DB': 'S/DB' }[n] || null);
+const pAc = (o = {}) => ({ id: 'AC-p', requirement: 'RE-1', element: 'Bookings DB', verified_by: ['p'], p: { test: 'tcOptimistic', events: ['eCommitted'] }, cases: [{ given: 'g', then: 't' }], ...o });
+const run = (outcome, extra = {}) => ({ kind: 'check', criterion: 'AC-p', outcome, source: 'local', p_hash: PRun.plan(pAc(), behaviour).hash, _ts: 5, ...extra });
+const bd = o => Wizard.badges({ requirements: ['RE-1'], resolve, behaviour, ledger: [], acceptance: [], scenarios: [], testScenarios: [], ...o });
+
+test('badges: a bundle item counts criteria, quality and test scenarios per element, for its own requirements only', () => {
+  const b = bd({
+    requirements: ['RE-1', 'RE-3'],
+    acceptance: [{ id: 'a1', requirement: 'RE-1', element: 'Bookings API' }, { id: 'a2', requirement: 'RE-3', element: 'Bookings API' }, { id: 'a3', requirement: 'RE-9', element: 'Bookings API' }],
+    scenarios: [{ id: 'q1', requirement: 'RE-3', artifact: 'Bookings API' }, { id: 'q2', requirement: 'RE-9', artifact: 'Bookings API' }],
+    testScenarios: [{ id: 't1', requirement: 'RE-1', element: 'Bookings API' }, { id: 't2', requirement: 'RE-1' }, { id: 't3', requirement: 'RE-9', element: 'Bookings API' }],
+  });
+  assert.deepEqual(Object.keys(b), ['S/API']);
+  assert.deepEqual([b['S/API'].count, b['S/API'].ac, b['S/API'].qas, b['S/API'].ts, b['S/API'].state], [4, 2, 1, 1, 'neutral']);
+});
+
+test('badges: a bug item with no requirement counts the test scenarios that reproduce it, and nothing else', () => {
+  const b = bd({
+    requirements: [], repros: ['W-9', 'W-9#B1'],
+    acceptance: [{ id: 'a1', requirement: 'RE-1', element: 'Bookings API' }],
+    testScenarios: [{ id: 't1', repro_of: 'W-9#B1', element: 'Bookings API' }, { id: 't2', repro_of: ['X', 'W-9'], element: 'Bookings API' }, { id: 't3', repro_of: 'W-8#B1', element: 'Bookings API' }],
+  });
+  assert.deepEqual([b['S/API'].count, b['S/API'].ts, b['S/API'].ac], [2, 2, 0]);
+});
+
+test('badges: an element name the model does not resolve is not counted', () => {
+  assert.deepEqual(bd({ acceptance: [{ id: 'a1', requirement: 'RE-1', element: 'Nowhere' }, { id: 'a2', requirement: 'RE-1' }] }), {});
+});
+
+test('badges: a failing P run turns the element red; passing, stale, no run and could-not-run stay neutral', () => {
+  const at = ledger => bd({ acceptance: [pAc()], ledger })['S/DB'];
+  assert.deepEqual([at([run('fail')]).state, at([run('fail')]).failing, at([run('fail')]).count], ['fail', ['AC-p'], 1]);
+  assert.equal(at([run('pass')]).state, 'neutral');
+  assert.equal(at([]).state, 'neutral', 'no run yet');
+  const stale = at([run('pass', { p_hash: 'deadbeefdeadbe' })]);
+  assert.deepEqual([stale.state, stale.stale], ['neutral', ['AC-p']]);
+  assert.equal(at([run('fail', { reason: 'toolchain: dotnet not found' })]).state, 'neutral');
+  assert.equal(at([run('fail', { _ts: 1 }), run('pass', { _ts: 9 })]).state, 'neutral', 'the latest run decides');
+});
+
+test('badges: a criterion not verified by p is never red, and a failure on another element does not leak', () => {
+  const plain = { id: 'AC-q', requirement: 'RE-1', element: 'Bookings DB', cases: [] };
+  assert.equal(bd({ acceptance: [plain], ledger: [{ kind: 'check', criterion: 'AC-q', outcome: 'fail', _ts: 1 }] })['S/DB'].state, 'neutral');
+  const b = bd({ acceptance: [pAc(), { id: 'a2', requirement: 'RE-1', element: 'Bookings API' }], ledger: [run('fail')] });
+  assert.deepEqual([b['S/DB'].state, b['S/API'].state], ['fail', 'neutral']);
+});

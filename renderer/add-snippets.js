@@ -30,6 +30,8 @@ const AddSnippets = (() => {
   };
   // The requirement's mapped elements that the model resolves, in order.
   const mapped = (r, model) => (model ? r.elements.map(n => C().resolveElement(model, n)).filter(Boolean) : []);
+  // The element the person pointed at (the wizard's right-click), when the model resolves it: it replaces the requirement's own guess.
+  const picked = ctx => { const n = ctx && ctx.element; const el = n && ctx.model ? C().resolveElement(ctx.model, String(n)) : null; return el || null; };
   const noElement = r => ({ error: `${r.id} has no mapped element in the model. Map it to elements first: the new file names one.` });
   // Whether a relationship into the element (or what it holds) is declared d.authenticated yes: such a screen needs a forbidden case too.
   function behindAuth(model, el) {
@@ -40,7 +42,7 @@ const AddSnippets = (() => {
   // ---- acceptance criterion: acceptance/<req>-ac-NN.yaml, the shape Core.acceptanceClauses reads
   function ac(ctx) {
     const r = reqOf(ctx); if (r.error) return r;
-    const els = mapped(r, ctx.model); if (!els.length) return noElement(r);
+    const pk = picked(ctx), els = pk ? [pk] : mapped(r, ctx.model); if (!els.length) return noElement(r);
     const el = els.find(e => e.tags.has('UI')) || els[0], ui = el.tags.has('UI');
     const id = free(`${safe(r.id)}-ac-`, ctx.taken);
     const lines = [`id: ${esc(id)}`, `requirement: ${yq(r.id)}`, `element: ${yq(ctx.model.label(el.id))}`, `verified_by: [\${1|${ui ? 'ui,api' : 'api,ui'},event,p|}]`];
@@ -61,7 +63,8 @@ const AddSnippets = (() => {
     if (r && r.error) return r;
     // A bug with no requirement still gets its repro test (records.js allows repro_of instead of requirement); it is named by the line like Work.reproStub.
     const id = r ? free(`${safe(r.id)}-ts-`, ctx.taken) : (() => { const base = `${safe(item.id)}-repro-${safe(line.id)}`; let id = base; for (let n = 2; lower(ctx.taken).has(id.toLowerCase()); n++) id = `${base}-${n}`; return id; })();
-    const lines = [`id: ${esc(id)}`, ...(r ? [`requirement: ${yq(r.id)}`] : []), ...(item ? [`repro_of: ${yq(W().lineRef(item, line))}`] : []),
+    const pk = picked(ctx);
+    const lines = [`id: ${esc(id)}`, ...(r ? [`requirement: ${yq(r.id)}`] : []), ...(pk ? [`element: ${yq(ctx.model.label(pk.id))}`] : []), ...(item ? [`repro_of: ${yq(W().lineRef(item, line))}`] : []),
       `title: "${stop(1, 'title')}"`, 'given:', `  - "${stop(2, 'given')}"`, 'when:', `  - "${stop(3, 'when')}"`, 'then:', `  - "${stop(4, 'then')}"`, 'by: qa'];
     return { path: `test-scenarios/${id}.yaml`, mode: 'new', template: `${lines.join('\n')}\n$0` };
   }
@@ -69,7 +72,7 @@ const AddSnippets = (() => {
   // ---- quality scenario: scenarios/<id>.yaml, the record Core.qualityScenario writes (artifact, attribute, measure; the measure a proposal)
   function qas(ctx) {
     const r = reqOf(ctx); if (r.error) return r;
-    const els = mapped(r, ctx.model); if (!els.length) return noElement(r);
+    const pk = picked(ctx), els = pk ? [pk] : mapped(r, ctx.model); if (!els.length) return noElement(r);
     const id = free(`QAS-${safe(r.id)}-`, ctx.taken);
     const lines = [`id: ${esc(id)}`, `attribute: "${stop(1, 'attribute')}"`, 'title: "$1"', `artifact: ${yq(els[0].name)}`,
       `stimulus: "${stop(2, 'stimulus')}"`, `environment: "${stop(3, 'environment')}"`, `response: "${stop(4, 'response')}"`,

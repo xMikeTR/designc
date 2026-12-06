@@ -111,6 +111,35 @@ const Wizard = (() => {
   const indexOf = key => KEYS.indexOf(key);
   // The wizard step a Design-sidebar flow action belongs to (an action of `itemised` onward), or null for one that stays in the sidebar.
   const stepForAction = action => ({ extract: 'lands', land: 'lands', reviewland: 'lands', review: 'review', noreview: 'review', freeze: 'handover', work: 'handover' })[action] || null;
-  return { STEPS, KEYS, of, indexOf, stepForAction };
+  // Step 3's badges: what is written against each element for this item. Pure.
+  //   s: {requirements: [ids of the item], repros: [refs a test scenario's repro_of may name for the item], acceptance, scenarios (quality), testScenarios: records,
+  //       resolve: name -> element key | null, behaviour: [{path,text}], ledger}
+  // Counts a criterion (its requirement is the item's, its element resolves), a quality scenario (artifact), and a test scenario (an element it names,
+  // and a requirement of the item or a repro_of of the item). Returns {[element key]: {count, ac, ts, qas, state: 'fail'|'neutral', failing: [criterion ids], stale: [...]}}.
+  // fail: a p-linked criterion bound to the element whose last run failed (PRun.state, the rule the gate clauses use). Stale or unrunnable stays neutral.
+  function badges(s) {
+    const PR = typeof PRun !== 'undefined' ? PRun : require('./prun.js');
+    const reqs = new Set(list(s.requirements).map(String)), repros = new Set(list(s.repros).map(String));
+    const out = {}, resolve = s.resolve || (() => null);
+    const at = name => { const k = name == null || name === '' ? null : resolve(String(name)); if (k == null) return null; return out[k] || (out[k] = { count: 0, ac: 0, ts: 0, qas: 0, state: 'neutral', failing: [], stale: [] }); };
+    for (const a of list(s.acceptance)) {
+      if (!a || typeof a !== 'object' || !reqs.has(String(a.requirement))) continue;
+      const b = at(a.element); if (!b) continue;
+      b.ac++; b.count++;
+      const st = PR.state(a, list(s.behaviour), list(s.ledger));
+      if (st === 'fail') { b.state = 'fail'; b.failing.push(String(a.id)); } else if (st === 'stale') b.stale.push(String(a.id));
+    }
+    for (const q of list(s.scenarios)) {
+      if (!q || typeof q !== 'object' || !reqs.has(String(q.requirement))) continue;
+      const b = at(q.artifact); if (b) { b.qas++; b.count++; }
+    }
+    for (const t of list(s.testScenarios)) {
+      if (!t || typeof t !== 'object') continue;
+      const mine = reqs.has(String(t.requirement)) || (t.repro_of != null && [].concat(t.repro_of).some(r => repros.has(String(r))));
+      const b = mine ? at(t.element) : null; if (b) { b.ts++; b.count++; }
+    }
+    return out;
+  }
+  return { STEPS, KEYS, of, indexOf, stepForAction, badges };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Wizard;
