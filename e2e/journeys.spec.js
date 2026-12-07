@@ -1147,7 +1147,7 @@ test('user can draw a work item change layer in the wizard and keep it', async (
   await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(2);
   await page.locator('.cm-seg button[data-level="component"]').click();
   await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
-  await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(3);
+  await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(4); // two Sonnets and the two actions
   // Readable: at four steps and two changes no note, number or box overlaps another, and the panel does not scroll sideways.
   const geo = await page.evaluate(() => {
     const R = e => e.getBoundingClientRect(), hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
@@ -1993,7 +1993,7 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
   await expect(item.locator('[data-dr="card"]')).toContainText('the landing adds a new container, Quotes API');
   const findings = item.locator('[data-finding]');
-  await expect(findings).toHaveCount(3);
+  await expect(findings).toHaveCount(4); // two Sonnets and the two actions
   await expect(findings.filter({ hasText: 'Spoofing' })).toHaveCount(1);
   await expect(findings.filter({ hasText: 'Tampering' })).toHaveCount(1);
   await expect(findings.filter({ hasText: 'misbehaves' })).toHaveCount(1);
@@ -2066,7 +2066,7 @@ test('import a Jira CSV into one bug item with lines, then split one line out', 
   // The lines show on the item card, each with Split out.
   await page.evaluate(() => openSpecial('special:work'));
   const it = page.locator(`#special [data-workitem="${item.id}"]`);
-  await expect(it.locator('[data-bugline]')).toHaveCount(3);
+  await expect(it.locator('[data-bugline]')).toHaveCount(4); // two Sonnets and the two actions
   await expect(it.locator('[data-bugline="B2"]')).toContainText('no repro test yet');
   await it.locator('[data-bugline="B2"]').getByRole('button', { name: 'Split out' }).click();
   await expect(card.last()).toContainText('out of');
@@ -2648,4 +2648,57 @@ test('import offers the images kept in requirements/<Module>/, copies the ticked
   await expect.poll(() => (yaml.load(fs.readFileSync(path.join(reg, 'requirements/BILL-1.yaml'), 'utf8')).images || []).slice().sort()).toEqual(['mock.png', 'second.png']);
   expect(fs.readdirSync(assets).sort()).toEqual(['mock.png', 'second.png']);
   expect(fs.existsSync(second)).toBe(true);
+});
+
+test('user can switch the model from the agent panel picker', async () => {
+  const http = require('http');
+  const gw = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'mock' }, { id: 'mock-large' }] })); });
+  await new Promise(r => gw.listen(0, '127.0.0.1', r));
+  try {
+    const { reg } = copyRegistry('sample-registry');
+    const cfgPath = path.join(reg, 'designc.json'), cfg = () => JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const base = `http://127.0.0.1:${gw.address().port}/v1`;
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), llm: { baseUrl: base, model: 'mock', apiKeyEnv: 'DESIGNC_LLM_API_KEY' }, llmProviders: { anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY' }, 'claude-code': {} } }, null, 2));
+    session = await launch(reg);
+    const { page } = session;
+    await page.locator('.activity [data-agenttoggle]').click();
+    const chip = page.locator('#agModel'), pick = page.locator('#agPick');
+    await expect(chip).toContainText('mock');
+    await expect(chip).toContainText('Gateway');
+    // The menu lists the gateway's own models (asked in main) and the known models of the other saved providers; the current one is checked.
+    await chip.click();
+    await expect(pick.getByRole('option', { name: /mock-large/ })).toBeVisible();
+    await expect(pick.locator('[data-cur]')).toContainText('mock');
+    // Typing filters; a click switches the model, and designc.json follows without a key value.
+    await pick.locator('#agPickInput').fill('sonnet');
+    await expect(pick.getByRole('option')).toHaveCount(4); // two Sonnets and the two actions
+    await pick.getByRole('option', { name: /Claude Sonnet 4\.5/ }).click();
+    await expect(chip).toContainText('Claude Sonnet 4.5');
+    await expect(chip).toContainText('Anthropic API');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'anthropic', model: 'claude-sonnet-4-5', apiKeyEnv: 'ANTHROPIC_API_KEY' });
+    expect(cfg().llmProviders.openai).toEqual({ baseUrl: base, apiKeyEnv: 'DESIGNC_LLM_API_KEY' });
+    // Keyboard only: type, Enter picks the highlighted row.
+    await chip.click();
+    await page.keyboard.type('haiku cli');
+    await page.keyboard.press('Enter');
+    await expect(chip).toContainText('Claude Haiku');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'haiku' });
+    // Esc closes without a change; Other model id types any id for the current provider.
+    await chip.click(); await page.keyboard.press('Escape'); await expect(pick).toBeHidden();
+    await chip.click();
+    await pick.getByRole('option', { name: 'Other model id…' }).click();
+    await page.keyboard.type('my-tuned-model');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'my-tuned-model' });
+    await expect(chip).toContainText('my-tuned-model');
+    expect(Object.values(cfg().llmProviders).flatMap(o => Object.entries(o)).filter(([k]) => k === "apiKeyEnv").every(([, v]) => /^[A-Z_][A-Z0-9_]*$/.test(v))).toBe(true); // names only
+    // A role with its own model says so on the chip.
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), agents: { architect: { model: 'sonnet' } } }, null, 2));
+    await page.evaluate(async () => { await loadSettings(); renderModelChip(); }); // the file watcher is not reliable under e2e, so reload as it would
+    await expect(chip).toContainText('Claude Sonnet (role)');
+    // Manage models opens the Set up page.
+    await chip.click();
+    await pick.getByRole('option', { name: 'Manage models…' }).click();
+    await expect(page.locator('#special').getByText('Model provider (LLM)')).toBeVisible();
+  } finally { await new Promise(r => gw.close(r)); }
 });

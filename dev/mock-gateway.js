@@ -15,6 +15,7 @@ function script(messages) {
 http.createServer((req, res) => {
   let body = ''; req.on('data', c => (body += c));
   req.on('end', async () => {
+    if (req.url.endsWith('/models')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ data: [{ id: 'mock' }, { id: 'mock-large' }] })); }
     if (!req.url.endsWith('/chat/completions')) { res.writeHead(404); return res.end(); }
     const { messages } = JSON.parse(body); const s = script(messages);
     res.writeHead(200, { 'content-type': 'text/event-stream' });

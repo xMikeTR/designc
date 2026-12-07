@@ -35,7 +35,7 @@ test('validate refuses bad env names, non-https remote URLs and model paths outs
 test('merge writes only the sections given, keeps every key it does not own, and drops blank fields', () => {
   const current = { model: 'm.dsl', codebase: '../repo', llm: { baseUrl: 'old', litellmMetadata: true }, langfuse: { baseUrl: 'old', tags: ['x'], sampleFile: 's.json' } };
   const out = Setup.merge(current, { llm: { ...LLM, apiKeyEnv: '' }, langfuse: null });
-  assert.deepEqual(out, { model: 'm.dsl', codebase: '../repo', llm: { baseUrl: LLM.baseUrl, model: 'claude-sonnet', litellmMetadata: true }, langfuse: current.langfuse });
+  assert.deepEqual(out, { model: 'm.dsl', codebase: '../repo', llm: { baseUrl: LLM.baseUrl, model: 'claude-sonnet', litellmMetadata: true }, llmProviders: { openai: { baseUrl: LLM.baseUrl, litellmMetadata: true } }, langfuse: current.langfuse });
   assert.equal(current.llm.baseUrl, 'old', 'the current settings are not mutated');
   assert.deepEqual(Setup.merge({}, { model: 'model/workspace.dsl', langfuse: LF }), { model: 'model/workspace.dsl', langfuse: LF });
   assert.deepEqual(Setup.merge(null, {}), {});
@@ -124,8 +124,8 @@ test('verdict names the provider it talked to', () => {
 });
 
 test('merge sets provider, and drops it when the gateway is chosen so older files stay as they were', () => {
-  assert.deepEqual(Setup.merge({}, { llm: { provider: 'anthropic', model: 'm', baseUrl: '', apiKeyEnv: '' } }), { llm: { provider: 'anthropic', model: 'm' } });
-  assert.deepEqual(Setup.merge({ llm: { provider: 'anthropic', model: 'm' } }, { llm: { provider: 'openai', baseUrl: 'https://g/v1', model: 'm' } }), { llm: { baseUrl: 'https://g/v1', model: 'm' } });
+  assert.deepEqual(Setup.merge({}, { llm: { provider: 'anthropic', model: 'm', baseUrl: '', apiKeyEnv: '' } }), { llm: { provider: 'anthropic', model: 'm' }, llmProviders: { anthropic: {} } });
+  assert.deepEqual(Setup.merge({ llm: { provider: 'anthropic', model: 'm' } }, { llm: { provider: 'openai', baseUrl: 'https://g/v1', model: 'm' } }), { llm: { baseUrl: 'https://g/v1', model: 'm' }, llmProviders: { openai: { baseUrl: 'https://g/v1' } } });
 });
 
 // ---- vertex: Claude on Vertex AI with Application Default Credentials ----
@@ -160,7 +160,7 @@ test('verdict for vertex points at gcloud and the project, not a key', () => {
 });
 
 test('merge keeps project and region for vertex', () => {
-  assert.deepEqual(Setup.merge({}, { llm: { provider: 'vertex', project: 'p', region: '', model: 'm', apiKeyEnv: '' } }), { llm: { provider: 'vertex', project: 'p', model: 'm' } });
+  assert.deepEqual(Setup.merge({}, { llm: { provider: 'vertex', project: 'p', region: '', model: 'm', apiKeyEnv: '' } }), { llm: { provider: 'vertex', project: 'p', model: 'm' }, llmProviders: { vertex: { project: 'p' } } });
 });
 
 test('llmReady says whether designc.json names enough to call a model, per provider', () => {
@@ -250,4 +250,11 @@ test('a ui kind is a registry with no model', () => {
   const out = Setup.merge({ model: 'x.dsl' }, { kind: 'ui', model: 'x.dsl' });
   assert.equal(out.kind, 'ui');
   assert.equal(out.model, undefined);
+});
+
+test('saving the llm section remembers that provider next to the others, without a key value or the model', () => {
+  const once = Setup.merge({}, { llm: { baseUrl: 'https://g/v1', model: 'claude-sonnet', apiKeyEnv: 'MY_KEY' } });
+  const twice = Setup.merge(once, { llm: { provider: 'vertex', project: 'p', region: 'europe-west1', model: 'claude-sonnet-4-5@20250929' } });
+  assert.deepEqual(twice.llmProviders, { openai: { baseUrl: 'https://g/v1', apiKeyEnv: 'MY_KEY' }, vertex: { project: 'p', region: 'europe-west1' } });
+  assert.deepEqual(Setup.merge(twice, { llm: null }).llmProviders, twice.llmProviders, 'a skipped section leaves llmProviders alone');
 });

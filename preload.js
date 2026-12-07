@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('host', {
   setupEnv: names => ipcRenderer.invoke('setup:env', names),
   setupCommand: cmd => ipcRenderer.invoke('setup:command', cmd),
   setupAdc: () => ipcRenderer.invoke('setup:adc'),
+  llmModels: () => ipcRenderer.invoke('llm:models'),
   setupTest: (kind, draft) => ipcRenderer.invoke('setup:test', kind, draft),
   registries: () => ipcRenderer.invoke('registry:keys'),
   registryRead: (key, rel) => ipcRenderer.invoke('registry:read', key, rel),
