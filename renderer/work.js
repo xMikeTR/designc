@@ -217,6 +217,41 @@ const Work = (() => {
     return null;
   }
 
+  // The item file with top-level `key` rewritten to `values`, every other line kept (comments on other lines, field order). A scalar when
+  // scalarIfOne and there is one value, else a flow list. Replaces a scalar, flow list or block list; appends when absent (before
+  // done_when when present, so the head of the file stays together). null when the line is a block scalar or an unterminated flow list.
+  function setList(text, key, values, { scalarIfOne = false } = {}) {
+    const q = v => (/^[A-Za-z0-9][A-Za-z0-9 _./()-]*$/.test(v) ? v : JSON.stringify(v));
+    const line = `${key}: ${scalarIfOne && values.length === 1 ? q(values[0]) : `[${values.map(q).join(', ')}]`}`;
+    const lines = String(text).split('\n'), at = lines.findIndex(l => l.startsWith(`${key}:`));
+    if (at < 0) {
+      const dw = lines.findIndex(l => l.startsWith('done_when:'));
+      if (dw >= 0) lines.splice(dw, 0, line); else return String(text).replace(/\s*$/, '') + `\n${line}\n`;
+      return lines.join('\n');
+    }
+    const rest = lines[at].slice(key.length + 1).replace(/\s+#.*$/, '').trim();
+    if (/^[|>]/.test(rest) || (rest.startsWith('[') && !rest.endsWith(']'))) return null;
+    let end = at + 1;
+    if (rest === '') while (end < lines.length && /^\s*-\s/.test(lines[end])) end++;
+    lines.splice(at, end - at, line);
+    return lines.join('\n');
+  }
+  // What ticking `ticked` requirement ids does to an item: {requirement: ids (in the order of `requirements`), elements, dropped, added}.
+  // elements: the item's own that a ticked requirement still names (kept, in their order), then the ticked requirements' others in order.
+  // dropped: item elements no ticked requirement names; added: elements newly brought in. Pure; never throws.
+  function pickRequirements(item, requirements, ticked) {
+    const want = new Set((ticked || []).map(String)), picked = list(requirements).filter(r => r && want.has(String(r.id)));
+    const named = [...new Set(picked.flatMap(r => list(r.elements).map(String)))];
+    const have = list(item && item.elements).map(String);
+    const keep = have.filter(e => named.includes(e));
+    return { requirement: picked.map(r => String(r.id)), elements: [...keep, ...named.filter(e => !keep.includes(e))], dropped: have.filter(e => !named.includes(e)), added: named.filter(e => !have.includes(e)) };
+  }
+  // The item file with requirement and elements set from pickRequirements' result. null when either line cannot be edited safely.
+  function setRequirementsAndElements(text, pick) {
+    const a = setList(text, 'requirement', pick.requirement, { scalarIfOne: true });
+    return a == null ? null : setList(a, 'elements', pick.elements);
+  }
+
   // The item file with one requirement id taken out of `requirement:` (a scalar, a flow list or a block list), every other line kept.
   // null when the line is in a shape that cannot be edited safely (the caller says so); the text unchanged when the id is not there.
   function removeRequirement(text, id) {
@@ -881,6 +916,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

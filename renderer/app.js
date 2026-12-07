@@ -104,6 +104,21 @@ function askChoice(message, options) {
     document.body.appendChild(el); el.querySelector('button').focus();
   });
 }
+// A checklist card: options [{value, label, checked}], resolves to the ticked values (in option order), or null on Cancel or Escape.
+// summary(ticked) -> text shown under the list and refreshed on every tick (what confirming would do).
+function askChecklist(message, options, { summary = null, ok = 'OK' } = {}) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox';
+    el.innerHTML = `<div class="askcard" style="width:520px"><label>${esc(message)}</label><div class="checklist" style="max-height:46vh;overflow:auto">${options.map((o, i) => `<label class="check" style="display:block"><input type="checkbox" data-check="${i}" ${o.checked ? 'checked' : ''}> ${esc(o.label)}</label>`).join('')}</div><div class="hint" data-summary></div><div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">${esc(ok)}</button></div></div>`;
+    const ticked = () => options.filter((o, i) => el.querySelector(`[data-check="${i}"]`).checked).map(o => o.value);
+    const refresh = () => { if (summary) el.querySelector('[data-summary]').textContent = summary(ticked()); };
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('change', refresh);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation(); done(b.dataset.ask === 'ok' ? ticked() : null); });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); refresh(); el.querySelector('input') ? el.querySelector('input').focus() : el.querySelector('button').focus();
+  });
+}
 
 // Add screen, step 1: tick the detected screens to add. Resolves {picked: [candidate]}, {other: true} (type one by hand) or null.
 function askScreens(cands) {
@@ -1528,7 +1543,7 @@ async function freezePrepare(item, { preview = false } = {}) {
   const refNote = refs && refs.refs.length ? `\n\nRead-only references named in it (paths stay on this machine): ${refs.refs.map(r => `${r.key} (${r.kind}) at ${r.path}`).join('; ')}. designc does not check that they exist.` : '';
   const ask = (item
     ? `Freeze work item ${item.id}?\n\nIn scope: ${(item.elements || []).join(', ')}.\nThe handover holds the whole model with these elements marked, and only the requirement, decisions, scenarios and evals they touch. ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.${scoped.warnings.length ? `\n\n${plural(scoped.warnings.length, 'warning')} on these elements ${scoped.warnings.length === 1 ? 'is' : 'are'} still unanswered. They do not block this freeze.` : ''}`
-    : `Freeze a handover of ${A.cfg.model}?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
+    : `Freeze the whole design (${A.cfg.model}) as one handover?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
   const uncovered = plan.testsUnmapped && plan.testsUnmapped.length ? `\n\nNo existing test covers: ${plan.testsUnmapped.map(u => u.element).join(', ')}. The tests the agent writes are their only cover (tests.json).` : '';
   const unlanded = lr.skipped.length ? `\n\n${lr.skipped.map(s => `Landing ${s.requirement} is not approved (${s.reason}), so the handover does not carry its landing.`).join(' ')}` : '';
   const noted = (plan.notes || []).length ? `\n\n${plan.notes.join(' ')}` : '';
@@ -2141,6 +2156,10 @@ function scopedOnlyHtml(g) {
   if (!list.length) return '';
   return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft acceptance criteria</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
+// Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
+function wholeFreezeHint() {
+  return `<div class="hint" data-wholefreeze>For a greenfield build. To hand over part of the work, freeze a work item in Work.</div>${(A.work || []).length ? '<button class="lnk" data-a="work">Open Work</button>' : ''}`;
+}
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
   let gate;
@@ -2149,7 +2168,7 @@ function designSidebar() {
     gateOrder(g.clauses).map(({ c, i }, n) => `<div class="clause" data-clause="${i}"><span class="k">${n === 0 ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') +
     scopedOnlyHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
-    codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze handover</button>' : '') + dispatchButton();
+    codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze the whole design</button>' + wholeFreezeHint() : '') + dispatchButton();
   const decs = A.decisions.map(d => `<div class="item" data-open="${esc(d._path)}">
       <div class="l1"><span class="dot ${checkState(d.id)}" title="${checkState(d.id) === 'pass' ? 'Last check passed' : checkState(d.id) === 'fail' ? 'Last check failed' : 'No check result yet'}"></span><span class="id">${esc(d.id)}</span><span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.effect === 'accept' ? '<span class="tag">accepted risk</span>' : ''}</div>
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
@@ -2317,7 +2336,7 @@ const TOUR = [
   ['Open your design folder', 'Pick the folder that holds the design. It can live in your code repo (for example design/). In its settings, codebase points at the repo so designc can compare the design with what is built. Not sure yet? Try the sample project.'],
   ['The Design view', 'The model, the problems found in it and the ready gate. Work through the gate top to bottom: each line says what is missing and has a button for the next step.'],
   ['Decisions', 'When a finding fires, record a decision. Agents can draft one, but only you bind it, and a bound decision needs a check that proves it.'],
-  ['Freeze, build, improve', 'When the gate is ready, freeze a handover. Build shows what the coding pipeline did with it, and Improve shows what escaped and why.'],
+  ['Freeze, build, improve', 'When the gate is ready, freeze the whole design, or freeze one work item to hand over part of it. Build shows what the coding pipeline did with it, and Improve shows what escaped and why.'],
   ['Agents propose, you decide', 'The agent panel can explain, grill your design and draft changes. Nothing is written without your approval. The full guide covers every view.']
 ];
 const tourState = () => { try { return localStorage.getItem('designc.tour') || ''; } catch (e) { return ''; } };
