@@ -105,6 +105,52 @@ function askChoice(message, options) {
   });
 }
 
+// Add screen, step 1: tick the detected screens to add. Resolves {picked: [candidate]}, {other: true} (type one by hand) or null.
+function askScreens(cands) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox';
+    el.innerHTML = `<div class="askcard wide"><label>Which screens should designc.json list? These were found in your code and are not listed yet.</label>
+      <div class="areabody">${cands.map((c, i) => `<label class="arearow"><input type="checkbox" data-tick="${i}"> <span class="areaname">${esc(c.name)}</span> <code>${esc(c.patterns.join(', '))}</code> <span class="note">(${esc(c.repo)})</span></label>`).join('')}</div>
+      <div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn" data-ask="other">Another screen…</button><button type="button" class="btn primary" data-ask="yes" disabled>Add selected</button></div></div>`;
+    const done = v => { el.remove(); resolve(v); }, yes = el.querySelector('[data-ask=yes]');
+    const ticked = () => [...el.querySelectorAll('[data-tick]')].filter(x => x.checked).map(x => cands[+x.dataset.tick]);
+    el.addEventListener('change', () => { yes.disabled = !ticked().length; });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation();
+      done(b.dataset.ask === 'yes' ? { picked: ticked() } : b.dataset.ask === 'other' ? { other: true } : null);
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); el.querySelector('input').focus();
+  });
+}
+// Add screen, by hand: name, folder and (when more than one) repo, each explained. Resolves {name, folder, repo} or null.
+// `check(repo, name, folder)` returns why it cannot be added; the card shows it and stays open.
+function askScreenForm(repos, repo0, check) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox';
+    const sel = repos.length > 1 ? `<label for="scrRepo">Repo</label><div class="note">The repo (from designc.json) whose code holds this screen.</div><select id="scrRepo">${repos.map(r => `<option${r === repo0 ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>` : '';
+    el.innerHTML = `<form class="askcard"><label for="scrName">Screen name</label><div class="note">What you call this screen, for example Bordereaux.</div><input id="scrName" spellcheck="false">
+      ${sel}<label for="scrFolder">Folder</label><div class="note">Where its files live, relative to the repo. A trailing /** means everything under the folder, for example src/pages/Bordereaux/**.</div><input id="scrFolder" spellcheck="false" placeholder="src/pages/Name/**">
+      <div class="note" id="scrErr" role="alert" style="color:var(--error,#f48771)"></div>
+      <div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button class="btn primary">Continue</button></div></form>`;
+    const name = el.querySelector('#scrName'), folder = el.querySelector('#scrFolder'), repoEl = el.querySelector('#scrRepo');
+    let edited = false;
+    folder.addEventListener('input', () => { edited = true; });
+    name.addEventListener('input', () => { if (!edited) folder.value = name.value.trim() ? `src/pages/${name.value.trim()}/**` : ''; });
+    const done = v => { el.remove(); resolve(v); };
+    el.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const v = { name: name.value.trim(), folder: folder.value.trim(), repo: repoEl ? repoEl.value : repos[0] };
+      const bad = check(v.repo, v.name, v.folder);
+      if (bad) { el.querySelector('#scrErr').textContent = bad; return; }
+      done(v);
+    });
+    el.querySelector('[data-ask=no]').addEventListener('click', e => { e.stopPropagation(); done(null); });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); name.focus();
+  });
+}
+
 // ---------------------------------------------------------------- registry loading
 function textOf(path) { const b = A.buffers.get(path); return b ? b.model.getValue() : null; }
 // Optional files (settings, model, as-built) are probed with exists first: a rejected fs:read is logged by Electron in the main process.
@@ -2874,7 +2920,7 @@ document.addEventListener('click', async e => {
   if (a === 'design') return setActivity('design');
   if (a === 'extract') return extractCodebase();
   if (a === 'findscreens') return findScreens();
-  if (a === 'addscreen') return addSnippet('screen', { repo: A.cmRepo && A.cmRepo !== 'codebase' ? A.cmRepo : undefined });
+  if (a === 'addscreen') return findScreens(true);
   if (a === 'extractrefui') return extractReferenceUi(d.key);
   if (a === 'extractref') return extractReference(d.key);
   if (a === 'choosecode') { if (await chooseCodebase()) return extractCodebase(); return; }

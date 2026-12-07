@@ -49,6 +49,30 @@ const UiScreens = (() => {
     return { screens: added.length ? { ...cur, [repo]: group } : cur, added, skipped };
   }
 
-  return { entries, reposNamed, add };
+  // Detected screens not yet in `screens`: [{repo, name, patterns}] over `found` ({repoKey: {screens: {Name: [globs]}}}), in
+  // detection order. A name taken in any form, or detected under an earlier repo, is left out (the same rule as add).
+  function candidates(screens, known, found) {
+    const out = []; let cur = plain(screens) ? screens : {};
+    for (const [repo, res] of Object.entries(found || {})) {
+      const m = add(cur, known, repo, (res && res.screens) || {});
+      if (m.error) continue;
+      for (const n of m.added) out.push({ repo, name: n, patterns: [].concat(res.screens[n]) });
+      cur = m.screens;
+    }
+    return out;
+  }
+
+  // Why a typed screen cannot be added, or null. `repos` are the repo keys a screen can go under.
+  function check(screens, known, repos, repo, name, folder) {
+    const n = String(name || '').trim(), f = String(folder || '').trim();
+    if (!n) return 'Give the screen a name, for example Bordereaux.';
+    if (!f) return 'Give the folder where the screen\'s files live, for example src/pages/Bordereaux/**.';
+    if (!(repos || []).includes(repo)) return `Pick which repo ${n} belongs to.`;
+    const m = add(screens, known, repo, { [n]: [f] });
+    if (m.error) return m.error;
+    return m.added.length ? null : `A screen named ${n} is already in designc.json ui.screens. Pick another name.`;
+  }
+
+  return { entries, reposNamed, add, candidates, check };
 })();
 if (typeof module !== 'undefined') module.exports = UiScreens;

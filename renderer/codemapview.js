@@ -232,7 +232,7 @@ function cmSeg() {
   const sc = A.cmScope && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope);
   const cc = A.cmLevel === 'code' && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope), cp = cc && A.asbuiltFull.elements.get(cc.parent);
   const crumb = A.cmLevel === 'code' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${cp ? ` ▸ <button class="cm-all" data-a="cmcontainer" data-id="${esc(cp.id)}">${esc(cp.name)}</button>` : ''}${cc ? ` ▸ <b>${esc(cc.name)}</b>` : ''}</span>` : A.cmLevel === 'component' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${sc ? ` ▸ <b>${esc(sc.name)}</b>` : ''}</span>` : '';
-  return `<span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${b('ui', 'UI')}</span>${A.cmLevel === 'ui' || !hasUi ? '<button class="cm-all" data-a="addscreen" title="Open a pre-filled screen entry in designc.json; Tab walks the name and glob, Ctrl+S saves">+ Add screen</button>' : ''}${crumb}`;
+  return `<span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${b('ui', 'UI')}</span>${A.cmLevel === 'ui' || !hasUi ? '<button class="cm-all" data-a="addscreen" title="Add a screen to designc.json ui.screens: pick one designc found in your code, or name one and its folder. You approve a diff before anything is written">+ Add screen</button>' : ''}${crumb}`;
 }
 function renderCodemap() {
   const el = $('#special');
@@ -362,7 +362,8 @@ function cmFindTip() {
   return 'No screens were read. Click to look for page, view and screen folders of React files.';
 }
 // The Find screens action: propose screens per repo as a diff of designc.json ui.screens; one approval writes it and re-extracts.
-async function findScreens() {
+// `pickOne` (the + Add screen button): the person first ticks which detected, not yet listed screens to add, or types one by hand.
+async function findScreens(pickOne) {
   if (A.findingScreens) return;
   A.findingScreens = true;
   try {
@@ -370,9 +371,25 @@ async function findScreens() {
     if (r.error) return toast(r.error, 'error');
     const cfg = await readCfgFile(); if (!cfg) return;
     const notes = Object.values(r.repos).filter(x => x.note).map(x => x.note);
+    let repos = r.repos;
+    if (pickOne) {
+      const scr = c => (c.ui && c.ui.screens) || {};
+      const cands = UiScreens.candidates(scr(cfg), r.known, r.repos);
+      const p = cands.length ? await askScreens(cands) : { other: true };
+      if (!p) return;
+      if (p.other) {
+        const keys = Object.keys(r.repos), cur = await readCfgFile(); if (!cur) return;
+        const f = await askScreenForm(keys, keys.includes(A.cmRepo) ? A.cmRepo : keys[0], (repo, n, folder) => UiScreens.check(scr(cur), r.known, keys, repo, n, folder));
+        if (!f) return;
+        repos = { [f.repo]: { screens: { [f.name]: [f.folder] } } };
+      } else {
+        repos = {};
+        for (const c of p.picked) (repos[c.repo] || (repos[c.repo] = { screens: {} })).screens[c.name] = c.patterns;
+      }
+    }
     const propose = c => {
       let screens = (c.ui && c.ui.screens) || {}; const added = {};
-      for (const [key, res] of Object.entries(r.repos)) {
+      for (const [key, res] of Object.entries(repos)) {
         if (!Object.keys(res.screens).length) continue;
         const m = UiScreens.add(screens, r.known, key, res.screens);
         if (m.error) { notes.push(m.error); continue; }
