@@ -15,7 +15,7 @@ const SU_LLM_FIELDS = {
   'claude-code': [['model', 'Model (optional)', 'sonnet', 'Leave blank for your default. Sign in once with claude login. No API key is used.']],
   vertex: [['project', 'Google Cloud project', 'my-project-123', 'The project id that has Claude enabled in Vertex AI. Falls back to GOOGLE_CLOUD_PROJECT.'],
     ['region', 'Region', 'global', 'Leave blank for global, or enter a region like europe-west1 (some Claude models are regional).'],
-    ['model', 'Model', 'claude-sonnet-4-5@20250929', 'The Vertex AI model id.']],
+    ['model', 'Model', 'claude-sonnet-5-5', 'The Vertex AI model id.']],
 };
 const SU_FIELDS = {
   get llm() { return SU_LLM_FIELDS[Llm.provider(SU.draft && SU.draft.llm) || 'openai']; },
@@ -40,7 +40,7 @@ async function openSetup() {
   SU.draft = { kind: Setup.kind(c).kind, model: c.model || 'model/workspace.dsl', llm: pick(c.llm, ['provider', 'baseUrl', 'model', 'apiKeyEnv', 'project', 'region']), langfuse: pick(c.langfuse, ['baseUrl', 'publicKeyEnv', 'secretKeyEnv']),
     references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '' })),
     dispatch: setupDispatchDraft(c.dispatch) };
-  SU.skip = { llm: false, langfuse: false }; SU.results = {}; SU.errors = []; SU.busy = '';
+  SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.errors = []; SU.busy = '';
   await setupCheckModel();
   await setupRefreshEnv();
   openSpecial('special:setup');
@@ -89,12 +89,23 @@ function setupProviderRow() {
   return `<label class="su-row${err ? ' bad' : ''}"><span>Provider</span><select data-su="llm.provider" ${err ? 'aria-invalid="true"' : ''} ${SU.skip.llm ? 'disabled' : ''}>${SU_PROVIDERS.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <small>${esc(err ? err.msg : 'Where the model runs. The key never goes in designc.json.')}</small></label>`;
 }
+// The model field of a provider with a known list (llm.js MODELS): a select of those models, "Other" for any id (then a text box), and for
+// claude-code "Default" (blank). The same list the agent panel's picker shows.
+function setupModelRow(label, help, err) {
+  const prov = Llm.provider(SU.draft.llm), v = String(SU.draft.llm.model || '').trim(), known = Llm.MODELS[prov].some(m => m.id === v);
+  const other = SU.modelOther || (v && !known), sel = other ? '__other' : v;
+  const opts = [...(prov === 'claude-code' ? [{ id: '', label: 'Default (your claude setting)' }] : []), ...Llm.MODELS[prov], { id: '__other', label: 'Other…' }];
+  return `<label class="su-row${err ? ' bad' : ''}"><span>${esc(label)}</span>
+    <select data-su-modelsel ${SU.skip.llm ? 'disabled' : ''}>${opts.map(o => `<option value="${esc(o.id)}" ${o.id === sel ? 'selected' : ''}>${esc(o.label)}${o.id && o.id !== '__other' ? ` (${esc(o.id)})` : ''}</option>`).join('')}</select>
+    ${other ? `<input data-su="llm.model" ${err ? 'aria-invalid="true"' : ''} value="${esc(SU.draft.llm.model)}" placeholder="model id" spellcheck="false" ${SU.skip.llm ? 'disabled' : ''}>` : ''}
+    <small>${esc(err || help)}</small></label>`;
+}
 function setupSection(kind, title, about) {
   const errs = new Map(SU.errors.map(e => [e.field, e.msg]));
-  const rows = (kind === 'llm' ? setupProviderRow() : '') + SU_FIELDS[kind].map(([f, label, ph, help]) => `<label class="su-row${errs.has(`${kind}.${f}`) ? ' bad' : ''}"><span>${esc(label)}</span>
+  const rows = (kind === 'llm' ? setupProviderRow() : '') + SU_FIELDS[kind].map(([f, label, ph, help]) => kind === 'llm' && f === 'model' && Llm.MODELS[Llm.provider(SU.draft.llm) || 'openai'].length ? setupModelRow(label, help, errs.get('llm.model')) : `<label class="su-row${errs.has(`${kind}.${f}`) ? ' bad' : ''}"><span>${esc(label)}</span>
     <input data-su="${kind}.${f}" ${errs.has(`${kind}.${f}`) ? 'aria-invalid="true"' : ''} value="${esc(SU.draft[kind][f])}" placeholder="${esc(ph)}" spellcheck="false" ${SU.skip[kind] ? 'disabled' : ''}>
     <small>${esc(errs.get(`${kind}.${f}`) || help)}</small></label>`).join('');
-  return `<div class="block su-sec${SU.skip[kind] ? ' skipped' : ''}"><h3>${esc(title)}<span class="spacer"></span><label class="su-skip"><input type="checkbox" data-su-skip="${kind}" ${SU.skip[kind] ? 'checked' : ''}> Skip</label></h3>
+  return `<div class="block su-sec${SU.skip[kind] ? ' skipped' : ''}" id="suSec-${kind}"><h3>${esc(title)}<span class="spacer"></span><label class="su-skip"><input type="checkbox" data-su-skip="${kind}" ${SU.skip[kind] ? 'checked' : ''}> Skip</label></h3>
     <div class="note">${about}</div><div class="su-body">${rows}<div id="suEnv-${kind}">${setupEnvHtml(kind)}</div>
     <div class="su-act"><button class="btn" data-su-test="${kind}" ${SU.skip[kind] || SU.busy ? 'disabled' : ''}>Test connection</button><div id="suRes-${kind}">${setupResultHtml(kind)}</div></div></div></div>`;
 }
@@ -222,6 +233,7 @@ document.addEventListener('change', async e => {
   if (t.matches('[data-su-starter]')) { SU.starter = t.checked; return; }
   if (t.matches('[data-su-layout]')) { SU.layout = t.checked; return; }
   if (t.matches('[data-su-kind]')) { SU.draft.kind = t.dataset.suKind; return renderSetup(); }
+  if (t.matches('[data-su-modelsel]')) { if (t.value === '__other') SU.modelOther = true; else { SU.modelOther = false; SU.draft.llm.model = t.value; } SU.results.llm = null; return renderSetup(); }
   if (t.matches('[data-su-skip]')) { SU.skip[t.dataset.suSkip] = t.checked; return renderSetup(); }
   if (!t.matches('[data-su]') || !SU.draft) return;
   const kind = t.dataset.su.split('.')[0];

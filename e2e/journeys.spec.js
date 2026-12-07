@@ -2679,3 +2679,56 @@ test('import offers the images kept in requirements/<Module>/, copies the ticked
   expect(fs.readdirSync(assets).sort()).toEqual(['mock.png', 'second.png']);
   expect(fs.existsSync(second)).toBe(true);
 });
+
+test('user can switch the model from the agent panel picker', async () => {
+  const http = require('http');
+  const gw = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'mock' }, { id: 'mock-large' }] })); });
+  await new Promise(r => gw.listen(0, '127.0.0.1', r));
+  try {
+    const { reg } = copyRegistry('sample-registry');
+    const cfgPath = path.join(reg, 'designc.json'), cfg = () => JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const base = `http://127.0.0.1:${gw.address().port}/v1`;
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), llm: { baseUrl: base, model: 'mock', apiKeyEnv: 'DESIGNC_LLM_API_KEY' }, llmProviders: { anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY' }, 'claude-code': {} } }, null, 2));
+    session = await launch(reg);
+    const { page } = session;
+    await page.locator('.activity [data-agenttoggle]').click();
+    const chip = page.locator('#agModel'), pick = page.locator('#agPick');
+    await expect(chip).toContainText('mock');
+    await expect(chip).toContainText('Gateway');
+    // The menu lists the gateway's own models (asked in main) and the known models of the other saved providers; the current one is checked.
+    await chip.click();
+    await expect(pick.getByRole('option', { name: /mock-large/ })).toBeVisible();
+    await expect(pick.locator('[data-cur]')).toContainText('mock');
+    // Typing filters; a click switches the model, and designc.json follows without a key value.
+    await pick.locator('#agPickInput').fill('sonnet');
+    await expect(pick.getByRole('option')).toHaveCount(5); // three Sonnets (two Anthropic API, one Claude CLI) and the two actions
+    await pick.getByRole('option', { name: /Claude Sonnet 5\.5/ }).click();
+    await expect(chip).toContainText('Claude Sonnet 5.5');
+    await expect(chip).toContainText('Anthropic API');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', apiKeyEnv: 'ANTHROPIC_API_KEY' });
+    expect(cfg().llmProviders.openai).toEqual({ baseUrl: base, apiKeyEnv: 'DESIGNC_LLM_API_KEY' });
+    // Keyboard only: type, Enter picks the highlighted row.
+    await chip.click();
+    await page.keyboard.type('haiku cli');
+    await page.keyboard.press('Enter');
+    await expect(chip).toContainText('Claude Haiku');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'haiku' });
+    // Esc closes without a change; Other model id types any id for the current provider.
+    await chip.click(); await page.keyboard.press('Escape'); await expect(pick).toBeHidden();
+    await chip.click();
+    await pick.getByRole('option', { name: 'Other model id…' }).click();
+    await page.keyboard.type('my-tuned-model');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'my-tuned-model' });
+    await expect(chip).toContainText('my-tuned-model');
+    expect(Object.values(cfg().llmProviders).flatMap(o => Object.entries(o)).filter(([k]) => k === "apiKeyEnv").every(([, v]) => /^[A-Z_][A-Z0-9_]*$/.test(v))).toBe(true); // names only
+    // A role with its own model says so on the chip.
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), agents: { architect: { model: 'sonnet' } } }, null, 2));
+    await page.evaluate(async () => { await loadSettings(); renderModelChip(); }); // the file watcher is not reliable under e2e, so reload as it would
+    await expect(chip).toContainText('Claude Sonnet (role)');
+    // Manage models opens the Set up page.
+    await chip.click();
+    await pick.getByRole('option', { name: 'Manage models…' }).click();
+    await expect(page.locator('#special').getByText('Model provider (LLM)')).toBeVisible();
+  } finally { await new Promise(r => gw.close(r)); }
+});

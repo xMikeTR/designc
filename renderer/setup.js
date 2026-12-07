@@ -120,7 +120,7 @@ const Setup = (() => {
     return { kind: 'design', problem: `designc.json kind is ${k}. Use design, study, factory, domain or ui; it is read as design.` };
   }
 
-  // A section that is null or missing was skipped and stays as it is. Fields the wizard owns are set, or removed
+  // A section that is null or missing was skipped and stays as it is; saving llm also remembers that provider's fields in llmProviders. Fields the wizard owns are set, or removed
   // when blank; every other key (tags, litellmMetadata, agents, codebase...) is kept.
   function merge(current, draft) {
     const out = { ...(current || {}) };
@@ -132,6 +132,8 @@ const Setup = (() => {
       const sec = { ...(out[key] || {}) };
       for (const [f, v] of Object.entries(draft[key])) { if (blank(v) || (key === 'llm' && f === 'provider' && L.provider({ provider: v }) === 'openai')) delete sec[f]; else sec[f] = String(v).trim(); }
       if (Object.keys(sec).length) out[key] = sec; else delete out[key];
+      // The model picker switches between the providers saved here (llmProviders: fields only, never a key value).
+      if (key === 'llm' && out.llm) out.llmProviders = L.remember(out.llmProviders, out.llm);
     }
     if (Array.isArray(draft.references)) {
       const old = out.references && typeof out.references === 'object' ? out.references : {};
