@@ -195,6 +195,58 @@ test('user can find screens in a second repo and see them on the UI tab @critica
   expect(facts.ui.controls.every(c => c.file.startsWith('Web/src/'))).toBe(true);
 });
 
+test('user can add a detected screen from + Add screen', async () => {
+  const { reg } = copyRegistry('fixtures/screens/registry', { siblings: ['fixtures/fullstack/api', 'fixtures/screens/web'] });
+  session = await launch(reg);
+  const { page } = session;
+  const cfgPath = path.join(reg, 'designc.json'), before = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const special = page.locator('#special');
+  await special.getByRole('button', { name: '+ Add screen' }).click();
+  const ask = page.locator('.askcard').filter({ hasText: 'Which screens should designc.json list' });
+  await expect(ask).toBeVisible();
+  await expect(ask).toContainText('Orders');
+  await expect(ask).toContainText('Settings');
+  await ask.getByRole('checkbox').first().check();
+  await ask.getByRole('button', { name: 'Add selected' }).click();
+  const card = page.locator('#agent .agcard').filter({ hasText: 'Add 1 screen to designc.json' });
+  await expect(card).toBeVisible();
+  expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8'))).toEqual(before);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect(special.getByRole('table', { name: 'Controls on Orders' })).toBeVisible();
+  expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8'))).toEqual({ ...before, ui: { screens: { Web: { Orders: ['src/pages/Orders/**'] } } } });
+});
+
+test('user can add a screen by name and folder from + Add screen', async () => {
+  const { reg } = copyRegistry('fixtures/screens/registry', { siblings: ['fixtures/fullstack/api', 'fixtures/screens/web'] });
+  session = await launch(reg);
+  const { page } = session;
+  const cfgPath = path.join(reg, 'designc.json'), before = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const special = page.locator('#special');
+  await special.getByRole('button', { name: '+ Add screen' }).click();
+  const ask = page.locator('.askcard').filter({ hasText: 'Which screens should designc.json list' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Another screen…' }).click();
+  const form = page.locator('.askcard').filter({ hasText: 'What you call this screen' });
+  await expect(form).toBeVisible();
+  await form.getByRole('button', { name: 'Continue' }).click();
+  await expect(form.getByRole('alert')).toContainText('Give the screen a name');
+  await form.getByLabel('Screen name').fill('Bordereaux');
+  await form.getByLabel('Repo').selectOption('Web');
+  await expect(form.getByLabel('Folder')).toHaveValue('src/pages/Bordereaux/**');
+  await form.getByRole('button', { name: 'Continue' }).click();
+  const card = page.locator('#agent .agcard').filter({ hasText: 'Add 1 screen to designc.json' });
+  await expect(card).toBeVisible();
+  expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8'))).toEqual(before);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgPath, 'utf8')).ui).toEqual({ screens: { Web: { Bordereaux: ['src/pages/Bordereaux/**'] } } });
+});
+
 test('user can see the UI graph of a screen @critical', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry', { codebase: 'fixtures/ui-app', siblings: ['fixtures/ui-legacy'] });
   session = await launch(reg);

@@ -43,3 +43,21 @@ test('add: repo-first group, existing names skipped, other forms untouched', () 
   assert.equal(again.screens, r.screens);
   assert.match(UiScreens.add({ Web: 3 }, ['Web'], 'Web', { A: ['a'] }).error, /edit designc\.json by hand/);
 });
+
+test('candidates: detected screens not already named, in detection order', () => {
+  const found = { Web: { screens: { Orders: ['src/pages/Orders/**'], Settings: ['src/views/Settings/**'] } }, codebase: { screens: { orders: ['x/**'], Cart: ['c/**'] } } };
+  const names = c => c.map(x => `${x.repo}:${x.name}`);
+  assert.deepStrictEqual(names(UiScreens.candidates({}, ['Web'], found)), ['Web:Orders', 'Web:Settings', 'codebase:Cart']);
+  assert.deepStrictEqual(names(UiScreens.candidates({ Web: { Orders: ['a/**'] } }, ['Web'], found)), ['Web:Settings', 'codebase:Cart']);
+  assert.deepStrictEqual(UiScreens.candidates(undefined, [], {}), []);
+  assert.deepStrictEqual(UiScreens.candidates({}, ['Web'], { Web: { screens: { A: ['a/**'] } } })[0].patterns, ['a/**']);
+});
+
+test('check: says why a typed screen cannot be added', () => {
+  const sc = { Web: { Orders: ['a/**'] } };
+  assert.match(UiScreens.check(sc, ['Web'], ['Web'], 'Web', ' ', 'x/**'), /name/);
+  assert.match(UiScreens.check(sc, ['Web'], ['Web'], 'Web', 'Cart', ''), /folder/);
+  assert.match(UiScreens.check(sc, ['Web'], ['Web'], 'Nope', 'Cart', 'c/**'), /repo/);
+  assert.match(UiScreens.check(sc, ['Web'], ['Web'], 'Web', 'orders', 'c/**'), /already/);
+  assert.strictEqual(UiScreens.check(sc, ['Web'], ['Web'], 'Web', 'Cart', 'c/**'), null);
+});
