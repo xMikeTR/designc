@@ -171,7 +171,7 @@ this marking is a reading of how the files are written and checked.
 | Scoped gate | The gate seen from one work item: only clauses that touch its elements, plus model-wide ones such as parse errors |
 | Freeze horizon | Items frozen and not yet done, against WIP + 2 |
 | Digest | The Work view's four buckets: needs a decision, failed a gate, done since last look, waiting |
-| Work item | A file in `work/`: one requirement plus a subset of its elements (repo), or one target (document, jira, investigation), with its `done_when`. Backlog until Start, active until Done |
+| Work item | A file in `work/`: one requirement plus a subset of its elements (repo), or one target (document, jira, investigation), with its `done_when`. Optionally `jira: KEY`, the one ticket for the item (no ticket is fine; a key is held by one item, and a `target: { jira }` item already is its ticket). Backlog until Start, active until Done |
 | Done-when | The entries that define a work item as done: `gate`, `checklist`, `review`, `judge` (shown, never required, never alone). Not "check", which is a decision's command |
 | Work item wizard | The guided view of one work item, opened from its card or a requirement's flow Next: six item-level steps (Scope, Map, Behaviour, Where it lands, Design review, Handover) joined from its requirements' flows by `Wizard.of` (`renderer/wizard.js`). A per-requirement step is open until every requirement passes it; an item with no requirement runs them once. Display and navigation only: it adds no record and is never a gate input. Not the Guided flow, which is one requirement's nine steps |
 
