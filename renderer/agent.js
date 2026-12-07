@@ -120,7 +120,20 @@ async function importPage(id) {
   const plan = RequirementImport.plan(r.pages, { existing: A.requirements.map(q => ({ id: q.id, version: q.version, source: q.source })) });
   const item = plan.items.find(i => String(i.id).toLowerCase() === String(req.id).toLowerCase() && i.status !== 'invalid');
   const page = item && r.pages.find(f => f.name === item.file);
-  return page ? { req, name: page.name, text: page.text, images: (page.assets || []).map(x => x.name) } : { error: `No page in the chosen folder matches ${req.id}. Ask the person to choose the folder it was imported from.` };
+  return page ? { req, name: page.name, version: item.version, text: page.text, images: (page.assets || []).map(x => x.name) } : { error: `No page in the chosen folder matches ${req.id}. Ask the person to choose the folder it was imported from.` };
+}
+// One line for read_import_page when a page has no images but image files the person keeps elsewhere (requirements/<Module>/, loose in
+// the import folder) exist: names them (the ones that look like this page's first) and says how to link them. Never attaches them.
+async function unlinkedImagesHint(r) {
+  try {
+    const c = await host.importCandidates(A.importDir);
+    if (!c || c.error || !c.candidates.length) return '';
+    const label = x => `${x.src === 'registry' ? 'requirements/' : ''}${x.rel}`;
+    const mine = c.candidates.filter(x => RequirementImport.imageMatches(x.rel, { stem: r.name, id: r.req.id }));
+    return mine.length
+      ? `\n\nThis page has no linked images, but ${plural(mine.length, 'image')} that may belong to it ${mine.length === 1 ? 'is' : 'are'} not linked: ${mine.slice(0, 6).map(label).join(', ')}. They are not attached. The person can link them with Add images on the requirement.`
+      : `\n\nThis page has no linked images. ${plural(c.candidates.length, 'image file')} elsewhere in the registry or import folder ${c.candidates.length === 1 ? 'is' : 'are'} not linked to any page (none looks like this one's), and none is attached. The person can link images with Add images on the requirement.`;
+  } catch { return ''; }
 }
 // Which requirement pages state a quality concern (Flow.qualityConcern), for the flow's quality step: A.concerns[id] is the sentence, or
 // null when the page states none; a requirement whose page cannot be read stays absent. Read once per requirement and folder.
@@ -192,7 +205,7 @@ const READERS = {
     const r = await importPage(a.requirement_id);
     if (r.error) return r.error;
     const head = cap(`Page ${r.name} for ${r.req.id} (${r.req.title}):\n\n${r.text}`);
-    if (!r.images.length) return a.image ? `${head}\n\nThis page has no images.` : head;
+    if (!r.images.length) return `${head}${a.image ? '\n\nThis page has no images.' : ''}${await unlinkedImagesHint(r)}`;
     if (a.image && !r.images.includes(a.image)) return `${head}\n\nNo image ${a.image} on this page. Its images: ${r.images.join(', ')}.`;
     const want = a.image ? [a.image] : r.images.slice(0, IMAGES_PER_READ);
     const images = [], missing = [];

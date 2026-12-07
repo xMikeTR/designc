@@ -1194,9 +1194,17 @@ async function importRequirements(pick = false) {
   if (r.error) return toast(r.error, 'warning', known ? [{ label: 'Choose a folder', run: () => importRequirements(true) }] : []);
   if (!r.pages.length) return toast(`${known ? dir : 'That folder'} has no .html or .md files. Export the pages there (scripts/fetch-confluence.py or fetch-jira.py), or convert them first (docs/requirement-import.md).`, 'warning', known ? [{ label: 'Choose another folder', run: () => importRequirements(true) }] : []);
   const existing = A.requirements.map(q => ({ id: q.id, version: q.version, source: q.source }));
-  const plan = RequirementImport.plan(r.pages, { existing, mapping: await loadJiraMapping() });
+  const mapping = await loadJiraMapping();
+  let plan = RequirementImport.plan(r.pages, { existing, mapping });
   const choice = await importReview(plan, r.skipped || [], dir); if (!choice) return;
   if (choice === 'pick') return importRequirements(true);
+  // Pages with no images of their own: offer the image files the person keeps elsewhere; what they tick is copied beside the page,
+  // then the pages are read again so each requirement records its images.
+  const linked = await offerRequirementImages(dir, plan, choice);
+  if (linked.copied) {
+    const again = await host.readImportFolder(dir);
+    if (!again.error) plan = RequirementImport.plan(again.pages, { existing, mapping });
+  }
   let n = 0;
   for (const i of plan.items) {
     if (i.status === 'new' || (i.status === 'changed' && choice === 'all')) {
@@ -1207,6 +1215,58 @@ async function importRequirements(pick = false) {
   }
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
   toast(`${plural(n, 'requirement')} written. Each is untraced until you map it to elements.`);
+  if (linked.notes.length) toast(linked.notes.join('\n'), linked.skipped ? 'warning' : 'info');
+}
+const imageLabel = x => `${x.src === 'registry' ? 'requirements/' : ''}${x.rel}`;
+const IMAGES_SHOWN = 30;
+// For each page about to be written that has no images: a checklist of candidate images (relative paths; the ones whose folder or file
+// name matches the page are pre-ticked). The ticked list is the approval: main COPIES them into <stem>.assets/ and checks every name again.
+// Resolves {copied: count, skipped: count, notes: [lines for the toast]}; nothing ticked or no candidates changes nothing.
+async function offerRequirementImages(dir, plan, choice) {
+  const out = { copied: 0, skipped: 0, notes: [] };
+  const todo = plan.items.filter(i => (i.status === 'new' || (i.status === 'changed' && choice === 'all')) && !(i.images || []).length);
+  if (!todo.length) return out;
+  const c = await host.importCandidates(dir).catch(() => null);
+  if (!c || c.error || !c.candidates.length) return out;
+  let fromReq = false;
+  for (const i of todo) {
+    const ranked = c.candidates.map(x => ({ x, hit: RequirementImport.imageMatches(x.rel, { stem: i.file, id: i.id }) }))
+      .sort((a, b) => (b.hit ? 1 : 0) - (a.hit ? 1 : 0)).slice(0, IMAGES_SHOWN);
+    const ticked = await askChecklist(`${i.id} (${i.file}): link images to this page? They are copied beside it; the originals stay where they are.`,
+      ranked.map(o => ({ value: o.x, label: imageLabel(o.x), checked: o.hit })), { ok: 'Link ticked images', summary: t => `${plural(t.length, 'image')} to copy into ${i.file.replace(/\.(html?|md|markdown)$/i, '')}.assets/` });
+    if (!ticked || !ticked.length) continue;
+    const res = await host.linkImportImages(dir, i.file, ticked.map(x => ({ src: x.src, rel: x.rel })));
+    if (res.error) { out.notes.push(`${i.id}: ${res.error}`); continue; }
+    out.copied += res.copied.length; out.skipped += res.skipped.length;
+    if (res.copied.length) out.notes.push(`${i.id}: copied ${res.copied.map(x => x.from).join(', ')}.`);
+    for (const s of res.skipped) out.notes.push(`${i.id}: skipped ${s.from} (${s.reason}).`);
+    if (res.copied.some(x => x.from.startsWith('requirements/'))) fromReq = true;
+  }
+  if (out.copied) out.notes.push(`The originals were left in place.${fromReq ? ' The originals under requirements/ will be committed to git; delete them if you do not want that.' : ''}`);
+  return out;
+}
+// Add images on a requirement: pick files in a native dialog, copy them into its page's .assets folder (the page is found as
+// read_import_page finds it), then record the page's images on the requirement.
+async function addRequirementImages(id) {
+  const req = A.requirements.find(x => x.id === id); if (!req) return;
+  const none = () => toast(`No imported page for ${id}; import it first.`, 'warning');
+  if (!A.importDir) return none();
+  const pg = await importPage(id);
+  if (pg.error) return /^No page in the chosen|^No import folder/.test(pg.error) ? none() : toast(pg.error, 'warning');
+  const res = await host.addImportImages(A.importDir, pg.name);
+  if (res.canceled) return;
+  if (res.error) return toast(res.error, 'warning');
+  const after = await importPage(id);
+  const text = await readText(req._path);
+  if (!after.error && text != null && after.version != null) {
+    const next = RequirementImport.setImages(text, after.images, after.version);
+    if (next != null && next !== text) await host.write(req._path, next);
+  }
+  A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
+  const lines = [];
+  if (res.copied.length) lines.push(`${id}: copied ${res.copied.map(x => x.name).join(', ')} into ${pg.name.replace(/\.(html?|md|markdown)$/i, '')}.assets/. The originals were left in place.`);
+  for (const s of res.skipped) lines.push(`Skipped ${s.from} (${s.reason}).`);
+  toast(lines.join('\n') || 'Nothing was copied.', res.skipped.length ? 'warning' : 'info');
 }
 async function newScenario() {
   const id = (await askText('Scenario id', 'QAS-')) || ''; if (!id.trim() || id.trim() === 'QAS-') return;
@@ -2174,7 +2234,7 @@ function designSidebar() {
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`).join('')
     || '<div class="hint">No decisions yet. Use the lightbulb on a problem in the model, or the + above.</div>';
-  const reqs = A.requirements.map(r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">Draft test scenarios</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`).join('')
+  const reqs = A.requirements.map(r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">Draft test scenarios</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`).join('')
     || '<div class="hint">No requirements yet. Add the Jira keys this design answers.</div>';
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
   rows.forEach((r, i) => { r._path = A.scenarios[i]._path; });
@@ -2861,6 +2921,7 @@ document.addEventListener('click', async e => {
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
   if (d.addreq) { e.stopPropagation(); return addForRequirement(d.addreq); }
+  if (d.addimg) { e.stopPropagation(); return addRequirementImages(d.addimg); }
   if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item, d.el); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }

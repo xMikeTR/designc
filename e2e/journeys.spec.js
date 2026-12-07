@@ -2612,3 +2612,40 @@ test('user can choose the requirements of a work item from a checklist and freez
   await expect(page.getByText(/^Handover \S+ frozen at r-/)).toBeVisible();
   expect(fs.readdirSync(path.join(reg, 'handovers'))).toHaveLength(1);
 });
+
+test('import offers the images kept in requirements/<Module>/, copies the ticked ones beside the page, and Add images links more', async () => {
+  const yaml = require('js-yaml');
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5d6b8f40000000049454e44ae426082', 'hex');
+  const { dir, reg } = copyRegistry('fixtures/scenario-registry');
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  fs.mkdirSync(path.join(reg, 'requirements/Billing'), { recursive: true });
+  fs.mkdirSync(path.join(reg, 'requirements/Orders'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'pages/Billing-Invoices.html'), '<title>BILL-1 Billing invoices</title><meta name="confluence-page-version" content="4"><p>A clerk sees the invoice total.</p>');
+  fs.writeFileSync(path.join(reg, 'requirements/Billing/mock.png'), PNG);
+  fs.writeFileSync(path.join(reg, 'requirements/Orders/other.png'), PNG);
+  const second = path.join(dir, 'second.png');
+  fs.writeFileSync(second, Buffer.concat([PNG, Buffer.from([0])]));
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('[data-a="importreq"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Import 1 new' }).click();
+  // The checklist shows relative paths; the Billing image matches the page and is pre-ticked, the Orders one is not.
+  const card = page.locator('.askcard');
+  await expect(card).toContainText('BILL-1');
+  await expect(card.getByRole('checkbox', { name: 'requirements/Billing/mock.png' })).toBeChecked();
+  await expect(card.getByRole('checkbox', { name: 'requirements/Orders/other.png' })).not.toBeChecked();
+  await card.getByRole('button', { name: 'Link ticked images' }).click();
+  const assets = path.join(reg, 'pages/Billing-Invoices.assets');
+  await expect.poll(() => fs.existsSync(path.join(reg, 'requirements/BILL-1.yaml'))).toBe(true);
+  expect(fs.readdirSync(assets)).toEqual(['mock.png']);
+  expect(fs.existsSync(path.join(reg, 'requirements/Billing/mock.png'))).toBe(true);
+  expect(yaml.load(fs.readFileSync(path.join(reg, 'requirements/BILL-1.yaml'), 'utf8')).images).toEqual(['mock.png']);
+  await expect(page.getByText(/The originals were left in place\. The originals under requirements\/ will be committed to git/)).toBeVisible();
+  // Add images: a native dialog (stubbed) picks one more file; it is copied beside the page and recorded on the requirement.
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, second);
+  await page.locator('[data-addimg="BILL-1"]').click();
+  await expect.poll(() => (yaml.load(fs.readFileSync(path.join(reg, 'requirements/BILL-1.yaml'), 'utf8')).images || []).slice().sort()).toEqual(['mock.png', 'second.png']);
+  expect(fs.readdirSync(assets).sort()).toEqual(['mock.png', 'second.png']);
+  expect(fs.existsSync(second)).toBe(true);
+});

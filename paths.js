@@ -87,6 +87,90 @@ function importAsset(dir, page, name) {
     return { name, mime: MIME[name.split('.').pop().toLowerCase()], data: data.toString('base64'), sha256: sha256(data) };
   } catch { return null; }
 }
+// ---- Linking images the person already keeps (requirements/<Module>/*.png, or loose in the import folder) to a page ----
+const CAND_MAX = 200, CAND_DEPTH = 6, CAND_DIRS = 400;
+// Candidate image files, read-only: `requirements/` of the registry (src 'registry', rel relative to requirements/) and the import
+// folder (src 'import', rel relative to it, `*.assets` folders and requirements/ skipped). Never follows a symlink, plain names only,
+// at most ASSET_MAX bytes, at most CAND_MAX files. {candidates: [{src, rel, bytes}], capped} with / separators.
+function imageCandidates(root, importDir) {
+  const out = []; let dirs = 0, capped = false;
+  const skipDir = new Set(['node_modules', '.git']);
+  const reqRoot = root ? path.join(root, 'requirements') : null;
+  const walk = (base, src, rel, depth) => {
+    if (capped) return;
+    if (depth > CAND_DEPTH) return;
+    if (dirs++ >= CAND_DIRS) { capped = true; return; }
+    const dir = path.join(base, ...rel);
+    let names; try { names = fs.readdirSync(dir).sort((a, b) => a.localeCompare(b)); } catch { return; }
+    for (const n of names) {
+      if (capped) return;
+      const abs = path.join(dir, n); let st; try { st = fs.lstatSync(abs); } catch { continue; }
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
+        if (skipDir.has(n) || n.startsWith('.')) continue;
+        if (src === 'import' && (/\.assets$/i.test(n) || (reqRoot && abs === reqRoot))) continue;
+        walk(base, src, [...rel, n], depth + 1);
+      } else if (st.isFile() && ASSET_EXT.test(n) && ASSET_NAME.test(n) && st.size <= ASSET_MAX) {
+        if (out.length >= CAND_MAX) { capped = true; return; }
+        out.push({ src, rel: [...rel, n].join('/'), bytes: st.size });
+      }
+    }
+  };
+  const isDir = d => { try { return fs.lstatSync(d).isDirectory(); } catch { return false; } };
+  if (reqRoot && isDir(reqRoot)) walk(reqRoot, 'registry', [], 0);
+  if (importDir && isDir(importDir)) walk(importDir, 'import', [], 0);
+  return { candidates: out, capped };
+}
+// The absolute path of a candidate, or null: rel must be plain (no .., no absolute, no backslash), every component below `base` a
+// real file or folder (no symlink), the file an image within the size limit.
+function candidatePath(base, rel) {
+  if (typeof rel !== 'string' || !rel || rel.includes('\\') || rel.includes('\0') || path.isAbsolute(rel)) return null;
+  const parts = rel.split('/');
+  if (parts.some(x => !x || x === '.' || x === '..')) return null;
+  const name = parts[parts.length - 1];
+  if (!ASSET_EXT.test(name) || !ASSET_NAME.test(name)) return null;
+  let cur = base;
+  try {
+    for (const x of parts) { cur = path.join(cur, x); if (fs.lstatSync(cur).isSymbolicLink()) return null; }
+    const s = fs.lstatSync(cur); if (!s.isFile() || s.size > ASSET_MAX) return null;
+  } catch { return null; }
+  return cur;
+}
+// Copies images into `<stem>.assets/` of a page in `dir` (the folder the person chose). items: [{src: 'registry'|'import', rel}] or
+// [{abs}] for files the person picked in a native dialog. Never moves or deletes, never overwrites (a name clash is skipped), at most
+// ASSETS_PER_PAGE images in the folder in all. {copied: [{name, from}], skipped: [{from, reason}]} or {error}.
+function linkImages(root, dir, page, items) {
+  if (typeof page !== 'string' || !PAGE_EXT.test(page) || page.includes('/') || page.includes('\\') || page.startsWith('.') || page.includes('..')) return { error: `${page} is not a page name.` };
+  if (!Array.isArray(items)) return { error: 'No images given.' };
+  try { const st = fs.lstatSync(path.join(dir, page)); if (st.isSymbolicLink() || !st.isFile()) return { error: `No imported page ${page}.` }; } catch { return { error: `No imported page ${page}.` }; }
+  const d = assetDir(dir, page), copied = [], skipped = [];
+  try {
+    let st = null; try { st = fs.lstatSync(d); } catch { /* none yet */ }
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) return { error: `${path.basename(d)} is not a plain folder.` };
+    let have = st ? fs.readdirSync(d).filter(n => ASSET_EXT.test(n)).length : 0;
+    for (const it of items) {
+      const from = it && typeof it.abs === 'string' ? it.abs : it && typeof it.rel === 'string' ? `${it.src === 'import' ? '' : 'requirements/'}${it.rel}` : String(it && it.rel);
+      let abs = null;
+      if (it && typeof it.abs === 'string') {
+        const n = path.basename(it.abs);
+        try { const s = fs.lstatSync(it.abs); if (path.isAbsolute(it.abs) && !s.isSymbolicLink() && s.isFile() && s.size <= ASSET_MAX && ASSET_EXT.test(n) && ASSET_NAME.test(n)) abs = it.abs; } catch { /* unreadable */ }
+      } else if (it && (it.src === 'registry' || it.src === 'import')) {
+        const base = it.src === 'registry' ? (root ? path.join(root, 'requirements') : null) : dir;
+        abs = base ? candidatePath(base, it.rel) : null;
+      }
+      if (!abs) { skipped.push({ from, reason: 'not a plain image file (no symlinks, no .., png/jpg/gif/webp up to 5 MB)' }); continue; }
+      const name = path.basename(abs);
+      if (have >= ASSETS_PER_PAGE) { skipped.push({ from, reason: `a page takes at most ${ASSETS_PER_PAGE} images` }); continue; }
+      const target = path.join(d, name);
+      let exists = true; try { fs.lstatSync(target); } catch { exists = false; }
+      if (exists) { skipped.push({ from, reason: `${name} is already there` }); continue; }
+      fs.mkdirSync(d, { recursive: true });
+      try { fs.copyFileSync(abs, target, fs.constants.COPYFILE_EXCL); } catch (e) { skipped.push({ from, reason: e.message }); continue; }
+      have++; copied.push({ name, from });
+    }
+  } catch (e) { return { error: e.message }; }
+  return { copied, skipped };
+}
 function readPages(dir, { maxBytes = 2 * 1024 * 1024, maxFiles = 500 } = {}) {
   const pages = [], skipped = [];
   const names = fs.readdirSync(dir).filter(n => PAGE_EXT.test(n)).sort((a, b) => a.localeCompare(b));
@@ -203,4 +287,4 @@ async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
   }
 }
 
-module.exports = { writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };
+module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };
