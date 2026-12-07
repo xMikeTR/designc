@@ -526,6 +526,7 @@ function workItemHtml(it, st, active) {
   const sg = !problems.length ? itemGate(it) : null;
   const froze = workFrozen()[it.id];
   const btn = [`<button class="btn" data-file="${esc(it._path)}">Open file</button>`];
+  if (state !== 'done' && Work.isRepo(it) && (A.requirements || []).length) btn.unshift(`<button class="btn" data-work="pickreqs" data-id="${esc(it.id)}" title="Tick every requirement you want built together; the elements follow. One item is one handover">Choose requirements</button>`);
   if (state !== 'done' && Work.isRepo(it)) btn.unshift(`<button class="btn" data-wz="open" data-id="${esc(it.id)}" title="Take this item from scope to handover, one step at a time">Open wizard</button>`);
   const ds = froze && state !== 'done' ? dispatchSetting() : null;
   if (ds) btn.unshift(ds.error ? `<button class="btn" disabled title="${esc(ds.error)}">Dispatch</button>`
@@ -573,6 +574,7 @@ function renderWork() {
     return `<h2>${esc(title)} (${items.length})</h2>${items.map(i => workItemHtml(i, st, active)).join('') || '<div class="note">None.</div>'}`;
   };
   el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn primary" data-work="new">New item</button></h3>
+    <div class="note" data-workhint><b>One work item = one handover.</b> List every requirement you want built together; Factory breaks it into tasks.</div>
     <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Done is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
     ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Done')}</div>`;
   refreshRecheck();
@@ -632,6 +634,23 @@ async function workNew(prefill) {
   else if (prefill) text = Work.prefill(text, prefill);
   await host.write(`work/${id}.yaml`, text); A.tree = await host.tree();
   await openFile(`work/${id}.yaml`); await loadWork(); recompile(); renderAll({ keepEditor: true });
+  if (!prefill && (A.requirements || []).length) await workPickRequirements(id); // a blank item: choose its requirements now, or leave the TODO
+}
+
+// The requirement checklist: tick the requirements this item builds together. Writes requirement (one id stays a scalar) and elements
+// (the union of the ticked requirements' elements) with editYaml, which keeps every other line and comment and saves an open buffer.
+async function workPickRequirements(id) {
+  const it = (A.work || []).find(i => i.id === id); if (!it || !it._path) return;
+  const rs = A.requirements || [], have = new Set(Work.reqs(it));
+  const note = t => { const p = Work.pickRequirements(it, rs, t); return `${plural(p.requirement.length, 'requirement')}, ${plural(p.elements.length, 'element')}${p.dropped.length ? `. Dropped, no longer named: ${p.dropped.join(', ')}` : ''}${p.requirement.length ? '' : '. Tick at least one.'}`; };
+  const ticked = await askChecklist(`${id}: which requirements are built together in this one handover?`,
+    rs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? `: ${trunc(r.title, 60)}` : ''}`, checked: have.has(String(r.id)) })), { summary: note, ok: 'Apply' });
+  if (ticked == null) return;
+  const pick = Work.pickRequirements(it, rs, ticked);
+  if (!pick.requirement.length) return toast('Tick at least one requirement.', 'warning');
+  const done = await editYaml(it._path, t => Work.setRequirementsAndElements(t, pick));
+  if (done === null) return toast(`Could not edit requirement and elements in ${it._path}. Change them by hand.`, 'warning');
+  toast(`${id}: ${pick.requirement.join(', ')}; elements ${pick.elements.join(', ')}.${pick.dropped.length ? ` Dropped ${pick.dropped.join(', ')}: no ticked requirement names ${pick.dropped.length === 1 ? 'it' : 'them'}.` : ''}`);
 }
 
 // The requirement a repo item made from a finding is for: one of `options` (default all requirements). null when cancelled or none exist.
@@ -938,6 +957,7 @@ document.addEventListener('click', e => {
     else if (w === 'addts') addSnippet('ts', { item: it, line: Work.bugLines(it).find(l => l.id === t.dataset.line) });
     else addSnippet(w === 'addac' ? 'ac' : 'qas', { requirement: req || { id: t.dataset.req, elements: it.elements || [] } });
   }
+  else if (t.dataset.work === 'pickreqs') workPickRequirements(id);
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);

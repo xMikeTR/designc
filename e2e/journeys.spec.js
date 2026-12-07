@@ -54,7 +54,7 @@ test('user can freeze a handover @critical', async () => {
   session = await launch(sample.reg);
   await session.page.getByRole('button', { name: 'Design' }).click();
   await expect(session.page.locator('#sbBody').getByText(/✗ \d+ blocking items/)).toBeVisible();
-  await expect(session.page.getByRole('button', { name: 'Freeze handover' })).toHaveCount(0);
+  await expect(session.page.getByRole('button', { name: 'Freeze the whole design' })).toHaveCount(0);
   await session.app.close();
 
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
@@ -62,7 +62,7 @@ test('user can freeze a handover @critical', async () => {
   const { page } = session;
   await page.getByRole('button', { name: 'Design' }).click();
   await expect(page.getByText('✓ Ready to hand over')).toBeVisible();
-  await page.getByRole('button', { name: 'Freeze handover' }).click();
+  await page.getByRole('button', { name: 'Freeze the whole design' }).click();
   await expect(page.getByText(/^Handover \S+ frozen at r-/)).toBeVisible();
   const ids = fs.readdirSync(path.join(reg, 'handovers'));
   expect(ids).toHaveLength(1);
@@ -70,7 +70,7 @@ test('user can freeze a handover @critical', async () => {
   expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'handover').map(e => e.handover)).toEqual(ids);
 
   // A second freeze of the same design is refused: a frozen handover is never rewritten.
-  await page.getByRole('button', { name: 'Freeze handover' }).click();
+  await page.getByRole('button', { name: 'Freeze the whole design' }).click();
   await expect(page.getByText(`This design is already frozen as ${ids[0]}`, { exact: false })).toBeVisible();
   expect(fs.readdirSync(path.join(reg, 'handovers'))).toEqual(ids);
 });
@@ -2559,4 +2559,56 @@ test('user keeps the sidebar open when starting grill-me from Design', async () 
   // The activity icon itself still toggles.
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(page.locator('#shell')).toHaveClass(/nosidebar/);
+});
+
+// One work item = one handover: the checklist writes requirement and elements, so nobody edits the YAML by hand.
+test('user can choose the requirements of a work item from a checklist and freeze it as one handover', async () => {
+  const yaml = require('js-yaml');
+  const Work = require('../renderer/work.js');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller can cancel a booking\nsource: ""\nversion: 1\nelements: [Bookings API, Reseller]\n');
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-QT-2.yaml'), 'id: AC-QT-2\nrequirement: QT-2\nverified_by: [api]\ncases:\n  - given: a booking\n    then: it can be cancelled\n');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-pick.yaml'), 'id: W-pick\ntitle: Book and cancel  # keep this\nkind: feature\nrequirement: QT-1\nelements: [Bookings API]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  // Design: the whole-design freeze says what it is for, and points at Work.
+  await page.getByRole('button', { name: 'Design' }).click();
+  await expect(page.getByRole('button', { name: 'Freeze the whole design' })).toBeVisible();
+  await expect(page.getByText('For a greenfield build. To hand over part of the work, freeze a work item in Work.')).toBeVisible();
+  await expect(page.locator('#sbBody').getByRole('button', { name: 'Open Work' })).toBeVisible();
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(page.getByText('One work item = one handover.')).toBeVisible();
+  const item = page.locator('[data-workitem="W-pick"]');
+  const card = page.locator('.askcard');
+  const read = () => yaml.load(fs.readFileSync(path.join(reg, 'work/W-pick.yaml'), 'utf8'));
+  // Tick the second requirement: both ids, the union of their elements.
+  await item.getByRole('button', { name: 'Choose requirements' }).click();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('checkbox', { name: /^QT-1/ })).toBeChecked();
+  await card.getByRole('checkbox', { name: /^QT-2/ }).check();
+  await card.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => read().requirement).toEqual(['QT-1', 'QT-2']);
+  expect(read().elements).toEqual(['Bookings API', 'Reseller']);
+  const text = fs.readFileSync(path.join(reg, 'work/W-pick.yaml'), 'utf8');
+  expect(text).toContain('# keep this');
+  expect(text).toMatch(/^writes: \["src\/\*\*"\]$/m);
+  expect(Work.validate(read(), { requirements: [{ id: 'QT-1', elements: ['Bookings API'] }, { id: 'QT-2', elements: ['Bookings API', 'Reseller'] }], items: [] })).toEqual([]);
+  await expect(item.getByText(/is not an element of/)).toHaveCount(0);
+  // Untick it again: one id is a scalar, and the element only QT-2 named is dropped, and said.
+  await item.getByRole('button', { name: 'Choose requirements' }).click();
+  await card.getByRole('checkbox', { name: /^QT-2/ }).uncheck();
+  await expect(card.getByText(/Dropped, no longer named: Reseller/)).toBeVisible();
+  await card.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => read().requirement).toBe('QT-1');
+  expect(read().elements).toEqual(['Bookings API']);
+  await expect(page.getByText(/Dropped Reseller/)).toBeVisible();
+  // Back to both, then freeze the one item: one handover.
+  await item.getByRole('button', { name: 'Choose requirements' }).click();
+  await card.getByRole('checkbox', { name: /^QT-2/ }).check();
+  await card.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => read().requirement).toEqual(['QT-1', 'QT-2']);
+  await item.getByRole('button', { name: 'Freeze item' }).click();
+  await expect(page.getByText(/^Handover \S+ frozen at r-/)).toBeVisible();
+  expect(fs.readdirSync(path.join(reg, 'handovers'))).toHaveLength(1);
 });

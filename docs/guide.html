@@ -82,7 +82,7 @@ npm start</pre>
 <table>
 <tr><th>Icon</th><th>View</th><th>Use it to</th></tr>
 <tr><td>File</td><td>Explorer</td><td>Open the files in the folder.</td></tr>
-<tr><td>Boxes and lines</td><td>Design</td><td><strong>Start here.</strong> The gate: everything blocking, in the order to work on it, each line with a button for the next step. Also decisions, requirements and the Freeze button.</td></tr>
+<tr><td>Boxes and lines</td><td>Design</td><td><strong>Start here.</strong> The gate: everything blocking, in the order to work on it, each line with a button for the next step. Also decisions, requirements and, for a greenfield build, Freeze the whole design. To hand over part of the work, freeze a work item in Work.</td></tr>
 <tr><td>Square</td><td>Canvas</td><td>Draw the design with boxes instead of typing it. It writes the same model file. Select a box and press Enter (or right-click, Edit details) to jump to its line in the DSL, with name, description, technology and tags as Tab stops; F2 renames. Tags and technology complete from the common tags, the code map and the model. Right-click, Move into&hellip;, offers only legal parents and shows a diff card to approve.</td></tr>
 <tr><td>Square</td><td>Deployment</td><td class="later">Later. Where things run, and what goes down if a node is lost.</td></tr>
 <tr><td>Nodes</td><td>Agent topology</td><td class="later">Later. Which AI agents in your design call what. Empty if your design has no agents.</td></tr>
@@ -154,7 +154,7 @@ npm start</pre>
 <p>Click a box to see the evidence: which file and line made designc draw it. The difference between the two is called <strong>drift</strong>.</p>
 
 <h3>4.7 What you cannot do on the sample</h3>
-<p><strong>Freeze</strong> (in the Design view) is refused because the gate is not ready. This is on purpose: a handover can only be made from a design with nothing blocking, and only by a person.</p>
+<p><strong>Freeze the whole design</strong> (in the Design view; meant for a greenfield build) is refused because the gate is not ready. This is on purpose: a handover can only be made from a design with nothing blocking, and only by a person.</p>
 
 <h2 id="views">5. The other views, briefly</h2>
 <p>These show what happens after a handover. On the sample they show made-up data marked <em>sample data</em>.</p>
@@ -234,7 +234,7 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
   <li><strong>Import the folder.</strong> In the Design view, Requirements section, click ⇩ and pick the folder. A review lists each page as new, changed, unchanged or not importable. Import writes one <code>requirements/&lt;key&gt;.yaml</code> per ticket.</li>
   <li><strong>Expect the gate to go red.</strong> Each new requirement shows as "not traced to any element or decision". That is right: designc does not yet know which part of the design it is about.</li>
   <li><strong>Map each one to elements.</strong> Click Map to elements on the requirement. Grill-me reads that ticket and proposes the elements; you approve the card. You can also type the names into the file's <code>elements</code> list yourself. Mapping needs an agent (section 7), and the ticket text goes to its model.</li>
-  <li><strong>Hand over one slice at a time.</strong> You do not need every requirement mapped before building. In the Work view, New item takes a requirement and its elements, and Freeze item checks only the gate items that touch that slice. When one piece of work spans several pages, list them all in the item: <code>requirement: [DEMO-101, DEMO-102, DEMO-103]</code>. One item, one scoped gate, one handover.</li>
+  <li><strong>Hand over one slice at a time.</strong> You do not need every requirement mapped before building. In the Work view, New item takes a requirement and its elements, and Freeze item checks only the gate items that touch that slice. When one piece of work spans several pages, list them all in the item: <code>requirement: [DEMO-101, DEMO-102, DEMO-103]</code>. One item, one scoped gate, one handover. You do not edit the YAML for this: <strong>Choose requirements</strong> on the item card (and right after New item) opens a checklist of every requirement. Tick the ones to build together, press Apply, and designc writes <code>requirement</code> and sets <code>elements</code> to what the ticked requirements touch, saying which elements it dropped. <strong>One work item = one handover</strong>: Factory breaks it into tasks, so list everything you want built together.</li>
   <li><strong>When tickets change, fetch and import again.</strong> An edited ticket shows as changed in the review and is updated only if you choose to. Its mapped elements are kept, and a business decision bound to the old version blocks until you re-bind it.</li>
 </ol>
 <div class="tip">With many tickets, start with one module's query, map those, and freeze one work item end to end before importing the rest.</div>
@@ -329,7 +329,7 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
   <li><strong>Draw the layer (optional, needs an extracted code map).</strong> In the Code map view, set <strong>Layer</strong> to the requirement. Select a box and use <strong>Entry</strong>, <strong>Add to path</strong> and <strong>Change here</strong> to draw where the change goes through the code, then <strong>Save</strong> and <strong>Approve</strong>. An approved layer goes into the handover, so the coding agent sees the path. If you edit it afterwards, approve it again.</li>
   <li><strong>Create the work item.</strong> Work view, <strong>New item</strong>: pick the requirement and the elements. When one piece of work spans several requirements, list them all: <code>requirement: [DEMO-101, DEMO-102]</code>.</li>
   <li><strong>Work the item's gate, not the Design gate.</strong> The item card lists only what touches its elements and requirements, plus a count of what it left out ("elsewhere in the design"). A warning on one of your elements does not block; it is listed for you to read. Use each line's buttons as in 4.4.</li>
-  <li><strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
+  <li><strong>Choose requirements</strong> on the item card ticks the requirements to build together; <strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
   <li><strong>Dispatch</strong>, if a dispatch command is set on the Set up page. designc types the command into the terminal, and you press Enter.</li>
 </ol>
 <h3>What kind of work is it?</h3>
