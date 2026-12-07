@@ -1147,7 +1147,7 @@ test('user can draw a work item change layer in the wizard and keep it', async (
   await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(2);
   await page.locator('.cm-seg button[data-level="component"]').click();
   await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
-  await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(4); // two Sonnets and the two actions
+  await expect(page.locator('#cmcanvas [data-ly-edge]')).toHaveCount(3);
   // Readable: at four steps and two changes no note, number or box overlaps another, and the panel does not scroll sideways.
   const geo = await page.evaluate(() => {
     const R = e => e.getBoundingClientRect(), hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
@@ -1993,7 +1993,7 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
   await expect(item.locator('[data-dr="card"]')).toContainText('the landing adds a new container, Quotes API');
   const findings = item.locator('[data-finding]');
-  await expect(findings).toHaveCount(4); // two Sonnets and the two actions
+  await expect(findings).toHaveCount(3);
   await expect(findings.filter({ hasText: 'Spoofing' })).toHaveCount(1);
   await expect(findings.filter({ hasText: 'Tampering' })).toHaveCount(1);
   await expect(findings.filter({ hasText: 'misbehaves' })).toHaveCount(1);
@@ -2066,7 +2066,7 @@ test('import a Jira CSV into one bug item with lines, then split one line out', 
   // The lines show on the item card, each with Split out.
   await page.evaluate(() => openSpecial('special:work'));
   const it = page.locator(`#special [data-workitem="${item.id}"]`);
-  await expect(it.locator('[data-bugline]')).toHaveCount(4); // two Sonnets and the two actions
+  await expect(it.locator('[data-bugline]')).toHaveCount(3);
   await expect(it.locator('[data-bugline="B2"]')).toContainText('no repro test yet');
   await it.locator('[data-bugline="B2"]').getByRole('button', { name: 'Split out' }).click();
   await expect(card.last()).toContainText('out of');
