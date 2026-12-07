@@ -2494,3 +2494,17 @@ test('a failing P run turns the element badge red in wizard step 3', async () =>
   await expect(node()).toHaveAttribute('data-wz-state', 'fail');
   await expect(node()).toHaveClass(/failing/);
 });
+
+// Programmatic "go to this view" must open the sidebar, never toggle it shut (only a click on the activity icon toggles).
+test('user keeps the sidebar open when starting grill-me from Design', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.getByRole('button', { name: 'Start grill-me' }).click();
+  await expect(page.locator('#sbBody').getByText(/Grill-me needs a model/)).toBeVisible();
+  await expect(page.locator('#shell')).not.toHaveClass(/nosidebar/);
+  // The activity icon itself still toggles.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#shell')).toHaveClass(/nosidebar/);
+});

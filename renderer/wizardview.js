@@ -291,7 +291,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('[data-wz]'); if (!t || t.disabled) return;
   const a = t.dataset.wz;
   if (a === 'open') { e.stopPropagation(); return wizardOpen(t.dataset.id, t.dataset.wzstep); }
-  if (a === 'work') return setActivity('work');
+  if (a === 'work') return showActivity('work');
   if (a === 'go') return wzGo(t.dataset.wzstep);
   if (a === 'back' || a === 'next') { const i = Wizard.indexOf(A.wizard.step); return wzGo(Wizard.KEYS[Math.max(0, Math.min(Wizard.KEYS.length - 1, i + (a === 'next' ? 1 : -1)))]); }
   if (a === 'authreq') { A.wizard.authReq = t.dataset.wzreq; return renderWizard(); }

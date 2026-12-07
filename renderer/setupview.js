@@ -198,7 +198,7 @@ async function setupSave() {
     await reloadAll();
     await setupCheckModel();
     toast(createModel ? `Saved designc.json and created ${merged.model}` : 'Saved designc.json', 'info');
-    if (merged.kind === 'study') return setActivity('study');
+    if (merged.kind === 'study') return showActivity('study');
     renderAll();
   } catch (e) { SU.busy = ''; toast(`Couldn't save designc.json: ${e.message}. Check the folder is writable and try again.`, 'error'); renderSetup(); }
 }

@@ -1111,9 +1111,9 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'tagui') return tagUi(req, el);
   if (action === 'noui') return noUi(req);
   if (action === 'map') return mapRequirement(req);
-  if (action === 'extract') { setActivity('codemap'); return extractCodebase(); }
+  if (action === 'extract') { showActivity('codemap'); return extractCodebase(); }
   if (action === 'land') return askLanding(item || req, 'propose');
-  if (action === 'reviewland') { setActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
+  if (action === 'reviewland') { showActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
   if (action === 'scenarios') return draftTestScenarios(req);
   if (action === 'readpage') return chooseFolderForConcerns();
   if (action === 'quality') return draftQualityScenarios(req);
@@ -1121,7 +1121,7 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'item') return workFromRequirement(req);
   if (action === 'review') return designReviewOpen(item);
   if (action === 'noreview') { const it = (A.work || []).find(i => i.id === item); return it ? drRecord(it, 'not_needed') : undefined; }
-  if (action === 'freeze' || action === 'work') { setActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
+  if (action === 'freeze' || action === 'work') { showActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
 }
 // Imports from the folder designc knows for this registry (the last one chosen, else the registry's pages/), with no dialog; the
 // review offers Another folder…, which opens it. With none known, the dialog opens first.
@@ -1385,8 +1385,8 @@ async function freezePrepare(item, { preview = false } = {}) {
   if (item) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
-  if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => setActivity('design') }]);
-  if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => setActivity('design') }, { label: 'Open Work', run: () => setActivity('work') }]);
+  if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
+  if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }, { label: 'Open Work', run: () => showActivity('work') }]);
   let st = { repo: false };
   if (!preview) {
     if (dirtyBuffers()) return say('Save your open files before freezing: a handover copies what is on disk.', 'warning');
@@ -1397,7 +1397,7 @@ async function freezePrepare(item, { preview = false } = {}) {
     }
     if (st.repo && st.error) return say(`Cannot read git status: ${st.error}`, 'error');
     const dirty = st.repo ? Core.dirtyInputs(st.files || [], A.cfg) : [];
-    if (dirty.length) return say(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [{ label: 'Open source control', run: () => setActivity('scm') }]);
+    if (dirty.length) return say(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [{ label: 'Open source control', run: () => showActivity('scm') }]);
   }
   const inScope = new Set(item ? item.elements || [] : []);
   const touches = names => !item || (names || []).some(n => inScope.has(n));
@@ -1507,7 +1507,7 @@ async function freezeOnce(item, { confirmed = false } = {}) {
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
   toast(`Handover ${plan.id} frozen at r-${rev}.`);
   if (G.state.repo && G.state.trusted) { // pre-fill the commit: staged, message written, review in Source control
-    await host.gitStage([`handovers/${plan.id}`]); G.msg = `Freeze handover ${plan.id}`; await gitRefresh(); setActivity('scm');
+    await host.gitStage([`handovers/${plan.id}`]); G.msg = `Freeze handover ${plan.id}`; await gitRefresh(); showActivity('scm');
   }
 }
 
@@ -1621,7 +1621,7 @@ function llmError(r) {
 }
 async function grill() {
   if (!A.root || A.grill.busy) return;
-  setActivity('design'); A.grill.busy = true; A.grill.error = null; renderSidebar();
+  showActivity('design'); A.grill.busy = true; A.grill.error = null; renderSidebar();
   const live = A.diags.filter(f => !f.suppressed).map(f => `${f.code} ${f.sev} on ${f.loc.label} (line ${f.loc.line}): ${f.msg}`);
   const needs = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').map(e => `${e.id}: ${e.question} (task ${e.task}, element ${elementLabel(e.element)})`);
   const sys = 'You are grill-me, the interrogation step of a system design compiler. The design (Structurizr DSL with d.* design properties) is the source of truth; code is generated from it. You ask questions; you never decide.';
@@ -1674,9 +1674,14 @@ Reply with JSON only: {"proposals":[{"kind":"lint rule|P property|grill-me quest
 }
 
 // ---------------------------------------------------------------- views: shell
+// Toggles like the VS Code activity bar: for a click on an activity icon only. Programmatic "go to this view" uses showActivity.
 function setActivity(a) {
-  if (A.activity === a && A.sidebarOpen) { A.sidebarOpen = false; }
-  else { A.activity = a; A.sidebarOpen = true; }
+  if (A.activity === a && A.sidebarOpen) { A.sidebarOpen = false; applyActivity(a); }
+  else showActivity(a);
+}
+// Always opens the view and its sidebar.
+function showActivity(a) { A.activity = a; A.sidebarOpen = true; applyActivity(a); }
+function applyActivity(a) {
   $('#shell').classList.toggle('nosidebar', !A.sidebarOpen);
   document.querySelectorAll('#activity button').forEach(b => b.setAttribute('aria-selected', String(A.sidebarOpen && b.dataset.act === a)));
   if (a === 'build' && A.sidebarOpen && A.root) openSpecial('special:build');
@@ -2809,7 +2814,7 @@ document.addEventListener('click', async e => {
     if (c.line) return c.kind === 'finding' ? revealInCanvas(c.line, Core.locFile(c, A.cfg.model)) : openFile(Core.locFile(c, A.cfg.model), c.line);
     if (c.decision) { const x = A.decisions.find(y => y.id === c.decision); if (x) return openFile(x._path); }
     if (c.requirement) { const x = A.requirements.find(y => y.id === c.requirement); if (x) return openFile(x._path); }
-    if (c.kind === 'needs') return setActivity('build');
+    if (c.kind === 'needs') return showActivity('build');
     if (c.kind === 'eval' && c.evalId != null) { const x = A.evals.find(y => String(y.id) === String(c.evalId)); if (x) return openFile(x._path); }
     return;
   }
@@ -2823,7 +2828,7 @@ document.addEventListener('click', async e => {
     if (d.s === 'open') return host.openFolder();
     if (d.s === 'problems') return showPanel('problems');
     if (d.s === 'output') return showPanel('output');
-    if (d.s === 'gate') return setActivity('design');
+    if (d.s === 'gate') return showActivity('design');
     if (d.s === 'llm') return Setup.llmReady(A.cfg.llm) ? openFile('designc.json') : openSetup();
     if (d.s === 'lfstart') {
       toast('Starting Langfuse… (the first start can take a minute)', 'info');
@@ -2832,7 +2837,7 @@ document.addEventListener('click', async e => {
       return loadTelemetry();
     }
     if (d.s === 'tel') { if (A.tel.error && A.tel.error.error === 'not_configured') return openSetup(); if (A.tel.error) toast(telErrorText(A.tel.error), 'warning'); return loadTelemetry(); }
-    if (d.s === 'folder') return setActivity('explorer');
+    if (d.s === 'folder') return showActivity('explorer');
   }
   if (d.panel) return showPanel(d.panel);
   if (d.act) return setActivity(d.act);
@@ -2845,7 +2850,7 @@ document.addEventListener('click', async e => {
   if (a === 'tour-done') return endTour();
   if (a === 'guide') return host.openGuide();
   if (a === 'freeze') return freezeHandover();
-  if (a === 'work') return setActivity('work');
+  if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas();
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();
@@ -2871,7 +2876,7 @@ document.addEventListener('click', async e => {
   if (a === 'draftprops') return draftProposals();
   if (a === 'builddash') return openSpecial('special:build');
   if (a === 'improvedash') return openSpecial('special:improve');
-  if (a === 'design') return setActivity('design');
+  if (a === 'design') return showActivity('design');
   if (a === 'extract') return extractCodebase();
   if (a === 'findscreens') return findScreens();
   if (a === 'addscreen') return addSnippet('screen', { repo: A.cmRepo && A.cmRepo !== 'codebase' ? A.cmRepo : undefined });
@@ -2887,7 +2892,7 @@ document.addEventListener('click', async e => {
   if (a === 'cmscope') return cmGo('component', null);
   if (a === 'cmcontainer') return cmGo('component', d.id);
   if (a === 'ghost') { A.showGhost = t.checked; return drawCodemap(); }
-  if (a === 'codemapopen') return setActivity('codemap');
+  if (a === 'codemapopen') return showActivity('codemap');
   if (a === 'newtaxonomy') return createAndOpen(TAXONOMY, TAXONOMY_STARTER, 4);
   if (a === 'newmodel') return createAndOpen(A.cfg.model, `workspace "${A.root.name}" {\n  model {\n    \n  }\n}\n`, 3);
 });
@@ -2958,7 +2963,7 @@ host.onCmd(cmd => {
   if (cmd === 'close-tab') return A.active && closeTab(A.active);
   if (cmd === 'tour') return startTour();
   if (cmd === 'extract') return extractCodebase();
-  if (cmd.startsWith('view:')) { const v = cmd.slice(5); if (A.activity !== v || !A.sidebarOpen) setActivity(v); return; }
+  if (cmd.startsWith('view:')) { const v = cmd.slice(5); showActivity(v); return; }
   if (cmd === 'toggle-sheet') { A.sheetOpen = !A.sheetOpen; return renderSheet(); }
   if (cmd === 'panel:problems') return showPanel('problems');
   if (cmd === 'panel:output') return showPanel('output');
