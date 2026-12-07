@@ -434,11 +434,14 @@ async function premergeApprove() {
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: the approval is for what is committed.', 'warning');
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): the approval names the commit you reviewed.`, 'warning');
   const r = premergeCheck(); if (!r) return;
-  const e = await recordEvent('change_reviewed', { change: c.id, commit: CH.pm.tip, findings: r.findings.map(f => ({ id: f.id, source: f.source })) });
+  // The tip as it is now, not as it was when git was last read: the approval names the commit that was reviewed.
+  const refs = await host.gitRefs(), tipNow = (((refs && refs.branches) || []).find(x => x.name === CH.current.branch) || {}).hash;
+  if (!tipNow) return toast(`Approve: git could not find ${CH.current.branch}.`, 'warning');
+  const e = await recordEvent('change_reviewed', { change: c.id, commit: tipNow, findings: r.findings.map(f => ({ id: f.id, source: f.source })) });
   if (!e || !e.ok) return;
   await premergeCommitLedger('change_reviewed', `Record review of change ${c.id}`);
   await premergeAfter();
-  toast(`Approved the design of ${CH.current.branch} at ${String(CH.pm.tip || '').slice(0, 7)}.`);
+  toast(`Approved the design of ${CH.current.branch} at ${tipNow.slice(0, 7)}.`);
 }
 
 async function premergeDiverge(scenario, reqs) {

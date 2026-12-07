@@ -2925,7 +2925,7 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   const dsl = path.join(reg, 'model/workspace.dsl');
   fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        properties {\n          "d.risk" "medium"\n        }\n      }\n'));
   git('add', '-A'); git('commit', '-q', '-m', 'the design change');
-  await page.evaluate(() => onFolder(A.root));
+  await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-blocker^="unit:"]')).toHaveCount(0);
 
@@ -2935,9 +2935,9 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   await pm.getByRole('button', { name: 'Approve the design' }).click();
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
   const rev = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_reviewed');
-  expect(rev.map(e => [e.change, e.commit])).toEqual([['orders', git('rev-parse', 'HEAD~1')]]);
+  expect(rev.map(e => [e.change, e.commit])).toEqual([['orders', git('log', '-1', '--format=%H', '--', 'model/workspace.dsl')]]); // the commit that was reviewed, not the ledger line after it
   expect(Array.isArray(rev[0].findings)).toBe(true);
-  expect(git('status', '--porcelain')).toBe('');
+  await expect.poll(() => git('status', '--porcelain')).toBe(''); // the ledger line is committed on the branch
 
   // The failing parity scenario: Diverges by QT-1 with a reason; it is an intended difference and no longer blocks.
   await pm.getByRole('button', { name: 'Diverges by QT-1' }).click();
@@ -2954,7 +2954,7 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
   // A commit after the approval makes it stale again.
   fs.writeFileSync(path.join(reg, 'NOTES.md'), 'more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more');
-  await page.evaluate(() => onFolder(A.root));
+  await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-blocker="review"]')).toContainText('1 changed file since the approval (NOTES.md)');
 });
