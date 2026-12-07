@@ -113,7 +113,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-git]'); if (!t) return;
   const k = t.dataset.git;
   if (k === 'trust') { if (await host.gitTrust()) await gitRefresh(); return; }
-  if (k === 'status') { setActivity('scm'); return gitRefresh(); }
+  if (k === 'status') { showActivity('scm'); return gitRefresh(); }
   if (k === 'compare') return gitOpenCompare(t.dataset.rel, t.dataset.hash);
 });
 document.addEventListener('click', e => { if (e.target.closest('[data-hv="compare"]')) handoverOpenCompare(); });
@@ -148,7 +148,7 @@ async function gitDo(label, fn, { reload = false } = {}) {
   const r = await fn();
   G.busy = false;
   if (r && r.error) toast(`${label}: ${r.error}`, 'warning'); else if (label) toast(`${label}: done`);
-  if (reload && !(r && r.error)) { await onFolder(A.root); setActivity('scm'); }
+  if (reload && !(r && r.error)) { await onFolder(A.root); showActivity('scm'); }
   await gitRefresh();
   return r;
 }

@@ -404,6 +404,6 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-pv]'); if (!t) return;
   PV.sel = t.dataset.id || PV.sel;
   // From a work card, switch the activity too, so the sidebar lists the scenarios beside the view.
-  if (A.activity !== 'parity' || !A.sidebarOpen) setActivity('parity');
+  showActivity('parity');
   if (A.active !== 'special:parity') openSpecial('special:parity'); else renderAll({ keepEditor: true });
 });

@@ -946,7 +946,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'done') workDone(id);
   else if (t.dataset.work === 'freeze') { const it = (A.work || []).find(i => i.id === id); if (it) freezeHandover(it); }
   else if (t.dataset.work === 'dispatch') { const it = (A.work || []).find(i => i.id === id), f = workFrozen()[id]; if (it && f) dispatchHandover(f.handover, it); }
-  else if (t.dataset.work === 'gate') setActivity('design');
+  else if (t.dataset.work === 'gate') showActivity('design');
   else if (t.dataset.work === 'seen') { markLooked(); WK.digest = null; refreshDigest(); }
   else if (t.dataset.work === 'addreq') workAddToRequirement(id, t.dataset.el);
   else if (t.dataset.work === 'additem') workAddToItem(t.dataset.req, t.dataset.el);
