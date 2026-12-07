@@ -2825,3 +2825,63 @@ test('user can start a change from a requirement, add an item and switch to main
   await expect(chip).toHaveText('⎇ change/orders · 2 units');
   await expect(page.locator('#sbBody [data-chg-unit]')).toHaveCount(2);
 });
+
+// C2: a change with 2 units on the code map: both layers at once, tagged with their unit, the design diff against main, the affected
+// boxes; a unit clicked in the sidebar is focused; a node clicked gets a Touches menu that writes the unit's landing.
+test('user can see a change with two units on the code map, focus one and add a touch from a node', async () => {
+  test.setTimeout(180000);
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  for (const d of ['work', 'landings', 'changes']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  const item = (id, title) => fs.writeFileSync(path.join(reg, `work/${id}.yaml`), `id: ${id}\ntitle: ${title}\nkind: feature\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n`);
+  item('W-a', 'Accept the discount code'); item('W-b', 'Keep the code');
+  const landing = (id, node) => fs.writeFileSync(path.join(reg, `landings/${id}.yaml`), `item: ${id}\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: ${node}\n    what: edit here\n`);
+  landing('W-a', 'Shop.Api'); landing('W-b', 'Snowflake');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - item: W-a\n  - item: W-b\nstatus: open\n');
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low" }\n      }\n      ui', '"d.risk" "medium" }\n      }\n      ui'));
+  git('add', '-A'); git('commit', '-q', '-m', 'the change');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  await page.locator('[data-a="extract"]').first().click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const shape = id => page.locator(`#cmcanvas .node[data-cm="${id}"] rect, #cmcanvas .node[data-cm="${id}"] path`).first();
+  // Clicking a unit opens the code map with both units drawn, each box tagged with its unit.
+  await page.locator('#sbBody [data-chg-unit="item:W-a"]').click();
+  await expect(page.locator('[data-rl-count]')).toHaveText(/^change\/orders: 2 touches · \d+ affected · 1 design changes$/);
+  await expect(shape('e_shopapi')).toHaveAttribute('stroke', 'var(--chg)');
+  await expect(shape('e_snowflake')).toHaveAttribute('stroke', 'var(--chg)');
+  await expect(page.locator('[data-ly-note="e_shopapi"]')).toHaveAttribute('data-chg-tag', 'item:W-a');
+  await expect(page.locator('[data-ly-note="e_snowflake"]')).toHaveAttribute('data-chg-tag', 'item:W-b');
+  // W-a is focused: its box is loud, the other unit's is dimmed.
+  await expect(page.locator('[data-chg-focus]')).toHaveText('W-a');
+  await expect(shape('e_shopapi')).toHaveAttribute('stroke-width', '3.2'); // loud, and selected
+  await expect(shape('e_snowflake')).toHaveAttribute('stroke-width', '1.2');
+  await page.locator('#sbBody [data-chg-unit="item:W-b"]').click();
+  await expect(page.locator('[data-chg-focus]')).toHaveText('W-b');
+  await expect(shape('e_snowflake')).toHaveAttribute('stroke-width', '3.2');
+  await expect(shape('e_shopapi')).toHaveAttribute('stroke-width', '1.2');
+  await page.locator('[data-chg="unfocus"]').click();
+  await expect(page.locator('[data-chg-focus]')).toHaveCount(0);
+
+  // A node gets a Touches menu: W-b now also touches the UI, written to landings/W-b.yaml by the landing writer.
+  await page.locator('#cmcanvas .node[data-cm="e_ui"]').click();
+  await expect(page.locator('[data-chg-menu]')).toContainText('ui');
+  await page.locator('[data-chg-pick]').selectOption('item:W-b');
+  await page.locator('[data-chg-what]').fill('show the code');
+  await page.locator('[data-chg="touch"]').click();
+  await expect(page.locator('[data-chg-card]')).toContainText('landings/W-b.yaml');
+  await expect(page.locator('[data-chg-card]')).toContainText('show the code');
+  await expect(page.locator('[data-rl-count]')).toHaveText(/^change\/orders: 3 touches · /);
+  await expect(page.locator('[data-ly-note="e_ui"]')).toHaveAttribute('data-chg-tag', 'item:W-b');
+  expect(fs.readFileSync(path.join(reg, 'landings/W-b.yaml'), 'utf8')).toMatch(/node: ui\n\s+what: show the code/);
+  expect(fs.readFileSync(path.join(reg, 'landings/W-a.yaml'), 'utf8')).not.toContain('show the code');
+});

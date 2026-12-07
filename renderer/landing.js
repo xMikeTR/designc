@@ -364,8 +364,8 @@ const Landing = (() => {
     const items = [];
     if (rec.entry) items.push({ role: 'entry', kind: rec.entry.kind, node: rec.entry.node });
     list(rec.path).forEach((s, i) => items.push({ role: 'path', i, n: i + 1, stage: s.stage, node: s.node }));
-    list(rec.changes).forEach((c, i) => items.push({ role: 'change', i, what: c.what, node: c.node }));
-    const noteOf = it => (it.role === 'entry' ? { role: 'entry', text: `Entry (${it.kind})` } : it.role === 'path' ? { role: 'path', n: it.n, stage: it.stage, text: `Path ${it.n}: ${it.stage}` } : { role: 'change', text: `Change: ${it.what}` });
+    list(rec.changes).forEach((c, i) => items.push({ role: 'change', i, what: c.what, node: c.node, unit: c.unit }));
+    const noteOf = it => (it.role === 'entry' ? { role: 'entry', text: `Entry (${it.kind})` } : it.role === 'path' ? { role: 'path', n: it.n, stage: it.stage, text: `Path ${it.n}: ${it.stage}` } : { role: 'change', text: `Change${it.unit ? ` (${it.unit})` : ''}: ${it.what}`, ...(it.unit ? { unit: it.unit } : {}) });
     const boxes = new Map(), ownMap = new Map();
     const system = idx.system && ids.has(idx.system) ? idx.system : null;
     const own = (key, spec) => { if (!ownMap.has(key)) ownMap.set(key, { id: `layer:${key}`, key, notes: [], ...spec }); return ownMap.get(key); };
@@ -691,6 +691,88 @@ const Landing = (() => {
     if (!theirs.length) return null;
     return { key: String(item.id), source: 'requirement', record: { ...theirs[0], changes: theirs.flatMap(r => list(r.changes)), path: theirs.flatMap(r => list(r.path)) } };
   }
+  // ---------- the whole change (C2) ----------
+  // The layer of a whole change: the union of its units' layers, drawn as one. change: {units: [{kind, id}]} (Change.read);
+  // items: the work items, to find a requirement's items. Each change is copied with `unit: "<kind>:<id>"`, the unit that
+  // makes it, so a box can say whose it is. A unit whose layer places nothing is listed in `unplaced`, with its elements
+  // (an item's `elements`, a requirement's) for the likely boxes. Never edits its input. Returns
+  // {record: {changes, path: [], entry: null}, units: [{key, kind, id, source, placed, nodes, hit}], unplaced: [key]}.
+  function forChange(landings, change, items = [], requirements = []) {
+    const units = [], changes = [];
+    for (const u of list(change && change.units)) {
+      if (!u || !u.kind || u.id == null) continue;
+      const id = String(u.id), key = `${u.kind}:${id}`;
+      let hit = null, elements = [];
+      if (u.kind === 'item') {
+        const it = list(items).find(i => i && String(i.id) === id);
+        hit = it ? forWholeItem(landings, it) : null; elements = list(it && it.elements);
+      } else {
+        hit = forRequirement(landings, id, list(items).filter(i => i && itemReqs(i).includes(id)));
+        const rq = list(requirements).find(r => r && String(r.id) === id); elements = list(rq && rq.elements);
+      }
+      const cs = hit ? list(hit.record.changes).filter(c => c && str(c.node)) : [];
+      for (const c of cs) changes.push({ ...c, unit: key });
+      units.push({ key, kind: u.kind, id, source: hit ? hit.source : null, placed: cs.length, nodes: [...new Set(cs.map(c => str(c.node)))], elements, hit });
+    }
+    return { record: { changes, path: [], entry: null }, units, unplaced: units.filter(x => !x.placed).map(x => x.key) };
+  }
+  // What the change says at one view level. layer: layerFor over forChange's record; o: {likely: Map unit key -> Set of box ids (for
+  // units with nothing placed), affected: Set of box ids (Blast.affectedSet), designIds: Set of box ids with an added or changed design element, removedIds: Set of box ids whose design element was removed, designCount,
+  // label}. Returns Sets of box ids (change, fresh, likely, affected, design), tags (box id -> unit keys; a likely box is tagged too) and the
+  // counts line "change/<id>: N touches · N affected · N design changes". Touches are drawn boxes the layer marks or adds.
+  function changePicture(layer, o = {}) {
+    const base = picture(layer, new Set(), o.label), tags = new Map();
+    const tag = (id, k) => { if (!k) return; const a = tags.get(id) || []; if (!a.includes(k)) a.push(k); tags.set(id, a); };
+    for (const [id, notes] of layer.boxes) for (const n of notes) tag(id, n.unit);
+    for (const ow of layer.own) for (const n of ow.notes) tag(ow.id, n.unit);
+    const likely = new Set();
+    for (const [k, set] of (o.likely instanceof Map ? o.likely : new Map())) for (const id of set) if (!base.change.has(id) && !base.fresh.has(id)) { likely.add(id); tag(id, k); }
+    const affected = new Set([...(o.affected || [])].filter(id => !base.change.has(id) && !base.fresh.has(id)));
+    const design = new Set(o.designIds || []), removed = new Set(o.removedIds || []);
+    const touches = base.change.size + base.fresh.size, dc = o.designCount != null ? o.designCount : design.size;
+    return { change: base.change, fresh: base.fresh, likely, affected, design, removed, tags, touches, line: `${o.label}: ${touches} touches · ${affected.size} affected · ${dc} design changes` };
+  }
+  // The design diff of a change against its base: main's model text (git show <base>:<model>) against the branch's parsed model, by
+  // diffModels. {diff, error}; a base that does not parse is an error (nothing is guessed), a missing base text is "no diff yet".
+  function designDiff(baseText, branchModel, opts) {
+    if (baseText == null) return { diff: null, error: null };
+    let before;
+    try { before = CORE.parse(baseText, opts); } catch (e) { return { diff: null, error: `The base model could not be read: ${(e && e.message) || e}` }; }
+    if (before.errors && before.errors.length) return { diff: null, error: `The base model has parse errors, so the design diff is not drawn.` };
+    return { diff: CORE.diffModels(before, branchModel), error: null };
+  }
+  // The boxes of a view the design diff marks. changed: added or changed design elements, as their as-built box (toBuilt: Maps design
+  // id -> as-built id, the component one first) or its nearest drawn ancestor; removed: boxes of the view whose name matches a removed
+  // element (a removed design element has no id any more; the code it described is still on the map). {changed: Set, removed: Set}.
+  function designBoxes(idx, diff, toBuilt, view) {
+    const els = values(view && view.elements), ids = new Set(els.map(e => e.id)), changed = new Set(), removed = new Set();
+    if (!diff) return { changed, removed };
+    const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const e of list(diff.elements)) {
+      if (e.change === 'removed') { for (const v of els) if (v.kind !== 'person' && norm(v.name) === norm(e.name)) removed.add(v.id); continue; }
+      const m = list(toBuilt).find(x => x && x.has(e.afterId));
+      for (let b = m ? m.get(e.afterId) : null, n = 0; b && n < 20; n++) { if (ids.has(b)) { changed.add(b); break; } const x = idx.els.get(b); b = x ? x.parent : null; }
+    }
+    return { changed, removed };
+  }
+
+  // The landing file a click on a node writes into, for one unit of a change: the record to add to, whether the file exists, and where.
+  // An item's own layer, else a new one for it; a requirement's own layer (drawn before items had layers), else a new one for the requirement.
+  // Returns {rec, existing: parsed file or null, key}; rec is a copy-safe draft (never the loaded one).
+  function unitTarget(landings, unit, items = []) {
+    const recs = list(landings).filter(l => l && l.record);
+    const id = String(unit.id);
+    if (unit.kind === 'item') {
+      const own = recs.find(l => isItemLayer(l.record) && String(l.record.item) === id);
+      return own ? { rec: JSON.parse(JSON.stringify(own.record)), existing: own, key: id } : { rec: newItemRecord(id), existing: null, key: id };
+    }
+    const own = recs.find(l => !isItemLayer(l.record) && String(l.record.requirement) === id);
+    if (own) return { rec: JSON.parse(JSON.stringify(own.record)), existing: own, key: id };
+    const it = list(items).find(i => i && itemReqs(i).includes(id) && recs.some(l => isItemLayer(l.record) && String(l.record.item) === String(i.id)));
+    if (it) { const o = recs.find(l => isItemLayer(l.record) && String(l.record.item) === String(it.id)); return { rec: JSON.parse(JSON.stringify(o.record)), existing: o, key: String(it.id), requirement: id }; }
+    return { rec: newRecord(id), existing: null, key: id };
+  }
+
   // The boxes of a view a requirement's mapped elements probably touch: each element that declares d.code, as its as-built box (toBuilt:
   // Maps design id -> as-built id, the component one first), or the nearest as-built ancestor the view draws. A Set of box ids.
   function likelyBoxes(idx, elements, toBuilt, view) {
@@ -711,7 +793,7 @@ const Landing = (() => {
     return { change, fresh, likely: faint, line: `${label}: ${change.size} will change · ${faint.size} likely · ${fresh.size} new` };
   }
 
-  return { forRequirement, forWholeItem, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  return { forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();

@@ -71,6 +71,18 @@
     };
   }
 
+  // The elements hurt when any of `ids` misbehaves, other than the ids themselves: the union of blastRadius (down, degraded and
+  // unknown alike: affected means reached, not how badly). An id that is not an element of the model is skipped. A Set of ids.
+  function affectedSet(model, ids) {
+    const own = new Set(ids), out = new Set();
+    for (const id of own) {
+      const r = model.elements.has(id) ? blastRadius(model, id, { mode: 'misbehaves' }) : null;
+      if (!r || r.error) continue;
+      for (const x of [...r.down, ...r.degraded, ...r.unknown]) if (!own.has(x.id)) out.add(x.id);
+    }
+    return out;
+  }
+
   // ---------- change impact ----------
   // What a model change touches beyond the model: bound decisions whose element (or a rel touching it)
   // changed or went away, requirements tied to those decisions or listing a changed element, and the
@@ -140,5 +152,5 @@
     return { stale: reasons.length > 0, reasons };
   }
 
-  Object.assign(Core, { blastRadius, changeImpact, workRecheck });
+  Object.assign(Core, { blastRadius, affectedSet, changeImpact, workRecheck });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

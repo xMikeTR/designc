@@ -3,7 +3,7 @@
    are in change.js; this file reads the records (the open branch from disk, the others through git show), draws the
    status bar chip and the Design sidebar section, and runs Start change, Add to change and the switch. Every write is a
    button the person pressed: the record is written, staged and committed by these functions, never edited by hand. */
-const CH = { open: [], others: [], current: null, sel: null, sig: '' };
+const CH = { open: [], others: [], current: null, sel: null, sig: '', focus: null, hide: false, diff: null, card: null, pendingSel: false };
 
 const changeUnitText = u => Change.unitText(u);
 const parseChange = text => { try { const o = jsyaml.load(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } };
@@ -31,7 +31,7 @@ async function loadChanges() {
     }
   }
   // Assigned together after the awaits, so an overlapping refresh never draws a half-loaded state.
-  CH.others = others; CH.current = current;
+  CH.others = others; CH.current = current; CH.diff = null;
   CH.open = [...(current && current.rec ? [current.rec] : []), ...others].filter(r => Change.read(r).status === 'open');
   const sig = JSON.stringify([current && [current.id, current.rec && Change.unitsOf(current.rec).map(Change.unitKey)], CH.open.map(r => [Change.read(r).id, Change.unitsOf(r).length])]);
   const moved = sig !== CH.sig; CH.sig = sig;
@@ -193,5 +193,134 @@ document.addEventListener('click', async e => {
   if (k === 'add') return changeAdd(unit);
   if (k === 'addreq') return changePickUnit('requirement');
   if (k === 'additem') return changePickUnit('item');
-  if (k === 'select') { CH.sel = t.dataset.key; return renderSidebar(); }
+  if (k === 'select') { CH.sel = t.dataset.key; renderSidebar(); return chgFocus(t.dataset.key); }
+  if (k === 'hide' || k === 'show') { CH.hide = k === 'hide'; return renderCodemap(); }
+  if (k === 'unfocus') { CH.focus = null; return renderCodemap(); }
+  if (k === 'touch') return chgTouch();
 });
+
+// ---------------------------------------------------------------- the change on the code map (C2)
+// With a change open the code map draws the change layer: the union of every unit's landing (solid yellow, tagged with the unit; a
+// unit with nothing placed shows its likely boxes), the design diff against the base (yellow fill, removed struck through) and the
+// affected boxes (faint dotted outline: the blast radius of the touched ones). landingview.js calls these hooks; nothing here
+// edits A.asbuilt, A.asbuiltFull or A.facts. The only write is the "Touches" button, through the landing writer.
+const chgActive = () => !!(changeNow() && !CH.hide && A.active === 'special:codemap' && A.asbuilt && A.cmLevel !== 'ui' && !(typeof rlActive === 'function' && rlActive()));
+const chgDiffTotal = d => (d ? d.summary.added + d.summary.removed + d.summary.changed + d.summary.relsAdded + d.summary.relsRemoved + d.summary.relsChanged : 0);
+
+// main's model (git show <base>:<model>) against the branch's, read once per branch state. Asks git for the base's hash (show takes a
+// full hash), reads the model file and every file it includes, then redraws when the answer arrives.
+function chgDiffEnsure() {
+  const c = changeNow(); if (!c || !A.model) return null;
+  const key = `${c.base}|${CH.current.branch}`;
+  if (CH.diff && CH.diff.key === key && CH.diff.model === A.model) return CH.diff;
+  const mine = CH.diff = { key, model: A.model, diff: null, error: null, pending: true };
+  (async () => {
+    try {
+      const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base);
+      if (!b) { mine.error = `The base branch ${c.base} is not here, so the design diff is not drawn.`; return; }
+      const files = {}, paths = [A.cfg.model, ...Object.keys(A.modelFiles || {})];
+      for (const p of paths) { const r = await host.gitShow(b.hash, p); if (r && r.text != null) files[p] = r.text; }
+      if (files[A.cfg.model] == null) { mine.diff = null; return; }
+      const r = Landing.designDiff(files[A.cfg.model], A.model, { path: A.cfg.model, resolve: p => files[p] ?? null });
+      mine.diff = r.diff; mine.error = r.error;
+    } catch (e) { mine.error = `The design diff could not be read: ${(e && e.message) || e}`; }
+    finally { mine.pending = false; if (CH.diff === mine && chgActive()) renderCodemap(); }
+  })();
+  return mine;
+}
+
+// The view model with the change layer on it, or null. Sets lyCache like lyPrepare does for the other layers.
+function chgPrepare(view) {
+  const idx = lyIndex(), c = changeNow(); if (!idx || !c) return null;
+  const cf = Landing.forChange(A.landings, c, A.work || [], A.requirements || []);
+  const layer = Landing.layerFor(idx, cf.record, A.cmLevel, view, { scope: A.cmScope });
+  const tb = [A.cdrift && A.cdrift.toBuilt, A.drift && A.drift.toBuilt];
+  const named = ns => (ns || []).map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
+  const likely = new Map();
+  for (const k of cf.unplaced) { const u = cf.units.find(x => x.key === k); likely.set(k, Landing.likelyBoxes(idx, named(u.elements), tb, view)); }
+  const touched = new Set([...layer.boxes.keys(), ...layer.own.filter(o => !o.notOnMap).map(o => o.parent)]);
+  const full = A.asbuiltFull || A.asbuilt;
+  const affected = new Set([...Core.affectedSet(full, touched)].filter(id => view.elements.has(id)));
+  const dd = chgDiffEnsure(), diff = dd && dd.diff, db = Landing.designBoxes(idx, diff, tb, view);
+  const pic = Landing.changePicture(layer, { label: CH.current.branch, likely, affected, designIds: db.changed, removedIds: db.removed, designCount: chgDiffTotal(diff) });
+  pic.chg = true; pic.focus = CH.focus; pic.cf = cf; pic.diff = diff; pic.diffError = dd && dd.error;
+  const m = Landing.augment(view, layer);
+  lyCache = { layer, view: m, pic };
+  if (CH.pendingSel && CH.focus) { CH.pendingSel = false; const hit = [...pic.tags].find(([, ks]) => ks.includes(CH.focus)); if (hit) A.cmSel = hit[0]; }
+  const n = $('[data-rl-count]'); if (n) n.textContent = pic.line;
+  return m;
+}
+function chgStyle(st, e, pic) {
+  const on = A.cmSel === e.id, tags = pic.tags.get(e.id), dim = !!(pic.focus && tags && !tags.includes(pic.focus));
+  const loud = (x, sw) => (dim ? { ...x, fill: 'var(--chglikely)', stroke: 'var(--chg)', sw: 1.2 } : { ...x, sw });
+  if (pic.fresh.has(e.id)) return loud({ ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)', dash: '5 3', note: '', badge: null }, on ? 3 : 2.2);
+  if (pic.change.has(e.id)) return loud({ ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)' }, on ? 3.2 : 2.6);
+  if (pic.likely.has(e.id)) return loud({ ...st, fill: 'var(--chglikely)', stroke: 'var(--chg)', dash: '2 3' }, 1.6);
+  if (pic.removed.has(e.id)) return { ...st, stroke: 'var(--warn)', sw: 2, dash: '6 3', note: 'removed in the design' };
+  if (pic.design.has(e.id)) return { ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: 2, dash: '', note: 'design change' };
+  if (pic.affected.has(e.id)) return { ...st, stroke: 'var(--chg)', sw: 1.4, dash: '1 4' };
+  return st;
+}
+// A strike through each box whose design element was removed, and the unit tag on a likely box (a placed box gets its tag from lyDecorate).
+function chgDecorate(svg, L) {
+  const pic = lyCache.pic; let add = '';
+  for (const id of pic.removed) { const r = L.nodes.get(id); if (r) add += `<line data-chg-removed="${esc(id)}" x1="${r.x + 8}" y1="${r.y + r.h / 2}" x2="${r.x + r.w - 8}" y2="${r.y + r.h / 2}" stroke="var(--warn)" stroke-width="2.4"/>`; }
+  for (const id of pic.likely) { const r = L.nodes.get(id), tg = pic.tags.get(id); if (r && tg) add += `<text x="${r.x + r.w / 2}" y="${r.y + r.h - 7}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--chg)" data-chg-tag="${esc(tg.join(' '))}" data-chg-likely="${esc(id)}">${esc(tg.map(k => k.replace(/^[a-z]+:/, '')).join(' '))}?</text>`; }
+  return add ? svg.replace(/<\/svg>\s*$/, () => add + '</svg>') : svg;
+}
+function chgBar() {
+  if (!changeNow()) return '';
+  if (CH.hide) return A.cmLevel === 'ui' || !A.asbuilt ? '' : `<button class="btn" data-chg="show">Show change</button>`;
+  if (!chgActive()) return '';
+  const foc = CH.focus ? ` <span class="tag" data-chg-focus>${esc(CH.focus.replace(/^[a-z]+:/, ''))}</span> <button class="btn" data-chg="unfocus">Show all units</button>` : '';
+  return `<span class="chk" data-rl-bar><i class="lg chg"></i><b data-rl-count>${esc(CH.current.branch)}</b></span><span class="legend"><i class="lg chg"></i>touches <i class="lg chg likely"></i>likely, unit not placed <i class="lg chg new"></i>new · yellow fill: design change · struck: removed · dotted: affected</span>${foc} <button class="btn" data-chg="hide">Hide change</button>`;
+}
+// Clicking a unit in the sidebar: the code map opens (extracted first) and the unit's part is picked out; the rest is dimmed.
+function chgFocus(key) {
+  CH.focus = key; CH.pendingSel = true;
+  if (!A.asbuilt) return toast('Extract the code map first: the change is drawn over it.', 'warning');
+  CH.hide = false;
+  if (A.active !== 'special:codemap') openSpecial('special:codemap'); else renderCodemap();
+}
+// The side panel with a change open: the units, the node picked, the Touches menu, the last write as a diff card, the design diff.
+function chgPanel() {
+  const c = changeNow(), pic = lyCache && lyCache.pic; if (!c || !pic) return '';
+  const idx = lyIndex(), units = Change.unitsOf(CH.current.rec), cf = pic.cf;
+  const rows = cf.units.map(u => `<div class="desc" data-chg-row="${esc(u.key)}"><b>${esc(u.id)}</b> <span class="tag">${esc(u.kind)}</span> ${u.placed ? `${u.placed} touch${u.placed === 1 ? '' : 'es'}` : '<span style="color:var(--warn)">nothing placed</span>'}</div>`).join('');
+  const own = A.cmSel && lyCache.layer.own.find(o => o.id === A.cmSel);
+  const node = own ? own.node : A.cmSel ? Landing.nodeOfBox(idx, A.cmSel) : null;
+  const pick = (CH.focus && units.some(u => Change.unitKey(u) === CH.focus)) ? CH.focus : units[0] && Change.unitKey(units[0]);
+  const menu = !A.cmSel ? '<div class="muted" data-chg-menu>Select a box to say which unit touches it.</div>'
+    : !node ? '<div class="muted" data-chg-menu style="color:var(--warn)">This box has no node of its own (its name is shared): select its component.</div>'
+    : `<div data-chg-menu><span class="muted">Node</span> <b>${esc(node)}</b>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0"><label class="chk">Touches → <select data-chg-pick aria-label="Unit that touches this node">${units.map(u => `<option value="${esc(Change.unitKey(u))}" ${Change.unitKey(u) === pick ? 'selected' : ''}>${esc(u.id)} (${esc(u.kind)})</option>`).join('')}</select></label>
+      <input data-chg-what type="text" placeholder="What changes here" aria-label="What changes here" style="flex:1;min-width:0;box-sizing:border-box"><button class="btn" data-chg="touch" data-chg-node="${esc(node)}">Touches</button></div></div>`;
+  const card = CH.card ? `<div data-chg-card class="note"><b>${esc(CH.card.file)}</b> now has, for ${esc(CH.card.unit)}:<pre style="margin:4px 0;white-space:pre-wrap">${CH.card.added.map(l => `<div style="color:var(--ok)">+ ${esc(l)}</div>`).join('')}</pre></div>` : '';
+  const d = pic.diff, dl = d ? [...d.elements.map(x => `${x.change} ${x.kind} <b>${esc(x.name)}</b>`), ...d.rels.map(x => `${x.change} relationship ${esc(x.label)}`)] : [];
+  const design = pic.diffError ? `<div class="desc" style="color:var(--warn)">${esc(pic.diffError)}</div>` : dl.length
+    ? `<h4>Design changes vs ${esc(c.base)} (${dl.length})</h4>${dl.map(l => `<div class="desc" data-chg-design>${/^removed/.test(l) ? `<s>${l}</s>` : l}</div>`).join('')}` : '';
+  return `<div data-chg-panel><h3>${esc(CH.current.branch)}</h3>${rows}${menu}${card}${design}<hr></div>`;
+}
+// "Touches": add this node to that unit's landing, through the landing writer (prepareSave: the file is reread, a changed one is not
+// overwritten, and the note is the person's). A requirement unit with no layer of its own writes landings/<requirement>.yaml.
+async function chgTouch() {
+  const node = ($('[data-chg="touch"]') || {}).dataset && $('[data-chg="touch"]').dataset.chgNode, sel = $('[data-chg-pick]'), what = (($('[data-chg-what]') || {}).value || '').trim() || 'changes here';
+  if (!node || !sel) return;
+  const unit = Change.unitsOf(CH.current.rec).find(u => Change.unitKey(u) === sel.value); if (!unit) return;
+  const t = Landing.unitTarget(A.landings, unit, A.work || []);
+  if (!Landing.editable(t.rec)) return toast(`${t.existing.path} was written by an agent. Correct it in the wizard before adding to it.`, 'warning');
+  if ((t.rec.changes || []).some(c => c && c.node === node)) return toast(`${Change.unitText(unit)} already touches ${node}.`, 'info');
+  const next = Landing.addChange(t.rec, node, what, t.requirement || null);
+  let cur = null;
+  const file = t.existing ? t.existing.path : Landing.fileFor(t.key);
+  try { cur = (await host.exists(file)) ? await host.read(file) : null; }
+  catch (e) { return toast(`Could not read the landing file to check it did not change (${(e && e.message) || e}). Nothing was written.`, 'error'); }
+  const r = Landing.prepareSave({ draft: next, loadedText: t.existing ? t.existing.text : null, currentText: cur, yaml: jsyaml, file: t.existing ? t.existing.path : null });
+  if (!r.ok) return toast(r.error, 'error');
+  try { await host.write(r.path, r.text); } catch (e) { return toast(`Could not write ${r.path} (${(e && e.message) || e}).`, 'error'); }
+  const had = new Map(); for (const l of String(t.existing ? t.existing.text : '').split('\n')) had.set(l, (had.get(l) || 0) + 1);
+  const added = r.text.split('\n').filter(l => { if (!l.trim()) return false; const n = had.get(l) || 0; if (n) { had.set(l, n - 1); return false; } return true; });
+  CH.card = { file: r.path, unit: Change.unitText(unit), added };
+  await loadLandings(); renderCodemap();
+  toast(`${Change.unitText(unit)} now touches ${node} (${r.path}).`);
+}
