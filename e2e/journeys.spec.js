@@ -365,6 +365,36 @@ test('user can track a work item @critical', async () => {
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.commit])).toEqual([['W-booking', commit]]);
 });
 
+test('the Jira key button sets, refuses a bad or held key, and clears the key on a work item', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  const body = (id, extra) => `id: ${id}\ntitle: ${id}\nrequirement: QT-1\nelements: [Bookings API]\ndepends_on: []\n${extra}done_when:\n  - gate: "true"\n`;
+  fs.writeFileSync(path.join(reg, 'work/W-a.yaml'), body('W-a', ''));
+  fs.writeFileSync(path.join(reg, 'work/W-b.yaml'), body('W-b', 'jira: HELD-7\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const card = page.locator('[data-workitem="W-a"]');
+  const ask = async v => { await card.getByRole('button', { name: /Jira key/ }).click(); await page.locator('.askcard input').fill(v); await page.locator('.askcard').getByRole('button', { name: 'OK' }).click(); };
+  const text = () => fs.readFileSync(path.join(reg, 'work/W-a.yaml'), 'utf8');
+
+  await ask('ABC-123');
+  await expect(card.locator('[data-jira="ABC-123"]')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('nope');
+  await expect(page.getByText('not a Jira key like ABC-123')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('HELD-7');
+  await expect(page.getByText('already the ticket of work item W-b')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('');
+  await expect(card.locator('[data-jira]')).toHaveCount(0);
+  expect(text()).not.toMatch(/^jira:/m);
+});
+
 test('a frozen work item says when the design moved under it', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.mkdirSync(path.join(reg, 'work'));
