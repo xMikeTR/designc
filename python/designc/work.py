@@ -34,7 +34,18 @@ def reqs(item):
     return [s for s in (_str(v).strip() for v in vals) if s]
 
 
-def validate(item, requirements, item_ids, scenarios=None, screens=None, features=None):
+def jira_held(items):
+    """The Jira keys work items hold, as {KEY: id} (Work.jiraHeld): an item's own `jira:`, or the issue a target-jira item is. First item wins."""
+    held = {}
+    for i in items:
+        if not isinstance(i, dict): continue
+        t = i.get('target')
+        for k in (i.get('jira'), t.get('jira') if isinstance(t, dict) else None):
+            if k is not None and _str(k).strip() and _str(k) not in held: held[_str(k)] = _str(i.get('id')) or '(no id)'
+    return held
+
+
+def validate(item, requirements, item_ids, scenarios=None, screens=None, features=None, jira_keys=None):
     """What is wrong with this item. The sentences are identical to Work.validate in work.js.
     scenarios: the ids in parity/scenarios/, when known; a parity entry naming another id is then a problem."""
     out = []
@@ -54,6 +65,15 @@ def validate(item, requirements, item_ids, scenarios=None, screens=None, feature
         keys = list(t.keys()) if isinstance(t, dict) else []
         if len(keys) != 1 or keys[0] not in TARGETS or not _str(t[keys[0]] or '').strip():
             out.append(f'{iid}: target must have one of document, jira or investigation, with a value.')
+    jira_keys = jira_keys or {}
+    tj = item['target'].get('jira') if has_target and isinstance(item['target'], dict) else None
+    if item.get('jira') is not None:
+        jk = _str(item['jira'])
+        if tj is not None: out.append(f'{iid}: a target jira item is already the ticket; take out jira: {jk}.')
+        elif not isinstance(item['jira'], str) or not JIRA_KEY.fullmatch(jk): out.append(f'{iid}: jira is not a Jira key like ABC-123.')
+        elif jira_keys.get(jk) and jira_keys[jk] != iid: out.append(f'{iid}: jira {jk} is already the ticket of work item {jira_keys[jk]}; one ticket per work item.')
+    if tj is not None and jira_keys.get(_str(tj)) and jira_keys[_str(tj)] != iid:
+        out.append(f'{iid}: jira {_str(tj)} is already the ticket of work item {jira_keys[_str(tj)]}; one ticket per work item.')
     if has_req:
         found = [next((r for r in requirements if _str(r.get('id')) == x), None) for x in ids]
         for x, r in zip(ids, found):
@@ -194,7 +214,8 @@ def report(items, requirements, events, parse_errors=(), scenarios=None, screens
     active = [i for i in items if st[i['id']] == 'active']
     rows, seen = [], set()
     for it in items:
-        problems = validate(it, requirements, [x for x in ids if x != it['id']], scenarios, screens, features)
+        problems = validate(it, requirements, [x for x in ids if x != it['id']], scenarios, screens, features,
+                            jira_held([x for x in items if x is not it]))
         if it['id'] in seen: problems.append(f"{it['id']}: duplicate work item id")
         seen.add(it['id'])
         rows.append({'id': it['id'], 'path': it.get('_path'), 'state': st[it['id']], 'problems': problems,

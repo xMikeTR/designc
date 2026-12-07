@@ -13,6 +13,7 @@ elements: []
 # repo: ../my-repo            # defaults to designc.json codebase
 writes: []                    # path patterns this item changes, for the conflict check
 depends_on: []
+# jira: ABC-123   # the ticket for this item (optional; one ticket per item)
 done_when:
   - gate: "TODO a command that exits 0 when this is done"
 # For work with no repo, replace requirement and elements with one of:
@@ -40,7 +41,7 @@ async function loadWork() {
   const ids = A.work.map(i => String(i.id));
   const seen = new Set();
   for (const it of A.work) {
-    for (const m of Work.validate(it, { requirements: A.requirements, items: ids.filter(x => x !== String(it.id)), scenarios: A.parityIds, screens: A.ui ? A.ui.specs.map(f => f.path.split('/').pop().replace(/\.json$/, '')) : [], features: [...(A.features || []).map(f => f.path), ...(A.featureBad || [])].map(p => String(p).split('/').pop().replace(/\.ya?ml$/, '')) })) A.workErrors.push({ path: it._path, line: 1, msg: m });
+    for (const m of Work.validate(it, { requirements: A.requirements, items: ids.filter(x => x !== String(it.id)), jiraKeys: Work.jiraHeld(A.work.filter(x => x !== it)), scenarios: A.parityIds, screens: A.ui ? A.ui.specs.map(f => f.path.split('/').pop().replace(/\.json$/, '')) : [], features: [...(A.features || []).map(f => f.path), ...(A.featureBad || [])].map(p => String(p).split('/').pop().replace(/\.ya?ml$/, '')) })) A.workErrors.push({ path: it._path, line: 1, msg: m });
     if (seen.has(it.id)) A.workErrors.push({ path: it._path, line: 1, msg: `${it.id}: duplicate work item id` });
     seen.add(it.id);
   }
@@ -535,10 +536,11 @@ function workItemHtml(it, st, active) {
   if (state === 'backlog') btn.unshift(`<button class="btn primary" data-work="start" data-id="${esc(it.id)}" ${problems.length ? 'disabled title="Fix the problems in the file first"' : ''}>Start</button>`);
   // A bug item (Jira or a reported bug) not yet explained: Grill-me proposes why it got through and what check would have stopped it.
   if (state !== 'done' && Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) btn.push(it.cause ? `<span class="tag pass" title="${esc(`${it.cause.origin || ''}: ${it.cause.why || ''}`)}">cause: ${esc(it.cause.origin || 'recorded')}</span>` : `<button class="btn" data-work="why" data-id="${esc(it.id)}" title="Grill-me reads the bug against the design and proposes how it got through and the check that would have stopped it; you approve">Why did this happen?</button>`);
+  if (state !== 'done' && Work.isRepo(it)) btn.push(`<button class="btn" data-work="jira" data-id="${esc(it.id)}" title="The Jira ticket for this item; leave blank for none">${it.jira ? 'Change Jira key' : 'Jira key'}</button>`);
   if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}">Done</button>`);
   const kind = Work.kindOf(it), kg = state !== 'done' ? Work.kindGate(it, kindCtx()) : null;
   const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]) : null;
-  return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span>${kind ? `<span class="tag" data-kind="${esc(kind)}" title="What kind of work this is. It decides what done means for freezing">${esc(kind)}</span> ` : ''}<span class="tag">${esc(state)}</span></h3>
+  return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span>${it.jira ? `<span class="tag" data-jira="${esc(it.jira)}" title="The Jira ticket for this item">${esc(it.jira)}</span> ` : ''}${kind ? `<span class="tag" data-kind="${esc(kind)}" title="What kind of work this is. It decides what done means for freezing">${esc(kind)}</span> ` : ''}<span class="tag">${esc(state)}</span></h3>
     ${!kind && state !== 'done' ? kindChipHtml(it) : ''}
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
     ${dw ? `<ul>${dw}</ul>` : ''}
@@ -651,6 +653,20 @@ async function workPickRequirements(id) {
   const done = await editYaml(it._path, t => Work.setRequirementsAndElements(t, pick));
   if (done === null) return toast(`Could not edit requirement and elements in ${it._path}. Change them by hand.`, 'warning');
   toast(`${id}: ${pick.requirement.join(', ')}; elements ${pick.elements.join(', ')}.${pick.dropped.length ? ` Dropped ${pick.dropped.join(', ')}: no ticked requirement names ${pick.dropped.length === 1 ? 'it' : 'them'}.` : ''}`);
+}
+
+// Sets or clears the item's optional `jira:` ticket key with editYaml (every other line and comment kept). Blank takes the line out.
+async function workSetJira(id) {
+  const it = (A.work || []).find(i => i.id === id); if (!it || !it._path) return;
+  const v = await askText(`${id}: Jira key for this item (blank for none, e.g. ABC-123)`, it.jira ? String(it.jira) : ''); if (v == null) return;
+  const key = v.trim();
+  if (key && !/^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/.test(key)) return toast(`${key} is not a Jira key like ABC-123.`, 'warning');
+  const taken = Work.jiraHeld((A.work || []).filter(x => x !== it))[key];
+  if (key && taken) return toast(`${key} is already the ticket of work item ${taken}: one ticket per work item.`, 'warning');
+  const put = t => /^jira:/m.test(t) ? setField(t, 'jira', key) : /^depends_on:.*$/m.test(t) ? t.replace(/^(depends_on:.*)$/m, `$1\njira: ${key}`) : setField(t, 'jira', key);
+  const done = await editYaml(it._path, t => (key ? put(t) : t.replace(/^jira:.*\n?/m, '')));
+  if (done === null) return toast(`Could not edit jira in ${it._path}. Change it by hand.`, 'warning');
+  toast(key ? `${id}: Jira key ${key}.` : `${id}: no Jira key.`);
 }
 
 // The requirement a repo item made from a finding is for: one of `options` (default all requirements). null when cancelled or none exist.
@@ -958,6 +974,7 @@ document.addEventListener('click', e => {
     else addSnippet(w === 'addac' ? 'ac' : 'qas', { requirement: req || { id: t.dataset.req, elements: it.elements || [] } });
   }
   else if (t.dataset.work === 'pickreqs') workPickRequirements(id);
+  else if (t.dataset.work === 'jira') workSetJira(id);
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);
