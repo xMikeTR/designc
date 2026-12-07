@@ -483,6 +483,7 @@ A change is a git branch `change/<id>` of the registry that gathers several work
 - **Add to change** appears while a change is open and commits the unit to the record. A unit can be in only one open change.
 - The status bar shows `⎇ change/<id> · N units`. Click it for a quick-pick to switch to main or another open change. A switch needs a clean tree and says which git repository it moves.
 - The Design sidebar shows the change's units with their state, and Add requirement / Add item.
+- With a change open, the code map in the middle draws the whole change (C2): every unit's touches in solid yellow, tagged with the unit; a unit with nothing placed shows its likely boxes; the design diff against the base branch (read with `git show`) in a yellow fill, removed elements struck through; and the affected boxes (the blast radius of the touched ones, nothing is guessed) as a faint dotted outline. The counts line reads `change/<id>: N touches · N affected · N design changes`. Click a unit in the sidebar to focus its part (the others dim, Show all units clears it). Click a box and pick **Touches → unit** to add that node to the unit's landing through the landing writer; a card shows the lines written. No YAML is edited by hand.
 
 ### Work item wizard
 
