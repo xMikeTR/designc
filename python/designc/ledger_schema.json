@@ -206,6 +206,24 @@
       "types": {},
       "rules": []
     },
+    "change_reviewed": {
+      "stream": "designc.jsonl",
+      "required": [
+        "change",
+        "by",
+        "commit",
+        "findings"
+      ],
+      "optional": [],
+      "enums": {},
+      "types": {
+        "change": "string",
+        "by": "string",
+        "commit": "string",
+        "findings": "array"
+      },
+      "rules": []
+    },
     "change_started": {
       "stream": "designc.jsonl",
       "required": [
@@ -886,6 +904,24 @@
       "rules": [
         "ref_shape"
       ]
+    },
+    "parity_divergence": {
+      "stream": "designc.jsonl",
+      "required": [
+        "scenario",
+        "requirement",
+        "reason",
+        "by"
+      ],
+      "optional": [],
+      "enums": {},
+      "types": {
+        "scenario": "string",
+        "requirement": "string",
+        "reason": "string",
+        "by": "string"
+      },
+      "rules": []
     },
     "parity_result": {
       "stream": "pipeline.jsonl",

@@ -164,3 +164,21 @@ test('structure: with an item, only a change on its elements (or their parent or
   const tech = DR.structure({ before: BEFORE, after: parse(dsl().replace('ASP.NET Core', 'Go')), item: { id: 'W-1', elements: ['Bookings DB'] } });
   assert.equal(tech.structural, false);
 });
+
+test('a list of units (a change): touched, structure and findings read the union of their elements', () => {
+  const after = parse(dsl({ extra: 'q = container "Quotes API" "Quotes" "Node"', rels: 'api -> q "Asks for a quote" "HTTPS"' }));
+  const units = [{ id: 'RE-1', elements: ['Bookings DB'] }, { id: 'wi-2', elements: ['Bookings API'] }];
+  const names = m => ids => [...ids].map(i => m.elements.get(i).name).sort();
+  assert.deepEqual(names(BEFORE)(DR.touched(BEFORE, units, null).ids), ['Bookings API', 'Bookings DB']);
+  assert.deepEqual(names(BEFORE)(DR.touched(BEFORE, { id: 'x', elements: ['Bookings DB'] }, null).ids), ['Bookings DB'], 'one item still works');
+  assert.deepEqual([...DR.touched(BEFORE, [], null).ids], [], 'no units, nothing touched');
+  // One unit alone sees no structure change; the union does, through the second unit's element.
+  assert.equal(DR.structure({ before: BEFORE, after, item: [units[0]] }).structural, false);
+  const st = DR.structure({ before: BEFORE, after, item: units });
+  assert.equal(st.structural, true);
+  assert.equal(DR.structure({ before: BEFORE, after, item: [] }).structural, false, 'a change with no units claims nothing');
+  // findings over the union: the second unit's element is seen although the first unit's has nobody depending on it.
+  assert.deepEqual(DR.findings(BEFORE, [units[0]], {}), []);
+  assert.deepEqual(DR.findings(BEFORE, units, {}).filter(f => f.source === 'blast').map(f => f.id), ['blast:bookings-api']);
+  assert.deepEqual(DR.findings(BEFORE, [], {}), []);
+});

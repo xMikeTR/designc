@@ -16,6 +16,9 @@ const DesignReview = (() => {
   const zoneOf = (m, id) => { let c = m.elements.get(id); while (c) { const z = CORE.get(c, 'd.zone'); if (z) return z; c = c.parent ? m.elements.get(c.parent) : null; } return null; };
   const under = (m, id, anc) => { for (let c = m.elements.get(id), n = 0; c && n < 50; c = c.parent ? m.elements.get(c.parent) : null, n++) if (c.id === anc) return true; return false; };
   const byName = (m, name) => [...m.elements.values()].find(e => e.name === name) || null;
+  // One item, or a list of them (a change's units, each {id, elements}). Everything below reads the list.
+  const itemsOf = x => (Array.isArray(x) ? x.filter(Boolean) : x ? [x] : []);
+  const elementsOf = x => [...new Set(itemsOf(x).flatMap(i => list(i.elements)))];
   const isAgent = e => !!(e && e.tags && e.tags.has && e.tags.has('Agent'));
 
   // What the landing says is new. record: the item's layer(s) (an array of landing records, or one); index: Landing.buildIndex(model, facts).
@@ -53,7 +56,7 @@ const DesignReview = (() => {
     const names = new Set();
     for (const m of [before, after]) {
       if (!m) continue;
-      for (const n of list(item && item.elements)) {
+      for (const n of elementsOf(item)) {
         const e = byName(m, n); if (!e) continue;
         names.add(e.name);
         const p = e.parent ? m.elements.get(e.parent) : null; if (p) names.add(p.name);
@@ -65,7 +68,7 @@ const DesignReview = (() => {
 
   // item null: every change in the model counts. With an item: only a change on one of its elements (or their parents or children),
   // or on a relationship with one end among them, so a change elsewhere does not make this item structural.
-  function modelReasons(before, after, item = null) {
+  function modelReasons(before, after, item = null) { // item: null, one item, or a list of units
     const out = [];
     if (!before || !after) return { reasons: out, diff: null };
     let diff = CORE.diffModels(before, after);
@@ -100,10 +103,11 @@ const DesignReview = (() => {
     return { structural: reasons.length > 0, reasons, known: { landing: !!index && list(Array.isArray(landing) ? landing : [landing]).filter(Boolean).length > 0, model: !!before }, diff: mr.diff };
   }
 
-  // The elements and relationships the change touches, for the findings: the item's own elements, plus what the diff added or changed.
+  // The elements and relationships the change touches, for the findings: the own elements of the item (or of every unit in a list), plus
+  // what the diff added or changed. Exported: the change's pre-merge review (C4) reads it for the union of its units.
   function touched(model, item, diff) {
     const ids = new Set(), rels = new Set();
-    for (const n of list(item && item.elements)) { const e = CORE.resolveElement ? CORE.resolveElement(model, n) : byName(model, n); if (e) ids.add(e.id); }
+    for (const n of elementsOf(item)) { const e = CORE.resolveElement ? CORE.resolveElement(model, n) : byName(model, n); if (e) ids.add(e.id); }
     if (diff) {
       for (const e of diff.elements) if (e.change !== 'removed' && e.afterId != null) ids.add(e.afterId);
       for (const r of diff.rels) {
@@ -121,12 +125,13 @@ const DesignReview = (() => {
 
   // The findings, each from evidence in the model: {id, source: lint|blast|stride|capacity|question, title, principle, ask, evidence, convert}.
   // convert is the one click: {tool: 'mint_decision'|'mint_quality_scenario', args} (the card the person approves) or {grill: text} (Grill-me, pre-filled).
-  // model: the current model. item: the work item. structure: structure()'s result (for its diff). review: DesigncCanvas.review (generate, capacity),
+  // model: the current model. item: the work item, or a list of units ({id, elements}) for a whole change. structure: structure()'s result (for its diff). review: DesigncCanvas.review (generate, capacity),
   // optional; requirement: a requirement id for a decision or scenario; concern: the page sentence a quality scenario quotes, or null.
   function findings(model, item, { structure: st = null, review = null, requirement = null, concern = null } = {}) {
     if (!model) return [];
     const out = [], t = touched(model, item, st && st.diff);
-    const kind = item && item.kind;
+    const kind = Array.isArray(item) ? null : item && item.kind;
+    const who = itemsOf(item).map(i => i.id).join(', ');
     const grill = text => ({ grill: text });
     // 1. Lint findings on what the change touches, with the principle and the question behind each rule.
     const live = CORE.check(model).filter(d => !d.suppressed && (d.sev === 'error' || d.sev === 'warn'));
@@ -158,7 +163,7 @@ const DesignReview = (() => {
         if (!gap) continue;
         const p = P.strideFor(cat);
         out.push({ id: `stride:${cat.toLowerCase()}:${slug(flow)}`, source: 'stride', title: `${cat}: ${flow} crosses ${zs} to ${zd} and d.${prop} is not yes`, principle: p.principle, ask: p.ask, evidence: `d.${prop} on ${flow}`,
-          convert: { tool: 'mint_decision', args: { statement: `${claim} across the ${zs} to ${zd} boundary`, effect: 'fix', binds: [dst], ...(requirement ? { requirement } : {}), checks: [`TODO prove that ${claim}`], rationale: `Design review of ${item && item.id}: ${p.principle} ${p.ask}` } } });
+          convert: { tool: 'mint_decision', args: { statement: `${claim} across the ${zs} to ${zd} boundary`, effect: 'fix', binds: [dst], ...(requirement ? { requirement } : {}), checks: [`TODO prove that ${claim}`], rationale: `Design review of ${who}: ${p.principle} ${p.ask}` } } });
       }
     }
     // 4. A performance item: the capacity estimate (with its assumptions stated) and the open performance questions on its elements.
@@ -195,6 +200,6 @@ const DesignReview = (() => {
       findings: outcome === 'reviewed' ? list(fs).map(f => ({ id: f.id, source: f.source, verdict: judged[f.id].verdict, ...(judged[f.id].reason ? { reason: str(judged[f.id].reason) } : {}) })) : [] };
   }
 
-  return { VERDICTS, structure, findings, judgementProblem, unjudged, stateOf, eventOf, landingReasons, modelReasons };
+  return { VERDICTS, structure, touched, findings, judgementProblem, unjudged, stateOf, eventOf, landingReasons, modelReasons };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = DesignReview;

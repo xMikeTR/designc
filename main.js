@@ -823,6 +823,11 @@ for (const [ch, fn] of [['fetch', git.fetch], ['pull', git.pull], ['push', git.p
   handle(`git:${ch}`, async () => (gitTrusted() ? fn(root) : NOT_TRUSTED));
 // Changes (C1): merge keeps conflicts as a list, deleteBranch takes merged branches only, diffNames compares two refs.
 handle('git:merge', async name => (gitTrusted() ? git.merge(root, name) : NOT_TRUSTED));
+// C4: is the base ahead of the branch, rebase onto it (stops on a conflict, never resolves), abort a stopped rebase.
+handle('git:baseMoved', async (base, branch) => (gitTrusted() ? git.baseMoved(root, base, branch) : NOT_TRUSTED));
+handle('git:rebase', async onto => (gitTrusted() ? git.rebase(root, onto) : NOT_TRUSTED));
+handle('git:rebaseAbort', async () => (gitTrusted() ? git.rebaseAbort(root) : NOT_TRUSTED));
+handle('git:rebaseState', async () => (gitTrusted() ? git.rebaseState(root) : NOT_TRUSTED));
 handle('git:deleteBranch', async name => (gitTrusted() ? git.deleteBranch(root, name) : NOT_TRUSTED));
 handle('git:diffNames', async (a, b) => (gitTrusted() ? git.diffNames(root, a, b) : NOT_TRUSTED));
 handle('git:changeRecords', async () => (gitTrusted() ? git.changeRecords(root) : NOT_TRUSTED));

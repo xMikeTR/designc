@@ -245,6 +245,62 @@ async function merge(root, name) {
   return conflicts.length ? { conflicts, error: `Merge conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` } : { error: r.error };
 }
 
+// Has the base moved on since the branch was cut? True when the base's tip is not reachable from the branch (so a rebase onto it
+// has something to do). {moved, base: hash, branch: hash}. Both must be local branches; nothing is fetched.
+async function baseMoved(root, base, branch) {
+  const b = await resolveRef(root, base); if (b.error) return b;
+  const t = await resolveRef(root, branch); if (t.error) return t;
+  const r = await run(root, ['merge-base', '--is-ancestor', b.hash, t.hash]);
+  return { moved: !!r.error, base: b.hash, branch: t.hash };
+}
+
+// The files a stopped merge or rebase left conflicted, relative to the registry.
+async function conflictedFiles(root) {
+  const u = await run(root, ['diff', '--name-only', '--diff-filter=U', '--relative', '-z', '--', '.']);
+  return u.error ? [] : u.out.split('\0').filter(Boolean);
+}
+
+// Is a rebase stopped here? Reads .git/rebase-merge and .git/rebase-apply through git, not the file system.
+async function rebaseState(root) {
+  const out = {};
+  for (const d of ['rebase-merge', 'rebase-apply']) {
+    const r = await run(root, ['rev-parse', '--git-path', d]); if (r.error) return { error: r.error };
+    const p = r.out.trim(); out[d] = fs.existsSync(path.isAbsolute(p) ? p : path.join(root, p));
+  }
+  const inProgress = out['rebase-merge'] || out['rebase-apply'];
+  if (!inProgress) return { inProgress: false, conflicts: [], branch: null };
+  // HEAD is detached while a rebase is stopped; git keeps the branch being rebased in head-name.
+  let branch = null;
+  const dir = out['rebase-merge'] ? 'rebase-merge' : 'rebase-apply';
+  const hn = await run(root, ['rev-parse', '--git-path', `${dir}/head-name`]);
+  if (!hn.error) { const f = hn.out.trim(); try { branch = fs.readFileSync(path.isAbsolute(f) ? f : path.join(root, f), 'utf8').trim().replace(/^refs\/heads\//, '') || null; } catch { branch = null; } }
+  return { inProgress: true, conflicts: await conflictedFiles(root), branch };
+}
+
+// Rebase the current branch onto a local branch. Never resolves a conflict: git stops, the conflicted files come back as a list and
+// the rebase stays open in the working tree for a person (Open the file, or Abort). Needs a clean tree. Not on the target itself.
+async function rebase(root, onto) {
+  if (typeof onto !== 'string' || !SAFE_REF.test(onto)) return { error: `${onto} is not a valid branch name` };
+  const have = await refs(root); if (have.error) return { error: have.error };
+  if (!have.branches.some(b => b.name === onto)) return { error: `No branch named ${onto}` };
+  const cur = have.branches.find(b => b.current);
+  if (!cur) return { error: 'Switch to a branch first.' };
+  if (cur.name === onto) return { error: `You are on ${onto}: nothing to rebase.` };
+  const st = await status(root); if (st.error) return { error: st.error };
+  if (st.files.length) return { error: 'Commit or stash your changes before rebasing.' };
+  const r = await run(root, ['rebase', onto]);
+  if (!r.error) { const h = await run(root, ['rev-parse', 'HEAD']); return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() }; }
+  const conflicts = await conflictedFiles(root);
+  if (conflicts.length) return { conflicts, error: `Rebase conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` };
+  return { error: r.error };
+}
+// Give up a stopped rebase: the branch is back as it was before.
+async function rebaseAbort(root) {
+  const s = await rebaseState(root); if (s.error) return s;
+  if (!s.inProgress) return { error: 'No rebase is in progress.' };
+  return ok(await run(root, ['rebase', '--abort']));
+}
+
 // Delete a branch only when it is merged (git branch -d, never -D), and never the one that is checked out.
 async function deleteBranch(root, name) {
   if (typeof name !== 'string' || !SAFE_REF.test(name)) return { error: `${name} is not a valid branch name` };
@@ -341,4 +397,4 @@ async function changedSince(dir, commit, patterns) {
   return r.error ? null : r.out.split('\0').some(Boolean);
 }
 
-module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
+module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, baseMoved, rebase, rebaseAbort, rebaseState, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
