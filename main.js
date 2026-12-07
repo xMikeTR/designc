@@ -59,7 +59,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -365,6 +365,24 @@ handle('import:read', async p => {
 handle('import:asset', async (p, page, name) => {
   if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
   return importAsset(importDir, page, name) || { error: `No image ${name} for ${page}.` };
+});
+// Images the person already keeps (requirements/<Module>/*.png, loose files in the import folder), offered on import: a read-only
+// scan, same folder rule as import:read.
+handle('import:candidates', async p => {
+  if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
+  return imageCandidates(root, importDir);
+});
+// COPIES the images the person ticked into `<stem>.assets/` of one page (never moves, deletes or overwrites). Validated here.
+handle('import:linkimages', async (p, page, items) => {
+  if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
+  return linkImages(root, importDir, page, Array.isArray(items) ? items.slice(0, 200).map(i => ({ src: i && i.src, rel: i && i.rel })) : null);
+});
+// Add images: the person picks files in a native dialog; they are copied into the page's .assets folder. {canceled} or the copy result.
+handle('import:addimages', async (p, page) => {
+  if (!importDir || path.resolve(String(p)) !== path.resolve(importDir)) return { error: 'Choose the folder first.' };
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the images for this requirement', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+  if (r.canceled || !r.filePaths || !r.filePaths.length) return { canceled: true };
+  return linkImages(root, importDir, page, r.filePaths.slice(0, 200).map(abs => ({ abs: String(abs) })));
 });
 handle('codebase:extract', async p => {
   const repos = repoRoots();

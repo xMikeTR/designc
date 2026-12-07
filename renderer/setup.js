@@ -237,7 +237,7 @@ const Setup = (() => {
     ['work', 'work items: requirements, bugs and other changes'],
     ['pages', 'exported requirement pages and their images (<page>.assets/); not committed'],
   ];
-  const PAGES_README = 'Requirement pages\n\nExported Confluence or Jira pages (.html, .md) and their images in `<page>.assets/`, as the fetch scripts\nwrite them (`python3 scripts/fetch-confluence.py ... pages`, `python3 scripts/fetch-jira.py ... pages`). designc imports from here by\ndefault. This folder is git-ignored: page text may be confidential, and the registry keeps only each requirement\'s id, title,\nsource, version and images.\n';
+  const PAGES_README = 'Requirement pages\n\nExported Confluence or Jira pages (.html, .md) and their images in `<page>.assets/`, as the fetch scripts\nwrite them (`python3 scripts/fetch-confluence.py ... pages`, `python3 scripts/fetch-jira.py ... pages`). designc imports from here by\ndefault. Images you keep per module in the registry\'s requirements/<Module>/ folders are offered on import: tick the ones\nthat belong to a page and designc copies them into its `.assets/` folder (the originals stay put). This folder is git-ignored: page text may be confidential, and the registry keeps only each requirement\'s id, title,\nsource, version and images.\n';
   function layoutPlan({ exists = () => false, gitignore = null } = {}) {
     const create = [];
     for (const [dir] of LAYOUT) {

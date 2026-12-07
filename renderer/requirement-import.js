@@ -229,6 +229,41 @@ const RequirementImport = (() => {
     return lines.join('\n');
   }
 
-  return { read, plan, toYaml, setElements, mapJira, hash16 };
+  // Does a candidate image (rel: path under requirements/ or the import folder) belong to this page? Case-insensitive, whole words:
+  // one of its folders is the page's file stem or starts it (folder Billing, page Billing-Invoices.html), or the requirement id is in
+  // the file name (DEMO-1 matches DEMO-1-quote.png, never DEMO-12.png).
+  const isAl = c => /[a-z0-9]/i.test(c || '');
+  const hasWord = (text, word) => {
+    const t = String(text).toLowerCase(), w = String(word).toLowerCase(); if (!w) return false;
+    for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) if (!isAl(t[i - 1]) && !isAl(t[i + w.length])) return true;
+    return false;
+  };
+  function imageMatches(rel, { stem, id } = {}) {
+    const parts = String(rel).split('/'), file = parts.pop();
+    const st = String(stem || '').replace(/\.(html?|md|markdown)$/i, '').toLowerCase();
+    if (st && parts.some(f => f && (st === f.toLowerCase() || (st.startsWith(f.toLowerCase()) && !isAl(st[f.length]))))) return true;
+    return !!id && hasWord(file, id);
+  }
+
+  // The requirement file's text with only `version` and `images` replaced (a changed image set changes the version, see read);
+  // every other line is kept byte for byte. null when there is no version line to keep in step or images is not a list of names.
+  function setImages(text, images, version) {
+    if (!Array.isArray(images) || images.some(n => typeof n !== 'string' || !n.trim()) || version == null) return null;
+    const lines = String(text).split('\n');
+    const v = lines.findIndex(l => l.startsWith('version:'));
+    if (v < 0) return null;
+    lines[v] = `version: ${ver(String(version))}`;
+    const line = `images: ${JSON.stringify(images)}`;
+    const at = lines.findIndex(l => l.startsWith('images:'));
+    if (at < 0) { if (images.length) lines.splice(v + 1, 0, line); return lines.join('\n'); }
+    const rest = lines[at].slice('images:'.length).replace(/\s+#.*$/, '').trim();
+    let end = at + 1;
+    if (rest === '') { while (end < lines.length && /^\s*-\s/.test(lines[end])) end++; }
+    else if (!(rest.startsWith('[') && rest.endsWith(']'))) return null;
+    lines.splice(at, end - at, ...(images.length ? [line] : []));
+    return lines.join('\n');
+  }
+
+  return { read, plan, toYaml, setElements, setImages, imageMatches, mapJira, hash16 };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RequirementImport;
