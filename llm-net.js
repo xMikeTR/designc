@@ -104,4 +104,19 @@ async function call(cfg, args) {
   }
 }
 
-module.exports = { call, claudeCode, adc, token: () => defaultAdc.token() };
+// The model ids an OpenAI-compatible gateway offers: GET {baseUrl}/models. The key is read here from the variable `cfg.apiKeyEnv` names
+// and goes only to the gateway the settings name. {models: [id]} or {error}; the picker then shows the current model and Other.
+async function gatewayModels(cfg, { env = process.env, signal = AbortSignal.timeout(10000), fetchFn = fetch } = {}) {
+  const baseUrl = cfg && (cfg.baseUrl || env.DESIGNC_LLM_BASE_URL);
+  if (!baseUrl) return { error: 'not_configured' };
+  const key = env[(cfg && cfg.apiKeyEnv) || 'DESIGNC_LLM_API_KEY'];
+  try {
+    const res = await fetchFn(String(baseUrl).replace(/\/$/, '') + '/models', { signal, headers: key ? { authorization: `Bearer ${key}` } : {} });
+    if (!res.ok) return { error: 'http', status: res.status };
+    const body = await res.json().catch(() => ({}));
+    const ids = (Array.isArray(body.data) ? body.data : []).map(m => m && m.id).filter(id => typeof id === 'string' && id && !/\s/.test(id));
+    return { models: [...new Set(ids)].slice(0, 200) };
+  } catch (e) { return { error: 'network', message: e.message }; }
+}
+
+module.exports = { gatewayModels, call, claudeCode, adc, token: () => defaultAdc.token() };

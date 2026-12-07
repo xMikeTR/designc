@@ -308,6 +308,21 @@ pre.yamlprev{padding:6px 8px;white-space:pre-wrap}
 .agin textarea{width:100%;resize:none;border:1px solid var(--edge);border-radius:6px;background:var(--editor);padding:7px 9px;font-size:13px;user-select:text}
 .agin textarea:focus{outline:1px solid var(--accent)}
 .agbar{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px}
+.agin{position:relative}
+.agchip{border:1px solid var(--edge);background:var(--chrome2);color:var(--fg2);border-radius:10px;padding:1px 8px;font-size:11.5px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.agchip:hover{color:var(--fg);border-color:var(--accent)}
+.agchip .mprov{color:var(--fg3)}
+.agpick{position:absolute;left:8px;right:8px;bottom:calc(100% - 4px);max-height:320px;overflow:auto;background:var(--chrome);border:1px solid var(--edge);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:20;font-size:12.5px}
+.agpick[hidden]{display:none}
+.agpickin{width:100%;border:0;border-bottom:1px solid var(--edge);background:var(--editor);padding:7px 9px;font-size:12.5px;color:var(--fg);position:sticky;top:0}
+.agpickgrp{padding:5px 10px 2px;color:var(--fg3);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.agpickrow{padding:4px 10px;cursor:pointer;display:flex;gap:6px;align-items:baseline}
+.agpickrow .ck{width:12px;flex:none;color:var(--ok)}
+.agpickrow.on,.agpickrow:hover{background:var(--accent);color:var(--onaccent)}
+.agpickrow.on .muted,.agpickrow:hover .muted,.agpickrow.on .ck,.agpickrow:hover .ck{color:var(--onaccent)}
+.agpicksep{border-top:1px solid var(--edge);margin:3px 0}
+.agpicknote{padding:6px 10px;color:var(--fg2)}
+.agpicknote.err{color:var(--err)}
 .badgesel{max-width:160px}
 
 .aghead{gap:6px}

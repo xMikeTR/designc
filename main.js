@@ -858,6 +858,12 @@ handle('setup:env', async names => Setup.envStatus(Array.isArray(names) ? names 
 // Whether Application Default Credentials are available through gcloud; the token itself never leaves main.
 handle('setup:command', async cmd => (typeof cmd === 'string' && root ? commandCheck(cmd, { cwd: root }) : { error: 'empty' }));
 handle('setup:adc', async () => { const t = await LlmNet.token(); return t.error ? { error: t.error, hint: t.hint } : { ok: true }; });
+// The gateway's model list for the agent panel's model picker. The settings are read here, so the renderer sends nothing to fetch from.
+handle('llm:models', async () => {
+  const j = readSettings(), cur = j.llm || {};
+  const gw = Llm.provider(cur) === 'openai' && Object.keys(cur).length ? cur : (j.llmProviders && j.llmProviders.openai) || null;
+  return gw ? LlmNet.gatewayModels(gw) : { models: [] };
+});
 handle('setup:test', async (kind, draft) => {
   const d = draft && typeof draft === 'object' ? draft : {};
   const p = Setup.probe(kind, d, process.env);

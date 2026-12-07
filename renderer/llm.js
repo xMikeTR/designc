@@ -157,6 +157,97 @@ const Llm = (() => {
     return { role: 'assistant', content: text };
   }
 
-  return { PROVIDERS, provider, toPrompt, fromReply, toAnthropic, fromAnthropic, anthropicStream, request };
+  // ---- the model picker (agent panel chip and menu). Pure: main.js and the renderer feed it designc.json and the fetched gateway list.
+  // The one place model names live in the renderer. The openai gateway has no fixed list: main asks it (GET {baseUrl}/models).
+  const MODELS = {
+    vertex: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-opus-4-5@20251101', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5@20250929', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5@20251001', label: 'Claude Haiku 4.5' }],
+    anthropic: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-opus-4-5', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }],
+    'claude-code': [{ id: 'opus', label: 'Claude Opus' }, { id: 'sonnet', label: 'Claude Sonnet' }, { id: 'haiku', label: 'Claude Haiku' }],
+    openai: [],
+  };
+  const PROVIDER_LABELS = { openai: 'Gateway', anthropic: 'Anthropic API', vertex: 'Vertex', 'claude-code': 'Claude CLI' };
+  // The fields each provider keeps in designc.json llmProviders (never `model`, never a key value: apiKeyEnv is a variable name).
+  const PROVIDER_FIELDS = { openai: ['baseUrl', 'apiKeyEnv', 'litellmMetadata'], anthropic: ['apiKeyEnv', 'baseUrl'], vertex: ['project', 'region'], 'claude-code': [] };
+  const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+  const blank = v => v == null || String(v).trim() === '';
+
+  // The saved fields of `llm` for its provider: a whitelist, and an apiKeyEnv that is not a well-formed variable name is dropped.
+  function providerFields(llm) {
+    const p = provider(llm); if (!p) return null;
+    const out = {};
+    for (const f of PROVIDER_FIELDS[p]) {
+      const v = llm[f]; if (blank(v)) continue;
+      if (f === 'apiKeyEnv' && !ENV_NAME.test(String(v).trim())) continue;
+      out[f] = f === 'litellmMetadata' ? v === true || v === 'true' : String(v).trim();
+    }
+    return out;
+  }
+  // designc.json `llmProviders` after remembering the provider of `llm`. Other providers stay as they are.
+  function remember(saved, llm) {
+    const p = provider(llm), out = { ...(saved && typeof saved === 'object' ? saved : {}) };
+    if (p && Object.keys(llm).some(k => !blank(llm[k]))) out[p] = providerFields(llm);
+    return out;
+  }
+  // Providers the picker lists: those saved in llmProviders and the current one, in the fixed order.
+  function configured(cfg) {
+    const saved = cfg && cfg.llmProviders && typeof cfg.llmProviders === 'object' ? cfg.llmProviders : {};
+    const cur = cfg && cfg.llm && Object.keys(cfg.llm).length ? provider(cfg.llm) : null;
+    return PROVIDERS.filter(p => p === cur || (p in saved && saved[p] && typeof saved[p] === 'object'));
+  }
+  // The new `llm` for choosing `model` on `prov`: {provider, model, ...saved fields}. The current provider keeps its own fields.
+  // openai is written without `provider`, as the Set up page does. maxTokens carries over.
+  function switchTo(cfg, prov, model) {
+    const cur = (cfg && cfg.llm) || {}, same = provider(cur) === prov;
+    const saved = cfg && cfg.llmProviders && cfg.llmProviders[prov];
+    const fields = same ? providerFields(cur) : providerFields({ ...(saved || {}), provider: prov });
+    const out = { ...(prov === 'openai' ? {} : { provider: prov }), model: String(model).trim(), ...fields };
+    if (!blank(cur.maxTokens)) out.maxTokens = cur.maxTokens;
+    if (prov === 'claude-code' && same && !blank(cur.command)) out.command = cur.command;
+    return out;
+  }
+  // The next designc.json after picking a model: `llm` rebuilt, and the provider it left remembered first so it can be switched back to.
+  function pick(cfg, prov, model) {
+    const out = { ...cfg };
+    if (cfg.llm && Object.keys(cfg.llm).length) out.llmProviders = remember(cfg.llmProviders, cfg.llm);
+    out.llm = switchTo(cfg, prov, model);
+    return out;
+  }
+  const labelOf = (prov, id) => { const m = (MODELS[prov] || []).find(x => x.id === id); return m ? m.label : String(id); };
+  // Whether a typed model id can be sent: no spaces; vertex and anthropic ids are also checked the way request() does.
+  function modelProblem(prov, id) {
+    const s = String(id == null ? '' : id).trim();
+    if (!s) return 'Enter a model id.';
+    if (/\s/.test(s) || s.length > 200) return 'A model id has no spaces.';
+    if ((prov === 'vertex' || prov === 'anthropic') && !SAFE.model.test(s)) return 'That is not a valid model id.';
+    return null;
+  }
+  // What the chip shows: the model the next turn will use. `role` is the current role: agents.<role>.model wins over llm.model.
+  function chip(cfg, role) {
+    const llm = (cfg && cfg.llm) || {}, prov = provider(llm), ov = cfg && cfg.agents && role && cfg.agents[role] && cfg.agents[role].model;
+    const id = ov || llm.model || '';
+    if (!prov || (!id && prov !== 'claude-code')) return { label: 'No model', provider: prov ? PROVIDER_LABELS[prov] : '', id: '', role: false };
+    return { label: id ? labelOf(prov, id) : 'Default', provider: PROVIDER_LABELS[prov], id, role: !!ov };
+  }
+  // The quick-pick: groups of {provider, label, items: [{id, label, current}]} for the configured providers, filtered by `filter`
+  // (every word must appear in the label, id or provider name). `fetched` is {openai: [ids]} from the gateway. The current model is
+  // always listed in its provider's group, even when the known list lacks it. Actions are never filtered.
+  function menu(cfg, { fetched = {}, filter = '' } = {}) {
+    const cur = (cfg && cfg.llm) || {}, curProv = provider(cur), words = String(filter).toLowerCase().split(/\s+/).filter(Boolean);
+    const groups = [];
+    for (const p of configured(cfg)) {
+      let items = (MODELS[p] || []).map(m => ({ ...m }));
+      for (const id of fetched[p] || []) if (!items.some(m => m.id === id)) items.push({ id, label: id });
+      const isCur = p === curProv;
+      if (isCur && cur.model && !items.some(m => m.id === cur.model)) items.unshift({ id: cur.model, label: cur.model });
+      items = items.map(m => ({ ...m, current: isCur && m.id === cur.model }))
+        .filter(m => words.every(w => `${m.label} ${m.id} ${PROVIDER_LABELS[p]}`.toLowerCase().includes(w)));
+      if (items.length) groups.push({ provider: p, label: PROVIDER_LABELS[p], items });
+    }
+    return { groups, actions: [{ kind: 'other', label: 'Other model id…' }, { kind: 'manage', label: 'Manage models…' }] };
+  }
+
+  return { PROVIDERS, MODELS, PROVIDER_LABELS, PROVIDER_FIELDS, providerFields, remember, configured, switchTo, pick, labelOf, modelProblem, chip, menu, provider, toPrompt, fromReply, toAnthropic, fromAnthropic, anthropicStream, request };
 })();
 if (typeof module !== 'undefined') module.exports = Llm;

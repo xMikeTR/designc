@@ -29,7 +29,19 @@ const Work = (() => {
 
   // What is wrong with this work item file. Plain sentences, each saying what to change.
   // scenarios: the ids in parity/scenarios/, when known; a parity entry naming another id is then a problem.
-  function validate(item, { requirements = [], items = [], scenarios = null, screens = null, features = null } = {}) {
+  // The Jira keys work items hold, as { KEY: id }: an item's own `jira:`, or the issue a `target: { jira }` item is. The first item wins a key.
+  function jiraHeld(items) {
+    const held = {};
+    for (const i of list(items)) {
+      for (const k of [i && i.jira, i && i.target && typeof i.target === 'object' ? i.target.jira : null]) {
+        if (k != null && String(k).trim() && !(String(k) in held)) held[String(k)] = String((i && i.id) || '(no id)');
+      }
+    }
+    return held;
+  }
+
+  // jiraKeys: { KEY: id } of the OTHER work items (jiraHeld), so one ticket is held by one item.
+  function validate(item, { requirements = [], items = [], scenarios = null, screens = null, features = null, jiraKeys = {} } = {}) {
     const out = [];
     const id = item && item.id ? item.id : '(no id)';
     if (!item || typeof item !== 'object') return ['The work item is not a mapping.'];
@@ -47,6 +59,14 @@ const Work = (() => {
         out.push(`${id}: target must have one of document, jira or investigation, with a value.`);
       }
     }
+    const tj = hasTarget && item.target && typeof item.target === 'object' ? item.target.jira : null;
+    if (item.jira != null) {
+      const jk = String(item.jira);
+      if (tj != null) out.push(`${id}: a target jira item is already the ticket; take out jira: ${jk}.`);
+      else if (typeof item.jira !== 'string' || !JIRA_KEY.test(jk)) out.push(`${id}: jira is not a Jira key like ABC-123.`);
+      else if (jiraKeys[jk] && jiraKeys[jk] !== id) out.push(`${id}: jira ${jk} is already the ticket of work item ${jiraKeys[jk]}; one ticket per work item.`);
+    }
+    if (tj != null && jiraKeys[String(tj)] && jiraKeys[String(tj)] !== id) out.push(`${id}: jira ${tj} is already the ticket of work item ${jiraKeys[String(tj)]}; one ticket per work item.`);
     if (hasReq) {
       const found = ids.map(r => requirements.find(x => x.id === r));
       ids.forEach((r, i) => { if (!found[i]) out.push(`${id}: requirement ${r} does not exist in requirements/.`); });
@@ -502,7 +522,7 @@ const Work = (() => {
   const inboxKey = e => String((e && e.target && e.target.jira) || (e && e.id) || '');
   function inboxPending(inbox, items) {
     const fixed = (items || []).flatMap(i => (Array.isArray(i && i.evidence) ? i.evidence : [])).map(e => e && e.jira).filter(Boolean).map(String);
-    const taken = new Set([...(items || []).map(i => i.target && i.target.jira).filter(Boolean).map(String), ...fixed]);
+    const taken = new Set([...(items || []).flatMap(i => [i.target && i.target.jira, i.jira]).filter(Boolean).map(String), ...fixed]);
     return (inbox || []).filter(e => JIRA_KEY.test(inboxKey(e)) && !taken.has(inboxKey(e)));
   }
   // The work-item template with its requirement and elements lines replaced by a Jira target.
@@ -916,6 +936,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

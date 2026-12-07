@@ -365,6 +365,36 @@ test('user can track a work item @critical', async () => {
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.commit])).toEqual([['W-booking', commit]]);
 });
 
+test('the Jira key button sets, refuses a bad or held key, and clears the key on a work item', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  const body = (id, extra) => `id: ${id}\ntitle: ${id}\nrequirement: QT-1\nelements: [Bookings API]\ndepends_on: []\n${extra}done_when:\n  - gate: "true"\n`;
+  fs.writeFileSync(path.join(reg, 'work/W-a.yaml'), body('W-a', ''));
+  fs.writeFileSync(path.join(reg, 'work/W-b.yaml'), body('W-b', 'jira: HELD-7\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const card = page.locator('[data-workitem="W-a"]');
+  const ask = async v => { await card.getByRole('button', { name: /Jira key/ }).click(); await page.locator('.askcard input').fill(v); await page.locator('.askcard').getByRole('button', { name: 'OK' }).click(); };
+  const text = () => fs.readFileSync(path.join(reg, 'work/W-a.yaml'), 'utf8');
+
+  await ask('ABC-123');
+  await expect(card.locator('[data-jira="ABC-123"]')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('nope');
+  await expect(page.getByText('not a Jira key like ABC-123')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('HELD-7');
+  await expect(page.getByText('already the ticket of work item W-b')).toBeVisible();
+  expect(text()).toMatch(/^jira: ABC-123$/m);
+
+  await ask('');
+  await expect(card.locator('[data-jira]')).toHaveCount(0);
+  expect(text()).not.toMatch(/^jira:/m);
+});
+
 test('a frozen work item says when the design moved under it', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.mkdirSync(path.join(reg, 'work'));
@@ -2690,4 +2720,57 @@ test('user can see what a requirement will change on the code map from the Desig
   expect(fs.readFileSync(path.join(reg, 'landings/W-fare.yaml'), 'utf8')).toMatch(/status: proposed/);
   await page.locator('[data-a="rl-off"]').click();
   await expect(page.locator('[data-rl-count]')).toHaveCount(0);
+});
+
+test('user can switch the model from the agent panel picker', async () => {
+  const http = require('http');
+  const gw = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'mock' }, { id: 'mock-large' }] })); });
+  await new Promise(r => gw.listen(0, '127.0.0.1', r));
+  try {
+    const { reg } = copyRegistry('sample-registry');
+    const cfgPath = path.join(reg, 'designc.json'), cfg = () => JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const base = `http://127.0.0.1:${gw.address().port}/v1`;
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), llm: { baseUrl: base, model: 'mock', apiKeyEnv: 'DESIGNC_LLM_API_KEY' }, llmProviders: { anthropic: { apiKeyEnv: 'ANTHROPIC_API_KEY' }, 'claude-code': {} } }, null, 2));
+    session = await launch(reg);
+    const { page } = session;
+    await page.locator('.activity [data-agenttoggle]').click();
+    const chip = page.locator('#agModel'), pick = page.locator('#agPick');
+    await expect(chip).toContainText('mock');
+    await expect(chip).toContainText('Gateway');
+    // The menu lists the gateway's own models (asked in main) and the known models of the other saved providers; the current one is checked.
+    await chip.click();
+    await expect(pick.getByRole('option', { name: /mock-large/ })).toBeVisible();
+    await expect(pick.locator('[data-cur]')).toContainText('mock');
+    // Typing filters; a click switches the model, and designc.json follows without a key value.
+    await pick.locator('#agPickInput').fill('sonnet');
+    await expect(pick.getByRole('option')).toHaveCount(5); // three Sonnets (two Anthropic API, one Claude CLI) and the two actions
+    await pick.getByRole('option', { name: /Claude Sonnet 5\.5/ }).click();
+    await expect(chip).toContainText('Claude Sonnet 5.5');
+    await expect(chip).toContainText('Anthropic API');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', apiKeyEnv: 'ANTHROPIC_API_KEY' });
+    expect(cfg().llmProviders.openai).toEqual({ baseUrl: base, apiKeyEnv: 'DESIGNC_LLM_API_KEY' });
+    // Keyboard only: type, Enter picks the highlighted row.
+    await chip.click();
+    await page.keyboard.type('haiku cli');
+    await page.keyboard.press('Enter');
+    await expect(chip).toContainText('Claude Haiku');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'haiku' });
+    // Esc closes without a change; Other model id types any id for the current provider.
+    await chip.click(); await page.keyboard.press('Escape'); await expect(pick).toBeHidden();
+    await chip.click();
+    await pick.getByRole('option', { name: 'Other model id…' }).click();
+    await page.keyboard.type('my-tuned-model');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'my-tuned-model' });
+    await expect(chip).toContainText('my-tuned-model');
+    expect(Object.values(cfg().llmProviders).flatMap(o => Object.entries(o)).filter(([k]) => k === "apiKeyEnv").every(([, v]) => /^[A-Z_][A-Z0-9_]*$/.test(v))).toBe(true); // names only
+    // A role with its own model says so on the chip.
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), agents: { architect: { model: 'sonnet' } } }, null, 2));
+    await page.evaluate(async () => { await loadSettings(); renderModelChip(); }); // the file watcher is not reliable under e2e, so reload as it would
+    await expect(chip).toContainText('Claude Sonnet (role)');
+    // Manage models opens the Set up page.
+    await chip.click();
+    await pick.getByRole('option', { name: 'Manage models…' }).click();
+    await expect(page.locator('#special').getByText('Model provider (LLM)')).toBeVisible();
+  } finally { await new Promise(r => gw.close(r)); }
 });

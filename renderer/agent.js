@@ -1322,6 +1322,7 @@ function renderAgent() {
   log.scrollTop = log.scrollHeight;
   $('#agSend').style.display = AG.busy ? 'none' : ''; $('#agStop').style.display = AG.busy ? '' : 'none';
   $('#agInput').disabled = !A.root;
+  renderModelChip();
 }
 // A study notebook has one role, the Researcher, and only there; the design roles are hidden in it.
 function roleFitsKind() {

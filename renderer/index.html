@@ -56,8 +56,8 @@
   <aside class="agent" id="agent" aria-label="Agent panel">
     <div class="aghead"><select id="agAgent" class="inline" aria-label="Agent"><option value="builtin">designc (gateway)</option></select><select id="agRole" class="inline" aria-label="Agent role"><option value="architect">Architect</option><option value="grill">Grill-me</option><option value="analyst">Analyst (Improve)</option><option value="tutor">Tutor</option><option value="compose">Compose (UI)</option><option value="catalogue" hidden>Catalogue (UI)</option><option value="researcher" hidden>Researcher</option></select><span class="agconn" id="agConn"></span><span class="spacer"></span><button class="iconbtn" id="agNew" title="New chat">New chat</button><button class="iconbtn" data-agenttoggle title="Close (Ctrl+Alt+I)" aria-label="Close agent panel">✕</button></div>
     <div class="aglog" id="agLog"></div>
-    <div class="agin"><textarea id="agInput" rows="3" placeholder="Ask about the design, the code or the runs. Enter to send, Shift+Enter for a new line."></textarea>
-      <div class="agbar"><span class="muted">Selection in the editor is included.</span><span class="spacer"></span><button class="btn" id="agStop" style="display:none">Stop</button><button class="btn primary" id="agSend">Send</button></div></div>
+    <div class="agin"><div class="agpick" id="agPick" hidden></div><textarea id="agInput" rows="3" placeholder="Ask about the design, the code or the runs. Enter to send, Shift+Enter for a new line."></textarea>
+      <div class="agbar"><span class="muted">Selection in the editor is included.</span><span class="spacer"></span><button class="agchip" id="agModel" aria-haspopup="listbox" aria-label="Model" style="display:none"></button><button class="btn" id="agStop" style="display:none">Stop</button><button class="btn primary" id="agSend">Send</button></div></div>
   </aside>
   <footer class="statusbar" id="status"></footer>
 </div>
@@ -147,6 +147,7 @@
 <script src="setupview.js"></script>
 <script src="terminalview.js"></script>
 <script src="contractsview.js"></script>
+<script src="modelpicker.js"></script>
 <script src="agent.js"></script>
 </body>
 </html>
