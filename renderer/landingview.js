@@ -63,6 +63,7 @@ const lyEditing = () => A.active === 'special:wizard' && !!A.layer.req && A.wiza
 function lyBar() {
   if (A.cmLevel === 'ui' || !A.asbuilt) return '';
   if (rlActive()) return rlBar();
+  if (typeof chgBar === 'function') { const b = chgBar(); if (b) return b; }
   if (!A.layer.req) return '';
   const L = A.layer, wi = lyWorkItem(L.req);
   return `<span class="chk" data-ly-readonly>Layer <b>${esc(L.req)}</b> (read only)</span>${wi ? ` <button class="btn" data-a="ly-wizard" data-id="${esc(L.req)}">Edit in the wizard</button>` : ''} <button class="btn" data-a="ly-hide">Hide</button>`;
@@ -72,6 +73,7 @@ function lyBar() {
 // The view model with the layer's own boxes added, on a copy. Returns the input unchanged with no layer.
 function lyPrepare(view) {
   lyCache = null;
+  if (typeof chgActive === 'function' && chgActive() && lyIndex()) { const m = chgPrepare(view); if (m) return m; }
   const rl = rlActive() && A.cmLevel !== 'ui' && lyIndex() ? rlTarget() : null;
   if (rl) {
     const idx = lyIndex(), layer = Landing.layerFor(idx, rl.record, A.cmLevel, view, { scope: A.cmScope });
@@ -92,6 +94,7 @@ function lyStyle(base) {
     const st = base(e);
     if (!lyCache) return st;
     const pic = lyCache.pic;
+    if (pic && pic.chg) return chgStyle(st, e, pic);
     if (pic) {
       const on = A.cmSel === e.id;
       if (pic.fresh.has(e.id)) return { ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3 : 2.2, dash: '5 3', note: '', badge: null };
@@ -117,13 +120,14 @@ function lyDecorate(svg, L) {
   const sources = [...lay.boxes].map(([id, notes]) => ({ id, notes, isNew: false })).concat(lay.own.map(o => ({ id: o.id, notes: o.notes, isNew: !!o.notOnMap })));
   for (const { id, notes, isNew } of sources) {
     const g = L.groups.find(x => x.el.id === id), n = g ? null : L.nodes.get(id), r = g || n; if (!r) continue;
-    const short = clip(Landing.shortNote(notes, { isNew }), Math.max(6, Math.floor((r.w - 14) / 5.6)));
+    const tg = lyCache.pic && lyCache.pic.tags && lyCache.pic.tags.get(id);
+    const short = clip(tg && tg.length ? tg.map(k => k.replace(/^[a-z]+:/, '')).join(' ') : Landing.shortNote(notes, { isNew }), Math.max(6, Math.floor((r.w - 14) / 5.6)));
     const full = (isNew ? 'not on the map\n' : '') + Landing.fullNote(notes);
     const open = g ? `<g data-cmg="${esc(id)}">` : `<g class="node" data-cm="${esc(id)}">`, i = svg.indexOf(open); if (i < 0) continue;
     const j = svg.indexOf('</g>', i);
     const text = g
       ? `<text x="${r.x + r.w - 10}" y="${r.y + r.h - 8}" text-anchor="end" font-size="10" font-weight="700" fill="var(--accent)" data-ly-note="${esc(id)}"><title>${esc(full)}</title>${esc(short)}</text>`
-      : `<text x="${r.x + r.w / 2}" y="${r.y + r.h - 7}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent)" data-ly-note="${esc(id)}">${esc(short)}</text>`;
+      : `<text x="${r.x + r.w / 2}" y="${r.y + r.h - 7}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent)" data-ly-note="${esc(id)}"${tg && tg.length ? ` data-chg-tag="${esc(tg.join(' '))}"` : ''}>${esc(short)}</text>`;
     let body = svg.slice(i, j);
     if (g) body = body.replace('stroke="var(--ink3)" stroke-width="1.2"', () => `stroke="${lyCache.pic ? 'var(--chg)' : 'var(--accent)'}" stroke-width="2.6"`);
     else body = body.replace('</title>', () => `\n${esc(full)}</title>`);
@@ -135,6 +139,7 @@ function lyDecorate(svg, L) {
     const j = svg.indexOf('</g>', i);
     svg = svg.slice(0, i) + svg.slice(i, j).replace('stroke="var(--ink3)" stroke-width="1.2"', () => 'stroke="var(--chg)" stroke-width="1.6" stroke-dasharray="2 3"') + svg.slice(j);
   }
+  if (lyCache.pic && lyCache.pic.chg) svg = chgDecorate(svg, L);
   const clipTo = (r, tx, ty) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
     if (!dx && !dy) return [cx, cy];
@@ -263,7 +268,7 @@ function lyForReq(rec, reqs) {
 // Called after the side panel is drawn: puts the layer panel above it.
 function lyDecorateSide() {
   const side = $('#cmside'); if (!side || A.cmLevel === 'ui' || rlActive()) return;
-  const h = lyPanel(); if (!h) return;
+  const h = typeof chgActive === 'function' && chgActive() ? chgPanel() : lyPanel(); if (!h) return;
   side.insertAdjacentHTML('afterbegin', h);
   // With a layer on, the evidence rows below wrap too: the panel never scrolls sideways.
   if (side.querySelectorAll) side.querySelectorAll('.evrow, .evfile').forEach(x => { x.style.overflowWrap = 'anywhere'; x.style.minWidth = '0'; });
