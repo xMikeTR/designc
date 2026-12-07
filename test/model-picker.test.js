@@ -48,7 +48,7 @@ test('the menu groups configured providers, checks the current model and always 
 
 test('filtering narrows by label, id or provider name, and never hides the actions', () => {
   const ids = f => Llm.menu(CFG, { filter: f }).groups.flatMap(g => g.items.map(i => `${g.provider}:${i.id}`));
-  assert.deepEqual(ids('haiku vertex'), ['vertex:claude-haiku-4-5@20251001']);
+  assert.deepEqual(ids('haiku vertex'), ['vertex:claude-haiku-5-5', 'vertex:claude-haiku-4-5@20251001']);
   assert.deepEqual(ids('OPUS cli'), ['claude-code:opus']);
   assert.deepEqual(ids('nothing-like-this'), []);
   assert.deepEqual(Llm.menu(CFG, { filter: 'zzz' }).actions.length, 2);

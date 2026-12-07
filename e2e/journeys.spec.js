@@ -2671,11 +2671,11 @@ test('user can switch the model from the agent panel picker', async () => {
     await expect(pick.locator('[data-cur]')).toContainText('mock');
     // Typing filters; a click switches the model, and designc.json follows without a key value.
     await pick.locator('#agPickInput').fill('sonnet');
-    await expect(pick.getByRole('option')).toHaveCount(4); // two Sonnets and the two actions
-    await pick.getByRole('option', { name: /Claude Sonnet 4\.5/ }).click();
-    await expect(chip).toContainText('Claude Sonnet 4.5');
+    await expect(pick.getByRole('option')).toHaveCount(5); // three Sonnets (two Anthropic API, one Claude CLI) and the two actions
+    await pick.getByRole('option', { name: /Claude Sonnet 5\.5/ }).click();
+    await expect(chip).toContainText('Claude Sonnet 5.5');
     await expect(chip).toContainText('Anthropic API');
-    await expect.poll(() => cfg().llm).toEqual({ provider: 'anthropic', model: 'claude-sonnet-4-5', apiKeyEnv: 'ANTHROPIC_API_KEY' });
+    await expect.poll(() => cfg().llm).toEqual({ provider: 'anthropic', model: 'claude-sonnet-5-5', apiKeyEnv: 'ANTHROPIC_API_KEY' });
     expect(cfg().llmProviders.openai).toEqual({ baseUrl: base, apiKeyEnv: 'DESIGNC_LLM_API_KEY' });
     // Keyboard only: type, Enter picks the highlighted row.
     await chip.click();

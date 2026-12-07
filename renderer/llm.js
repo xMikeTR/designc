@@ -160,8 +160,10 @@ const Llm = (() => {
   // ---- the model picker (agent panel chip and menu). Pure: main.js and the renderer feed it designc.json and the fetched gateway list.
   // The one place model names live in the renderer. The openai gateway has no fixed list: main asks it (GET {baseUrl}/models).
   const MODELS = {
-    vertex: [{ id: 'claude-opus-4-5@20251101', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5@20250929', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5@20251001', label: 'Claude Haiku 4.5' }],
-    anthropic: [{ id: 'claude-opus-4-5', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }],
+    vertex: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-opus-4-5@20251101', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5@20250929', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5@20251001', label: 'Claude Haiku 4.5' }],
+    anthropic: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+      { id: 'claude-opus-4-5', label: 'Claude Opus 4.5' }, { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5' }, { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' }],
     'claude-code': [{ id: 'opus', label: 'Claude Opus' }, { id: 'sonnet', label: 'Claude Sonnet' }, { id: 'haiku', label: 'Claude Haiku' }],
     openai: [],
   };

@@ -15,7 +15,7 @@ const SU_LLM_FIELDS = {
   'claude-code': [['model', 'Model (optional)', 'sonnet', 'Leave blank for your default. Sign in once with claude login. No API key is used.']],
   vertex: [['project', 'Google Cloud project', 'my-project-123', 'The project id that has Claude enabled in Vertex AI. Falls back to GOOGLE_CLOUD_PROJECT.'],
     ['region', 'Region', 'global', 'Leave blank for global, or enter a region like europe-west1 (some Claude models are regional).'],
-    ['model', 'Model', 'claude-sonnet-4-5@20250929', 'The Vertex AI model id.']],
+    ['model', 'Model', 'claude-sonnet-5-5', 'The Vertex AI model id.']],
 };
 const SU_FIELDS = {
   get llm() { return SU_LLM_FIELDS[Llm.provider(SU.draft && SU.draft.llm) || 'openai']; },
