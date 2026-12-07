@@ -5,6 +5,7 @@
    A.asbuilt, A.asbuiltFull or A.facts: the layer is drawn on a copy of the view model. Buttons only, all HTML through esc(). */
 A.landings = []; A.landingErrors = [];
 A.layer = { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, saving: false, bad: null, root: null };
+A.reqLayer = { on: false, req: null, item: null, opened: false };
 let lyCache = null, lyIdxKey = null, lyIdx = null, lySig = null;
 
 // ---------------------------------------------------------------- load
@@ -27,7 +28,7 @@ async function loadLandings() {
   const L = A.layer, rootKey = A.root ? JSON.stringify(A.root) : null;
   const sig = JSON.stringify([good.map(g => [g.path, g.text]), bad.map(x => [x.path, x.errors])]);
   const changed = sig !== lySig; lySig = sig;
-  if (L.root !== rootKey) { Object.assign(L, { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, bad: null, root: rootKey }); }
+  if (L.root !== rootKey) { rlRestore(); Object.assign(L, { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, bad: null, root: rootKey }); }
   // A reload that changed nothing redraws nothing (it would drop focus from the box being typed in). One that did keeps the typing.
   else if (!changed) return;
   if (L.req && !L.dirty) { const keep = { typed: L.typed, what: L.what, stage: L.stage, pick: L.pick, pickFor: L.pickFor }; lyOpen(L.req); Object.assign(L, keep); }
@@ -60,7 +61,9 @@ const lyOn = () => !!(A.layer.req && A.layer.draft && lyIndex());
 // The layer is edited in the wizard. Outside it, the code map shows the open layer read-only and offers the way in.
 const lyEditing = () => A.active === 'special:wizard' && !!A.layer.req && A.wizard.item === A.layer.req;
 function lyBar() {
-  if (A.cmLevel === 'ui' || !A.asbuilt || !A.layer.req) return '';
+  if (A.cmLevel === 'ui' || !A.asbuilt) return '';
+  if (rlActive()) return rlBar();
+  if (!A.layer.req) return '';
   const L = A.layer, wi = lyWorkItem(L.req);
   return `<span class="chk" data-ly-readonly>Layer <b>${esc(L.req)}</b> (read only)</span>${wi ? ` <button class="btn" data-a="ly-wizard" data-id="${esc(L.req)}">Edit in the wizard</button>` : ''} <button class="btn" data-a="ly-hide">Hide</button>`;
 }
@@ -69,6 +72,15 @@ function lyBar() {
 // The view model with the layer's own boxes added, on a copy. Returns the input unchanged with no layer.
 function lyPrepare(view) {
   lyCache = null;
+  const rl = rlActive() && A.cmLevel !== 'ui' && lyIndex() ? rlTarget() : null;
+  if (rl) {
+    const idx = lyIndex(), layer = Landing.layerFor(idx, rl.record, A.cmLevel, view, { scope: A.cmScope });
+    const likely = Landing.likelyBoxes(idx, rl.elements, [A.cdrift && A.cdrift.toBuilt, A.drift && A.drift.toBuilt], view);
+    const pic = Landing.picture(layer, likely, rl.label), m = Landing.augment(view, layer);
+    const n = $('[data-rl-count]'); if (n) n.textContent = pic.line;
+    lyCache = { layer, view: m, pic };
+    return m;
+  }
   if (!lyOn() || A.cmLevel === 'ui') return view;
   const layer = Landing.layerFor(lyIndex(), A.layer.draft, A.cmLevel, view, { scope: A.cmScope });
   const m = Landing.augment(view, layer);
@@ -79,6 +91,14 @@ function lyStyle(base) {
   return e => {
     const st = base(e);
     if (!lyCache) return st;
+    const pic = lyCache.pic;
+    if (pic) {
+      const on = A.cmSel === e.id;
+      if (pic.fresh.has(e.id)) return { ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3 : 2.2, dash: '5 3', note: '', badge: null };
+      if (pic.change.has(e.id)) return { ...st, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3.2 : 2.6 };
+      if (pic.likely.has(e.id)) return { ...st, fill: 'var(--chglikely)', stroke: 'var(--chg)', sw: 1.6, dash: '2 3' };
+      return st;
+    }
     const own = e.layerBox ? lyCache.layer.own.find(o => o.id === e.id) : null;
     if (!own && !lyCache.layer.boxes.has(e.id)) return st;
     const on = A.cmSel === e.id;
@@ -105,9 +125,15 @@ function lyDecorate(svg, L) {
       ? `<text x="${r.x + r.w - 10}" y="${r.y + r.h - 8}" text-anchor="end" font-size="10" font-weight="700" fill="var(--accent)" data-ly-note="${esc(id)}"><title>${esc(full)}</title>${esc(short)}</text>`
       : `<text x="${r.x + r.w / 2}" y="${r.y + r.h - 7}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--accent)" data-ly-note="${esc(id)}">${esc(short)}</text>`;
     let body = svg.slice(i, j);
-    if (g) body = body.replace('stroke="var(--ink3)" stroke-width="1.2"', () => 'stroke="var(--accent)" stroke-width="2.6"');
+    if (g) body = body.replace('stroke="var(--ink3)" stroke-width="1.2"', () => `stroke="${lyCache.pic ? 'var(--chg)' : 'var(--accent)'}" stroke-width="2.6"`);
     else body = body.replace('</title>', () => `\n${esc(full)}</title>`);
     svg = svg.slice(0, i) + body + text + svg.slice(j);
+  }
+  // A likely group (a container drawn around its components) gets a thin dashed outline in the same colour.
+  if (lyCache.pic) for (const id of lyCache.pic.likely) {
+    const i = svg.indexOf(`<g data-cmg="${esc(id)}">`); if (i < 0) continue;
+    const j = svg.indexOf('</g>', i);
+    svg = svg.slice(0, i) + svg.slice(i, j).replace('stroke="var(--ink3)" stroke-width="1.2"', () => 'stroke="var(--chg)" stroke-width="1.6" stroke-dasharray="2 3"') + svg.slice(j);
   }
   const clipTo = (r, tx, ty) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
@@ -236,7 +262,7 @@ function lyForReq(rec, reqs) {
 }
 // Called after the side panel is drawn: puts the layer panel above it.
 function lyDecorateSide() {
-  const side = $('#cmside'); if (!side || A.cmLevel === 'ui') return;
+  const side = $('#cmside'); if (!side || A.cmLevel === 'ui' || rlActive()) return;
   const h = lyPanel(); if (!h) return;
   side.insertAdjacentHTML('afterbegin', h);
   // With a layer on, the evidence rows below wrap too: the panel never scrolls sideways.
@@ -323,6 +349,9 @@ async function lyDraftRule() {
 function lyDiscard() { const L = A.layer; if (L.req) lyOpen(L.req); renderCodemap(); }
 
 document.addEventListener('click', e => {
+  const r = e.target.closest && e.target.closest('[data-a^="rl-"]');
+  if (r && !r.disabled && r.dataset.a === 'rl-off') return rlOff();
+  if (r && !r.disabled && r.dataset.a === 'rl-place') return rlPlace();
   const t = e.target.closest && e.target.closest('[data-a^="ly-"]'); if (!t || t.disabled) return;
   const a = t.dataset.a, L = A.layer, idx = lyIndex();
   if (a === 'ly-pick') { lySyncSel(); L.pick = t.dataset.node; L.pickFor = A.cmSel; L.typed = ''; L.stage = ''; return renderCmSide(); }
@@ -364,4 +393,66 @@ function lyTypedRefresh() {
   const off = !(r && r.status !== 'ambiguous');
   document.querySelectorAll('[data-a="ly-entry"], [data-a="ly-step"], [data-a="ly-change"]').forEach(b => { b.disabled = off; });
   const st = document.querySelector('[data-ly-stage]'); if (st && r && !A.layer.stage) st.value = Landing.defaultStage(idx, tg.node, rec);
+}
+
+// ---------------------------------------------------------------- the requirement picture (read only)
+// "Show on code map" on a requirement in the Design sidebar (or a work item's card) draws that requirement's (or item's) layer on the
+// code map in the middle, in yellow: boxes that will change, fainter boxes that are likely (from d.code, while nothing is placed),
+// dashed boxes that are new. Editing stays in the wizard's step 4 (Place changes). Nothing here writes a file or touches A.asbuilt,
+// A.asbuiltFull or A.facts. Whether it is on, and what it shows, is remembered per registry in localStorage.
+const rlKey = () => `designc.reqlayer:${A.root ? JSON.stringify(A.root) : ''}`;
+function rlRemember() { try { localStorage.setItem(rlKey(), JSON.stringify({ on: A.reqLayer.on, req: A.reqLayer.req, item: A.reqLayer.item })); } catch { /* no storage: it is off at the next start */ } }
+function rlRestore() {
+  let s = null; try { s = JSON.parse(localStorage.getItem(rlKey()) || 'null'); } catch { s = null; }
+  Object.assign(A.reqLayer, { on: !!(s && s.on), req: s && s.req ? String(s.req) : null, item: s && s.item ? String(s.item) : null, opened: false });
+}
+const rlActive = () => A.reqLayer.on && !!(A.reqLayer.req || A.reqLayer.item) && A.active === 'special:codemap' && !!A.asbuilt;
+// What is drawn: {record, label, elements (design elements it touches)}, or null when there is no layer to draw.
+function rlTarget() {
+  const R = A.reqLayer, st = typeof workStates === 'function' ? workStates() : {};
+  const byOpen = (a, b) => (st[a.id] === 'done') - (st[b.id] === 'done');
+  const named = names => (names || []).map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
+  if (R.item) {
+    const it = lyWorkItem(R.item), hit = it ? Landing.forWholeItem(A.landings, it) : null;
+    return { record: hit ? hit.record : { requirement: R.item, changes: [], path: [], entry: null }, label: R.item, elements: named(it && it.elements) };
+  }
+  const req = (A.requirements || []).find(r => String(r.id) === R.req);
+  const mine = (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(R.req)).sort(byOpen);
+  const hit = Landing.forRequirement(A.landings, R.req, mine);
+  return { record: hit ? hit.record : { requirement: R.req, changes: [], path: [], entry: null }, label: R.req, elements: named(req && req.elements) };
+}
+function rlBar() {
+  const R = A.reqLayer, id = R.item || R.req;
+  return `<span class="chk" data-rl-bar><i class="lg chg"></i><b data-rl-count>${esc(id)}</b></span><span class="legend"><i class="lg chg"></i>will change <i class="lg chg likely"></i>likely, from d.code <i class="lg chg new"></i>new</span> <button class="btn" data-a="rl-place">${R.item ? 'Edit in the wizard' : 'Place changes'}</button> <button class="btn" data-a="rl-off">Hide</button>`;
+}
+// Show this requirement's (or item's) layer, or hide it again (pressing the same one twice). Turning it on opens the code map in the
+// middle without leaving the Design sidebar; turning it off closes the tab it opened.
+function rlShow(kind, id, force) {
+  const R = A.reqLayer, same = R.on && R[kind] === String(id) && A.active === 'special:codemap' && !force;
+  if (same) return rlOff();
+  Object.assign(R, { on: true, req: kind === 'req' ? String(id) : null, item: kind === 'item' ? String(id) : null });
+  rlRemember();
+  if (A.active !== 'special:codemap') { R.opened = !A.tabs.includes('special:codemap'); openSpecial('special:codemap'); } else renderCodemap();
+  if (A.activity === 'design') renderSidebar();
+  if (!A.asbuilt) toast('Extract the code map first: the layer is drawn over it.', 'warning');
+}
+async function rlOff() {
+  const R = A.reqLayer, close = R.opened && A.active === 'special:codemap';
+  Object.assign(R, { on: false, opened: false }); rlRemember();
+  if (close) await closeTab('special:codemap'); else if (A.active === 'special:codemap') renderCodemap();
+  if (A.activity === 'design') renderSidebar();
+}
+// Place changes: the wizard's step 4 for the requirement's item, or New item when it has none. Both are the flow's own actions.
+function rlPlace() {
+  const R = A.reqLayer;
+  if (R.item) return wizardOpen(R.item, 'lands');
+  const open = (A.work || []).some(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(R.req) && workStates()[i.id] !== 'done');
+  return flowNext(open ? 'land' : 'item', R.req);
+}
+// Next was pressed on a requirement's row: the picture follows, so it is the one for the requirement being worked (it is only redrawn
+// when the code map is showing).
+function rlFollow(req) {
+  const R = A.reqLayer; if (!R.on || !req || R.req === String(req)) return;
+  Object.assign(R, { req: String(req), item: null }); rlRemember();
+  if (A.active === 'special:codemap') renderCodemap();
 }

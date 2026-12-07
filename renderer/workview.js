@@ -527,6 +527,7 @@ function workItemHtml(it, st, active) {
   const froze = workFrozen()[it.id];
   const btn = [`<button class="btn" data-file="${esc(it._path)}">Open file</button>`];
   if (state !== 'done' && Work.isRepo(it) && (A.requirements || []).length) btn.unshift(`<button class="btn" data-work="pickreqs" data-id="${esc(it.id)}" title="Tick every requirement you want built together; the elements follow. One item is one handover">Choose requirements</button>`);
+  if (Work.isRepo(it)) btn.unshift(`<button class="btn" data-itemmap="${esc(it.id)}" title="Draw everything this item changes on the code map. Read only.">Show on code map</button>`);
   if (state !== 'done' && Work.isRepo(it)) btn.unshift(`<button class="btn" data-wz="open" data-id="${esc(it.id)}" title="Take this item from scope to handover, one step at a time">Open wizard</button>`);
   const ds = froze && state !== 'done' ? dispatchSetting() : null;
   if (ds) btn.unshift(ds.error ? `<button class="btn" disabled title="${esc(ds.error)}">Dispatch</button>`
@@ -612,8 +613,10 @@ function flowHtml(reqId) {
     : `<span class="flowdot ${x.done ? 'done' : ''}" title="${esc(x.label)}${x.done ? ': done' : ''}">${x.done ? '●' : '○'}</span>`;
   const skipped = f.steps.filter(x => x.state === 'skipped');
   const btn = (n, lead) => `<button class="lnk" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
+  const shown = A.reqLayer && A.reqLayer.on && A.reqLayer.req === String(reqId);
   return `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}</span>`
-    + (f.next ? ` · ${btn(f.next, 'Next: ')}${f.next.alt ? ` ${btn(f.next.alt, '')}` : ''}` : ' · <span class="tag pass">done</span>') + '</div>';
+    + (f.next ? ` · ${btn(f.next, 'Next: ')}${f.next.alt ? ` ${btn(f.next.alt, '')}` : ''}` : ' · <span class="tag pass">done</span>') + '</div>'
+    + `<div class="l2"><button class="lnk" data-reqmap="${esc(reqId)}" aria-pressed="${shown}" title="Draw what ${esc(reqId)} will change on the code map, in the middle. Read only: Place changes opens the wizard.">${shown ? 'Hide from code map' : 'Show on code map'}</button></div>`;
 }
 // A repo item for one requirement, derived from the model (Work.fromRequirement): the person names it, then checks the scope in the file.
 async function workFromRequirement(reqId) {

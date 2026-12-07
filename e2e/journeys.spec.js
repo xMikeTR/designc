@@ -2649,3 +2649,45 @@ test('import offers the images kept in requirements/<Module>/, copies the ticked
   expect(fs.readdirSync(assets).sort()).toEqual(['mock.png', 'second.png']);
   expect(fs.existsSync(second)).toBe(true);
 });
+
+// L1: a requirement's change layer, read only, on the code map in the middle, from the Design sidebar's flow. Moving to another requirement redraws it.
+test('user can see what a requirement will change on the code map from the Design sidebar', async () => {
+  test.setTimeout(150000);
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.mkdirSync(path.join(reg, 'landings'), { recursive: true });
+  for (const [id, t] of [['FARE-1', 'Filter fares by discount code'], ['FARE-2', 'Keep the discount code'], ['FARE-3', 'Nothing placed yet']]) fs.writeFileSync(path.join(reg, `requirements/${id}.yaml`), `id: ${id}\ntitle: ${t}\nversion: 1\nelements: [Shop.Api]\n`);
+  fs.writeFileSync(path.join(reg, 'work/W-fare.yaml'), 'id: W-fare\ntitle: Discount codes\nkind: feature\nrequirement: [FARE-1, FARE-2]\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  fs.writeFileSync(path.join(reg, 'landings/W-fare.yaml'), 'item: W-fare\nauthor: human\nstatus: proposed\nentry: null\npath: []\nchanges:\n  - node: Shop.Api\n    what: accept the discount code\n    requirement: FARE-1\n  - node: Snowflake\n    what: keep the code\n    requirement: FARE-2\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  await page.locator('[data-a="extract"]').first().click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const shape = id => page.locator(`#cmcanvas .node[data-cm="${id}"] rect, #cmcanvas .node[data-cm="${id}"] path`).first();
+  // FARE-1: the API box will change; the store and the UI do not.
+  await page.locator('[data-reqmap="FARE-1"]').click();
+  await expect(page.locator('#sbBody [data-reqmap="FARE-1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-rl-count]')).toHaveText('FARE-1: 1 will change · 0 likely · 0 new');
+  await expect(shape('e_shopapi')).toHaveAttribute('stroke', 'var(--chg)');
+  await expect(shape('e_snowflake')).not.toHaveAttribute('stroke', 'var(--chg)');
+  await expect(page.locator('#sbBody .reqflow').first()).toBeVisible(); // the Design sidebar stays
+  // FARE-2: the picture changes to the store.
+  await page.locator('[data-reqmap="FARE-2"]').click();
+  await expect(page.locator('[data-rl-count]')).toHaveText('FARE-2: 1 will change · 0 likely · 0 new');
+  await expect(shape('e_snowflake')).toHaveAttribute('stroke', 'var(--chg)');
+  await expect(shape('e_shopapi')).not.toHaveAttribute('stroke', 'var(--chg)');
+  // FARE-3 has no item and no layer: nothing will change; its element has no d.code here, so nothing is likely either.
+  await page.locator('[data-reqmap="FARE-3"]').click();
+  await expect(page.locator('[data-rl-count]')).toHaveText(/^FARE-3: 0 will change/);
+  // The Work card shows the whole item: both changes.
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator('[data-itemmap="W-fare"]').click();
+  await expect(page.locator('[data-rl-count]')).toHaveText('W-fare: 2 will change · 0 likely · 0 new');
+  // Nothing was written: the landing is as it was, and Hide returns to the editor.
+  expect(fs.readFileSync(path.join(reg, 'landings/W-fare.yaml'), 'utf8')).toMatch(/status: proposed/);
+  await page.locator('[data-a="rl-off"]').click();
+  await expect(page.locator('[data-rl-count]')).toHaveCount(0);
+});
