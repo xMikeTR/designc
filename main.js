@@ -807,7 +807,7 @@ handle('git:status', async () => {
   if (!top) return { repo: false };
   if (!gitTrusted()) return { repo: true, trusted: false };
   const s = await git.status(root);
-  return s.error ? { repo: true, trusted: true, error: s.error } : { repo: true, trusted: true, ...s };
+  return s.error ? { repo: true, trusted: true, error: s.error } : { repo: true, trusted: true, top, ...s };
 });
 handle('git:trust', () => ensureTrusted({ button: 'Trust folder and use git', title: 'Use git in this folder?',
   message: 'designc runs git here to show status and history.',
@@ -821,6 +821,11 @@ for (const [ch, fn] of [['stage', git.stage], ['unstage', git.unstage], ['discar
   handle(`git:${ch}`, async arg => (gitTrusted() ? fn(root, arg) : NOT_TRUSTED));
 for (const [ch, fn] of [['fetch', git.fetch], ['pull', git.pull], ['push', git.push], ['publish', git.publish], ['stashList', git.stashList], ['stashPop', git.stashPop]])
   handle(`git:${ch}`, async () => (gitTrusted() ? fn(root) : NOT_TRUSTED));
+// Changes (C1): merge keeps conflicts as a list, deleteBranch takes merged branches only, diffNames compares two refs.
+handle('git:merge', async name => (gitTrusted() ? git.merge(root, name) : NOT_TRUSTED));
+handle('git:deleteBranch', async name => (gitTrusted() ? git.deleteBranch(root, name) : NOT_TRUSTED));
+handle('git:diffNames', async (a, b) => (gitTrusted() ? git.diffNames(root, a, b) : NOT_TRUSTED));
+handle('git:changeRecords', async () => (gitTrusted() ? git.changeRecords(root) : NOT_TRUSTED));
 handle('git:attrs', async () => (gitTrusted() ? { union: git.hasLedgerUnion(root) } : NOT_TRUSTED));
 handle('git:addUnion', async () => (gitTrusted() ? git.addLedgerUnion(root) : NOT_TRUSTED));
 handle('check:cancel', runId => { const c = running.get(runId); if (c) c.kill(); return true; });

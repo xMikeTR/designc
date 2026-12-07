@@ -8,6 +8,7 @@ async function gitRefresh() {
   try { G.state = await host.gitStatus(); } catch { G.state = { repo: false }; }
   G.logFor = null;
   if (G.state.trusted && !G.state.error) { const r = await host.gitRefs(); G.branches = r.branches || []; const st = await host.gitStashList(); G.stashes = Array.isArray(st) ? st : []; }
+  if (typeof loadChanges === 'function') await loadChanges();
   renderStatus(); renderBadges();
   if ((A.activity === 'explorer' || A.activity === 'scm') && document.activeElement !== $('#gitMsg')) renderSidebar();
 }
@@ -18,10 +19,14 @@ function gitStatusButton() {
   if (!s.repo) return '';
   if (!s.trusted) return `<button data-git="trust" title="designc runs git only in folders you trust">Git: trust this folder</button>`;
   if (s.error) return `<button data-git="status" title="${esc(s.error)}">Git: error</button>`;
-  const where = s.detached ? `detached at ${esc(String(s.head || '').slice(0, 7))}` : esc(s.branch || 'no commits yet');
+  const chip = typeof changeChipText === 'function' ? changeChipText() : null;
+  const where = chip ? esc(chip) : s.detached ? `detached at ${esc(String(s.head || '').slice(0, 7))}` : esc(s.branch || 'no commits yet');
   const sync = s.upstream ? ` ↑${s.ahead} ↓${s.behind}` : '';
   const n = (s.files || []).length;
-  return `<button data-git="status" title="${esc(s.upstream ? 'Tracking ' + s.upstream : 'No upstream branch')}">${where}${sync}${n ? ` · ${n} changed` : ''}</button>`;
+  // With a change open or open changes to go to, the button is the switcher; otherwise it opens Source control.
+  const switcher = typeof changeHasOpen === 'function' && changeHasOpen();
+  const tip = switcher ? 'Switch between main and the open changes. Right now: ' : '';
+  return `<button data-git="${switcher ? 'changes' : 'status'}" title="${esc(tip + (s.upstream ? 'Tracking ' + s.upstream : 'No upstream branch'))}">${where}${sync}${n ? ` · ${n} changed` : ''}</button>`;
 }
 
 function gitFileFor(id) {

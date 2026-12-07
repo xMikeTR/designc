@@ -206,6 +206,22 @@
       "types": {},
       "rules": []
     },
+    "change_started": {
+      "stream": "designc.jsonl",
+      "required": [
+        "change",
+        "base",
+        "commit"
+      ],
+      "optional": [],
+      "enums": {},
+      "types": {
+        "change": "string",
+        "base": "string",
+        "commit": "string"
+      },
+      "rules": []
+    },
     "check": {
       "stream": "checks.jsonl",
       "required": [

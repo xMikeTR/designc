@@ -475,6 +475,15 @@ designc works out what it can, asks when it is not sure, and never skips a step 
 - **The page must be read.** The quality check needs the requirement page. Until an import folder is known, the step is open, not skipped, and Next is **Choose the import folder to check the page for quality concerns**. Choosing the folder reads the pages and the flow redraws.
 - **New scenario** in Scenarios stays for writing a scenario by hand.
 
+### Changes
+
+A change is a git branch `change/<id>` of the registry that gathers several work units (requirements or items) so they can be built and sent together. It carries one record, `changes/<id>.yaml`, which designc writes for you.
+
+- **Start change** (button on a requirement row or a Work card) asks for a name, makes the branch, commits the record and logs `change_started`. It needs a git repository you trust and a clean tree.
+- **Add to change** appears while a change is open and commits the unit to the record. A unit can be in only one open change.
+- The status bar shows `⎇ change/<id> · N units`. Click it for a quick-pick to switch to main or another open change. A switch needs a clean tree and says which git repository it moves.
+- The Design sidebar shows the change's units with their state, and Add requirement / Add item.
+
 ### Work item wizard
 
 One wizard per work item takes it from scope to handover, one step at a time. Open it with **Open wizard** on the item's card in Work, or by clicking a requirement's Next in the Design sidebar once that Next is the change layer, the design review or the freeze (it opens the item's wizard at that step). It opens in its own tab, in two panes. The left pane has the step rail (click any step to jump), the current step with its actions, and Back and Next, which always work. The right pane is the design's C4 sheet, lit for the step: the item's elements at Scope, Where it lands and Handover, the current requirement's elements at Map and Behaviour, and who is hurt if the item's elements misbehave at Design review. In step 3 the diagram is for authoring (below); elsewhere nothing on it is clickable.

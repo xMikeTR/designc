@@ -538,6 +538,7 @@ function workItemHtml(it, st, active) {
   // A bug item (Jira or a reported bug) not yet explained: Grill-me proposes why it got through and what check would have stopped it.
   if (state !== 'done' && Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) btn.push(it.cause ? `<span class="tag pass" title="${esc(`${it.cause.origin || ''}: ${it.cause.why || ''}`)}">cause: ${esc(it.cause.origin || 'recorded')}</span>` : `<button class="btn" data-work="why" data-id="${esc(it.id)}" title="Grill-me reads the bug against the design and proposes how it got through and the check that would have stopped it; you approve">Why did this happen?</button>`);
   if (state !== 'done' && Work.isRepo(it)) btn.push(`<button class="btn" data-work="jira" data-id="${esc(it.id)}" title="The Jira ticket for this item; leave blank for none">${it.jira ? 'Change Jira key' : 'Jira key'}</button>`);
+  if (state !== 'done' && Work.isRepo(it) && typeof changeButton === 'function') btn.push(changeButton('item', it.id, 'btn'));
   if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}">Done</button>`);
   const kind = Work.kindOf(it), kg = state !== 'done' ? Work.kindGate(it, kindCtx()) : null;
   const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]) : null;
