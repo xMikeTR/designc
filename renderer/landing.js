@@ -661,7 +661,57 @@ const Landing = (() => {
   }
   const fullNote = notes => notes.map(n => n.text).join('\n');
 
-  return { ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  // ---------- the requirement picture (read only; the layer is edited in the wizard) ----------
+  // The layer a requirement shows on the code map: {key, source: 'item'|'requirement', record} or null. An item's layer is filtered to
+  // the changes naming the requirement (an item with only that requirement keeps its unnamed changes, and its entry and path, which
+  // belong to the item and so to no one requirement of several); a requirement's own layer (from before items had layers) is whole.
+  // items: work items {id, requirement(s)}, the preferred one first. The first item layer with a change for the requirement wins, then
+  // the requirement's own layer, then the first item layer (drawn with nothing placed). Never edits its input.
+  function forRequirement(landings, reqId, items = []) {
+    const id = String(reqId), recs = list(landings).filter(l => l && l.record).map(l => l.record);
+    const mine = [];
+    for (const it of list(items)) {
+      const rs = it ? itemReqs(it) : []; if (!rs.includes(id)) continue;
+      const rec = recs.find(r => isItemLayer(r) && String(r.item) === String(it.id)); if (!rec) continue;
+      const only = rs.length === 1;
+      mine.push({ key: String(rec.item), source: 'item', record: { ...rec, changes: list(rec.changes).filter(c => c && (c.requirement == null ? only : String(c.requirement) === id)), ...(only ? {} : { entry: null, path: [] }) } });
+    }
+    const placed = mine.find(m => m.record.changes.length);
+    if (placed) return placed;
+    const own = recs.find(r => !isItemLayer(r) && String(r.requirement) === id);
+    return own ? { key: id, source: 'requirement', record: own } : mine[0] || null;
+  }
+  // The whole layer of a work item (its own, else its requirements' layers joined), for the Work card. null when it has none.
+  function forWholeItem(landings, item) {
+    if (!item) return null;
+    const recs = list(landings).filter(l => l && l.record).map(l => l.record);
+    const own = recs.find(r => isItemLayer(r) && String(r.item) === String(item.id));
+    if (own) return { key: String(item.id), source: 'item', record: own };
+    const theirs = itemReqs(item).map(r => recs.find(x => !isItemLayer(x) && String(x.requirement) === r)).filter(Boolean);
+    if (!theirs.length) return null;
+    return { key: String(item.id), source: 'requirement', record: { ...theirs[0], changes: theirs.flatMap(r => list(r.changes)), path: theirs.flatMap(r => list(r.path)) } };
+  }
+  // The boxes of a view a requirement's mapped elements probably touch: each element that declares d.code, as its as-built box (toBuilt:
+  // Maps design id -> as-built id, the component one first), or the nearest as-built ancestor the view draws. A Set of box ids.
+  function likelyBoxes(idx, elements, toBuilt, view) {
+    const ids = new Set(values(view && view.elements).map(e => e.id)), out = new Set();
+    for (const e of list(elements)) {
+      if (!e || !e.props || e.props['d.code'] == null) continue;
+      const m = list(toBuilt).find(x => x && x.has(e.id));
+      for (let b = m ? m.get(e.id) : null, n = 0; b && n < 20; n++) { if (ids.has(b)) { out.add(b); break; } const x = idx.els.get(b); b = x ? x.parent : null; }
+    }
+    return out;
+  }
+  // What a layer drawn at one level says: Sets of box ids that will change (a box the layer marks, or its own endpoint or handler),
+  // are new (its own boxes not on the map) and are likely (only while the landing places nothing at all), and the counts line.
+  function picture(layer, likely, label) {
+    const change = new Set(layer.boxes.keys()), fresh = new Set();
+    for (const o of layer.own) (o.notOnMap ? fresh : change).add(o.id);
+    const faint = new Set(layer.items.length ? [] : [...likely].filter(id => !change.has(id)));
+    return { change, fresh, likely: faint, line: `${label}: ${change.size} will change · ${faint.size} likely · ${fresh.size} new` };
+  }
+
+  return { forRequirement, forWholeItem, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();

@@ -2500,7 +2500,7 @@ function drawModel(m, L, o) {
   for (const r of L.edges) { const st = o.edgeStyle(r); svg += edge(L.nodes.get(r.src), L.nodes.get(r.dst), st, st.label); }
   for (const n of L.nodes.values()) {
     const e = n.el, st = o.nodeStyle(e), store = Core.isStore(e), person = e.kind === 'person', ext = e.tags.has('External');
-    const fill = ext ? 'var(--paper)' : 'var(--node)', dash = st.dash || (ext ? '5 3' : ''), da = dash ? `stroke-dasharray="${dash}"` : '';
+    const fill = st.fill || (ext ? 'var(--paper)' : 'var(--node)'), dash = st.dash || (ext ? '5 3' : ''), da = dash ? `stroke-dasharray="${dash}"` : '';
     const shape = store
       ? `<path d="M${n.x} ${n.y + 8} V${n.y + n.h - 8} A${n.w / 2} 8 0 0 0 ${n.x + n.w} ${n.y + n.h - 8} V${n.y + 8}" fill="${fill}" stroke="${st.stroke}" stroke-width="${st.sw}" ${da}/><ellipse cx="${n.x + n.w / 2}" cy="${n.y + 8}" rx="${n.w / 2}" ry="8" fill="${fill}" stroke="${st.stroke}" stroke-width="${st.sw}" ${da}/>`
       : `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${person ? n.h / 2 : 3}" fill="${fill}" stroke="${st.stroke}" stroke-width="${st.sw}" ${da}/>`;
@@ -2922,7 +2922,9 @@ document.addEventListener('click', async e => {
   if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
   if (d.addreq) { e.stopPropagation(); return addForRequirement(d.addreq); }
   if (d.addimg) { e.stopPropagation(); return addRequirementImages(d.addimg); }
-  if (d.flow) { e.stopPropagation(); return flowNext(d.flow, d.req, d.item, d.el); }
+  if (d.reqmap) { e.stopPropagation(); return rlShow('req', d.reqmap); }
+  if (d.itemmap) { e.stopPropagation(); return rlShow('item', d.itemmap); }
+  if (d.flow) { e.stopPropagation(); rlFollow(d.req); return flowNext(d.flow, d.req, d.item, d.el); }
   if (d.allowhost) { e.stopPropagation(); return allowEvidenceHost(d.allowhost); }
   if (d.owner) { e.stopPropagation(); return becomeBusinessOwner(A.decisions.find(x => x.id === d.owner)); }
   if (d.addevidence) { e.stopPropagation(); return addEvidence(A.decisions.find(x => x.id === d.addevidence)); }

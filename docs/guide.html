@@ -78,19 +78,19 @@ npm start</pre>
 </table>
 
 <h3>The activity bar, top to bottom</h3>
-<p>You only need the first two at first. The ones marked "later" make sense once you have a design to build.</p>
+<p>The bar runs Design, Work, Code map, Build and Improve first, then the rest. You only need Design at first. The ones marked "later" make sense once you have a design to build.</p>
 <table>
 <tr><th>Icon</th><th>View</th><th>Use it to</th></tr>
-<tr><td>File</td><td>Explorer</td><td>Open the files in the folder.</td></tr>
 <tr><td>Boxes and lines</td><td>Design</td><td><strong>Start here.</strong> The gate: everything blocking, in the order to work on it, each line with a button for the next step. Also decisions, requirements and, for a greenfield build, Freeze the whole design. To hand over part of the work, freeze a work item in Work.</td></tr>
+<tr><td>List</td><td>Work</td><td class="later">Later. Work items: slices of a requirement, tracked to Done.</td></tr>
+<tr><td>Map</td><td>Code map</td><td>Read an existing codebase and compare it with the design (step 4.5).</td></tr>
+<tr><td>Hammer</td><td>Build</td><td class="later">Later. What the coding pipeline did. The sample has made-up history.</td></tr>
+<tr><td>Tick</td><td>Improve</td><td class="later">Later. Defects that got through and which stage should have caught them.</td></tr>
+<tr><td>File</td><td>Explorer</td><td>Open the files in the folder.</td></tr>
 <tr><td>Square</td><td>Canvas</td><td>Draw the design with boxes instead of typing it. It writes the same model file. Select a box and press Enter (or right-click, Edit details) to jump to its line in the DSL, with name, description, technology and tags as Tab stops; F2 renames. Tags and technology complete from the common tags, the code map and the model. Right-click, Move into&hellip;, offers only legal parents and shows a diff card to approve.</td></tr>
 <tr><td>Square</td><td>Deployment</td><td class="later">Later. Where things run, and what goes down if a node is lost.</td></tr>
 <tr><td>Nodes</td><td>Agent topology</td><td class="later">Later. Which AI agents in your design call what. Empty if your design has no agents.</td></tr>
-<tr><td>Map</td><td>Code map</td><td>Read an existing codebase and compare it with the design (step 4.5).</td></tr>
-<tr><td>List</td><td>Work</td><td class="later">Later. Work items: slices of a requirement, tracked to Done.</td></tr>
-<tr><td>Hammer</td><td>Build</td><td class="later">Later. What the coding pipeline did. The sample has made-up history.</td></tr>
 <tr><td>Branch</td><td>Source control</td><td>Git: stage, commit, pull and push the folder.</td></tr>
-<tr><td>Tick</td><td>Improve</td><td class="later">Later. Defects that got through and which stage should have caught them.</td></tr>
 <tr><td>Speech bubble (bottom)</td><td>Agent panel</td><td>Chat with an agent about the design (section 7).</td></tr>
 </table>
 
@@ -328,6 +328,7 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
   <li><strong>Change the model.</strong> Add or edit elements in <code>model/workspace.dsl</code>, or on the canvas (double-click a system to open it and drop blocks inside). Save, and check Problems. Add any new element's name to the requirement's <code>elements</code>.</li>
   <li><strong>Draft test scenarios (optional).</strong> Click <strong>Draft test scenarios</strong> on the requirement. Grill-me proposes BDD cases from the page, and you approve the card. They go to <code>test-scenarios/</code>, and the requirement shows how many sentences of the page they cover. They never block the gate.</li>
   <li><strong>Draw the layer (optional, needs an extracted code map).</strong> In the Code map view, set <strong>Layer</strong> to the requirement. Select a box and use <strong>Entry</strong>, <strong>Add to path</strong> and <strong>Change here</strong> to draw where the change goes through the code, then <strong>Save</strong> and <strong>Approve</strong>. An approved layer goes into the handover, so the coding agent sees the path. If you edit it afterwards, approve it again.</li>
+  <li><strong>See what it will change (optional).</strong> Under the requirement in the Design sidebar, click <strong>Show on code map</strong>. The code map opens in the middle and the boxes that will change are yellow (fainter dotted ones are likely, dashed ones are new); the bar counts them. Click it on another requirement to see that one. It is read only: <strong>Place changes</strong> opens the work item's wizard, where the layer is edited. <strong>Hide</strong> goes back.</li>
   <li><strong>Create the work item.</strong> Work view, <strong>New item</strong>: pick the requirement and the elements. When one piece of work spans several requirements, list them all: <code>requirement: [DEMO-101, DEMO-102]</code>.</li>
   <li><strong>Work the item's gate, not the Design gate.</strong> The item card lists only what touches its elements and requirements, plus a count of what it left out ("elsewhere in the design"). A warning on one of your elements does not block; it is listed for you to read. Use each line's buttons as in 4.4.</li>
   <li><strong>Choose requirements</strong> on the item card ticks the requirements to build together; <strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
