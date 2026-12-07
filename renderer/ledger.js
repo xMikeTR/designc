@@ -88,6 +88,8 @@ const Ledger = (() => {
     landing_approved: 'designc.jsonl',
     trace_review: 'designc.jsonl',
     change_started: 'designc.jsonl',
+    change_reviewed: 'designc.jsonl',
+    parity_divergence: 'designc.jsonl',
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
@@ -455,6 +457,24 @@ const Ledger = (() => {
       optional: [],
       enums: {},
       types: { change: 'string', base: 'string', commit: 'string' },
+      rules: [],
+    },
+    // A person approved the design of a change (C4). `commit` is the branch tip they reviewed, so an approval older than the
+    // last commit does not count; `findings` is the design review's findings at that moment, [{id, source}]. Human only.
+    change_reviewed: {
+      required: ['change', 'by', 'commit', 'findings'],
+      optional: [],
+      enums: {},
+      types: { change: 'string', by: 'string', commit: 'string', findings: 'array' },
+      rules: [],
+    },
+    // A person said a failing parity scenario differs from legacy on purpose, tied to the requirement that says so (C4). From then
+    // on the scenario is judged against that requirement's acceptance criteria, not legacy, and does not block a send-off. Human only.
+    parity_divergence: {
+      required: ['scenario', 'requirement', 'reason', 'by'],
+      optional: [],
+      enums: {},
+      types: { scenario: 'string', requirement: 'string', reason: 'string', by: 'string' },
       rules: [],
     },
     // Error analysis: a person's verdict on one task attempt of a pipeline run (`observation` is its task span in

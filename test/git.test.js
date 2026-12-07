@@ -342,3 +342,46 @@ test('changeRecords reads changes/*.yaml from every change/* branch without chec
   assert.deepEqual(r, [{ branch: 'change/a', path: 'changes/a.yaml', text: 'id: a\n' }]);
   assert.equal(g(top, 'branch', '--show-current'), 'main');
 });
+
+// ---- changes (C4): baseMoved, rebase, rebaseAbort
+test('baseMoved says when main has commits the branch lacks; a rebase then moves the branch on top and keeps its work', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/r'); put(top, 'reg/new.yaml', 'n\n'); g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'r');
+  assert.equal((await git.baseMoved(reg, 'main', 'change/r')).moved, false);
+  g(top, 'switch', '-q', 'main'); put(top, 'other/x.txt', 'moved\n'); g(top, 'commit', '-qam', 'main moves');
+  g(top, 'switch', '-q', 'change/r');
+  assert.equal((await git.baseMoved(reg, 'main', 'change/r')).moved, true);
+  const r = await git.rebase(reg, 'main');
+  assert.equal(r.ok, true); assert.equal(r.hash, g(top, 'rev-parse', 'HEAD'));
+  assert.equal((await git.baseMoved(reg, 'main', 'change/r')).moved, false);
+  assert.equal(g(top, 'rev-parse', 'HEAD~1'), g(top, 'rev-parse', 'main'));
+  assert.ok(fs.existsSync(path.join(reg, 'new.yaml')));
+  assert.match((await git.baseMoved(reg, '--all', 'change/r')).error, /not a branch/);
+});
+
+test('rebase stops on a conflict, lists the files, resolves nothing, and abort restores the branch', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/c2'); put(top, 'reg/model/workspace.dsl', 'branch\n'); g(top, 'commit', '-qam', 'b');
+  const tip = g(top, 'rev-parse', 'HEAD');
+  g(top, 'switch', '-q', 'main'); put(top, 'reg/model/workspace.dsl', 'main\n'); g(top, 'commit', '-qam', 'm');
+  g(top, 'switch', '-q', 'change/c2');
+  const r = await git.rebase(reg, 'main');
+  assert.deepEqual(r.conflicts, ['model/workspace.dsl']); assert.ok(r.error);
+  assert.match(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8'), /<<<<<<</);
+  const st = await git.rebaseState(reg);
+  assert.equal(st.inProgress, true); assert.deepEqual(st.conflicts, ['model/workspace.dsl']);
+  assert.deepEqual(await git.rebaseAbort(reg), { ok: true });
+  assert.equal((await git.rebaseState(reg)).inProgress, false);
+  assert.equal(g(top, 'rev-parse', 'HEAD'), tip); assert.equal(g(top, 'rev-parse', '--abbrev-ref', 'HEAD'), 'change/c2');
+  assert.match((await git.rebaseAbort(reg)).error, /No rebase/);
+});
+
+test('rebase refuses a dirty tree, itself, a missing branch and a flag', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/e');
+  assert.match((await git.rebase(reg, 'change/e')).error, /nothing to rebase/);
+  assert.match((await git.rebase(reg, 'nope')).error, /No branch/);
+  assert.match((await git.rebase(reg, '--abort')).error, /not a valid/);
+  put(top, 'reg/dirty.txt', 'd\n');
+  assert.match((await git.rebase(reg, 'main')).error, /Commit or stash/);
+});
