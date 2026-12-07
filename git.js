@@ -221,6 +221,67 @@ async function stashPop(root) {
   return ok(await run(root, ['stash', 'pop', '--quiet', l[0].ref]));
 }
 
+// ---- changes (C1): merge, delete a merged branch, compare two refs, read the change records on other branches.
+// A branch name or ref from the caller must be a plain local branch (or a hash), checked by git itself, never a flag.
+const SAFE_REF = /^[A-Za-z0-9_][A-Za-z0-9._\/-]*$/;
+async function resolveRef(root, ref) {
+  if (typeof ref !== 'string' || !(SAFE_REF.test(ref) || HASH.test(ref))) return { error: `${ref} is not a branch name or commit` };
+  const r = await run(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  return r.error || !r.out.trim() ? { error: `${ref} is not in this repo` } : { hash: r.out.trim() };
+}
+
+// Merge a local branch into the current one with a merge commit (--no-ff). Never resolves a conflict: the files git could not merge
+// come back as a list and the merge stays open in the working tree, so a person (or the conflict view) decides. Needs a clean tree.
+async function merge(root, name) {
+  if (typeof name !== 'string' || !SAFE_REF.test(name)) return { error: `${name} is not a valid branch name` };
+  const have = await refs(root); if (have.error) return { error: have.error };
+  if (!have.branches.some(b => b.name === name)) return { error: `No branch named ${name}` };
+  const st = await status(root); if (st.error) return { error: st.error };
+  if (st.files.length) return { error: 'Commit or stash your changes before merging.' };
+  const r = await run(root, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${name}`, name]);
+  if (!r.error) { const h = await run(root, ['rev-parse', 'HEAD']); return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() }; }
+  const u = await run(root, ['diff', '--name-only', '--diff-filter=U', '--relative', '-z', '--', '.']);
+  const conflicts = u.error ? [] : u.out.split('\0').filter(Boolean);
+  return conflicts.length ? { conflicts, error: `Merge conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` } : { error: r.error };
+}
+
+// Delete a branch only when it is merged (git branch -d, never -D), and never the one that is checked out.
+async function deleteBranch(root, name) {
+  if (typeof name !== 'string' || !SAFE_REF.test(name)) return { error: `${name} is not a valid branch name` };
+  const have = await refs(root); if (have.error) return { error: have.error };
+  const b = have.branches.find(x => x.name === name);
+  if (!b) return { error: `No branch named ${name}` };
+  if (b.current) return { error: `${name} is checked out. Switch to another branch first.` };
+  const r = await run(root, ['branch', '-d', name]);
+  return r.error ? { error: /not fully merged/.test(r.error) ? `${name} is not merged. Merge it first; it was not deleted.` : r.error } : { ok: true };
+}
+
+// The registry files that differ between two refs: [{path, status}] with status A, M or D, paths relative to the registry.
+async function diffNames(root, refA, refB) {
+  const a = await resolveRef(root, refA); if (a.error) return a;
+  const b = await resolveRef(root, refB); if (b.error) return b;
+  const r = await run(root, ['diff', '--name-status', '--no-renames', '--no-ext-diff', '--relative', '-z', a.hash, b.hash, '--', '.']);
+  if (r.error) return { error: r.error };
+  const parts = r.out.split('\0').filter(Boolean), out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i], path: parts[i + 1] });
+  return out;
+}
+
+// Every change record on every change/* branch, read with git show so no branch is checked out: [{branch, path, text}].
+async function changeRecords(root) {
+  const have = await refs(root); if (have.error) return { error: have.error };
+  const out = [];
+  for (const b of have.branches.filter(x => x.name.startsWith('change/') && SAFE_REF.test(x.name))) {
+    const ls = await run(root, ['ls-tree', '--name-only', '-z', `refs/heads/${b.name}`, 'changes/']);
+    if (ls.error) continue;
+    for (const f of ls.out.split('\0').filter(x => /^changes\/[^/]+\.ya?ml$/.test(x))) {
+      const t = await run(root, ['show', '--no-ext-diff', '--no-textconv', `refs/heads/${b.name}:./${f}`]);
+      if (!t.error) out.push({ branch: b.name, path: f, text: t.out });
+    }
+  }
+  return out;
+}
+
 // The ledger is append-only, so two branches that both appended merge cleanly with merge=union.
 const UNION = 'ledger/*.jsonl merge=union';
 const attrFile = root => path.join(root, '.gitattributes');
@@ -280,4 +341,4 @@ async function changedSince(dir, commit, patterns) {
   return r.error ? null : r.out.split('\0').some(Boolean);
 }
 
-module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
+module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };

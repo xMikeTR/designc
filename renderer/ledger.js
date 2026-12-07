@@ -87,6 +87,7 @@ const Ledger = (() => {
     ui_spec_bound: 'designc.jsonl',
     landing_approved: 'designc.jsonl',
     trace_review: 'designc.jsonl',
+    change_started: 'designc.jsonl',
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
@@ -446,6 +447,15 @@ const Ledger = (() => {
       enums: { author: ['agent', 'human'] },
       types: { requirement: 'string', item: 'string', hash: 'string', author: 'string', corrected: 'boolean', correction: 'object' },
       rules: ['landing_key'],
+    },
+    // A person started a change: a branch of the registry (change/<id>) holding work units. `base` is the branch it was started
+    // from, `commit` the commit that wrote changes/<id>.yaml on it. Human only: not a Factory kind.
+    change_started: {
+      required: ['change', 'base', 'commit'],
+      optional: [],
+      enums: {},
+      types: { change: 'string', base: 'string', commit: 'string' },
+      rules: [],
     },
     // Error analysis: a person's verdict on one task attempt of a pipeline run (`observation` is its task span in
     // telemetry). Written by the app only; the latest per observation wins. `failure_mode` names a mode in

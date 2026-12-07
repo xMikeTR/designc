@@ -2774,3 +2774,54 @@ test('user can switch the model from the agent panel picker', async () => {
     await expect(page.locator('#special').getByText('Model provider (LLM)')).toBeVisible();
   } finally { await new Promise(r => gw.close(r)); }
 });
+
+test('user can start a change from a requirement, add an item and switch to main and back', async () => {
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-export.yaml'), ['id: W-export', 'title: Export the bookings', 'requirement: QT-1', 'elements: [Bookings API]', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+
+  session = await launch(reg);
+  const { page } = session;
+  const chip = page.locator('#status button[data-git]');
+  await expect(chip).toHaveText('main');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#sbBody [data-chg-unit]')).toHaveCount(0);
+
+  // Start change on a requirement: a branch, its record, a commit and a ledger line, all from the button.
+  await page.locator('#sbBody').getByRole('button', { name: 'Start change' }).click();
+  await page.locator('.askcard input').fill('orders');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(chip).toHaveText('⎇ change/orders · 1 unit');
+  await expect(page.locator('#sbBody [data-chg-unit="requirement:QT-1"]')).toBeVisible();
+  const started = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_started');
+  expect(started.map(e => [e.change, e.base])).toEqual([['orders', 'main']]);
+  expect(git('show', `${started[0].commit}:changes/orders.yaml`)).toContain('requirement: QT-1');
+  expect(git('status', '--porcelain')).toBe('');
+
+  // Add item: appended to the record and committed on the branch.
+  await page.locator('#sbBody').getByRole('button', { name: 'Add item' }).click();
+  await page.locator('.askcard').getByRole('button', { name: /^W-export/ }).click();
+  await expect(chip).toHaveText('⎇ change/orders · 2 units');
+  await expect(page.locator('#sbBody [data-chg-unit="item:W-export"]')).toBeVisible();
+  expect(git('show', 'change/orders:changes/orders.yaml')).toContain('item: W-export');
+  expect(git('log', '--format=%s', '-n', '1', 'change/orders', '--', 'changes/orders.yaml')).toBe('Add item W-export to change orders');
+
+  // Switch to main and back: the quick-pick names the repo it moves and needs a clean tree.
+  await chip.click();
+  await expect(page.locator('.askcard')).toContainText(reg);
+  await page.locator('.askcard').getByRole('button', { name: /^⎇ main/ }).click();
+  await expect(chip).toHaveText('main');
+  expect(fs.existsSync(path.join(reg, 'changes/orders.yaml'))).toBe(false);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#sbBody [data-chg-unit]')).toHaveCount(0);
+  await expect(page.locator('#sbBody').getByRole('button', { name: 'Start change' })).toHaveCount(0); // QT-1 is in the open change
+  await chip.click();
+  await page.locator('.askcard').getByRole('button', { name: /^⎇ change\/orders · 2 units/ }).click();
+  await expect(chip).toHaveText('⎇ change/orders · 2 units');
+  await expect(page.locator('#sbBody [data-chg-unit]')).toHaveCount(2);
+});

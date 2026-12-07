@@ -286,3 +286,59 @@ test('isAncestor says whether a commit is reachable from a branch, and refuses w
   assert.ok((await git.isAncestor(top, onMain, '--all')).error, 'a flag is not a branch');
   assert.ok((await git.isAncestor(top, 'HEAD; rm -rf', 'main')).error);
 });
+
+// ---- changes (C1): merge, deleteBranch, diffNames, changeRecords
+test('merge --no-ff makes a merge commit and deleteBranch takes only a merged branch', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/orders'); put(top, 'reg/changes/orders.yaml', 'id: orders\n'); g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'start');
+  g(top, 'switch', '-q', 'main');
+  const m = await git.merge(reg, 'change/orders');
+  assert.equal(m.ok, true); assert.equal(m.hash, g(top, 'rev-parse', 'HEAD'));
+  assert.equal(g(top, 'rev-list', '--parents', '-n1', 'HEAD').split(' ').length, 3, 'a merge commit with two parents');
+  assert.deepEqual(await git.deleteBranch(reg, 'change/orders'), { ok: true });
+  assert.ok(!(await git.refs(reg)).branches.some(b => b.name === 'change/orders'));
+});
+
+test('deleteBranch refuses an unmerged branch, the current branch and a missing one; merge refuses a dirty tree', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/x'); put(top, 'reg/a.txt', 'a\n'); g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'a');
+  g(top, 'switch', '-q', 'main');
+  assert.match((await git.deleteBranch(reg, 'change/x')).error, /not merged/);
+  assert.match((await git.deleteBranch(reg, 'main')).error, /checked out/);
+  assert.match((await git.deleteBranch(reg, 'nope')).error, /No branch/);
+  assert.match((await git.deleteBranch(reg, '--force')).error, /not a valid/);
+  put(top, 'reg/dirty.txt', 'd\n');
+  assert.match((await git.merge(reg, 'change/x')).error, /Commit or stash/);
+  assert.match((await git.merge(reg, 'nope')).error, /No branch/);
+  assert.ok((await git.refs(reg)).branches.some(b => b.name === 'change/x'), 'still there');
+});
+
+test('merge returns conflicts as a list, resolves nothing and leaves the merge open', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/c'); put(top, 'reg/model/workspace.dsl', 'branch\n'); g(top, 'commit', '-qam', 'b');
+  g(top, 'switch', '-q', 'main'); put(top, 'reg/model/workspace.dsl', 'main\n'); g(top, 'commit', '-qam', 'm');
+  const m = await git.merge(reg, 'change/c');
+  assert.deepEqual(m.conflicts, ['model/workspace.dsl']); assert.ok(m.error);
+  assert.match(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8'), /<<<<<<</);
+  assert.ok(fs.existsSync(path.join(top, '.git', 'MERGE_HEAD')));
+});
+
+test('diffNames lists the registry files that differ, relative to it, and rejects flags', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/d'); put(top, 'reg/new.yaml', 'n\n'); put(top, 'other/z.txt', 'z\n'); put(top, 'reg/model/workspace.dsl', 'v9\n');
+  g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'd');
+  const d = await git.diffNames(reg, 'main', 'change/d');
+  assert.deepEqual(d.map(x => `${x.status} ${x.path}`).sort(), ['A new.yaml', 'M model/workspace.dsl']);
+  assert.match((await git.diffNames(reg, '--stat', 'main')).error, /not a branch/);
+  assert.match((await git.diffNames(reg, 'main', 'gone')).error, /not in this repo/);
+});
+
+test('changeRecords reads changes/*.yaml from every change/* branch without checking one out', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/a'); put(top, 'reg/changes/a.yaml', 'id: a\n'); g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'a');
+  g(top, 'switch', '-q', 'main'); g(top, 'switch', '-q', '-c', 'feature/z'); put(top, 'reg/changes/z.yaml', 'id: z\n'); g(top, 'add', '-A'); g(top, 'commit', '-q', '-m', 'z');
+  g(top, 'switch', '-q', 'main');
+  const r = await git.changeRecords(reg);
+  assert.deepEqual(r, [{ branch: 'change/a', path: 'changes/a.yaml', text: 'id: a\n' }]);
+  assert.equal(g(top, 'branch', '--show-current'), 'main');
+});
