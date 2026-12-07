@@ -5,7 +5,6 @@
    gathers the inputs, draws the section and records the two human events (change_reviewed, parity_divergence). */
 const Premerge = (() => {
   const CORE = typeof Core !== 'undefined' ? Core : (typeof require !== 'undefined' ? require('./core.js') : null);
-  const PARITY = typeof Parity !== 'undefined' ? Parity : (typeof require !== 'undefined' ? require('./parity.js') : null);
   const list = v => (Array.isArray(v) ? v : []);
   const str = v => (v == null ? '' : String(v)).trim();
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;

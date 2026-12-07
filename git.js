@@ -268,7 +268,13 @@ async function rebaseState(root) {
     const p = r.out.trim(); out[d] = fs.existsSync(path.isAbsolute(p) ? p : path.join(root, p));
   }
   const inProgress = out['rebase-merge'] || out['rebase-apply'];
-  return { inProgress, conflicts: inProgress ? await conflictedFiles(root) : [] };
+  if (!inProgress) return { inProgress: false, conflicts: [], branch: null };
+  // HEAD is detached while a rebase is stopped; git keeps the branch being rebased in head-name.
+  let branch = null;
+  const dir = out['rebase-merge'] ? 'rebase-merge' : 'rebase-apply';
+  const hn = await run(root, ['rev-parse', '--git-path', `${dir}/head-name`]);
+  if (!hn.error) { const f = hn.out.trim(); try { branch = fs.readFileSync(path.isAbsolute(f) ? f : path.join(root, f), 'utf8').trim().replace(/^refs\/heads\//, '') || null; } catch { branch = null; } }
+  return { inProgress: true, conflicts: await conflictedFiles(root), branch };
 }
 
 // Rebase the current branch onto a local branch. Never resolves a conflict: git stops, the conflicted files come back as a list and

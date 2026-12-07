@@ -2885,3 +2885,111 @@ test('user can see a change with two units on the code map, focus one and add a 
   expect(fs.readFileSync(path.join(reg, 'landings/W-b.yaml'), 'utf8')).toMatch(/node: ui\n\s+what: show the code/);
   expect(fs.readFileSync(path.join(reg, 'landings/W-a.yaml'), 'utf8')).not.toContain('show the code');
 });
+
+// C4: the pre-merge section of a change. Send off is blocked, each reason is listed; each one is fixed from the section (Rebase, Approve,
+// Diverges by) or by committing the design, and the blockers clear. Send off itself is C5: the button stays disabled.
+test('user sees what blocks a change before send off, fixes each reason and the blockers clear', async () => {
+  test.setTimeout(180000);
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/parity-registry');
+  fs.mkdirSync(path.join(reg, 'changes'), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\n  - item: W-parity\nstatus: open\n');
+  git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
+  git('checkout', '-q', 'main'); fs.writeFileSync(path.join(reg, 'NOTES.md'), 'main moved\n'); git('add', '-A'); git('commit', '-q', '-m', 'main moves');
+  git('checkout', '-q', 'change/orders');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  const blockers = () => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker));
+  await expect(pm).toBeVisible();
+  // Blocked, with each reason named. Send off is there, and disabled.
+  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
+  await expect.poll(blockers).toEqual(expect.arrayContaining(['review', 'parity:tags-list', 'rebase', 'unit:requirement:QT-1', 'unit:item:W-parity']));
+  await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
+  await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail');
+
+  // Rebase from the button: the branch goes on top of main.
+  await pm.getByRole('button', { name: 'Rebase onto main' }).click();
+  await expect(pm.locator('[data-pm="rebase"]')).toContainText('up to date');
+  await expect(pm.locator('[data-blocker="rebase"]')).toHaveCount(0);
+  expect(git('rev-parse', 'change/orders~1')).toBe(git('rev-parse', 'main'));
+
+  // Each unit gets a design change on its element, committed on the branch.
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        properties {\n          "d.risk" "medium"\n        }\n      }\n'));
+  git('add', '-A'); git('commit', '-q', '-m', 'the design change');
+  await page.evaluate(() => onFolder(A.root));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(pm.locator('[data-blocker^="unit:"]')).toHaveCount(0);
+
+  // The review lists what the model asks about; Approve records change_reviewed at this commit.
+  await expect(pm.locator('[data-pm-findings]')).toBeVisible();
+  await expect(pm.locator('[data-blocker="review"]')).toContainText('No review approval at or after the last commit');
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
+  const rev = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_reviewed');
+  expect(rev.map(e => [e.change, e.commit])).toEqual([['orders', git('rev-parse', 'HEAD~1')]]);
+  expect(Array.isArray(rev[0].findings)).toBe(true);
+  expect(git('status', '--porcelain')).toBe('');
+
+  // The failing parity scenario: Diverges by QT-1 with a reason; it is an intended difference and no longer blocks.
+  await pm.getByRole('button', { name: 'Diverges by QT-1' }).click();
+  await page.locator('.askcard input').fill('the new tags page shows dates as dd.mm.yyyy');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('intended difference');
+  const div = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'parity_divergence');
+  expect(div.map(e => [e.scenario, e.requirement, e.reason])).toEqual([['tags-list', 'QT-1', 'the new tags page shows dates as dd.mm.yyyy']]);
+
+  // Only the gate may be left (the fixture's own findings, if any). Each thing that was blocking is gone, and the approval survived the ledger commits.
+  const left = await blockers();
+  expect(left.filter(k => k !== 'gate')).toEqual([]);
+  await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
+  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
+  // A commit after the approval makes it stale again.
+  fs.writeFileSync(path.join(reg, 'NOTES.md'), 'more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more');
+  await page.evaluate(() => onFolder(A.root));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(pm.locator('[data-blocker="review"]')).toContainText('1 changed file since the approval (NOTES.md)');
+});
+
+// C4: a rebase that conflicts stops, lists the files and resolves nothing; the section stays and Abort puts the branch back.
+test('a rebase conflict lists the conflicted files with Open and Abort rebase', async () => {
+  test.setTimeout(120000);
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'changes'), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  fs.writeFileSync(path.join(reg, 'NOTES.md'), 'one\n'); git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\nstatus: open\n');
+  fs.writeFileSync(path.join(reg, 'NOTES.md'), 'branch\n'); git('add', '-A'); git('commit', '-q', '-m', 'the change');
+  const tip = git('rev-parse', 'HEAD');
+  git('checkout', '-q', 'main'); fs.writeFileSync(path.join(reg, 'NOTES.md'), 'main\n'); git('commit', '-qam', 'main moves');
+  git('checkout', '-q', 'change/orders');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  await pm.getByRole('button', { name: 'Rebase onto main' }).click();
+  await expect(pm.locator('[data-pm="rebase"]')).toContainText('conflict');
+  await expect(pm.locator('[data-pm-conflicts] li')).toHaveText([/^NOTES\.md/]);
+  await expect(pm.locator('[data-pm-agent]')).toContainText('skipped');
+  await expect(pm.locator('[data-blocker="rebase"]')).toContainText('stopped on a conflict');
+  expect(fs.readFileSync(path.join(reg, 'NOTES.md'), 'utf8')).toContain('<<<<<<<');
+  await pm.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('#tabs, .tabs').first()).toContainText('NOTES.md');
+  await pm.getByRole('button', { name: 'Abort rebase' }).click();
+  await expect(pm.locator('[data-pm="rebase"]')).toContainText('main moved');
+  expect(git('rev-parse', 'HEAD')).toBe(tip);
+  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('change/orders');
+});

@@ -369,7 +369,7 @@ test('rebase stops on a conflict, lists the files, resolves nothing, and abort r
   assert.deepEqual(r.conflicts, ['model/workspace.dsl']); assert.ok(r.error);
   assert.match(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8'), /<<<<<<</);
   const st = await git.rebaseState(reg);
-  assert.equal(st.inProgress, true); assert.deepEqual(st.conflicts, ['model/workspace.dsl']);
+  assert.equal(st.inProgress, true); assert.deepEqual(st.conflicts, ['model/workspace.dsl']); assert.equal(st.branch, 'change/c2', 'HEAD is detached, git remembers the branch');
   assert.deepEqual(await git.rebaseAbort(reg), { ok: true });
   assert.equal((await git.rebaseState(reg)).inProgress, false);
   assert.equal(g(top, 'rev-parse', 'HEAD'), tip); assert.equal(g(top, 'rev-parse', '--abbrev-ref', 'HEAD'), 'change/c2');

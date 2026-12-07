@@ -3,7 +3,7 @@
    are in change.js; this file reads the records (the open branch from disk, the others through git show), draws the
    status bar chip and the Design sidebar section, and runs Start change, Add to change and the switch. Every write is a
    button the person pressed: the record is written, staged and committed by these functions, never edited by hand. */
-const CH = { open: [], others: [], current: null, sel: null, sig: '', focus: null, hide: false, diff: null, card: null, pendingSel: false };
+const CH = { open: [], others: [], current: null, sel: null, sig: '', focus: null, hide: false, diff: null, card: null, pendingSel: false, pm: null, pmSig: '' };
 
 const changeUnitText = u => Change.unitText(u);
 const parseChange = text => { try { const o = jsyaml.load(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } };
@@ -17,23 +17,28 @@ const changeGitReady = () => !!(G.state && G.state.repo && G.state.trusted && !G
 // Re-read every change record. Called by gitRefresh, so the chip and the sidebar follow the branch.
 async function loadChanges() {
   const s = G.state || {};
-  let others = [], current = null;
+  let others = [], current = null, pm = null;
   if (changeGitReady()) {
-    const cur = Change.idOfBranch(s.branch);
-    const recs = await host.gitChangeRecords();
+    // A rebase stopped on a conflict leaves HEAD detached; git remembers the branch, so the change stays open and Abort stays reachable.
+    const rb = await host.gitRebaseState();
+    const branch = s.branch || (rb && rb.inProgress ? rb.branch : null);
+    const cur = Change.idOfBranch(branch);
+    const recs = await host.gitChangeRecords(), mine = [];
     for (const f of Array.isArray(recs) ? recs : []) {
       const rec = parseChange(f.text);
-      if (rec && f.branch !== s.branch) others.push(rec);
+      if (!rec) continue;
+      if (f.branch !== branch) others.push(rec); else mine.push(rec);
     }
     if (cur) {
-      const rec = parseChange(await readText(`changes/${cur}.yaml`));
-      current = { id: cur, branch: s.branch, path: `changes/${cur}.yaml`, rec, missing: !rec };
+      const rec = parseChange(await readText(`changes/${cur}.yaml`)) || mine[0] || null;
+      current = { id: cur, branch, path: `changes/${cur}.yaml`, rec, missing: !rec };
+      pm = await premergeRead(Change.read(rec), branch, rb);
     }
   }
   // Assigned together after the awaits, so an overlapping refresh never draws a half-loaded state.
-  CH.others = others; CH.current = current; CH.diff = null;
+  CH.others = others; CH.current = current; CH.diff = null; CH.pm = pm;
   CH.open = [...(current && current.rec ? [current.rec] : []), ...others].filter(r => Change.read(r).status === 'open');
-  const sig = JSON.stringify([current && [current.id, current.rec && Change.unitsOf(current.rec).map(Change.unitKey)], CH.open.map(r => [Change.read(r).id, Change.unitsOf(r).length])]);
+  const sig = JSON.stringify([current && [current.id, current.rec && Change.unitsOf(current.rec).map(Change.unitKey)], CH.open.map(r => [Change.read(r).id, Change.unitsOf(r).length]), pm]);
   const moved = sig !== CH.sig; CH.sig = sig;
   if (moved && A.activity === 'design') renderSidebar();
 }
@@ -181,7 +186,7 @@ function changeSection() {
   const body = `<div class="hint">${esc(CH.current.branch)}, from <b>${esc(c.base)}</b>. Units build in this order. Committed on the branch; switch with the branch button in the status bar.</div>
     ${problems.length ? `<div class="note" style="color:var(--warn)"><ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
     ${rows}
-    <div class="hint" style="display:flex;gap:6px"><button class="btn" data-chg="addreq">Add requirement</button><button class="btn" data-chg="additem">Add item</button></div>${flow}`;
+    <div class="hint" style="display:flex;gap:6px"><button class="btn" data-chg="addreq">Add requirement</button><button class="btn" data-chg="additem">Add item</button></div>${flow}${premergeHtml()}`;
   return section('change', `Change · ${CH.current.branch.slice(7)} (${units.length})`, body);
 }
 
@@ -197,6 +202,11 @@ document.addEventListener('click', async e => {
   if (k === 'hide' || k === 'show') { CH.hide = k === 'hide'; return renderCodemap(); }
   if (k === 'unfocus') { CH.focus = null; return renderCodemap(); }
   if (k === 'touch') return chgTouch();
+  if (k === 'approve') return premergeApprove();
+  if (k === 'diverge') return premergeDiverge(t.dataset.scenario, (t.dataset.reqs || '').split(',').filter(Boolean));
+  if (k === 'rebase') return premergeRebase();
+  if (k === 'rebase-abort') return premergeAbort();
+  if (k === 'open-file') return openFile(t.dataset.file);
 });
 
 // ---------------------------------------------------------------- the change on the code map (C2)
@@ -224,7 +234,7 @@ function chgDiffEnsure() {
       const r = Landing.designDiff(files[A.cfg.model], A.model, { path: A.cfg.model, resolve: p => files[p] ?? null });
       mine.diff = r.diff; mine.error = r.error;
     } catch (e) { mine.error = `The design diff could not be read: ${(e && e.message) || e}`; }
-    finally { mine.pending = false; if (CH.diff === mine && chgActive()) renderCodemap(); }
+    finally { mine.pending = false; if (CH.diff === mine && chgActive()) renderCodemap(); if (CH.diff === mine && A.activity === 'design') renderSidebar(); }
   })();
   return mine;
 }
@@ -323,4 +333,142 @@ async function chgTouch() {
   CH.card = { file: r.path, unit: Change.unitText(unit), added };
   await loadLandings(); renderCodemap();
   toast(`${Change.unitText(unit)} now touches ${node} (${r.path}).`);
+}
+
+// ---------------------------------------------------------------- pre-merge (C4)
+// What a change must show before it can be sent off: the scoped gate over its units, the design review (Approve), the parity scenarios that
+// prove its requirements (Diverges by <requirement>), and whether main moved (Rebase). renderer/premerge.js holds the rules and says each
+// missing condition; this part reads git and the ledger, draws it, and records the two human events. Send off is C5: here it is only the
+// button, disabled, with the reasons beside it.
+
+// The git facts of the open change: its tip, whether the base moved, a stopped rebase, and the files changed since the last approval.
+async function premergeRead(c, branch, rb) {
+  const out = { tip: null, moved: false, base: c.base, error: null, inProgress: !!(rb && rb.inProgress), conflicts: (rb && rb.conflicts) || [], changed: {} };
+  const refs = await host.gitRefs(), b = ((refs && refs.branches) || []).find(x => x.name === branch);
+  out.tip = b ? b.hash : null;
+  if (!out.inProgress) {
+    const m = await host.gitBaseMoved(c.base, branch);
+    if (m && m.error) out.error = m.error; else out.moved = !!(m && m.moved);
+  }
+  return out;
+}
+// The files changed between the commit that was approved and the tip, asked once per pair. The ledger may load after git does, so this
+// is asked when the check first needs it, not when git is read.
+const pmAsked = new Set();
+async function premergeFetchChanged(commit, tip) {
+  const k = `${commit}..${tip}`; if (pmAsked.has(k)) return; pmAsked.add(k);
+  const d = await host.gitDiffNames(commit, tip);
+  if (CH.pm && CH.pm.tip === tip) { CH.pm.changed = { ...CH.pm.changed, [commit]: Array.isArray(d) ? d : null }; if (A.activity === 'design') renderSidebar(); }
+}
+
+// The units as Premerge wants them: the elements and requirements each carries, and how many touches its landing places.
+function premergeUnits() {
+  const cf = Landing.forChange(A.landings, changeNow(), A.work || [], A.requirements || []);
+  return cf.units.map(u => {
+    const it = u.kind === 'item' ? (A.work || []).find(i => String(i.id) === u.id) : null;
+    return { key: u.key, kind: u.kind, id: u.id, elements: u.elements, requirements: u.kind === 'requirement' ? [u.id] : it ? Work.reqs(it).map(String) : [], placed: u.placed };
+  });
+}
+function premergeCheck() {
+  const c = changeNow(); if (!c || !CH.pm) return null;
+  const units = premergeUnits(), dd = chgDiffEnsure();
+  const rev = Premerge.latestReview(A.ledger || [], c.id);
+  if (rev && CH.pm.tip && rev.commit !== CH.pm.tip && CH.pm.changed[rev.commit] === undefined) premergeFetchChanged(rev.commit, CH.pm.tip);
+  const result = Premerge.evaluate({
+    units, gate: { g: A.gate, model: A.model, decisions: A.decisions || [] }, diff: dd && dd.diff, diffKnown: !(dd && dd.pending),
+    parity: { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast,
+      divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
+    review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
+    git: { moved: CH.pm.moved, inProgress: CH.pm.inProgress, base: c.base, error: CH.pm.error },
+  });
+  const findings = A.model ? DesignReview.findings(A.model, units.map(u => ({ id: u.id, elements: u.elements })), { structure: { diff: dd && dd.diff }, review: typeof DesigncCanvas !== 'undefined' ? DesigncCanvas.review : null }) : [];
+  return { ...result, findings, diffError: dd && dd.error, c };
+}
+
+function premergeHtml() {
+  const c = changeNow(); if (!c) return '';
+  const r = premergeCheck();
+  if (!r) return `<h4 class="hint" data-pm-head>Pre-merge</h4><div class="hint">Checking git…</div>`;
+  const tag = (cls, t) => `<span class="tag ${cls}">${esc(t)}</span>`;
+  const row = (key, label, status, detail) => `<div class="item" data-pm="${key}"><div class="l1"><b>${esc(label)}</b> ${status}</div>${detail ? `<div class="l2" style="white-space:normal">${detail}</div>` : ''}</div>`;
+  // gate
+  const gt = r.gate, cl = x => `<li>${esc(x.text)}</li>`;
+  const gateDetail = gt.ready ? '' : `<ul>${gt.perUnit.filter(p => p.clauses.length).map(p => `<li><b>${esc(p.id)}</b><ul>${p.clauses.map(cl).join('')}</ul></li>`).join('')}${gt.shared.length ? `<li><b>the whole model</b><ul>${gt.shared.map(cl).join('')}</ul></li>` : ''}</ul>`;
+  // review
+  const rs = r.review, fs = r.findings;
+  const revDetail = `${fs.length ? `<ul data-pm-findings>${fs.map(f => `<li data-finding="${esc(f.id)}"><span class="tag">${esc(f.source)}</span> ${esc(f.title)}</li>`).join('')}</ul>` : '<div>The model shows nothing to ask about this change.</div>'}${r.diffError ? `<div style="color:var(--warn)">${esc(r.diffError)}</div>` : ''}`
+    + (rs.approved ? `<div>Approved by ${esc(rs.review.by || '?')} at ${esc(String(rs.review.commit).slice(0, 7))}.</div>` : `<div style="color:var(--warn)">${esc(rs.why)}</div>`)
+    + `<button class="btn ${rs.approved ? '' : 'primary'}" data-chg="approve">${rs.approved ? 'Approve again' : 'Approve the design'}</button>`;
+  // parity
+  const pr = r.parity;
+  const parDetail = pr.length ? pr.map(p => `<div data-pm-parity="${esc(p.scenario)}"><b>${esc(p.scenario)}</b> ${p.state === 'pass' ? tag('pass', 'pass') : p.state === 'diverges' ? tag('open', 'intended difference') : p.state === 'fail' ? tag('fail', 'fail') : tag('', 'no result')} <span class="desc">${esc(p.requirements.join(', '))}</span>`
+    + (p.state === 'fail' ? `<div class="desc">${esc(p.failure || 'no reason recorded')}</div><button class="btn" data-chg="diverge" data-scenario="${esc(p.scenario)}" data-reqs="${esc(p.requirements.join(','))}">Diverges by ${esc(p.requirements.join(' / '))}</button>` : '')
+    + (p.state === 'diverges' ? `<div class="desc">${esc(p.divergence.reason)} (${esc(p.divergence.requirement)}, ${esc(p.divergence.by || '?')})</div>` : '') + '</div>').join('') : '<div>No parity scenario proves this change\'s requirements.</div>';
+  // rebase
+  const pm = CH.pm;
+  const rebaseStatus = pm.inProgress ? tag('fail', 'conflict') : pm.moved ? tag('fail', `${c.base} moved`) : pm.error ? tag('open', 'unknown') : tag('pass', 'up to date');
+  const rebaseDetail = pm.inProgress
+    ? `<div>Stopped on a conflict. Nothing was resolved for you.</div><ul data-pm-conflicts>${pm.conflicts.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><button class="btn" data-chg="rebase-abort">Abort rebase</button><div class="desc" data-pm-agent>Agent-proposed resolution: skipped for now (not built yet).</div>`
+    : pm.moved ? `<div>${esc(c.base)} has commits this branch lacks.</div><button class="btn" data-chg="rebase">Rebase onto ${esc(c.base)}</button>` : pm.error ? `<div style="color:var(--warn)">${esc(pm.error)}</div>` : '';
+  const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
+  return `<h4 class="hint" data-pm-head>Pre-merge</h4><div data-pm-body>
+    ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
+    ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
+    ${row('parity', 'Parity', pr.some(p => p.state === 'fail') ? tag('fail', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
+    ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
+    ${units ? row('units', 'Units with no work', tag('fail', 'none placed'), `<ul>${units}</ul>`) : ''}
+    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" disabled title="${r.ready ? 'Send off arrives with the next step (C5).' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Send off</button>
+      ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Send off is wired up in the next step.</div>'}</div></div>`;
+}
+
+// Commit the ledger line a record just made, so the tree stays clean and switching away works. A ledger that git ignores stays out.
+async function premergeCommitLedger(kind, message) {
+  await changeStageCommit([ledgerFileFor(kind)], message);
+}
+async function premergeAfter() {
+  await loadLedger(); await gitRefresh(); renderSidebar();
+}
+
+async function premergeApprove() {
+  const c = changeNow(); if (!c || !CH.pm) return;
+  if (dirtyBuffers()) return toast('Save or close your unsaved edits first: the approval is for what is committed.', 'warning');
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): the approval names the commit you reviewed.`, 'warning');
+  const r = premergeCheck(); if (!r) return;
+  const e = await recordEvent('change_reviewed', { change: c.id, commit: CH.pm.tip, findings: r.findings.map(f => ({ id: f.id, source: f.source })) });
+  if (!e || !e.ok) return;
+  await premergeCommitLedger('change_reviewed', `Record review of change ${c.id}`);
+  await premergeAfter();
+  toast(`Approved the design of ${CH.current.branch} at ${String(CH.pm.tip || '').slice(0, 7)}.`);
+}
+
+async function premergeDiverge(scenario, reqs) {
+  const c = changeNow(); if (!c || !scenario || !reqs.length) return;
+  let req = reqs[0];
+  if (reqs.length > 1) { req = await askChoice(`${scenario} differs from legacy by which requirement?`, reqs.map(x => ({ label: x, value: x }))); if (req == null) return; }
+  const reason = await askText(`Why does ${scenario} differ from legacy on purpose (${req})? One line, kept in the ledger.`);
+  if (reason == null) return;
+  if (!reason.trim()) return toast('A reason is required.', 'warning');
+  const e = await recordEvent('parity_divergence', { scenario, requirement: req, reason: reason.trim() });
+  if (!e || !e.ok) return;
+  await premergeCommitLedger('parity_divergence', `Record that ${scenario} diverges by ${req}`);
+  await premergeAfter();
+  toast(`${scenario} is now an intended difference (${req}).`);
+}
+
+async function premergeRebase() {
+  const c = changeNow(); if (!c || !changeGitReady()) return;
+  if (dirtyBuffers()) return toast('Save or close your unsaved edits before rebasing.', 'warning');
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control). A rebase needs a clean tree.`, 'warning');
+  G.busy = true;
+  const r = await host.gitRebase(c.base);
+  G.busy = false;
+  await onFolder(A.root); showActivity('design');
+  if (r && r.conflicts) return toast(`Rebase stopped: ${plural(r.conflicts.length, 'file')} conflict. Nothing was resolved for you. Open each one, or Abort rebase.`, 'warning');
+  if (r && r.error) return toast(`Rebase: ${r.error}`, 'warning');
+  toast(`Rebased ${CH.current ? CH.current.branch : 'the change'} onto ${c.base}.`);
+}
+async function premergeAbort() {
+  const r = await host.gitRebaseAbort();
+  await onFolder(A.root); showActivity('design');
+  toast(r && r.error ? `Abort rebase: ${r.error}` : 'Rebase aborted: the branch is as it was.', r && r.error ? 'warning' : 'info');
 }
