@@ -61,7 +61,7 @@ const lyOn = () => !!(A.layer.req && A.layer.draft && lyIndex());
 // The layer is edited in the wizard. Outside it, the code map shows the open layer read-only and offers the way in.
 const lyEditing = () => A.active === 'special:wizard' && !!A.layer.req && A.wizard.item === A.layer.req;
 function lyBar() {
-  if (A.cmLevel === 'ui' || !A.asbuilt) return '';
+  if (A.cmLevel === 'ui' || A.cmLevel === 'data' || !A.asbuilt) return typeof chgDataBar === 'function' ? chgDataBar() : '';
   if (rlActive()) return rlBar();
   if (typeof chgBar === 'function') { const b = chgBar(); if (b) return b; }
   if (!A.layer.req) return '';
@@ -74,7 +74,7 @@ function lyBar() {
 function lyPrepare(view) {
   lyCache = null;
   if (typeof chgActive === 'function' && chgActive() && lyIndex()) { const m = chgPrepare(view); if (m) return m; }
-  const rl = rlActive() && A.cmLevel !== 'ui' && lyIndex() ? rlTarget() : null;
+  const rl = rlActive() && A.cmLevel !== 'ui' && A.cmLevel !== 'data' && lyIndex() ? rlTarget() : null;
   if (rl) {
     const idx = lyIndex(), layer = Landing.layerFor(idx, rl.record, A.cmLevel, view, { scope: A.cmScope });
     const likely = Landing.likelyBoxes(idx, rl.elements, [A.cdrift && A.cdrift.toBuilt, A.drift && A.drift.toBuilt], view);
@@ -83,7 +83,7 @@ function lyPrepare(view) {
     lyCache = { layer, view: m, pic };
     return m;
   }
-  if (!lyOn() || A.cmLevel === 'ui') return view;
+  if (!lyOn() || A.cmLevel === 'ui' || A.cmLevel === 'data') return view;
   const layer = Landing.layerFor(lyIndex(), A.layer.draft, A.cmLevel, view, { scope: A.cmScope });
   const m = Landing.augment(view, layer);
   lyCache = { layer, view: m };
@@ -267,7 +267,7 @@ function lyForReq(rec, reqs) {
 }
 // Called after the side panel is drawn: puts the layer panel above it.
 function lyDecorateSide() {
-  const side = $('#cmside'); if (!side || A.cmLevel === 'ui' || rlActive()) return;
+  const side = $('#cmside'); if (!side || A.cmLevel === 'ui' || A.cmLevel === 'data' || rlActive()) return;
   const h = typeof chgActive === 'function' && chgActive() ? chgPanel() : lyPanel(); if (!h) return;
   side.insertAdjacentHTML('afterbegin', h);
   // With a layer on, the evidence rows below wrap too: the panel never scrolls sideways.

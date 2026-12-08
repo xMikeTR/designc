@@ -594,6 +594,9 @@ async function loadAsbuilt() {
   if (A.cmLevel === 'component' && !cmHasComponents()) { A.cmLevel = 'container'; A.cmScope = null; }
   if (A.cmLevel === 'code' && !cmHasCode()) { A.cmLevel = 'container'; A.cmScope = null; }
   if (A.cmLevel === 'ui' && !cmHasUi()) A.cmLevel = 'container';
+  // Data (C7b): a folder with only a data model has just the data level; a level that lost its data falls back.
+  if (A.cmLevel === 'data' && !cmHasData()) A.cmLevel = 'container';
+  if (cmHasData() && !(A.asbuiltFull && [...A.asbuiltFull.elements.values()].some(e => e.kind === 'container'))) { A.cmLevel = 'data'; A.cmScope = null; }
 }
 // Code quality (QC rules): warnings only, judged from designc.json `quality`. Never reaches the gate.
 let QMEMO = null;

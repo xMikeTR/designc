@@ -60,6 +60,11 @@ const Landing = (() => {
   const SCREEN_PREFIX = 'ui:';
   const screenNode = name => SCREEN_PREFIX + str(name);
   const screenOf = node => { const n = str(node); return n.startsWith(SCREEN_PREFIX) && n.slice(SCREEN_PREFIX.length).trim() ? n.slice(SCREEN_PREFIX.length).trim() : null; };
+  // C7b: a data node (model, source, seed, snapshot, procedure from facts.data) is `data:<project>.<name>`, the id facts.data gives it.
+  // Like a screen it is never a box on the container map: the code map's data level draws it.
+  const DATA_PREFIX = 'data:';
+  const dataNode = id => str(id).startsWith(DATA_PREFIX) ? str(id) : DATA_PREFIX + str(id);
+  const dataOf = node => { const n = str(node); return n.startsWith(DATA_PREFIX) && n.slice(DATA_PREFIX.length).trim() ? n.trim() : null; };
   const routeKey = r => String(r == null ? '' : r).trim().replace(/\{[^}]*\}/g, '{}').replace(/(^|\/):[^/]+/g, '$1{}').replace(/\/+$/, '') || '/';
   const containerById = (idx, id) => idx.els.get(id) || null;
   const methodOf = ep => String(ep.method || 'ANY').toUpperCase();
@@ -91,6 +96,7 @@ const Landing = (() => {
   function resolve(idx, nodeIn) {
     const node = str(nodeIn);
     if (!node) return novel(node, false);
+    if (dataOf(node)) return { status: 'data', node, kind: 'data', data: dataOf(node), container: null, component: null, type: null, endpoint: null, newContainer: false };
     const sc = screenOf(node);
     if (sc) return { status: 'screen', node, kind: 'screen', screen: sc, container: null, component: null, type: null, endpoint: null, newContainer: false };
     const wantHandler = node.endsWith('#handler');
@@ -381,7 +387,7 @@ const Landing = (() => {
     const firstVisible = chain => chain.find(id => id && ids.has(id)) || null;
     const place = it => {
       const r = it.res = resolve(idx, it.node);
-      if (r.status === 'screen') return null;
+      if (r.status === 'screen' || r.status === 'data') return null;
       if (level === 'code') {
         const t = r.type && ids.has(r.type) ? r.type : null;
         return t ? { box: t } : null;
@@ -420,7 +426,7 @@ const Landing = (() => {
       const p = place(it);
       const r = it.res;
       const drawn = !!(p && (p.own || p.box));
-      it.mark = r.status === 'screen' ? null : r.status === 'ambiguous' ? AMBIG : r.status === 'new' ? (drawn || level === 'code' ? NEWTXT : `${NEWTXT}, ${HIDDEN}`) : drawn ? null : HIDDEN;
+      it.mark = r.status === 'screen' || r.status === 'data' ? null : r.status === 'ambiguous' ? AMBIG : r.status === 'new' ? (drawn || level === 'code' ? NEWTXT : `${NEWTXT}, ${HIDDEN}`) : drawn ? null : HIDDEN;
       if (!drawn) { where.set(it, null); continue; }
       const note = noteOf(it);
       if (p.own) { p.own.notes.push(note); where.set(it, p.own.id); }
@@ -615,7 +621,7 @@ const Landing = (() => {
     const outgoing = id => model.rels.filter(r => r.src === id && !CORE._shared.structural(model, r));
     for (const ch of list(rec && rec.changes)) {
       const node = str(ch && ch.node), r = resolve(idx, node);
-      if (r.status === 'screen') continue; // a screen is read at the ui level; the journeys through it are the check
+      if (r.status === 'screen' || r.status === 'data') continue; // a screen is read at the ui level; the journeys through it are the check
       const S = r.status === 'mapped' ? [r.type, r.component, r.container].find(id => id && els.has(id)) || null : null;
       if (!S) { addUnknown(node, 'not on the code map'); continue; }
       const C = els.get(S).kind === 'component' && els.get(S).parent && els.has(els.get(S).parent) ? els.get(S).parent : null;
@@ -837,7 +843,7 @@ const Landing = (() => {
     return { touched, affected };
   }
 
-  return { SCREEN_PREFIX, screenNode, screenOf, screensOfNodes, screenHomes, screenPicture, forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  return { DATA_PREFIX, dataNode, dataOf, SCREEN_PREFIX, screenNode, screenOf, screensOfNodes, screenHomes, screenPicture, forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();

@@ -215,7 +215,7 @@ document.addEventListener('click', async e => {
 // unit with nothing placed shows its likely boxes), the design diff against the base (yellow fill, removed struck through) and the
 // affected boxes (faint dotted outline: the blast radius of the touched ones). landingview.js calls these hooks; nothing here
 // edits A.asbuilt, A.asbuiltFull or A.facts. The only write is the "Touches" button, through the landing writer.
-const chgActive = () => !!(changeNow() && !CH.hide && A.active === 'special:codemap' && A.asbuilt && A.cmLevel !== 'ui' && !(typeof rlActive === 'function' && rlActive()));
+const chgActive = () => !!(changeNow() && !CH.hide && A.active === 'special:codemap' && A.asbuilt && A.cmLevel !== 'ui' && A.cmLevel !== 'data' && !(typeof rlActive === 'function' && rlActive()));
 const chgDiffTotal = d => (d ? d.summary.added + d.summary.removed + d.summary.changed + d.summary.relsAdded + d.summary.relsRemoved + d.summary.relsChanged : 0);
 
 // main's model (git show <base>:<model>) against the branch's, read once per branch state. Asks git for the base's hash (show takes a
@@ -334,6 +334,37 @@ async function chgTouch() {
   CH.card = { file: r.path, unit: Change.unitText(unit), added };
   await loadLandings(); renderCodemap(); if (A.activity === 'design') renderSidebar();
   toast(`${Change.unitText(unit)} now touches ${node} (${r.path}).`);
+}
+
+// ---------------------------------------------------------------- data nodes (C7b)
+// A data node (a dbt model, source, seed, snapshot or procedure the code map's data level draws) is a node `data:<project>.<name>`:
+// "Touches" writes it to the unit's landing like any node, so C4 (every unit has touches) and C5 (the manifest's touches) count it
+// unchanged. What is downstream of a touched node in the data model (Core.dataAffected: a mart that refs a staging model, a procedure
+// that calls a model) is affected: the faint dotted outline. Nothing here edits A.facts.
+function chgDataState() {
+  const c = changeNow(); if (!c || CH.hide || !A.facts || !A.facts.data) return null;
+  const cf = Landing.forChange(A.landings, c, A.work || [], A.requirements || []), known = new Set(A.facts.data.nodes.map(n => n.id));
+  const touched = new Map();
+  for (const u of cf.units) for (const n of u.nodes) if (known.has(n)) { const a = touched.get(n) || []; if (!a.includes(u.key)) a.push(u.key); touched.set(n, a); }
+  return { touched, affected: Core.dataAffected(A.facts.data, [...touched.keys()]), cf };
+}
+function chgDataBar() {
+  const st = changeNow() && A.asbuilt && A.cmLevel === 'data' ? chgDataState() : null; if (!st) return '';
+  return `<span class="chk" data-rl-bar><i class="lg chg"></i><b data-rl-count>${esc(CH.current.branch)}</b> ${st.touched.size} data touch${st.touched.size === 1 ? '' : 'es'} · ${st.affected.size} affected</span><span class="legend"><i class="lg chg"></i>touches · dotted: downstream, affected</span>`;
+}
+// The side panel at the data level: the units, and Touches for the selected node.
+function chgDataPanel(n) {
+  const c = changeNow(), st = c ? chgDataState() : null; if (!st) return '';
+  const units = Change.unitsOf(CH.current.rec), pick = CH.focus && units.some(u => Change.unitKey(u) === CH.focus) ? CH.focus : units[0] && Change.unitKey(units[0]);
+  const rows = st.cf.units.map(u => `<div class="desc" data-chg-row="${esc(u.key)}"><b>${esc(u.id)}</b> <span class="tag">${esc(u.kind)}</span> ${u.placed ? `${u.placed} touch${u.placed === 1 ? '' : 'es'}` : '<span style="color:var(--warn)">nothing placed</span>'}</div>`).join('');
+  const mine = n ? st.touched.get(n.id) : null;
+  const menu = !n ? '<div class="muted" data-chg-menu>Select a data node to say which unit touches it.</div>'
+    : `<div data-chg-menu><span class="muted">Node</span> <b>${esc(n.id)}</b>${mine ? ` <span class="tag" data-chg-touched>touched by ${esc(mine.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}</span>` : st.affected.has(n.id) ? ' <span class="tag" data-chg-affected>affected</span>' : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0"><label class="chk">Touches → <select data-chg-pick aria-label="Unit that touches this node">${units.map(u => `<option value="${esc(Change.unitKey(u))}" ${Change.unitKey(u) === pick ? 'selected' : ''}>${esc(u.id)} (${esc(u.kind)})</option>`).join('')}</select></label>
+      <input data-chg-what type="text" placeholder="What changes here" aria-label="What changes here" style="flex:1;min-width:0;box-sizing:border-box"><button class="btn" data-chg="touch" data-chg-node="${esc(n.id)}">Touches</button></div></div>`;
+  const card = CH.card ? `<div data-chg-card class="note"><b>${esc(CH.card.file)}</b> now has, for ${esc(CH.card.unit)}:<pre style="margin:4px 0;white-space:pre-wrap">${CH.card.added.map(l => `<div style="color:var(--ok)">+ ${esc(l)}</div>`).join('')}</pre></div>` : '';
+  const aff = [...st.affected].map(id => DataLevel.nodeOf(A.facts.data, id)).filter(Boolean);
+  return `<div data-chg-panel><h3>${esc(CH.current.branch)}</h3>${rows}${menu}${card}${aff.length ? `<h4>Affected, downstream (${aff.length})</h4>${aff.map(x => `<div class="evrow" data-cmsel="${esc(x.id)}" data-chg-affected-row><b>${esc(x.name)}</b> <span class="tag">${esc(x.kind)}</span></div>`).join('')}` : ''}<hr></div>`;
 }
 
 // ---------------------------------------------------------------- screens and journeys (C6)

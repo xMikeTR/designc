@@ -18,6 +18,7 @@ const ui = require('./ui');
 const UiScreens = require('../renderer/ui-screens');
 const endpoints = require('./endpoints');
 const data = require('./data');
+const dataLink = require('./data/link');
 
 const SKIP = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', 'packages', 'TestResults', 'artifacts', '.venv',
   'dist', 'build', 'coverage', 'out', '.next', 'playwright-report', 'test-results', 'junit-results']);
@@ -144,8 +145,13 @@ async function extract(target, opts = {}) {
     units.push(...(facts.units || []).map(u => ({ ...u, owners: (u.owners || []).map(o => qual(pr, o)) })));
   }
 
-  if (!projects.length) return { error: 'No .NET projects (.csproj, .fsproj) or package.json files found in this folder.' + (multi ? ' Checked: ' + roots.map(r => r.key).join(', ') + '.' : '') };
-  if (![...elements.values()].some(e => e.kind === 'container')) {
+  // designc.json `data`: the data model (dbt and the like), scanned from the files of each root; absent when there is none (extract/data).
+  const dataFacts = data.merge(await Promise.all(perRoot.map(pr => data.scan({ repo: pr.r.root, files: pr.allFiles, rel: pr.rel, readText }, opts.data))));
+  // A folder with a data model and no .NET or JS project is a valid map (C7b): the data level only.
+  const dataOnly = !projects.length && !!(dataFacts && dataFacts.nodes.length);
+
+  if (!projects.length && !dataOnly) return { error: 'No .NET projects (.csproj, .fsproj) or package.json files found in this folder.' + (multi ? ' Checked: ' + roots.map(r => r.key).join(', ') + '.' : '') };
+  if (!dataOnly && ![...elements.values()].some(e => e.kind === 'container')) {
     const n = projects.length;
     return { error: `Found ${n} project${n === 1 ? '' : 's'} but nothing that runs: ${projects.map(p => `${p.name} (${p.kind})`).join(', ')}. `
       + 'The code map draws what runs and shows libraries inside the app that references them, so set "codebase" in designc.json to a folder that also holds that app, often the repository root.' };
@@ -162,6 +168,22 @@ async function extract(target, opts = {}) {
   const codeFacts = await code.build({ components: compFacts, read: readV });
   const ep = await endpoints.build({ sites: endpointSites, elements, components: compFacts, types: codeFacts.types, typeEdges: codeFacts.typeEdges, read: readV });
 
+  // Code that calls a procedure by name links to its data node (extract/data/link.js): facts.data.links, additive.
+  if (dataFacts && dataFacts.nodes.some(n => n.kind === 'procedure')) {
+    const dirOf = e => { const p = String(e.project || '').replace(/\\/g, '/'), i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); };
+    const conts = [...elements.values()].filter(e => e.kind === 'container' && e.project).map(e => ({ name: e.name, dir: dirOf(e) }));
+    const byFile = new Map(); for (const c of compFacts) for (const f of c.files) if (!byFile.has(f)) byFile.set(f, c);
+    const ownerOf = file => {
+      const c = byFile.get(file); if (c) return { container: c.container, component: c.id };
+      let best = null; for (const x of conts) if ((!x.dir || file.startsWith(x.dir + '/')) && (!best || x.dir.length > best.dir.length)) best = x;
+      return best ? { container: best.name } : null;
+    };
+    const srcFiles = (await Promise.all(listed.filter(v => /\.(cs|js|jsx|ts|tsx|mjs|cjs)$/i.test(v) && !GENERATED_RE.test(v.split('/').pop())).map(async v => ({ file: v, text: await readV(v) })))).filter(x => x.text);
+    const lk = dataLink.link({ data: dataFacts, files: srcFiles, ownerOf });
+    if (lk.links.length) dataFacts.links = lk.links;
+    dataFacts.unresolved = [...dataFacts.unresolved, ...lk.unresolved].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0) || a.line - b.line || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0) || (a.why < b.why ? -1 : a.why > b.why ? 1 : 0));
+  }
+
   // Coverage reports named by designc.json extract.coverage give each method its `coverage`; without them CRAP stays unknown.
   const cov = multi ? { files: [], problems: opts.coverage ? ['extract.coverage is not supported with repos yet; coverage is not applied'] : [], map: new Map() } : await coverage.load(roots[0].root, opts.coverage);
   const covStats = cov.files.length ? { reports: cov.files, ...coverage.apply({ types: codeFacts.types }, cov.map) } : null;
@@ -169,9 +191,6 @@ async function extract(target, opts = {}) {
     ...(opts.intent ? ['extract.intent is not supported with repos yet; it was not read'] : []),
   ].map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'repos' }));
   const covProblems = [...splitNotes, ...exclProblems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.exclude' })), ...cov.problems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.coverage' }))];
-
-  // designc.json `data`: the data model (dbt and the like), scanned from the files of each root; absent when there is none (extract/data).
-  const dataFacts = data.merge(await Promise.all(perRoot.map(pr => data.scan({ repo: pr.r.root, files: pr.allFiles, rel: pr.rel, readText }, opts.data))));
 
   const repoName = multi ? roots.map(r => r.key).join(' + ') : path.basename(roots[0].root);
   const renderedDsl = dsl.render(repoName, elements, edges, comp.components, comp.componentEdges);

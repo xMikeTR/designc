@@ -193,6 +193,8 @@ function cmBarHead(f) {
 }
 function cmUiGraph() { return A.cmRepo && A.cmRepo !== 'codebase' ? (A.uiRefs || {})[A.cmRepo] || null : A.facts && A.facts.ui; }
 function cmHasUi() { return cmUiHasScreens(A.facts && A.facts.ui) || cmUiRepos().length > 1; }
+// The Data level (C7b): facts.data, the dbt-style data model. A folder with only a data model has just this level.
+function cmHasData() { return typeof DataLevel !== 'undefined' && DataLevel.has(A.facts && A.facts.data); }
 function cmHasCode() { return !!(A.facts && A.facts.code && A.facts.code.types && A.facts.code.types.length); }
 // The component the Code level opens on: the scope if it is one, else the selected component, else the first with types.
 function cmCodeScope() {
@@ -202,6 +204,7 @@ function cmCodeScope() {
   const t = A.facts.code.types[0]; return t ? t.component : null;
 }
 function cmModel() {
+  if (A.cmLevel === 'data') return cmHasData() ? DataLevel.model(A.facts.data) : A.asbuilt;
   if (A.cmLevel === 'code') return cmHasCode() ? CodeLevel.model(A.facts.code, A.cmScope) : A.asbuilt;
   return A.asbuiltFull ? Core.view(A.asbuiltFull, { level: A.cmLevel, scope: A.cmScope }) : A.asbuilt;
 }
@@ -214,6 +217,7 @@ function cmGo(level, scope) {
     const g = cmUiGraph(); if (cmUiHasScreens(g) && !UiGraph.screen(g, A.cmScreen)) A.cmScreen = g.screens[0].name;
     return renderCodemap();
   }
+  if (level === 'data') { if (!cmHasData()) return; A.cmLevel = 'data'; A.cmScope = null; A.cmZoom = 'fit'; const dm = cmModel(); if (A.cmSel && !dm.elements.has(A.cmSel)) A.cmSel = null; return renderCodemap(); }
   if (level === 'code') { if (!cmHasCode()) return; if (scope === undefined || scope === null) scope = cmCodeScope(); }
   A.cmLevel = level; if (scope !== undefined) A.cmScope = scope;
   A.cmZoom = 'fit';
@@ -221,7 +225,7 @@ function cmGo(level, scope) {
   renderCodemap();
 }
 function cmUp() {
-  if (A.cmLevel === 'ui') return cmGo('container');
+  if (A.cmLevel === 'ui' || A.cmLevel === 'data') return cmGo('container');
   if (A.cmLevel === 'code') { const c = A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope); A.cmSel = null; return cmGo('component', c ? c.parent : null); }
   if (A.cmLevel === 'component') cmGo('container'); else if (A.cmLevel === 'container') cmGo('context'); }
 function cmSeg() {
@@ -232,7 +236,7 @@ function cmSeg() {
   const sc = A.cmScope && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope);
   const cc = A.cmLevel === 'code' && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope), cp = cc && A.asbuiltFull.elements.get(cc.parent);
   const crumb = A.cmLevel === 'code' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${cp ? ` ▸ <button class="cm-all" data-a="cmcontainer" data-id="${esc(cp.id)}">${esc(cp.name)}</button>` : ''}${cc ? ` ▸ <b>${esc(cc.name)}</b>` : ''}</span>` : A.cmLevel === 'component' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${sc ? ` ▸ <b>${esc(sc.name)}</b>` : ''}</span>` : '';
-  return `<span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${b('ui', 'UI')}</span>${A.cmLevel === 'ui' || !hasUi ? '<button class="cm-all" data-a="addscreen" title="Add a screen to designc.json ui.screens: pick one designc found in your code, or name one and its folder. You approve a diff before anything is written">+ Add screen</button>' : ''}${crumb}`;
+  return `<span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${b('ui', 'UI')}${cmHasData() ? b('data', 'Data') : ''}</span>${A.cmLevel === 'ui' || !hasUi ? '<button class="cm-all" data-a="addscreen" title="Add a screen to designc.json ui.screens: pick one designc found in your code, or name one and its folder. You approve a diff before anything is written">+ Add screen</button>' : ''}${crumb}`;
 }
 function renderCodemap() {
   const el = $('#special');
@@ -260,10 +264,11 @@ function renderCodemap() {
       ${cmSeg()}
       ${lyBar()}${typeof mmBar === 'function' ? mmBar() : ''}
       ${A.cmLevel === 'code' ? '<span class="legend"><i class="lg ghost"></i>type in another component</span>' : ''}
-      ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
+      ${A.cmLevel === 'data' ? '<span class="legend">arrows run upstream to downstream: ref, source, called by</span>' : ''}
+      ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
       ${A.cmLevel === 'ui' ? cmUiBar() : ''}
       ${A.cmLevel === 'ui' && cmUiHasScreens(cmUiGraph()) ? `<label class="chk">Screen <select data-cmscreen aria-label="Screen">${cmUiGraph().screens.map(s => `<option value="${esc(s.name)}" ${s.name === A.cmScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
-      <span class="spacer"></span>${A.drift && A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' ? `<label class="chk"><input type="checkbox" data-a="ghost" ${A.showGhost ? 'checked' : ''}> Show designed-only edges</label>` : ''}
+      <span class="spacer"></span>${A.drift && A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<label class="chk"><input type="checkbox" data-a="ghost" ${A.showGhost ? 'checked' : ''}> Show designed-only edges</label>` : ''}
       ${A.cmLevel === 'ui' ? '' : '<button class="btn" data-a="cmfit">Fit</button>'}<button class="btn" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Re-extract'}</button></div>
     <div class="cm-main">${A.cmLevel === 'ui' ? '<div class="cm-ui" id="cmui"></div>' : '<div class="cm-canvas sheetscroll" id="cmcanvas"></div>'}<aside class="cm-side" id="cmside"></aside></div></div>`;
   requestAnimationFrame(drawCodemap);
@@ -272,6 +277,7 @@ function drawCodemap() {
   if (A.cmLevel === 'ui') return drawUi();
   const host_ = $('#cmcanvas'); if (!host_ || !A.asbuilt) return;
   if (A.cmLevel === 'code') return drawCode(host_);
+  if (A.cmLevel === 'data') return drawData(host_);
   const lvl = A.cmLevel, m = mmPrepare(lyPrepare(cmModel())), L = layout(m, { groupEdges: lvl === 'component' });
   const d = lvl === 'context' ? null : A.drift, cd = lvl === 'component' ? A.cdrift : null;
   const full = A.asbuiltFull;
@@ -310,6 +316,39 @@ function drawCode(host_) {
     nodeStyle: lyStyle(e => { const on = A.cmSel === e.id; return { ...cmQualityBadge(e), stroke: on ? 'var(--accent)' : e.outside ? 'var(--ink3)' : 'var(--ink)', sw: on ? 2.8 : 1.5, dash: e.outside ? '6 3' : '', note: e.outside ? cmCompName(e.component) : '' }; }),
   }), L);
   renderCmSide();
+}
+// The Data level: models, sources, seeds, snapshots and procedures from facts.data, drawn with the shared layout and drawing.
+// With a change open (chgDataState) a touched node is yellow and what is downstream of it has the faint dotted outline.
+function drawData(host_) {
+  const m = cmModel(), L = layout(m), st = typeof chgDataState === 'function' ? chgDataState() : null;
+  host_.innerHTML = drawModel(m, L, {
+    attr: 'cm', zoom: fitZoom(host_, L, A.cmZoom),
+    edgeStyle: r => { const hot = A.cmSel && (r.src === A.cmSel || r.dst === A.cmSel); return { color: hot ? 'var(--accent)' : 'var(--ink3)', width: hot ? 2.2 : 1.3, dash: r.dataKind === 'calls' ? '6 4' : '', label: r.description }; },
+    nodeStyle: e => {
+      const on = A.cmSel === e.id, base = { stroke: on ? 'var(--accent)' : 'var(--ink)', sw: on ? 2.8 : 1.5, dash: '', note: e.schema ? e.schema : '' };
+      if (!st) return base;
+      if (st.touched.has(e.id)) return { ...base, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3.2 : 2.6, note: st.touched.get(e.id).map(k => k.replace(/^[a-z]+:/, '')).join(' ') };
+      if (st.affected.has(e.id)) return { ...base, stroke: 'var(--chg)', sw: 1.4, dash: '1 4' };
+      return base;
+    },
+  });
+  renderCmSide();
+}
+// The side panel at the data level: the node's columns, constraints and evidence, what is upstream and downstream, the code that calls it.
+function cmDataSide(n) {
+  const d = A.facts.data, ed = DataLevel.edgesOf(d, n.id), callers = DataLevel.callersOf(d, n.id);
+  const ev = e => `<div class="evrow" data-code="${esc(e.file)}" data-line="${e.line || 1}"><div class="evfile">${esc(e.file)}:${e.line || 1}</div>${e.text ? `<code>${esc(e.text)}</code>` : ''}</div>`;
+  const nm = id => { const x = DataLevel.nodeOf(d, id); return x ? x.name : id; };
+  const edgeRows = list => list.map(x => `<div class="evrow" data-cmsel="${esc(x.id)}" title="Select ${esc(nm(x.id))}"><b>${esc(nm(x.id))}</b> <span class="tag">${esc(x.kind)}</span><div class="evfile">${esc(x.evidence.file)}:${x.evidence.line || 1}</div></div>`).join('');
+  const cols = n.columns || [], cons = n.constraints || [];
+  return `<h3>${esc(n.name)}</h3><div class="muted">${esc(DataLevel.LABEL[n.kind] || n.kind)}${n.schema ? ' · ' + esc(n.schema) : ''}${n.materialized ? ' · ' + esc(n.materialized) : ''}</div>
+    ${n.description ? `<p>${esc(n.description)}</p>` : ''}
+    <div data-data-node="${esc(n.id)}"></div>
+    ${n.kind === 'procedure' ? '' : `<h4>Columns (${cols.length})</h4>${cols.map(c => `<div class="desc" data-data-col>${esc(c.name)}${c.data_type ? ` <span class="tag">${esc(c.data_type)}</span>` : ''}${(c.constraints || c.tests || []).map(t => ` <span class="tag">${esc(typeof t === 'string' ? t : t.type || t.name || '')}</span>`).join('')}${c.description ? `<div class="muted">${esc(c.description)}</div>` : ''}</div>`).join('') || '<p class="muted">No columns are declared.</p>'}`}
+    ${cons.length ? `<h4>Constraints (${cons.length})</h4>${cons.map(c => `<div class="desc" data-data-constraint>${esc(c.type || c.name || '')}${c.columns ? ` <span class="tag">${esc((c.columns || []).join(', '))}</span>` : ''}${c.expression ? ` <code>${esc(c.expression)}</code>` : ''}</div>`).join('')}` : ''}
+    <h4>Why it's on the map</h4>${ev(n.evidence)}
+    ${ed.upstream.length ? `<h4>Upstream (${ed.upstream.length})</h4>${edgeRows(ed.upstream)}` : ''}${ed.downstream.length ? `<h4>Downstream (${ed.downstream.length})</h4>${edgeRows(ed.downstream)}` : ''}
+    ${callers.length ? `<h4>Called from code (${callers.length})</h4>${callers.map(l => `<div class="evrow" data-code="${esc(l.evidence.file)}" data-line="${l.evidence.line}"><b>${esc(l.from.container)}</b>${l.from.component ? ` <span class="tag">${esc(cmCompName(l.from.component) || l.from.component)}</span>` : ''}<div class="evfile">${esc(l.evidence.file)}:${l.evidence.line}</div><code>${esc(l.evidence.text)}</code></div>`).join('')}` : ''}`;
 }
 // The UI level: one screen's controls by component, read from source (facts.ui, extract/ui.js). A row opens file:line.
 // The Repo picker and, for a references repo, its own read-only extraction (human only; main writes asbuilt/ui-<key>.json).
@@ -481,6 +520,11 @@ function cmSideBase() {
   const side = $('#cmside'); if (!side) return;
   const f = A.facts; const d = A.cmLevel === 'container' ? A.drift : null;
   if (A.cmLevel === 'ui') { side.innerHTML = (typeof chgUiPanel === 'function' ? chgUiPanel() : '') + cmUiSide(); return; }
+  if (A.cmLevel === 'data') {
+    const n = A.cmSel && DataLevel.nodeOf(f.data, A.cmSel), un = (f.data.unresolved || []).length;
+    side.innerHTML = (typeof chgDataPanel === 'function' ? chgDataPanel(n) : '') + (n ? cmDataSide(n) : `<h3>Data</h3><p class="muted">${plural(f.data.nodes.length, 'node')} and ${plural(f.data.edges.length, 'edge')} read from the data model. Select one to see its columns, constraints and where they come from.${un ? ` ${plural(un, 'reference')} could not be resolved.` : ''}</p>`);
+    return;
+  }
   if (A.cmLevel === 'code') {
     const t = A.cmSel && f.code.types.find(x => x.id === A.cmSel);
     side.innerHTML = t ? cmTypeSide(t) : `<h3>${esc(cmCompName(A.cmScope))}</h3><p class="muted">Select a type to see its methods. Dashed boxes belong to other components.</p>`;

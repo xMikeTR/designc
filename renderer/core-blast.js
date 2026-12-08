@@ -71,14 +71,40 @@
     };
   }
 
+  // C7b: the data nodes hurt when any of `ids` is touched. `data` is facts.data ({nodes, edges}). Downstream follows the data
+  // edges: ref and source edges run from upstream to downstream (from -> to), a `calls` edge runs from the procedure to what it
+  // names, so the procedure is downstream of the thing it calls. A set of data node ids, the touched ones left out.
+  function dataAffected(data, ids) {
+    const own = new Set(ids), out = new Set(), down = new Map();
+    const add = (a, b) => { if (!down.has(a)) down.set(a, []); down.get(a).push(b); };
+    for (const e of (data && data.edges) || []) { if (e.kind === 'calls') add(e.to, e.from); else add(e.from, e.to); }
+    const queue = [...own].filter(id => down.has(id));
+    const seen = new Set(queue);
+    while (queue.length) {
+      for (const n of down.get(queue.shift()) || []) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        if (!own.has(n)) out.add(n);
+        queue.push(n);
+      }
+    }
+    return out;
+  }
+
   // The elements hurt when any of `ids` misbehaves, other than the ids themselves: the union of blastRadius (down, degraded and
   // unknown alike: affected means reached, not how badly). An id that is not an element of the model is skipped. A Set of ids.
-  function affectedSet(model, ids) {
+  // With opts.data (facts.data), data node ids join: touching them marks what is downstream of them in the data model.
+  function affectedSet(model, ids, opts) {
     const own = new Set(ids), out = new Set();
     for (const id of own) {
       const r = model.elements.has(id) ? blastRadius(model, id, { mode: 'misbehaves' }) : null;
       if (!r || r.error) continue;
       for (const x of [...r.down, ...r.degraded, ...r.unknown]) if (!own.has(x.id)) out.add(x.id);
+    }
+    const data = opts && opts.data;
+    if (data) {
+      const touched = [...own].filter(id => String(id).startsWith('data:'));
+      for (const id of dataAffected(data, touched)) if (!own.has(id)) out.add(id);
     }
     return out;
   }
@@ -152,5 +178,5 @@
     return { stale: reasons.length > 0, reasons };
   }
 
-  Object.assign(Core, { blastRadius, affectedSet, changeImpact, workRecheck });
+  Object.assign(Core, { blastRadius, affectedSet, dataAffected, changeImpact, workRecheck });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

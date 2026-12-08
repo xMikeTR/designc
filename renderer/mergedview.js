@@ -64,7 +64,7 @@ const mmEdge = base => r => (r.mmRel ? { color: 'var(--ink3)', width: 1.3, dash:
 
 // ---------------------------------------------------------------- the bar and the side panel
 function mmBar() {
-  if (!mmActive()) return '';
+  if (!mmActive() || A.cmLevel === 'data') return '';
   return `<span class="legend" data-mm-legend><i class="lg ok"></i>in both <i class="lg ghost"></i>code only <i class="lg chg"></i>proposed · dashed: planned (design only)</span>
     <button class="btn" data-mm="add" title="Add a box to the design here: it is written to the model's DSL">+ Box</button> <button class="btn" data-mm="suggest" title="Pair planned boxes with code-only boxes that look like the same thing, as cards you approve">Suggest links</button> <button class="btn" data-mm="dsl" title="Open the DSL text">DSL</button>`;
 }
@@ -74,7 +74,7 @@ const mmSelDesign = () => {
   return did ? A.model.elements.get(did) || null : null;
 };
 function mmDecorateSide() {
-  const side = $('#cmside'); if (!side || !MM.m || A.cmLevel === 'ui') return;
+  const side = $('#cmside'); if (!side || !MM.m || A.cmLevel === 'ui' || A.cmLevel === 'data') return;
   const st = A.cmSel ? MergedMap.stateOf(A.cmSel, MM.m, MM.pend) : null, d = mmSelDesign();
   const name = d ? d.name : A.cmSel && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmSel) ? A.asbuiltFull.elements.get(A.cmSel).name : MM.pend && MM.pend.added.find(p => p.id === A.cmSel) ? MM.pend.added.find(p => p.id === A.cmSel).name : '';
   const label = { matched: 'in the design and in code', planned: 'planned: in the design, not in code yet', 'code-only': 'in code, not in the design', pending: 'proposed by an agent, waiting for approval' };
