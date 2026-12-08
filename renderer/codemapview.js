@@ -258,7 +258,7 @@ function renderCodemap() {
   const f = A.facts || { repo: '', extractedAt: null };
   el.innerHTML = `<div class="cm"><div class="cm-bar">${cmBarHead(f)}
       ${cmSeg()}
-      ${lyBar()}
+      ${lyBar()}${typeof mmBar === 'function' ? mmBar() : ''}
       ${A.cmLevel === 'code' ? '<span class="legend"><i class="lg ghost"></i>type in another component</span>' : ''}
       ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
       ${A.cmLevel === 'ui' ? cmUiBar() : ''}
@@ -272,7 +272,7 @@ function drawCodemap() {
   if (A.cmLevel === 'ui') return drawUi();
   const host_ = $('#cmcanvas'); if (!host_ || !A.asbuilt) return;
   if (A.cmLevel === 'code') return drawCode(host_);
-  const lvl = A.cmLevel, m = lyPrepare(cmModel()), L = layout(m, { groupEdges: lvl === 'component' });
+  const lvl = A.cmLevel, m = mmPrepare(lyPrepare(cmModel())), L = layout(m, { groupEdges: lvl === 'component' });
   const d = lvl === 'context' ? null : A.drift, cd = lvl === 'component' ? A.cdrift : null;
   const full = A.asbuiltFull;
   const compOf = id => { const e = m.elements.get(id); return e && e.kind === 'component' ? e : null; };
@@ -281,14 +281,14 @@ function drawCodemap() {
   host_.innerHTML = lyDecorate(drawModel(m, L, {
     attr: 'cm', zoom: fitZoom(host_, L, A.cmZoom),
     extra: A.showGhost ? ghosts : [],
-    edgeStyle: r => {
+    edgeStyle: mmEdge(r => {
       const as = Core.interaction(r) === 'async', hot = A.cmSel && (r.src === A.cmSel || r.dst === A.cmSel);
       const compRel = compOf(r.src) || compOf(r.dst);
       const st = compRel ? (cd ? cd.relStatus.get(r.id) : null) : d ? d.relStatus.get(r.id) : 'matched';
       if (st === 'undeclared' || (!compRel && d && st !== 'matched')) return { color: 'var(--warn)', width: hot ? 2.8 : 2.1, dash: as ? '6 4' : '', marker: 'warning', labelColor: 'var(--warn)', label: `${r.description}${st === 'undeclared' ? ' (not in design)' : ''}` };
       return { color: hot ? 'var(--accent)' : 'var(--ink3)', width: hot ? 2.2 : 1.3, dash: as ? '6 4' : '', label: r.description };
-    },
-    nodeStyle: lyStyle(e => {
+    }),
+    nodeStyle: mmStyle(lyStyle(e => {
       const on = A.cmSel === e.id;
       const q = cmQualityBadge(e);
       if (e.kind === 'component') {
@@ -297,7 +297,7 @@ function drawCodemap() {
       }
       const mapped = !d || d.toDesign.has(e.id);
       return { ...q, stroke: on ? 'var(--accent)' : mapped ? 'var(--ink)' : 'var(--warn)', sw: on ? 2.8 : mapped ? 1.5 : 2.2, dash: mapped ? '' : '6 3', note: mapped ? '' : 'not in design' };
-    }),
+    })),
   }), L);
   renderCmSide();
 }
@@ -475,7 +475,7 @@ function cmTypeSide(t) {
     <h4>Files</h4>${t.files.map(x => `<div class="evrow" data-code="${esc(x.file)}" data-line="${x.line}"><div class="evfile">${esc(x.file)}:${x.line}</div></div>`).join('')}
     ${edges('out') ? `<h4>Depends on</h4>${edges('out')}` : ''}${edges('in') ? `<h4>Used by</h4>${edges('in')}` : ''}`;
 }
-function renderCmSide() { cmSideBase(); lyDecorateSide(); }
+function renderCmSide() { cmSideBase(); lyDecorateSide(); if (typeof mmDecorateSide === 'function') mmDecorateSide(); }
 function cmSideBase() {
   const side = $('#cmside'); if (!side) return;
   const f = A.facts; const d = A.cmLevel === 'container' ? A.drift : null;

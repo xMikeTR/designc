@@ -1029,7 +1029,7 @@ async function onAcpWrite(key, w) {
   const chip = { kind: 'tool', acp: true, name: `write ${rel || w.path}`, args: {}, status: error ? 'denied' : 'waiting' };
   c.items.push(chip);
   if (error) { chip.result = error; ledger('agent_tool', { tool: 'fs/write_text_file', path: rel || w.path, verdict: 'deny', outcome: 'denied', via: 'acp' }); renderAgent(); return { ok: false, error }; }
-  chip.card = { title: w.old == null ? `Create ${rel}` : `Edit ${rel}`, detail: `${agentLabel()} wants to write this file.`, preview: w.old == null ? `<pre class="yamlprev">${esc(w.content)}</pre>` : diffHTML(w.old, w.content) };
+  chip.card = { title: w.old == null ? `Create ${rel}` : `Edit ${rel}`, detail: `${agentLabel()} wants to write this file.`, ...(rel === A.cfg.model && w.old != null ? { dsl: { before: w.old, after: w.content } } : {}), preview: w.old == null ? `<pre class="yamlprev">${esc(w.content)}</pre>` : diffHTML(w.old, w.content) };
   renderAgent();
   const ok = await waitFor(chip);
   chip.status = ok ? 'approved' : 'declined';
@@ -1283,6 +1283,7 @@ const STATUS = { running: ['…', 'running'], ok: ['✓', ''], denied: ['⊘', '
 function argSummary(n, a) { return n === 'search_codebase' ? `"${a.query}"` : n === 'read_code' || n === 'read_registry_file' ? a.path : n === 'read_model' && a.from ? `lines ${a.from}-${a.to || '…'}` : ''; }
 function renderAgent() {
   const panel = $('#agent'); if (!panel) return;
+  if (typeof mmPendingChanged === 'function') mmPendingChanged();   // C3: a waiting DSL proposal is drawn on the merged map
   $('#shell').classList.toggle('withagent', AG.open);
   document.querySelector('[data-agenttoggle]').setAttribute('aria-selected', String(AG.open));
   if (!AG.open) return;
