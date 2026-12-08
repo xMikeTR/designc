@@ -126,6 +126,27 @@ With no design yet, "Start the design from this map" turns the as-built model in
 
 **References (legacy repos).** Each read-only reference in `designc.json` `references` (Set up, Read-only references) gets a row under **References** in the Code map sidebar. **Extract `<key>` code map** runs the same deterministic extraction on that folder and writes `asbuilt/facts-<key>.json` (`designc.reference.map/1`). It never changes the canvas, drift, code areas or the gate, and `designc.json` `extract` settings do not apply to it. Agents read it with `get_code_map` and `reference: "<key>"`: elements, dependencies with evidence, HTTP endpoints with their handlers, and unresolved items, so Grill-me's parity diagnosis and a coding agent can compare the legacy structure with the new one instead of searching files. The headless MCP server serves the same answer. A freeze copies each extracted map into the handover as `references/<key>.map.json` and names it in `handover.yaml` (`map`); a reference with no map is noted at freeze, never blocking.
 
+### Data scanner (dbt first)
+
+Extract Code Map also reads the data model in the codebase into `asbuilt/facts.json` under `data`: models, sources, seeds, snapshots and procedures, the `ref()` / `source()` lineage between them, columns with types, descriptions and constraints, and what could not be read. Nothing is run: no dbt install, no warehouse connection and no `target/` folder are needed, and nothing is added to the map yet (the map's data level is the next slice). The shape is neutral (`docs/data-facts.schema.json`): the map reads that shape, never dbt, so another source can map onto it later.
+
+The default reader, `dbt-files`, follows dbt's documented conventions. It finds every `dbt_project.yml` in the codebase (a monorepo with dbt in a subfolder, or several dbt projects, need nothing special) and honours `model-paths`, `seed-paths`, `snapshot-paths`, `macro-paths` and `test-paths`. `dbt_packages/`, `target/` and `logs/` are skipped. It reads:
+
+- **SQL and Python models:** lineage from `ref('x')`, `ref('pkg', 'x')`, `ref('x', v=2)` and `source('s', 't')`, with either quote style. Jinja is not rendered, so a ref inside `{% if %}` still counts, a ref in `{# #}` does not, and a ref built from a variable goes to Unresolved.
+- **Property files:** every `.yml` or `.yaml` under those paths with `models`, `sources`, `seeds` or `snapshots`: columns (`data_type`, `description`), `config.contract.enforced`, `constraints`, `tests` and `data_tests` (short form, map form and dbt 1.10 `arguments`), `dbt_utils` and `dbt_expectations` tests as custom constraints, and versioned models (one node, with its version files listed).
+- **Config:** `materialized` and `schema` from `{{ config(...) }}`, then the property file, then the `models:` tree in `dbt_project.yml` by folder.
+- **Procedures:** `CREATE [OR REPLACE] [SECURE] PROCEDURE` in `.sql` and macro files (`$$` and quoted bodies). A procedure whose body names a model or table that resolves to exactly one node gets a `calls` edge; an ambiguous name is listed under Unresolved, never guessed.
+
+Bad YAML or SQL never stops the scan: the file is listed under `data.unresolved` with its line and why. Every node and edge carries the file and line it came from.
+
+To choose the reader or limit where it looks, use **Help, Open settings** and the **Data scanner** section (no hand editing needed). It writes `designc.json`:
+
+```json
+"data": { "adapter": "auto", "roots": ["warehouse"] }
+```
+
+`adapter` is `auto` (dbt-files when a `dbt_project.yml` exists, otherwise no `data` at all), `dbt-files`, or `off`; `dbt-manifest` and `sql-ddl` are accepted but not available yet. `roots` limits the search to folders inside the codebase (with `repos`, start them with the repo key, like `extract.exclude`). `manifest` is for `dbt-manifest` later.
+
 ### Languages
 
 .NET (`.csproj`, `.fsproj`) is the deepest: stores, HTTP and Service Bus edges, routes. JS/TS packages (SPA, Node API, library) and Express routes, and outbound `fetch`/`axios`, SignalR and Service Bus calls are read too. Types and methods (below) are read for C#, TS/JS and F#.
@@ -821,7 +842,7 @@ Core logic, the extractors, the ledger, the CLI and the governance checks run in
 
 | File | Role |
 | --- | --- |
-| `extract/` | Deterministic extraction: `csharp.js`, `js.js`, `js-calls.js` for containers and edges; `components*.js`; `code.js` with `code-cs.js`, `code-js.js`, `code-fs.js` for types and methods; `coverage.js`; `link.js`, `dsl.js` |
+| `extract/` | Deterministic extraction (`data/` is the data scanner: adapter registry `index.js` and the `dbt-files` adapter): `csharp.js`, `js.js`, `js-calls.js` for containers and edges; `components*.js`; `code.js` with `code-cs.js`, `code-js.js`, `code-fs.js` for types and methods; `coverage.js`; `link.js`, `dsl.js` |
 | `renderer/quality.js` | Pure, pluggable code quality metric registry (QC001 to QC005) |
 | `telemetry.js` | Langfuse reader: Observations v2 and Scores v3, grouped into runs |
 | `integrations/DesigncTelemetry.cs` | The tagging convention for the .NET harness |
