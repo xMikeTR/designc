@@ -1,0 +1,8 @@
+version: 2
+seeds:
+  - name: country_codes
+    description: ISO country codes.
+    columns:
+      - name: code
+        data_type: varchar
+        data_tests: [unique, not_null]

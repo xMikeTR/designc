@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: Orders, renamed and typed.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_type: number
+        tests:
+          - not_null
+          - unique
+      - name: status
+        tests:
+          - accepted_values:
+              values: ['placed', 'shipped', 'returned']
+      - name: customer_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+  - name: stg_order_lines
+  - name: stg_customers
+    config:
+      schema: customers_staging

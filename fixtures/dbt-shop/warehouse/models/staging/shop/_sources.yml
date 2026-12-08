@@ -1,0 +1,18 @@
+version: 2
+
+sources:
+  - name: shop_raw
+    description: Raw tables loaded from the shop database.
+    schema: raw_shop
+    tables:
+      - name: orders
+        description: One row per order as the shop wrote it.
+        columns:
+          - name: id
+            description: Order key.
+            data_type: number
+            data_tests:
+              - not_null
+              - unique
+      - name: order_lines
+      - name: customers

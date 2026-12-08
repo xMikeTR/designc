@@ -1,0 +1,46 @@
+version: 2
+
+models:
+  - name: orders
+    description: One row per order, with totals.
+    latest_version: 2
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        columns: [order_id]
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, customer_id]
+    columns:
+      - name: order_id
+        data_type: number
+        description: Order key.
+        constraints:
+          - type: not_null
+          - type: primary_key
+      - name: customer_id
+        data_type: number
+        constraints:
+          - type: foreign_key
+            to: ref('stg_customers')
+            to_columns: [customer_id]
+        data_tests:
+          - not_null
+      - name: status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              values: [placed, shipped, returned]
+          - dbt_expectations.expect_column_values_to_not_be_null
+      - name: total_amount
+        data_type: number
+    versions:
+      - v: 1
+        defined_in: orders_v1
+        columns:
+          - include: all
+            exclude: [total_amount]
+      - v: 2
