@@ -9,8 +9,8 @@ const Setup = (() => {
   const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
   const DEFAULTS = { apiKeyEnv: 'DESIGNC_LLM_API_KEY', publicKeyEnv: 'LANGFUSE_PUBLIC_KEY', secretKeyEnv: 'LANGFUSE_SECRET_KEY' };
   // designc.json `data` (the data scanner, extract/data/): which adapter reads the data model. auto uses dbt-files when a dbt_project.yml is found.
-  const DATA_ADAPTERS = [['auto', 'Automatic (dbt project files when there is a dbt_project.yml)'], ['dbt-files', 'dbt project files (no dbt install or connection needed)'],
-    ['dbt-manifest', 'A dbt manifest.json you point at (not available yet)'], ['sql-ddl', 'Loose SQL files with CREATE TABLE/VIEW/PROCEDURE (not available yet)'], ['off', 'Off: do not scan for a data model']];
+  const DATA_ADAPTERS = [['auto', 'Automatic (dbt project files if there is a dbt_project.yml, else SQL files with CREATE, else off)'], ['dbt-files', 'dbt project files (no dbt install or connection needed)'],
+    ['dbt-manifest', 'A dbt manifest.json you choose (from dbt parse)'], ['sql-ddl', 'Loose SQL files with CREATE TABLE/VIEW/PROCEDURE (Snowflake syntax)'], ['off', 'Off: do not scan for a data model']];
   const dataRoots = v => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[\r\n,]+/)).map(x => String(x).trim()).filter(Boolean);
   const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -115,7 +115,7 @@ const Setup = (() => {
         const n = r.replace(/\\/g, '/');
         if (/^([A-Za-z]:|\/)/.test(n) || n.split('/').includes('..')) { errs.push({ field: 'data.roots', msg: `${r} is outside the codebase. Enter folders inside it, like warehouse or analytics/dbt.` }); break; }
       }
-      if (d.adapter === 'dbt-manifest' && blank(d.manifest)) errs.push({ field: 'data.manifest', msg: 'Enter the path to the manifest.json (dbt parse writes it to target/manifest.json).' });
+      if (d.adapter === 'dbt-manifest' && blank(d.manifest)) errs.push({ field: 'data.manifest', msg: 'Choose the manifest.json (dbt parse writes it to target/manifest.json).' });
       if (!blank(d.manifest) && !/\.json$/i.test(String(d.manifest).trim())) errs.push({ field: 'data.manifest', msg: 'Enter the path to a manifest.json file.' });
     }
     urlField(draft.llm, 'llm'); envField(draft.llm, 'llm', 'apiKeyEnv');

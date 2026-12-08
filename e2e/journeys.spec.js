@@ -3232,3 +3232,46 @@ test('a folder with only a data model is a valid map: extract succeeds and the d
     await expect(page.locator('[data-level="data"]')).toHaveClass(/on/);
   } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// C7c: the manifest adapter is chosen in settings with a file dialog (no typed path), and a touched procedure marks the code that calls it.
+test('settings pick dbt-manifest with the file dialog, extract reads that manifest, and the data nodes are on the map', async () => {
+  test.setTimeout(180000);
+  const { dir, reg } = dataRegistry(['fixtures/dbt-shop']);
+  const manifest = path.join(dir, 'codebase', 'dbt-shop', 'warehouse', 'manifests', 'manifest.json');
+  try {
+    session = await launch(reg);
+    const { app, page } = session;
+    await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, manifest);
+    await page.evaluate(() => openSetup());
+    await page.locator('[data-su="data.adapter"]').selectOption('dbt-manifest');
+    await page.locator('[data-su-manifest]').click();
+    await expect(page.locator('[data-su="data.manifest"]')).toHaveValue('dbt-shop/warehouse/manifests/manifest.json');
+    await page.locator('[data-su-save]').click();
+    await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).data).toEqual({ adapter: 'dbt-manifest', manifest: 'dbt-shop/warehouse/manifests/manifest.json' });
+    await page.getByRole('button', { name: 'Code map', exact: true }).click();
+    await page.locator('[data-a="extract"]').first().click();
+    await expect(page.locator('#cmcanvas .node[data-cm="data:shop_analytics.stg_orders"]')).toBeVisible({ timeout: 30000 });
+    const facts = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts.json'), 'utf8'));
+    expect(facts.data.sources[0].adapter).toBe('dbt-manifest');
+  } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('touching a procedure marks the code that calls it as affected on the container level', async () => {
+  test.setTimeout(180000);
+  const { dir, reg } = dataRegistry(['fixtures/dbt-shop', 'fixtures/dbt-shop-api']);
+  try {
+    session = await launch(reg);
+    const { page } = session;
+    await page.getByRole('button', { name: 'Code map', exact: true }).click();
+    await page.locator('[data-a="extract"]').first().click();
+    await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+    await page.locator('[data-level="data"]').click();
+    await page.locator('#cmcanvas .node[data-cm="data:shop_analytics.refresh_order_totals"]').click();
+    await page.locator('[data-chg-what]').fill('change the procedure');
+    await page.locator('[data-chg="touch"]').click();
+    await expect(page.locator('[data-chg-touched]')).toBeVisible();
+    await page.locator('[data-level="container"]').click();
+    // The picture the container level draws holds the calling container as affected (the faint outline), and nothing is touched there.
+    await expect.poll(() => page.evaluate(() => { const p = lyCache && lyCache.pic; return p ? [...p.affected].map(id => (A.asbuiltFull.elements.get(id) || {}).name) : []; })).toContain('shop-api');
+  } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -251,7 +251,7 @@ function chgPrepare(view) {
   for (const k of cf.unplaced) { const u = cf.units.find(x => x.key === k); likely.set(k, Landing.likelyBoxes(idx, named(u.elements), tb, view)); }
   const touched = new Set([...layer.boxes.keys(), ...layer.own.filter(o => !o.notOnMap).map(o => o.parent)]);
   const full = A.asbuiltFull || A.asbuilt;
-  const affected = new Set([...Core.affectedSet(full, touched)].filter(id => view.elements.has(id)));
+  const affected = new Set([...Core.affectedSet(full, touched), ...chgDataCodeIds(full)].filter(id => view.elements.has(id)));
   const dd = chgDiffEnsure(), diff = dd && dd.diff, db = Landing.designBoxes(idx, diff, tb, view);
   const pic = Landing.changePicture(layer, { label: CH.current.branch, likely, affected, designIds: db.changed, removedIds: db.removed, designCount: chgDiffTotal(diff) });
   pic.chg = true; pic.focus = CH.focus; pic.cf = cf; pic.diff = diff; pic.diffError = dd && dd.error;
@@ -348,6 +348,15 @@ function chgDataState() {
   for (const u of cf.units) for (const n of u.nodes) if (known.has(n)) { const a = touched.get(n) || []; if (!a.includes(u.key)) a.push(u.key); touched.set(n, a); }
   return { touched, affected: Core.dataAffected(A.facts.data, [...touched.keys()]), cf };
 }
+// C7c, data to code: the code elements (container and component ids of the full model) that call a touched or affected procedure.
+// A link names its container and component as the extractor knew them; each is matched by id, else by name. Empty without data facts.
+function chgDataCodeIds(full) {
+  const st = full && A.facts && A.facts.data && A.facts.data.links ? chgDataState() : null; if (!st) return new Set();
+  const by = ref => { if (!ref) return null; if (full.elements.has(ref)) return ref; const e = [...full.elements.values()].find(x => x.name === ref); return e ? e.id : null; };
+  const out = new Set();
+  for (const f of Core.dataCallers(A.facts.data, [...st.touched.keys(), ...st.affected])) for (const r of [f.container, f.component]) { const id = by(r); if (id) out.add(id); }
+  return out;
+}
 function chgDataBar() {
   const st = changeNow() && A.asbuilt && A.cmLevel === 'data' ? chgDataState() : null; if (!st) return '';
   return `<span class="chk" data-rl-bar><i class="lg chg"></i><b data-rl-count>${esc(CH.current.branch)}</b> ${st.touched.size} data touch${st.touched.size === 1 ? '' : 'es'} · ${st.affected.size} affected</span><span class="legend"><i class="lg chg"></i>touches · dotted: downstream, affected</span>`;
@@ -382,7 +391,7 @@ function chgScreenState() {
   if (idx && full && g) {
     const view = Core.view(full, { level: 'container' }), layer = Landing.layerFor(idx, cf.record, 'container', view, {});
     const touchedIds = new Set([...layer.boxes.keys(), ...layer.own.filter(x => !x.notOnMap).map(x => x.parent)]);
-    o.idx = idx; o.homes = Landing.screenHomes(g, A.facts.projects); o.touchedIds = touchedIds; o.affectedIds = Core.affectedSet(full, touchedIds);
+    o.idx = idx; o.homes = Landing.screenHomes(g, A.facts.projects); o.touchedIds = touchedIds; o.affectedIds = new Set([...Core.affectedSet(full, touchedIds), ...chgDataCodeIds(full)]);
   }
   return { ...Landing.screenPicture(cf, o), names, cf };
 }

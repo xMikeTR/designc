@@ -252,7 +252,7 @@ test('config: auto finds dbt, off reports nothing, a named adapter that is not t
   assert.equal(await Data.scan(memCtx({ 'x.js': '' }), { adapter: 'auto' }), null, 'auto with no data model: no data key at all');
   const none = await Data.scan(memCtx({ 'x.js': '' }), { adapter: 'dbt-files' });
   assert.match(none.unresolved[0].why, /no dbt_project\.yml was found/);
-  assert.match((await Data.scan(ctx, { adapter: 'sql-ddl' })).unresolved[0].why, /not available in this version/);
+  assert.match((await Data.scan(ctx, { adapter: 'sql-ddl' })).unresolved[0].why, /no CREATE TABLE, VIEW or PROCEDURE/);   // C7c: sql-ddl exists now
   assert.match((await Data.scan(ctx, { adapter: 'nope' })).unresolved[0].why, /Use auto, dbt-files/);
   const r = await Data.scan(ctx, { roots: ['..', '/abs', 'C:\\x'], manifest: 4 });
   assert.equal(r.nodes.length, 1); assert.equal(r.unresolved.length, 4); assert.match((await Data.scan(ctx, { roots: [5] })).unresolved[0].why, /list of folders/);

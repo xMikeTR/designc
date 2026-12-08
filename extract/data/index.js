@@ -1,12 +1,16 @@
 // The data scanner: neutral data facts (docs/data-facts.schema.json) from whatever holds the data model. Adapters are
 // registered here; each exports detect(ctx) and scan(ctx) and returns {sources, nodes, edges, unresolved}. The map, touches and
-// blast radius read only that shape, never dbt. C7c slots `dbt-manifest` and `sql-ddl` in by adding them to ADAPTERS.
+// blast radius read only that shape, never dbt. dbt-manifest and sql-ddl (C7c) are registered here.
 //
 // ctx: { repo, files: [absolute paths of every file walked], rel(abs) -> repo-relative path (any separator, normalised by the
 //        adapter), readText(abs, maxBytes) -> {text, truncated}, cfg: {adapter, roots, manifest} }
 const dbtFiles = require('./dbt-files');
+const dbtManifest = require('./dbt-manifest');
+const sqlDdl = require('./sql-ddl');
 
-const ADAPTERS = [dbtFiles];                      // order is the order `auto` tries them
+// Order is the order `auto` tries them. dbt-manifest is opt-in only: `auto` never picks it (a manifest is an explicit choice).
+const ADAPTERS = [dbtFiles, dbtManifest, sqlDdl];
+const AUTO = [dbtFiles, sqlDdl];
 const NAMES = ['auto', 'dbt-files', 'dbt-manifest', 'sql-ddl', 'off'];
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -39,13 +43,13 @@ async function scan(ctx, raw) {
     } catch (e) { return empty([...bad, note(a.name, `the ${a.name} adapter failed: ${String(e && e.message || e).split('\n')[0]}`)]); }
   };
   if (cfg.adapter === 'auto') {
-    for (const a of ADAPTERS) { let hit = false; try { hit = await a.detect({ ...ctx, cfg }); } catch { hit = false; } if (hit) return run(a); }
+    for (const a of AUTO) { let hit = false; try { hit = await a.detect({ ...ctx, cfg }); } catch { hit = false; } if (hit) return run(a); }
     return bad.length ? empty(bad) : null;
   }
   const a = ADAPTERS.find(x => x.name === cfg.adapter);
   if (!a) return empty([...bad, note(cfg.adapter, `the ${cfg.adapter} adapter is not available in this version of designc`)]);
   let hit = false; try { hit = await a.detect({ ...ctx, cfg }); } catch { hit = false; }
-  if (!hit) return empty([...bad, note(cfg.adapter, `data.adapter is ${cfg.adapter} but no ${cfg.adapter === 'dbt-files' ? 'dbt_project.yml' : 'data model'} was found${cfg.roots.length ? ` under ${cfg.roots.join(', ')}` : ''}`)]);
+  if (!hit) return empty([...bad, note(cfg.adapter, `data.adapter is ${cfg.adapter} but no ${cfg.adapter === 'dbt-files' ? 'dbt_project.yml' : cfg.adapter === 'dbt-manifest' ? (cfg.manifest ? `readable manifest.json at ${cfg.manifest}` : 'data.manifest path (pick a manifest.json in the data scanner settings)') : 'CREATE TABLE, VIEW or PROCEDURE in a .sql file'} was found${cfg.roots.length ? ` under ${cfg.roots.join(', ')}` : ''}`)]);
   return run(a);
 }
 

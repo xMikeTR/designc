@@ -241,7 +241,7 @@ function wzMapPane() {
   if (!A.asbuilt) return `<div class="empty">${cmCodeLabel() ? '<button class="btn primary" data-a="extract"' + (A.extracting ? ' disabled' : '') + `>${A.extracting ? 'Extracting…' : 'Extract the code map'}</button>` : '<button class="btn primary" data-a="choosecode">Choose codebase folder</button>'}</div>`;
   const has = cmHasComponents(), hasCode = cmHasCode();
   const b = (lv, name) => `<button class="${A.cmLevel === lv ? 'on' : ''}" data-a="cmlevel" data-level="${lv}" ${lv === 'component' && !has ? 'disabled' : ''} ${lv === 'code' && !hasCode ? 'disabled' : ''}>${name}</button>`;
-  return `<div class="cm"><div class="cm-bar"><span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}</span><span class="spacer"></span><button class="btn" data-a="cmfit">Fit</button><button class="btn" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Re-extract'}</button></div><div class="cm-main"><div class="cm-canvas sheetscroll" id="cmcanvas"></div></div></div>`;
+  return `<div class="cm"><div class="cm-bar"><span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${cmHasData() ? b('data', 'Data') : ''}</span><span class="spacer"></span><button class="btn" data-a="cmfit">Fit</button><button class="btn" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Re-extract'}</button></div><div class="cm-main"><div class="cm-canvas sheetscroll" id="cmcanvas"></div></div></div>`;
 }
 function renderWizard() {
   const el = $('#special'), it = wzItem();

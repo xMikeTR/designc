@@ -26,7 +26,7 @@ const data = {
 
 test('the data level: one box per data node, arrows upstream to downstream (calls reversed)', () => {
   const m = DataLevel.model(data);
-  assert.equal(m.elements.size, 6);
+  assert.equal([...m.elements.values()].filter(e => e.dataKind !== 'groupbox').length, 6);   // C7c: schema boxes are extra elements
   assert.equal(m.elements.get('data:p.refresh').kindLabel, 'Procedure');
   const pair = (a, b) => m.rels.some(r => r.src === a && r.dst === b);
   assert.ok(pair('data:p.stg', 'data:p.mart_a'));

@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('host', {
   repoCheck: rel => ipcRenderer.invoke('repo:check', rel),
   createRepo: () => ipcRenderer.invoke('repo:create'),
   chooseCodebase: () => ipcRenderer.invoke('codebase:choose'),
+  chooseManifest: () => ipcRenderer.invoke('data:chooseManifest'),
   pickBugCsv: () => ipcRenderer.invoke('bugs:pick'),
   chooseImportFolder: () => ipcRenderer.invoke('import:choose'),
   readImportFolder: p => ipcRenderer.invoke('import:read', p),

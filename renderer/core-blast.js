@@ -91,6 +91,15 @@
     return out;
   }
 
+  // C7c: the code that calls a procedure that is in `ids` (touched, or affected by dataAffected): facts.data.links filtered to those
+  // procedures, as [{container, component?}] (the extractor's own references; the caller resolves them against the model). Blast radius
+  // flows data to code: a changed procedure hurts the endpoint that calls it.
+  function dataCallers(data, ids) {
+    const procs = new Set(((data && data.nodes) || []).filter(n => n.kind === 'procedure').map(n => n.id)), want = new Set(ids), out = new Map();
+    for (const l of (data && data.links) || []) if (procs.has(l.to) && want.has(l.to)) out.set(`${l.from.container}\u0000${l.from.component || ''}`, l.from);
+    return [...out.values()];
+  }
+
   // The elements hurt when any of `ids` misbehaves, other than the ids themselves: the union of blastRadius (down, degraded and
   // unknown alike: affected means reached, not how badly). An id that is not an element of the model is skipped. A Set of ids.
   // With opts.data (facts.data), data node ids join: touching them marks what is downstream of them in the data model.
@@ -178,5 +187,5 @@
     return { stale: reasons.length > 0, reasons };
   }
 
-  Object.assign(Core, { blastRadius, affectedSet, dataAffected, changeImpact, workRecheck });
+  Object.assign(Core, { blastRadius, affectedSet, dataAffected, dataCallers, changeImpact, workRecheck });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);
