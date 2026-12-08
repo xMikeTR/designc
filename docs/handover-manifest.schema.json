@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "designc.handover.manifest/1",
+  "title": "Handover manifest (handover.yaml)",
+  "description": "handover.yaml in a frozen handover, parsed from YAML. The first schema of the manifest: it fixes the keys a consumer may rely on and leaves the optional pointers to the other documents (agents, contracts, domain, ui...) open, because each of those has its own schema. A one-item freeze carries work_item, design_version and in_scope. A change (several units sent off as one handover, C5) carries `change` and `units` instead, and never work_item. Units are built in `order`. Each unit's requirements, elements, in_scope and touches are names and ids, never paths. test/fixtures/handover-manifest-units.yaml (a copy of Factory's multi-unit fixture, invented data) is the shared fixture; test/handover-manifest.test.js checks it and designc's own output against this file.",
+  "type": "object",
+  "required": ["id", "revision", "created", "by", "model", "elements", "requirements", "files"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[0-9]{8}-[0-9a-f]{8}$" },
+    "revision": { "type": "string" },
+    "created": { "type": "string" },
+    "by": { "type": "string" },
+    "model": { "type": "string" },
+    "elements": { "type": "string" },
+    "requirements": { "type": "array", "items": { "type": "string" } },
+    "decisions": { "type": "array", "items": { "type": "string" } },
+    "evals": { "type": "object" },
+    "scenarios": { "type": "array", "items": { "type": "string" } },
+    "work_item": { "type": "string" },
+    "design_version": { "type": "string" },
+    "in_scope": { "type": "array", "items": { "type": "string" } },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "hash"],
+        "additionalProperties": false,
+        "properties": { "path": { "type": "string" }, "hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" } }
+      }
+    },
+    "change": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "The change this handover sends off; the code branch is change/<change>." },
+    "units": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The change's units, each one requirement or one work item, in build order.",
+      "items": { "$ref": "#/$defs/unit" }
+    }
+  },
+  "dependentRequired": { "change": ["units"], "units": ["change"] },
+  "not": { "required": ["change", "work_item"] },
+  "$defs": {
+    "names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "unit": {
+      "type": "object",
+      "required": ["id", "kind", "order", "elements", "touches"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "The requirement id or the work item id." },
+        "kind": { "enum": ["requirement", "item"] },
+        "order": { "type": "integer", "minimum": 1, "description": "Build order, 1 first." },
+        "jira": { "type": "string", "description": "The item's jira key, or the requirement id when that is a Jira key." },
+        "requirements": { "$ref": "#/$defs/names", "description": "Requirement ids this unit carries (a requirement unit's own id; an item's requirements)." },
+        "elements": { "$ref": "#/$defs/names", "description": "Elements the unit is about." },
+        "in_scope": { "$ref": "#/$defs/names", "description": "Elements it may change; at least its elements." },
+        "touches": { "$ref": "#/$defs/names", "description": "Nodes from the unit's landing changes." }
+      }
+    }
+  }
+}

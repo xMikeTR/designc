@@ -1502,10 +1502,13 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 // {refused} (said in a toast unless preview), {already} (this design is frozen as that handover), or {plan, st, lr, frozen, confirmText}.
 // preview: the wizard only wants the text, so the git checks that guard the write (unsaved buffers, trust, uncommitted inputs) are
 // skipped and nothing is toasted. The plan is the same one the freeze writes.
-async function freezePrepare(item, { preview = false } = {}) {
+// change (C5): {id, units: [{id, kind, order, jira, requirements, elements, in_scope, touches}]}: the whole change as one handover. It is cut like an
+// item whose scope is the union of its units; the plan names each unit. The caller (Send off) has already had every blocker cleared.
+async function freezePrepare(item, { preview = false, change = null } = {}) {
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
-  if (item) await drEnsureBefore(); // the design review gate compares the model with the last handover's
-  const scoped = item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
+  if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
+  if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
+  const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
   if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
   if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }, { label: 'Open Work', run: () => showActivity('work') }]);
@@ -1564,7 +1567,7 @@ async function freezePrepare(item, { preview = false } = {}) {
   // The as-built facts, only to map tests to elements (D6): hashed into the id, never copied.
   const factsRaw = await readText('asbuilt/facts.json'), factsIn = factsRaw ? { text: factsRaw } : null;
   // An approved, unchanged landing of a requirement this handover carries travels in it (S5); Landing.approvalState judges, never the status.
-  const lr = item ? Landing.forItem(A.landings, item, A.ledger) : Landing.forHandover(A.landings, A.requirements.map(r => String(r.id)), A.ledger);
+  const lr = change ? changeLandings(change) : item ? Landing.forItem(A.landings, item, A.ledger) : Landing.forHandover(A.landings, A.requirements.map(r => String(r.id)), A.ledger);
   // The agent view of each reference's code map (RefMap.summary), when it has been extracted; a reference without one is a note, never a blocker.
   const referenceMaps = {};
   for (const r of refs && refs.refs ? refs.refs : []) {
@@ -1574,14 +1577,15 @@ async function freezePrepare(item, { preview = false } = {}) {
   let plan;
   try {
     plan = Core.handoverPlan({
-      evidence: item ? await freezeEvidence(item) : [],
+      evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
       landings: lr.items, ui: uiIn, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
       apiContracts: await read('contracts/openapi', ['.yaml', '.yml']),
-      item: item ? { id: item.id, requirement: Work.reqs(item), elements: item.elements || [] } : null,
+      item: item && !change ? { id: item.id, requirement: Work.reqs(item), elements: item.elements || [] } : null,
+      ...(change ? { change: change.id, units: change.units } : {}),
       model: { path: A.cfg.model, text: modelText, files: modelFilesOnDisk },
       requirements: item ? only(reqs, A.requirements, r => Work.reqs(item).includes(r.id)) : reqs,
       decisions,
@@ -1602,13 +1606,27 @@ async function freezePrepare(item, { preview = false } = {}) {
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
   const refNote = refs && refs.refs.length ? `\n\nRead-only references named in it (paths stay on this machine): ${refs.refs.map(r => `${r.key} (${r.kind}) at ${r.path}`).join('; ')}. designc does not check that they exist.` : '';
-  const ask = (item
+  const ask = (change
+    ? `Send off change ${change.id}?\n\n${plural(change.units.length, 'unit')} in build order: ${change.units.map(u => u.id).join(', ')}.\nOne handover is frozen on the change branch, the branch is merged into ${change.base || 'main'} with a merge commit, and the branch is deleted. The gate over its elements and requirements is green; ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.`
+    : item
     ? `Freeze work item ${item.id}?\n\nIn scope: ${(item.elements || []).join(', ')}.\nThe handover holds the whole model with these elements marked, and only the requirement, decisions, scenarios and evals they touch. ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.${scoped.warnings.length ? `\n\n${plural(scoped.warnings.length, 'warning')} on these elements ${scoped.warnings.length === 1 ? 'is' : 'are'} still unanswered. They do not block this freeze.` : ''}`
     : `Freeze the whole design (${A.cfg.model}) as one handover?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
   const uncovered = plan.testsUnmapped && plan.testsUnmapped.length ? `\n\nNo existing test covers: ${plan.testsUnmapped.map(u => u.element).join(', ')}. The tests the agent writes are their only cover (tests.json).` : '';
   const unlanded = lr.skipped.length ? `\n\n${lr.skipped.map(s => `Landing ${s.requirement} is not approved (${s.reason}), so the handover does not carry its landing.`).join(' ')}` : '';
   const noted = (plan.notes || []).length ? `\n\n${plan.notes.join(' ')}` : '';
   return { plan, st, lr, frozen, confirmText: ask + uncovered + unlanded + noted };
+}
+// The approved landings a change's handover carries: each unit's own (an item's layer, a requirement's), without repeats.
+function changeLandings(change) {
+  const items = [], skipped = [], seen = new Set();
+  for (const u of change.units) {
+    const it = u.kind === 'item' ? (A.work || []).find(i => String(i.id) === u.id) : null;
+    const r = u.kind === 'item' ? (it ? Landing.forItem(A.landings, it, A.ledger) : { items: [], skipped: [] }) : Landing.forHandover(A.landings, [u.id], A.ledger);
+    for (const l of r.items) if (!seen.has(l.key)) { seen.add(l.key); items.push(l); }
+    for (const l of r.skipped) if (!seen.has('skip:' + l.key)) { seen.add('skip:' + l.key); skipped.push(l); }
+  }
+  const by = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  return { items: items.sort(by), skipped: skipped.sort(by) };
 }
 async function freezeOnce(item, { confirmed = false } = {}) {
   const p = await freezePrepare(item);

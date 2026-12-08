@@ -89,6 +89,7 @@ const Ledger = (() => {
     trace_review: 'designc.jsonl',
     change_started: 'designc.jsonl',
     change_reviewed: 'designc.jsonl',
+    change_sent: 'designc.jsonl',
     parity_divergence: 'designc.jsonl',
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
@@ -173,9 +174,9 @@ const Ledger = (() => {
     },
     handover: {
       required: ['handover', 'revision'],
-      optional: ['commit', 'dirty', 'item'],
+      optional: ['commit', 'dirty', 'item', 'change', 'units'],
       enums: {},
-      types: { commit: 'string|null', dirty: 'boolean', item: 'string' },
+      types: { commit: 'string|null', dirty: 'boolean', item: 'string', change: 'string', units: 'array' },
     },
     handover_closed: {
       required: ['handover', 'outcome'],
@@ -466,6 +467,15 @@ const Ledger = (() => {
       optional: [],
       enums: {},
       types: { change: 'string', by: 'string', commit: 'string', findings: 'array' },
+      rules: [],
+    },
+    // A person sent a change off (C5): its handover was frozen on the change branch and the branch merged into the base with a merge
+    // commit (`merge_commit`). Written on the base after the merge. Human only.
+    change_sent: {
+      required: ['change', 'handover', 'merge_commit'],
+      optional: [],
+      enums: {},
+      types: { change: 'string', handover: 'string', merge_commit: 'string' },
       rules: [],
     },
     // A person said a failing parity scenario differs from legacy on purpose, tied to the requirement that says so (C4). From then

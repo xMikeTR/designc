@@ -2993,3 +2993,76 @@ test('a rebase conflict lists the conflicted files with Open and Abort rebase', 
   expect(git('rev-parse', 'HEAD')).toBe(tip);
   expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('change/orders');
 });
+
+// C5: send off a two-unit change. Every blocker is cleared from the section, then Send off freezes one handover on the branch, merges the
+// branch into main with a merge commit, deletes it and records change_sent. Main then shows the change's new element dashed (planned, not built).
+test('user sends off a two-unit change as one handover and sees its new element dashed on main', async () => {
+  test.setTimeout(240000);
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/parity-registry');
+  fs.mkdirSync(path.join(reg, 'changes'), { recursive: true }); fs.mkdirSync(path.join(reg, 'landings'), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  fs.mkdirSync(path.join(reg, 'asbuilt')); fs.writeFileSync(path.join(reg, 'asbuilt/workspace.dsl'), fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        ctl = component "BookingsController" "Takes the request" "C#"\n      }\n')); // what is built: the model before the change, with one component
+  fs.cpSync(path.join(__dirname, 'fixtures/ready-registry/acceptance'), path.join(reg, 'acceptance'), { recursive: true });
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\n  - item: W-parity\nstatus: open\n');
+  // Both units land on a node that is not on the map yet: a new element.
+  fs.writeFileSync(path.join(reg, 'landings/W-parity.yaml'), yaml.dump({ item: 'W-parity', author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node: 'Bookings API/TagsFilter', what: 'filter tags', requirement: 'QT-1' }], principle: null, proposed: {}, correction: {}, approved: {} }));
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        properties {\n          "d.risk" "medium"\n        }\n      }\n'));
+  git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
+
+  session = await launch(reg);
+  const { page } = session;
+  const dialogs = []; page.on('dialog', d => dialogs.push(d.message())); // launch() already accepts them
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  await expect(pm).toBeVisible();
+  const send = pm.getByRole('button', { name: 'Send off' });
+  await expect(send).toBeDisabled();
+  await pm.getByRole('button', { name: 'Diverges by QT-1' }).click();
+  await page.locator('.askcard input').fill('the new tags page shows dates as dd.mm.yyyy');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('intended difference');
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
+  await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
+  await expect(send).toBeEnabled();
+
+  await send.click();
+  await expect(page.getByText(/^Sent orders as handover \d{8}-[0-9a-f]{8}, merged into main; change\/orders is deleted\./)).toBeVisible({ timeout: 60000 });
+  expect(dialogs.join('\n')).toMatch(/Send off change orders\?[\s\S]*2 units in build order: QT-1, W-parity/);
+
+  // Git: on main, a merge commit, the branch gone, the freeze and the record on it.
+  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  expect(git('branch', '--list', 'change/*')).toBe('');
+  const mergeSha = git('log', '-1', '--format=%H', '--merges', '--grep=^Merge change/orders');
+  expect(mergeSha).toMatch(/^[0-9a-f]{40}$/);
+  const rec = yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8'));
+  expect(rec.status).toBe('sent');
+  const ho = fs.readdirSync(path.join(reg, 'handovers'));
+  expect(ho).toEqual([rec.handover]);
+  const manifest = yaml.load(fs.readFileSync(path.join(reg, 'handovers', rec.handover, 'handover.yaml'), 'utf8'));
+  expect(manifest.change).toBe('orders');
+  expect(manifest.work_item).toBeUndefined();
+  expect(manifest.units.map(u => [u.id, u.kind, u.order])).toEqual([['QT-1', 'requirement', 1], ['W-parity', 'item', 2]]);
+  expect(manifest.units[0].touches).toEqual(['Bookings API/TagsFilter']);
+  // The ledger: the handover event names the change and its units; change_sent names the handover and the merge commit.
+  const led = readLedger(reg, 'designc.jsonl');
+  const hv = led.filter(e => e.kind === 'handover');
+  expect(hv.map(e => [e.handover, e.change, e.units])).toEqual([[rec.handover, 'orders', ['QT-1', 'W-parity']]]);
+  expect(led.filter(e => e.kind === 'change_sent').map(e => [e.change, e.handover, e.merge_commit])).toEqual([['orders', rec.handover, mergeSha]]);
+  expect(git('status', '--porcelain')).toBe('');
+
+  // Main: the sent change's new element is drawn dashed, planned and not built (the requirement's layer on the code map).
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#sbBody [data-pm-body]')).toHaveCount(0); // no open change any more
+  await page.locator('[data-reqmap="QT-1"]').dispatchEvent('click');
+  await expect(page.locator('[data-rl-count]')).toHaveText(/^QT-1: 1 will change/);
+  await page.locator('.cm-seg button[data-level="component"]').click();
+  await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
+});
