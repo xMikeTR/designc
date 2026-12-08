@@ -1827,7 +1827,7 @@ function applyActivity(a) {
   if (a === 'build' && A.sidebarOpen && A.root) openSpecial('special:build');
   if (a === 'improve' && A.sidebarOpen && A.root) openSpecial('special:improve');
   if (a === 'codemap' && A.sidebarOpen && A.root) openSpecial('special:codemap');
-  if (a === 'canvas' && A.sidebarOpen && A.root) openSpecial('special:canvas');
+  if (a === 'canvas' && A.sidebarOpen && A.root) openSpecial(typeof mmAvailable === 'function' && mmAvailable() ? 'special:codemap' : 'special:canvas');   // C3: the Canvas view is an alias for the merged map when there is a code map
   if (a === 'deployment' && A.sidebarOpen && A.root) openSpecial('special:deployment');
   if (a === 'topology' && A.sidebarOpen && A.root) openSpecial('special:topology');
   if (a === 'work' && A.sidebarOpen && A.root) openSpecial('special:work');
@@ -2637,7 +2637,7 @@ function canvasHostFor() {
     pick: askChoice,
     removeElement: removeElementCard,
     // A change the person approves on a diff card (the agent panel's approval card) before the canvas writes it.
-    propose: async ({ title, detail, before, after }) => (await proposeCard('canvas_edit', { title, detail, preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`, apply: async () => title })) != null,
+    propose: async ({ title, detail, before, after }) => (await proposeCard('canvas_edit', { title, detail, dsl: { before, after }, preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`, apply: async () => title })) != null,
     onAsk: (question) => askTutor(question),
     // Pinned domain events and behaviour files let the pattern matcher tell a notification from a state transfer.
     patternInputs: () => ({ domain: (A.packs || []).map(p => Domain.read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack), behaviour: A.packBehaviour || [] }),

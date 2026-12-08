@@ -3066,3 +3066,40 @@ test('user sends off a two-unit change as one handover and sees its new element 
   await page.locator('.cm-seg button[data-level="component"]').click();
   await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
 });
+
+// C3: the merged map. The Canvas view opens the code map with the design on it; a box added on it is written to the DSL
+// (the change branch's, here) and shows yellow as a design change, dashed as planned.
+test('user adds a box on the merged map and sees it planned and yellow, and in the DSL', async () => {
+  test.setTimeout(180000);
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  for (const d of ['work', 'landings', 'changes']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-a.yaml'), 'id: W-a\ntitle: Add billing\nkind: feature\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - item: W-a\nstatus: open\n');
+  git('add', '-A'); git('commit', '-q', '-m', 'the change');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  await page.locator('[data-a="extract"]').first().click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  await page.getByRole('button', { name: 'Canvas', exact: true }).click();   // the alias: the merged map, not the classic canvas
+  await expect(page.locator('[data-mm-legend]')).toBeVisible({ timeout: 15000 });
+  await page.locator('[data-mm="add"]').click();
+  await page.locator('.askcard input').fill('Billing');
+  await page.locator('.askcard button.primary').click();
+  const billing = page.locator('#cmcanvas .node', { hasText: 'Billing' });
+  await expect(billing).toHaveCount(1, { timeout: 15000 });
+  await expect(billing.locator('rect, path').first()).toHaveAttribute('stroke-dasharray', '6 3');
+  await expect(billing.locator('rect, path').first()).toHaveAttribute('stroke', 'var(--chg)');
+  await expect(page.locator('[data-mm-counts]')).toContainText('1 planned');
+  await expect.poll(() => page.evaluate(() => A.modelText), { timeout: 15000 }).toMatch(/container "Billing"/);   // the model buffer, as the canvas writes it
+  await page.getByRole('button', { name: 'DSL', exact: true }).click();
+  await expect(page.locator('#tabs .tab.active')).toContainText('workspace.dsl');
+  await expect.poll(() => page.evaluate(() => editor.getValue())).toMatch(/container "Billing"/);
+});
