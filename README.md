@@ -147,6 +147,14 @@ To choose the reader or limit where it looks, use **Help, Open settings** and th
 
 `adapter` is `auto` (dbt-files when a `dbt_project.yml` exists, otherwise no `data` at all), `dbt-files`, or `off`; `dbt-manifest` and `sql-ddl` are accepted but not available yet. `roots` limits the search to folders inside the codebase (with `repos`, start them with the repo key, like `extract.exclude`). `manifest` is for `dbt-manifest` later.
 
+#### The Data level (C7b)
+
+When `facts.data` has nodes the Code map gets a **Data** level beside Context, Containers, Components, Code and UI. Every model, source, seed, snapshot and procedure is a box; `ref`, `source` and `calls` are arrows drawn from upstream to downstream (a procedure sits downstream of the model it calls). The layout is the Code map's own. Click a box for its columns, constraints, upstream and downstream, and the lines that prove it (each row opens the file). A folder with only a data model and no .NET or JS project is a valid map: Extract succeeds and the Data level is the whole map.
+
+Where a C# or JS/TS file passes a Snowflake procedure's name in a string (`"CALL ops.refresh_order_totals(?)"`, or `"ops.refresh_order_totals"`), the extractor adds a link from that code element to the procedure, with the line as evidence (`facts.data.links`). Exact name, case-insensitive; the schema may be left out only when the name fits one procedure; a bare word with no `CALL` and no schema is never linked; two procedures that fit go to `unresolved`. Test files are skipped.
+
+With a change open, select a data node and use **Touches**: the unit's landing gets `node: data:<project>.<name>` (the same file and format as any touch, so "every unit has touches" and the manifest's `touches` count it unchanged). What is downstream in the data model is **affected** (faint dotted outline, listed in the panel): the marts that ref a touched staging model, a procedure that calls a touched model.
+
 ### Languages
 
 .NET (`.csproj`, `.fsproj`) is the deepest: stores, HTTP and Service Bus edges, routes. JS/TS packages (SPA, Node API, library) and Express routes, and outbound `fetch`/`axios`, SignalR and Service Bus calls are read too. Types and methods (below) are read for C#, TS/JS and F#.

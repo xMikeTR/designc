@@ -188,6 +188,7 @@ npm start</pre>
 <tr><td>Read-only references</td><td>Skip. Used to point a build at a legacy app it is replacing.</td></tr>
 <tr><td>Model provider (LLM)</td><td>Skip for now, or see 6.3. You need it only for the built-in agent and the Grill-me button.</td></tr>
 <tr><td>Data scanner</td><td>Leave on <strong>Automatic</strong>. If the codebase holds a dbt project (<code>dbt_project.yml</code>), Extract Code Map reads its models, sources, seeds, snapshots, procedures and their <code>ref()</code> lineage into <code>asbuilt/facts.json</code> (<code>data</code>) without running dbt or touching a database. Use <strong>Folders</strong> only to limit where it looks; choose <strong>Off</strong> to turn it off.</td></tr>
+<tr><td>Data level</td><td>With a dbt project in the codebase the Code map gets a <strong>Data</strong> level: models, sources, seeds, snapshots and procedures as boxes, lineage as arrows. Click a box for its columns and constraints. With a change open, <strong>Touches</strong> on a data node writes it to the unit's landing, and the models downstream of it are outlined as affected. A folder with only dbt is a valid map.</td></tr>
 <tr><td>Langfuse</td><td>Skip. It is where a pipeline's agent runs are traced; Build reads them from there.</td></tr>
 </table>
 <p>Click <strong>Create designc.json</strong>. You now have <code>designc.json</code> and a starter model. Open the model and start describing your system; findings appear as you type.</p>
