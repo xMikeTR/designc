@@ -390,7 +390,8 @@ export { expect };
     }
     out.push('## What to build', '');
     const itemReqs = item ? [].concat(item.requirement) : [];
-    if (item) out.push(`Work item ${code(item.id)}, ${itemReqs.length === 1 ? 'requirement' : 'requirements'} ${itemReqs.map(code).join(', ')}. Only the elements in scope below; the rest of the model is context.`, '');
+    if (item && item._change) out.push(`Change ${code(item.id)}, ${item.units.length} units in build order: ${item.units.map(u => `${code(u.id)} (${u.kind})`).join(', ')}. Build them in that order; each unit's elements and touches are in ${code('handover.yaml')}. Only the elements in scope below; the rest of the model is context.`, '');
+    else if (item) out.push(`Work item ${code(item.id)}, ${itemReqs.length === 1 ? 'requirement' : 'requirements'} ${itemReqs.map(code).join(', ')}. Only the elements in scope below; the rest of the model is context.`, '');
     else if (requirements.length) out.push(`Requirements: ${requirements.map(code).join(', ')} (copies under ${code('requirements/')}).`, '');
     if (focused.length) {
       const context = targets.filter(e => !focused.includes(e));
@@ -629,7 +630,29 @@ export { expect };
     return { copies, paths: copies.filter(c => c.path.startsWith('features/')).map(c => c.path).sort(), notes };
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
+  // The units of a change as the manifest carries them (contract: docs/handover-manifest.schema.json), sorted by order. Refuses a unit
+  // that names no id or a kind other than requirement | item, so a bad caller never writes a manifest Factory cannot read.
+  function manifestUnits(units) {
+    if (!Array.isArray(units) || !units.length) throw new Error('handover refused: a change handover needs at least one unit.');
+    const strs = v => [...new Set((Array.isArray(v) ? v : []).map(x => String(x)))];
+    return units.map((u, i) => {
+      if (!u || u.id == null || !['requirement', 'item'].includes(u.kind)) throw new Error(`handover refused: unit ${i + 1} must have an id and a kind of requirement or item.`);
+      const elements = strs(u.elements);
+      return { id: String(u.id), kind: u.kind, order: Number.isInteger(u.order) ? u.order : i + 1, ...(u.jira ? { jira: String(u.jira) } : {}), requirements: strs(u.requirements), elements, in_scope: u.in_scope ? strs(u.in_scope) : elements, touches: strs(u.touches) };
+    }).sort((a, b) => a.order - b.order);
+  }
+  function manifestYaml(changeId, units) {
+    const q = JSON.stringify;
+    return `change: ${q(changeId)}\nunits:\n${units.map(u => `  - id: ${q(u.id)}\n    kind: ${u.kind}\n    order: ${u.order}\n${u.jira ? `    jira: ${q(u.jira)}\n` : ''}    requirements: ${q(u.requirements)}\n    elements: ${q(u.elements)}\n    in_scope: ${q(u.in_scope)}\n    touches: ${q(u.touches)}\n`).join('')}`;
+  }
+
+  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
+    // A change (C5): N units as one handover. The whole is cut like an item whose scope is the union of the units' (so the model, requirements,
+    // evals... are filtered once), and the manifest names each unit. `work_item` stays for one-item freezes only; a one-item freeze never passes `change`.
+    const changeId = change ? String(change && change.id != null ? change.id : change) : null;
+    const unitList = changeId ? manifestUnits(units) : [];
+    const uniqS = a => [...new Set(a.map(String))];
+    const item = changeId ? { id: changeId, _change: true, units: unitList, requirement: uniqS(unitList.flatMap(u => u.requirements)), elements: uniqS(unitList.flatMap(u => u.in_scope)) } : itemIn;
     const apiContracts = apiIn || [];
     // behaviour may carry *.pproj too (the P projects of Slice 2); only the .p files feed the elements doc, and a project is copied only when a handed-over criterion runs through it.
     const behaviour = behaviourIn.filter(f => !/\.pproj$/.test(f.path)), projects = behaviourIn.filter(f => /\.pproj$/.test(f.path));
@@ -684,7 +707,7 @@ export { expect };
     // The .pproj files those test cases run through travel with the .p files, so the Factory can run them; a project no handed-over criterion uses is not copied (a handover without p criteria is unchanged).
     const pprojCopies = projects.filter(f => pTests.some(t => t.pproj === f.path));
     const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...pprojCopies, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item ? [`work_item\0${item.id}`] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
+    const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item && !item._change ? [`work_item\0${item.id}`] : []), ...(changeId ? [`change\0${changeId}`, ...unitList.map(u => `unit\0${JSON.stringify(u)}`)] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
     const dir = `handovers/${id}/`;
     const elements = { path: 'elements.json', text: JSON.stringify(elementsDoc, null, 2) + '\n' };
     const idOf = f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); };
@@ -709,13 +732,13 @@ by: ${q(by)}
 model: ${q(model.path)}
 elements: ${q(elements.path)}
 ${depsFile ? `dependencies: ${q(depsFile.path)}\n` : ''}build: ${q(build.path)}
-${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ result: contracts.result.path, agents: contracts.agents, uncontracted: contracts.uncontracted, ...(contracts.compiler ? { compiler: contracts.compiler } : {}) })}\n` : ''}${apiContracts.length ? `contracts_api: ${q(apiContracts.map(f => f.path).sort())}\n` : ''}${dom ? `domain: ${q(dom.json.path)}\n` : ''}${uiPart ? `ui: ${q(uiPart.json.path)}\nui_screens: ${q(uiPart.screens)}\n` : ''}${testsFile ? `tests: ${q(testsFile.path)}\n` : ''}${landingFile ? `landing: ${q(landingFile.path)}\n` : ''}${evidenceFile ? `evidence: ${q(evidenceFile.path)}\n` : ''}${scn ? `scenario_tests: ${q(scn.json.path)}\n` : ''}${item ? `work_item: ${q(item.id)}\ndesign_version: ${modelRevision(model.text, includes)}\nin_scope: ${q(item.elements)}\n` : ''}${reqProfile.risk ? `requirement_risk: ${q(reqProfile.risk)}\n` : ''}${reqProfile.dataClass ? `requirement_data_class: ${q(reqProfile.dataClass)}\n` : ''}requirements: ${q(requirements.map(idOf))}
+${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ result: contracts.result.path, agents: contracts.agents, uncontracted: contracts.uncontracted, ...(contracts.compiler ? { compiler: contracts.compiler } : {}) })}\n` : ''}${apiContracts.length ? `contracts_api: ${q(apiContracts.map(f => f.path).sort())}\n` : ''}${dom ? `domain: ${q(dom.json.path)}\n` : ''}${uiPart ? `ui: ${q(uiPart.json.path)}\nui_screens: ${q(uiPart.screens)}\n` : ''}${testsFile ? `tests: ${q(testsFile.path)}\n` : ''}${landingFile ? `landing: ${q(landingFile.path)}\n` : ''}${evidenceFile ? `evidence: ${q(evidenceFile.path)}\n` : ''}${scn ? `scenario_tests: ${q(scn.json.path)}\n` : ''}${item && !item._change ? `work_item: ${q(item.id)}\ndesign_version: ${modelRevision(model.text, includes)}\nin_scope: ${q(item.elements)}\n` : ''}${reqProfile.risk ? `requirement_risk: ${q(reqProfile.risk)}\n` : ''}${reqProfile.dataClass ? `requirement_data_class: ${q(reqProfile.dataClass)}\n` : ''}requirements: ${q(requirements.map(idOf))}
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
 ${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
-`;
+${changeId ? manifestYaml(changeId, unitList) : ''}`;
     return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };
   }
 

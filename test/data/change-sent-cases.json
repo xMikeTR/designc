@@ -1,0 +1,11 @@
+{
+  "note": "Shared by test/handover-manifest.test.js (JS Ledger) and python/tests/test_change_sent.py (Python ledger.py): the same events must give the same errors.",
+  "cases": [
+    { "name": "change_sent is valid", "event": { "kind": "change_sent", "by": "dev", "change": "orders", "handover": "20261208-ab12cd34", "merge_commit": "abc1234" }, "errors": [] },
+    { "name": "change_sent needs merge_commit", "event": { "kind": "change_sent", "by": "dev", "change": "orders", "handover": "20261208-ab12cd34" }, "errors": ["change_sent.merge_commit: required"] },
+    { "name": "change_sent needs handover", "event": { "kind": "change_sent", "by": "dev", "change": "orders", "merge_commit": "abc1234" }, "errors": ["change_sent.handover: required"] },
+    { "name": "change_sent merge_commit is a string", "event": { "kind": "change_sent", "by": "dev", "change": "orders", "handover": "h", "merge_commit": 5 }, "errors": ["change_sent.merge_commit: must be a string"] },
+    { "name": "handover may carry change and units", "event": { "kind": "handover", "by": "dev", "handover": "20261208-ab12cd34", "revision": "r-ab12cd34", "change": "orders", "units": ["RE-1", "wi-2"] }, "errors": [] },
+    { "name": "handover units is an array", "event": { "kind": "handover", "by": "dev", "handover": "20261208-ab12cd34", "revision": "r-ab12cd34", "change": "orders", "units": "RE-1" }, "errors": ["handover.units: must be an array"] }
+  ]
+}
