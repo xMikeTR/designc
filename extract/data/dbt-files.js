@@ -393,6 +393,7 @@ async function scan(ctx) {
       for (const t of texts2) {
         const isPy = extOf(t.rel) === 'py', whole = t.text;
         const clean = Sql.stripJinjaNoise(whole), lineAt = Sql.lineIndex(whole);
+        if (!isPy) for (const [open, close] of [['{{', '}}'], ['{%', '%}']]) { const i = clean.lastIndexOf(open); if (i > clean.lastIndexOf(close)) unres(t.rel, lineAt(i), clean.slice(i, i + 60).split('\n')[0], `unclosed ${open}: the rest of the file is not read for refs`); }
         for (const call of Sql.findCalls(clean, { jinjaOnly: !isPy, names: ['ref', 'source'] })) {
           if (t.body && (call.index < t.body[0] || call.index >= t.body[1])) continue;
           const tg = Sql.target(call);
