@@ -3103,3 +3103,57 @@ test('user adds a box on the merged map and sees it planned and yellow, and in t
   await expect(page.locator('#tabs .tab.active')).toContainText('workspace.dsl');
   await expect.poll(() => page.evaluate(() => editor.getValue())).toMatch(/container "Billing"/);
 });
+
+// C6: a screen is touched in a change; the journey through it becomes a gate in the pre-merge section, blocks it, and clears when the
+// Factory records a passing feature_result. Invented fixtures only.
+test('user touches a screen in a change, sees its journey gate the pre-merge, and the gate clears once the journey passes', async () => {
+  test.setTimeout(180000);
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/ui-registry', { codebase: 'fixtures/ui-app', siblings: ['fixtures/ui-legacy'] });
+  for (const d of ['work', 'landings', 'changes', 'features', 'ledger']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-a.yaml'), 'id: W-a\ntitle: Search tags\nkind: feature\nelements: [Tags Web]\ndone_when:\n  - gate: "true"\n');
+  fs.writeFileSync(path.join(reg, 'features/tags-search.yaml'),
+    'id: tags-search\ntitle: Search tags\nintent: A user searches the tags list.\nscreens: [tags]\nentry_points:\n  - id: deep-link\n    via: { goto: { path: /tags } }\n' +
+    'journeys:\n  - id: find\n    from: tags:ready\n    steps:\n      - entry\n    proves:\n      ui: { state: ready }\n');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/tags');
+  fs.writeFileSync(path.join(reg, 'changes/tags.yaml'), 'id: tags\nbase: main\nunits:\n  - item: W-a\nstatus: open\n');
+  git('add', '-A'); git('commit', '-q', '-m', 'the change');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map', exact: true }).click();
+  await page.locator('[data-a="extract"]').first().click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  // Nothing touched yet: no journey is listed.
+  await expect(pm).toBeVisible();
+  await expect(pm.locator('[data-pm-journey]')).toHaveCount(0);
+
+  // The ui level lists the screen as a node; "Touches" writes the unit's landing.
+  await page.locator('[data-level="ui"]').click();
+  await expect(page.locator('[data-chg-screen="tags"]')).toHaveAttribute('data-chg-state', 'plain');
+  await page.locator('[data-chg-what]').fill('search by name');
+  await page.locator('[data-chg="touch"]').click();
+  await expect(page.locator('[data-chg-card]')).toContainText('landings/W-a.yaml');
+  await expect(page.locator('[data-chg-screen="tags"]')).toHaveAttribute('data-chg-state', 'touched');
+  expect(fs.readFileSync(path.join(reg, 'landings/W-a.yaml'), 'utf8')).toMatch(/node: ui:tags\n\s+what: search by name/);
+  await expect(page.locator('[data-chg-journey="tags-search/find"]')).toHaveAttribute('data-mode', 'gate');
+
+  // The journey is a gate of the change: pre-merge lists it and is blocked by it.
+  await expect(pm.locator('[data-pm-journey="tags-search/find"]')).toHaveAttribute('data-mode', 'gate');
+  await expect(pm.locator('[data-blocker="journey:tags-search/find"]')).toContainText('has no result yet');
+  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
+
+  // The Factory runs it and records the result: the blocker clears.
+  fs.appendFileSync(path.join(reg, 'ledger/pipeline.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'fr1', ts: 5, kind: 'feature_result', by: 'factory',
+    feature: 'tags-search', commit: 'a'.repeat(40), outcome: 'pass', journeys: [{ journey: 'find', entry: null, outcome: 'pass' }] }) + '\n');
+  await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(pm.locator('[data-pm-journey="tags-search/find"]')).toContainText('pass through tags');
+  await expect(pm.locator('[data-blocker="journey:tags-search/find"]')).toHaveCount(0);
+});

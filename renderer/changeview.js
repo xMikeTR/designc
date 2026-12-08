@@ -332,9 +332,69 @@ async function chgTouch() {
   const had = new Map(); for (const l of String(t.existing ? t.existing.text : '').split('\n')) had.set(l, (had.get(l) || 0) + 1);
   const added = r.text.split('\n').filter(l => { if (!l.trim()) return false; const n = had.get(l) || 0; if (n) { had.set(l, n - 1); return false; } return true; });
   CH.card = { file: r.path, unit: Change.unitText(unit), added };
-  await loadLandings(); renderCodemap();
+  await loadLandings(); renderCodemap(); if (A.activity === 'design') renderSidebar();
   toast(`${Change.unitText(unit)} now touches ${node} (${r.path}).`);
 }
+
+// ---------------------------------------------------------------- screens and journeys (C6)
+// A screen (a UI spec the code map's ui level reads) is a node `ui:<Screen>`: "Touches" writes it to the unit's landing like any node. A
+// feature journey that passes a touched screen is a gate of the change (pre-merge blocks on it, and the unit's done needs it); one that
+// passes only an affected screen (its container is touched or in the blast radius) is advice. Rules: Landing.screenPicture, Premerge.journeyRows.
+// What the change says about each screen: {touched: Map screen -> unit keys, affected: Set, names}. Touched needs only the landings; affected
+// needs the code map (the container each screen sits in). `names` are the screens the ui level shows.
+function chgScreenState() {
+  const c = changeNow(); if (!c) return null;
+  const cf = Landing.forChange(A.landings, c, A.work || [], A.requirements || []);
+  const g = A.facts && A.facts.ui, names = g && g.screens ? g.screens.map(x => x.name) : [], idx = lyIndex();
+  const o = { names };
+  const full = A.asbuiltFull || A.asbuilt;
+  if (idx && full && g) {
+    const view = Core.view(full, { level: 'container' }), layer = Landing.layerFor(idx, cf.record, 'container', view, {});
+    const touchedIds = new Set([...layer.boxes.keys(), ...layer.own.filter(x => !x.notOnMap).map(x => x.parent)]);
+    o.idx = idx; o.homes = Landing.screenHomes(g, A.facts.projects); o.touchedIds = touchedIds; o.affectedIds = Core.affectedSet(full, touchedIds);
+  }
+  return { ...Landing.screenPicture(cf, o), names, cf };
+}
+// The journeys a change gates or advises, with each one's latest result.
+function chgJourneys(st) {
+  st = st || chgScreenState();
+  return st ? Premerge.journeyRows({ features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] }) : [];
+}
+// The gate journeys of one work item: those through the screens its own layer touches (its done needs them). [] when it touches no screen.
+function itemGateJourneys(it) {
+  const whole = Landing.forWholeItem(A.landings, it); if (!whole) return [];
+  const touched = new Map(Landing.screensOfNodes((whole.record.changes || []).map(x => x && x.node)).map(sc => [sc, [`item:${it.id}`]]));
+  return touched.size ? Premerge.journeyRows({ features: A.features || [], touched, events: A.ledger || [] }).filter(r => r.mode === 'gate') : [];
+}
+const journeyTag = st => `<span class="tag ${st === 'pass' ? 'pass' : st === 'fail' ? 'fail' : 'open'}">${esc(st === 'none' ? 'not run' : st.replace(/_/g, ' '))}</span>`;
+// The ui level with a change open: one chip per screen (yellow: touched, dotted: affected), above the controls. Clicking a chip picks the screen.
+function chgDecorateUi(box) {
+  const st = changeNow() && !CH.hide ? chgScreenState() : null; if (!st || !st.names.length) return;
+  const chip = n => {
+    const t = st.touched.get(n), a = st.affected.has(n), on = n === A.cmScreen;
+    return `<button class="btn" data-chg-screen="${esc(n)}" data-chg-state="${t ? 'touched' : a ? 'affected' : 'plain'}" ${on ? 'aria-pressed="true"' : ''} style="${t ? 'background:var(--chgfill);border:2px solid var(--chg)' : a ? 'border:1.5px dotted var(--chg)' : ''}">${esc(n)}${t ? ` <span class="tag">${esc(t.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}</span>` : a ? ' <span class="tag">affected</span>' : ''}</button>`;
+  };
+  box.insertAdjacentHTML('afterbegin', `<div data-chg-screens style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px"><b>${esc(CH.current.branch)}</b>${st.names.map(chip).join('')}</div>`);
+}
+// The side panel at the ui level: Touches for the selected screen, and the journeys through it.
+function chgUiPanel() {
+  const c = changeNow(), st = c && !CH.hide ? chgScreenState() : null; if (!st || !A.cmScreen) return '';
+  const units = Change.unitsOf(CH.current.rec), pick = CH.focus && units.some(u => Change.unitKey(u) === CH.focus) ? CH.focus : units[0] && Change.unitKey(units[0]);
+  const mine = (st.touched.get(A.cmScreen) || []);
+  const rows = chgJourneys(st).filter(r => r.screens.includes(A.cmScreen));
+  const row = r => `<div class="desc" data-chg-journey="${esc(r.key)}" data-mode="${r.mode}"><b>${esc(r.key)}</b> ${journeyTag(r.state)}</div>`;
+  const card = CH.card ? `<div data-chg-card class="note"><b>${esc(CH.card.file)}</b> now has, for ${esc(CH.card.unit)}:<pre style="margin:4px 0;white-space:pre-wrap">${CH.card.added.map(l => `<div style="color:var(--ok)">+ ${esc(l)}</div>`).join('')}</pre></div>` : '';
+  return `<div data-chg-panel><h4>${esc(CH.current.branch)}</h4>
+    <div data-chg-menu><span class="muted">Screen</span> <b>${esc(A.cmScreen)}</b>${mine.length ? ` <span class="tag" data-chg-touched>touched by ${esc(mine.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}</span>` : st.affected.has(A.cmScreen) ? ' <span class="tag">affected</span>' : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0"><label class="chk">Touches → <select data-chg-pick aria-label="Unit that touches this screen">${units.map(u => `<option value="${esc(Change.unitKey(u))}" ${Change.unitKey(u) === pick ? 'selected' : ''}>${esc(u.id)} (${esc(u.kind)})</option>`).join('')}</select></label>
+      <input data-chg-what type="text" placeholder="What changes here" aria-label="What changes here" style="flex:1;min-width:0;box-sizing:border-box"><button class="btn" data-chg="touch" data-chg-node="${esc(Landing.screenNode(A.cmScreen))}">Touches</button></div></div>
+    ${card}
+    ${rows.length ? `<h4>Journeys through ${esc(A.cmScreen)}</h4>${rows.map(row).join('')}<div class="desc">A journey through a touched screen gates the change; through an affected one it is advice.</div>` : ''}<hr></div>`;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-chg-screen]'); if (!t) return;
+  A.cmScreen = t.dataset.chgScreen; renderCodemap();
+});
 
 // ---------------------------------------------------------------- pre-merge (C4)
 // What a change must show before it can be sent off: the scoped gate over its units, the design review (Approve), the parity scenarios that
@@ -382,6 +442,7 @@ function premergeCheck() {
       divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
     review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
     git: { moved: CH.pm.moved, inProgress: CH.pm.inProgress, base: c.base, error: CH.pm.error },
+    journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
   });
   const findings = A.model ? DesignReview.findings(A.model, units.map(u => ({ id: u.id, elements: u.elements })), { structure: { diff: dd && dd.diff }, review: typeof DesigncCanvas !== 'undefined' ? DesigncCanvas.review : null }) : [];
   return { ...result, findings, diffError: dd && dd.error, c };
@@ -406,6 +467,10 @@ function premergeHtml() {
   const parDetail = pr.length ? pr.map(p => `<div data-pm-parity="${esc(p.scenario)}"><b>${esc(p.scenario)}</b> ${p.state === 'pass' ? tag('pass', 'pass') : p.state === 'diverges' ? tag('open', 'intended difference') : p.state === 'fail' ? tag('fail', 'fail') : tag('', 'no result')} <span class="desc">${esc(p.requirements.join(', '))}</span>`
     + (p.state === 'fail' ? `<div class="desc">${esc(p.failure || 'no reason recorded')}</div><button class="btn" data-chg="diverge" data-scenario="${esc(p.scenario)}" data-reqs="${esc(p.requirements.join(','))}">Diverges by ${esc(p.requirements.join(' / '))}</button>` : '')
     + (p.state === 'diverges' ? `<div class="desc">${esc(p.divergence.reason)} (${esc(p.divergence.requirement)}, ${esc(p.divergence.by || '?')})</div>` : '') + '</div>').join('') : '<div>No parity scenario proves this change\'s requirements.</div>';
+  // journeys (C6)
+  const jr = r.journeys || [], jg = jr.filter(x => x.mode === 'gate'), ja = jr.filter(x => x.mode === 'advice');
+  const jrow = x => `<div data-pm-journey="${esc(x.key)}" data-mode="${x.mode}"><b>${esc(x.key)}</b> ${journeyTag(x.state)} <span class="desc">through ${esc(x.screens.join(', '))}${x.units.length ? `, touched by ${esc(x.units.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}` : ''}</span></div>`;
+  const jDetail = `${jg.length ? `<div>Gate: needed before Send off and for the unit's done.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
   // rebase
   const pm = CH.pm;
   const rebaseStatus = pm.inProgress ? tag('fail', 'conflict') : pm.moved ? tag('fail', `${c.base} moved`) : pm.error ? tag('open', 'unknown') : tag('pass', 'up to date');
@@ -419,6 +484,7 @@ function premergeHtml() {
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity', pr.some(p => p.state === 'fail') ? tag('fail', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
+    ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('fail', 'gate not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
     ${units ? row('units', 'Units with no work', tag('fail', 'none placed'), `<ul>${units}</ul>`) : ''}

@@ -369,7 +369,7 @@ const Work = (() => {
   // Everything still missing before this item may be recorded done. [] means it may.
   // events: ledger events; commit: the commit being declared done (repo items); onMain: true, false or
   // null (could not be checked); ticks: entryKey strings a person ticked; scenarios: ids in parity/scenarios/.
-  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {}, decisions = null } = {}) {
+  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {}, decisions = null, journeys = [] } = {}) {
     const out = [];
     // A spike is done when it has a recorded finding (a decision naming it). `decisions` is passed where they are known.
     if (item.kind === 'spike' && Array.isArray(decisions) && !findingsOf(item, decisions).length) out.push(`${item.id || 'This spike'} has no recorded finding. Record the finding: a decision with item: ${item.id}.`);
@@ -401,6 +401,8 @@ const Work = (() => {
         out.push(...featureProblems(item, e, { events, commit }));
       }
     }
+    // C6: a journey through a screen this item touches is a gate (Premerge.journeyRows gives the rows; only the gate ones are passed here).
+    for (const r of list(journeys)) if (r && r.mode === 'gate' && r.state !== 'pass') out.push(`Journey ${r.key} goes through ${list(r.screens).join(', ')}, which ${item.id} touches, and ${r.state === 'none' ? 'has no result yet' : r.state === 'fail' ? 'failed' : 'could not run'}. Run it (the Factory's features runner) and record feature_result.`);
     return out;
   }
 

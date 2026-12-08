@@ -777,7 +777,7 @@ async function workDone(id) {
     if (k === 'review' && Work.landed(it, e, landings)) continue;
     if (confirm(`${id}\n\n${k === 'review' ? `Has ${e[k]} reviewed this?` : `Is this true: ${e[k]}?`}\n\nOK records that you checked it.`)) ticks.push(Work.entryKey(e));
   }
-  const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy })];
+  const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy, journeys: typeof itemGateJourneys === 'function' ? itemGateJourneys(it) : [] })];
   WK.refused[id] = problems;
   if (problems.length) {
     toast(`${id} is not done: ${problems.length} thing${problems.length === 1 ? '' : 's'} missing. See the Work view.`, 'warning');

@@ -76,11 +76,47 @@ const Premerge = (() => {
     return moved.length ? { approved: false, review, why: `The branch has ${plural(moved.length, 'changed file')} since the approval (${moved.slice(0, 3).map(f => f.path).join(', ')}${moved.length > 3 ? ', ...' : ''}).` } : { approved: true, review };
   }
 
-  // Everything, in one call. Returns {ready, blockers: [{key, text}], gate, parity, review, units}.
+  // ---------- journeys through screens (C6) ----------
+  // A feature journey that passes a screen the change touches is a GATE: it blocks Send off until its latest result passes, and the unit's
+  // done needs it. One that passes only an affected screen (the blast radius of the touches) is ADVICE: listed, never blocking.
+  const norm = x => String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const FM = () => (typeof FeatureMap !== 'undefined' ? FeatureMap : require('./featuremap.js'));
+  // The latest feature_result that ran the journey, as one state: fail if any entry failed, could_not_run if any could not run, else pass;
+  // `none` when no result names it. The registry's ledger has no app commit to match, like parity: the latest wins.
+  function journeyResult(events, feature, journey) {
+    const last = list(events).filter(e => e && e.kind === 'feature_result' && e.feature === feature && list(e.journeys).some(j => j && j.journey === journey))
+      .sort((a, b) => (a._ts || 0) - (b._ts || 0)).pop();
+    if (!last) return { state: 'none', commit: null };
+    const o = list(last.journeys).filter(j => j && j.journey === journey).map(j => j.outcome);
+    return { state: o.includes('fail') ? 'fail' : o.includes('could_not_run') ? 'could_not_run' : 'pass', commit: last.commit || null };
+  }
+  // features: [{record}] (the feature files); touched: Map screen -> unit keys; affected: Set of screens; events: the ledger.
+  // Rows {key: 'feature/journey', feature, journey, mode: gate|advice, screens, units, state, commit}, sorted by key.
+  function journeyRows({ features = [], touched = new Map(), affected = new Set(), events = [] } = {}) {
+    const T = new Map([...touched].map(([k, v]) => [norm(k), { name: k, units: v }])), Af = new Map([...affected].map(k => [norm(k), k])), rows = [];
+    for (const f of list(features)) {
+      const rec = f && f.record; if (!rec || typeof rec.id !== 'string') continue;
+      for (const j of list(rec.journeys)) {
+        if (!j || typeof j.id !== 'string') continue;
+        const ss = FM().journeyScreens(rec, j), hit = ss.filter(s => T.has(norm(s))), soft = ss.filter(s => Af.has(norm(s)) && !T.has(norm(s)));
+        if (!hit.length && !soft.length) continue;
+        const gate = hit.length > 0, res = journeyResult(events, rec.id, j.id);
+        rows.push({ key: `${rec.id}/${j.id}`, feature: rec.id, journey: j.id, mode: gate ? 'gate' : 'advice', screens: gate ? hit.map(s => T.get(norm(s)).name) : soft.map(s => Af.get(norm(s))),
+          units: gate ? uniq(hit.flatMap(s => T.get(norm(s)).units)) : [], state: res.state, commit: res.commit });
+      }
+    }
+    return rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  }
+  const journeyWhy = s => (s === 'none' ? 'has no result yet' : s === 'fail' ? 'failed' : 'could not run');
+  // The gate rows that are not passing, as the sentence a person acts on. who: 'this change' / 'this item'.
+  const journeyText = (r, who = 'this change') => `Journey ${r.key} goes through ${r.screens.join(', ')}, which ${who} touches, and ${journeyWhy(r.state)}.`;
+
+  // Everything, in one call. Returns {ready, blockers: [{key, text}], gate, parity, journeys, review, units}.
   //   units: [{key, kind, id, elements, requirements, placed}]
   //   gate: {g, model, decisions}; diff: the design diff or null; diffKnown: false while it is still being read (then no unit is called empty)
+  //   journeys: journeyRows' input (features, touched, affected, events), or null; its gate rows that do not pass block
   //   parity: parityRows' input minus requirements; review: {events, change, tip, changed}; git: {moved, inProgress, base, error}
-  function evaluate({ units = [], gate: gin = {}, diff = null, diffKnown = true, parity = {}, review = {}, git = {} } = {}) {
+  function evaluate({ units = [], gate: gin = {}, diff = null, diffKnown = true, parity = {}, review = {}, git = {}, journeys = null } = {}) {
     const blockers = [], us = list(units);
     const gt = gate(us, gin);
     if (gt.missing) blockers.push({ key: 'gate', text: 'The gate has not been computed: open a model first.' });
@@ -89,14 +125,16 @@ const Premerge = (() => {
     if (!rs.approved) blockers.push({ key: 'review', text: `No review approval at or after the last commit. ${rs.why}` });
     const rows = parityRows(uniq(us.flatMap(u => list(u.requirements))), parity);
     for (const r of rows.filter(x => x.state === 'fail')) blockers.push({ key: `parity:${r.scenario}`, text: `Parity scenario ${r.scenario} fails with no divergence (${r.requirements.join(', ')}).` });
+    const jrows = journeys ? journeyRows(journeys) : [];
+    for (const r of jrows.filter(x => x.mode === 'gate' && x.state !== 'pass')) blockers.push({ key: `journey:${r.key}`, text: journeyText(r) });
     if (git.inProgress) blockers.push({ key: 'rebase', text: 'A rebase is stopped on a conflict. Resolve it or abort it.' });
     else if (git.moved) blockers.push({ key: 'rebase', text: `${git.base || 'The base'} moved: rebase this change onto it.` });
     else if (git.error) blockers.push({ key: 'rebase', text: `Git could not say whether ${git.base || 'the base'} moved: ${git.error}` });
     if (diffKnown) for (const u of us) { const w = unitHasWork(u, diff); if (!w.touches && !w.design) blockers.push({ key: `unit:${u.key}`, text: `${u.id} has no touches and no design diff.` }); }
     if (!us.length) blockers.push({ key: 'units', text: 'The change has no units.' });
-    return { ready: blockers.length === 0, blockers, gate: gt, parity: rows, review: rs, units: us.map(u => ({ ...u, ...unitHasWork(u, diff) })) };
+    return { ready: blockers.length === 0, blockers, gate: gt, parity: rows, journeys: jrows, review: rs, units: us.map(u => ({ ...u, ...unitHasWork(u, diff) })) };
   }
 
-  return { gate, unitHasWork, parityRows, latestReview, reviewState, evaluate };
+  return { gate, unitHasWork, parityRows, journeyRows, journeyResult, journeyText, latestReview, reviewState, evaluate };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Premerge;
