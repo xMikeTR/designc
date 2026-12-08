@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "designc.data.facts/1",
   "title": "Data facts (facts.json `data`)",
-  "description": "The neutral shape of the data model that the data scanner (extract/data/) writes into asbuilt/facts.json under `data`. The map, touches and blast radius read only this shape, never dbt: each adapter (dbt-files today; dbt-manifest and sql-ddl later) maps its own source onto it. Deterministic: nodes sort by id, edges by from, to, kind, unresolved by file, line, text. Every node and edge carries evidence (a repo-relative path with forward slashes, and a 1-based line); anything an adapter could not read goes to `unresolved` and never stops the scan. Ids are data:<project>.<name>; a source table is data:<project>.<source>.<table>. A ref or source edge runs from the upstream node to the node that reads it; a `calls` edge runs from the caller (a procedure) to what its body names. A key is absent when unknown; `description` and column `type` are empty strings when unknown. Optional keys beyond the first contract (all additive): node `contract`, `constraints`, `latest_version`, `versions`; constraint `expression`, `columns`.",
+  "description": "The neutral shape of the data model that the data scanner (extract/data/) writes into asbuilt/facts.json under `data`. The map, touches and blast radius read only this shape, never dbt: each adapter (dbt-files today; dbt-manifest and sql-ddl later) maps its own source onto it. Deterministic: nodes sort by id, edges by from, to, kind, unresolved by file, line, text. Every node and edge carries evidence (a repo-relative path with forward slashes, and a 1-based line); anything an adapter could not read goes to `unresolved` and never stops the scan. Ids are data:<project>.<name>; a source table is data:<project>.<source>.<table>. A ref or source edge runs from the upstream node to the node that reads it; a `calls` edge runs from the caller (a procedure) to what its body names. A key is absent when unknown; `description` and column `type` are empty strings when unknown. Optional keys beyond the first contract (all additive): node `contract`, `constraints`, `latest_version`, `versions`; constraint `expression`, `columns`; top-level `links` (C7b).",
   "type": "object",
   "required": ["sources", "nodes", "edges", "unresolved"],
   "additionalProperties": false,
@@ -23,7 +23,21 @@
     },
     "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
     "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
-    "unresolved": { "type": "array", "items": { "$ref": "#/$defs/unresolved" } }
+    "unresolved": { "type": "array", "items": { "$ref": "#/$defs/unresolved" } },
+    "links": {
+      "type": "array",
+      "description": "Added by the extractor's link pass (C7b), not by an adapter: a C# or JS/TS file that calls a procedure by name (a string literal CALL schema.proc(...) or schema.proc, exact name, case-insensitive) links its code element to the procedure node. Absent when nothing links.",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "type": "object", "required": ["container"], "additionalProperties": false, "properties": { "container": { "type": "string", "description": "The container's name on the code map." }, "component": { "type": "string", "description": "The component id (facts.components[].id) holding the file, when there is one." } } },
+          "to": { "$ref": "#/$defs/id" },
+          "evidence": { "type": "object", "required": ["file", "line", "text"], "additionalProperties": false, "properties": { "file": { "type": "string", "minLength": 1 }, "line": { "type": "integer", "minimum": 1 }, "text": { "type": "string" } } }
+        }
+      }
+    }
   },
   "$defs": {
     "id": { "type": "string", "pattern": "^data:[^\\s]+$" },
