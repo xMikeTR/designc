@@ -258,3 +258,20 @@ test('saving the llm section remembers that provider next to the others, without
   assert.deepEqual(twice.llmProviders, { openai: { baseUrl: 'https://g/v1', apiKeyEnv: 'MY_KEY' }, vertex: { project: 'p', region: 'europe-west1' } });
   assert.deepEqual(Setup.merge(twice, { llm: null }).llmProviders, twice.llmProviders, 'a skipped section leaves llmProviders alone');
 });
+
+test('data scanner: validate judges the adapter, folders and manifest; merge leaves no key for the default and keeps unknown keys', () => {
+  assert.deepEqual(Setup.validate({ data: { adapter: 'auto', roots: '', manifest: '' } }), []);
+  assert.deepEqual(Setup.validate({ data: { adapter: 'dbt-files', roots: 'warehouse\nanalytics\\dbt, more' } }), []);
+  assert.equal(Setup.validate({ data: { adapter: 'dbt' } })[0].field, 'data.adapter');
+  assert.equal(Setup.validate({ data: { roots: '../other' } })[0].field, 'data.roots');
+  assert.equal(Setup.validate({ data: { roots: 'C:\\repo' } })[0].field, 'data.roots');
+  assert.equal(Setup.validate({ data: { roots: '/etc' } })[0].field, 'data.roots');
+  assert.equal(Setup.validate({ data: { adapter: 'dbt-manifest', manifest: '' } })[0].field, 'data.manifest');
+  assert.equal(Setup.validate({ data: { adapter: 'auto', manifest: 'x.txt' } })[0].field, 'data.manifest');
+  assert.deepEqual(Setup.dataRoots('a\r\n b ,c\n\n'), ['a', 'b', 'c']);
+  assert.deepEqual(Setup.merge({ model: 'm.dsl', data: { adapter: 'off' } }, { data: { adapter: 'auto', roots: '', manifest: '' } }), { model: 'm.dsl' }, 'automatic is the default: the key goes');
+  assert.deepEqual(Setup.merge({ model: 'm.dsl' }, { data: { adapter: 'dbt-files', roots: 'warehouse\nanalytics\\dbt', manifest: '' } }).data, { adapter: 'dbt-files', roots: ['warehouse', 'analytics/dbt'] });
+  assert.deepEqual(Setup.merge({ data: { future: 1 } }, { data: { adapter: 'off', roots: '', manifest: ' t/manifest.json ' } }).data, { future: 1, adapter: 'off', manifest: 't/manifest.json' });
+  assert.deepEqual(Setup.merge({ data: { adapter: 'off' } }, { data: null }).data, { adapter: 'off' }, 'a skipped section stays as it is');
+  assert.deepEqual(Setup.merge({ data: { roots: ['x'] } }, { data: { adapter: 'auto', roots: 'x' } }).data, { adapter: 'auto', roots: ['x'] });
+});

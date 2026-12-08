@@ -17,6 +17,7 @@ const glob = require('./glob');
 const ui = require('./ui');
 const UiScreens = require('../renderer/ui-screens');
 const endpoints = require('./endpoints');
+const data = require('./data');
 
 const SKIP = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', '.idea', 'packages', 'TestResults', 'artifacts', '.venv',
   'dist', 'build', 'coverage', 'out', '.next', 'playwright-report', 'test-results', 'junit-results']);
@@ -56,6 +57,12 @@ async function extract(target, opts = {}) {
   if (!roots.length) return { error: 'No repos are declared: add at least one under repos in designc.json.' };
   const relOf = r => f => { const x = path.relative(r.root, f).split(path.sep).join('/'); return r.key ? `${r.key}/${x}` : x; };
   const read = async f => { try { return await fsp.readFile(f, 'utf8'); } catch { return ''; } };
+  // A bounded read for the data scanner: {text, truncated}. Never throws; a file that cannot be opened is {text: '', truncated: false}.
+  const readText = async (f, max) => {
+    let fh;
+    try { fh = await fsp.open(f, 'r'); const { size } = await fh.stat(), n = Math.min(size, max), buf = Buffer.alloc(n); await fh.read(buf, 0, n, 0); return { text: buf.toString('utf8'), truncated: size > max }; }
+    catch { return { text: '', truncated: false }; } finally { if (fh) await fh.close().catch(() => {}); }
+  };
   // A repo-relative path of the merged tree back to a file on disk.
   const diskOf = vrel => {
     if (!multi) return path.join(roots[0].root, vrel);
@@ -77,7 +84,7 @@ async function extract(target, opts = {}) {
     const rel = relOf(r), mine = [], all = await walk(r.root, [], mine);
     const files = all.filter(f => !excluded(rel(f)));
     listed.push(...mine.map(rel).filter(v => !excluded(v)));
-    perRoot.push({ r, files, rel, ctx: { repo: r.root, files, rel, read, opts } });
+    perRoot.push({ r, files, rel, ctx: { repo: r.root, files, rel, read, opts }, allFiles: mine.filter(f => !excluded(rel(f))) });
   }
   const rel = f => relOf(roots[0])(f);
 
@@ -163,6 +170,9 @@ async function extract(target, opts = {}) {
   ].map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'repos' }));
   const covProblems = [...splitNotes, ...exclProblems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.exclude' })), ...cov.problems.map(what => ({ where: 'designc.json', what, file: 'designc.json', line: 1, text: 'extract.coverage' }))];
 
+  // designc.json `data`: the data model (dbt and the like), scanned from the files of each root; absent when there is none (extract/data).
+  const dataFacts = data.merge(await Promise.all(perRoot.map(pr => data.scan({ repo: pr.r.root, files: pr.allFiles, rel: pr.rel, readText }, opts.data))));
+
   const repoName = multi ? roots.map(r => r.key).join(' + ') : path.basename(roots[0].root);
   const renderedDsl = dsl.render(repoName, elements, edges, comp.components, comp.componentEdges);
 
@@ -190,6 +200,7 @@ async function extract(target, opts = {}) {
     ...(opts.ui && opts.ui.screens && !multi ? { ui: ui.build({ repo: roots[0].root, files: perRoot[0].files.map(perRoot[0].rel), ui: opts.ui, keys: opts.uiKeys || [] }) } : {}),
     // With repos, each repo is built on its own root and merged, paths prefixed with the repo key (ui.buildRepos).
     ...(opts.ui && opts.ui.screens && multi ? { ui: ui.buildRepos({ repos: perRoot.map(p => ({ key: p.r.key, root: p.r.root, files: p.files.map(f => path.relative(p.r.root, f).split(path.sep).join('/')) })), ui: opts.ui, keys: opts.uiKeys || [] }) } : {}),
+    ...(dataFacts ? { data: dataFacts } : {}),
     files: listed.slice().sort(), // every file walked, what d.code areas are judged against (Core.codeAreaDrift)
   };
   return { dsl: renderedDsl, facts, stats: { projects: projects.length, deployables: projects.filter(p => ['web', 'worker', 'app'].includes(p.kind)).length, tests: projects.filter(p => p.kind === 'test').length, elements: els.length, edges: edges.length, unresolved: unresolved.length } };

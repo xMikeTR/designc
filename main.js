@@ -389,13 +389,13 @@ handle('codebase:extract', async p => {
   if (repos) {
     for (const [k, d] of Object.entries(repos)) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) return { error: `Repo ${k} folder not found: ${d}. Check repos.${k} in designc.json.` };
     const s = readSettings(), refs = Dispatch.references(s.references), uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
-    try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+    try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   }
   const dir = codebaseDir(p);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Codebase folder not found: ${dir}` };
   const s = readSettings(), refs = Dispatch.references(s.references);
   const uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
-  try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+  try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
 // Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
 // screen and route folders of React files, and for a front-end framework designc cannot read. Writes nothing: the renderer

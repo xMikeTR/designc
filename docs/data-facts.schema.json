@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "designc.data.facts/1",
+  "title": "Data facts (facts.json `data`)",
+  "description": "The neutral shape of the data model that the data scanner (extract/data/) writes into asbuilt/facts.json under `data`. The map, touches and blast radius read only this shape, never dbt: each adapter (dbt-files today; dbt-manifest and sql-ddl later) maps its own source onto it. Deterministic: nodes sort by id, edges by from, to, kind, unresolved by file, line, text. Every node and edge carries evidence (a repo-relative path with forward slashes, and a 1-based line); anything an adapter could not read goes to `unresolved` and never stops the scan. Ids are data:<project>.<name>; a source table is data:<project>.<source>.<table>. A ref or source edge runs from the upstream node to the node that reads it; a `calls` edge runs from the caller (a procedure) to what its body names. A key is absent when unknown; `description` and column `type` are empty strings when unknown. Optional keys beyond the first contract (all additive): node `contract`, `constraints`, `latest_version`, `versions`; constraint `expression`, `columns`.",
+  "type": "object",
+  "required": ["sources", "nodes", "edges", "unresolved"],
+  "additionalProperties": false,
+  "properties": {
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["adapter", "root", "project"],
+        "additionalProperties": false,
+        "properties": {
+          "adapter": { "enum": ["dbt-files", "dbt-manifest", "sql-ddl"] },
+          "root": { "type": "string", "description": "The project's folder relative to the codebase, forward slashes; . for the codebase itself." },
+          "project": { "type": "string" },
+          "version": { "type": "string", "description": "The project's own version from dbt_project.yml, when it names one." }
+        }
+      }
+    },
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+    "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+    "unresolved": { "type": "array", "items": { "$ref": "#/$defs/unresolved" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^data:[^\\s]+$" },
+    "evidence": {
+      "type": "object",
+      "required": ["file", "line"],
+      "additionalProperties": false,
+      "properties": { "file": { "type": "string", "minLength": 1, "not": { "pattern": "\\\\" } }, "line": { "type": "integer", "minimum": 1 } }
+    },
+    "constraint": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["not_null", "unique", "accepted_values", "relationships", "primary_key", "custom"] },
+        "values": { "type": "array", "items": { "type": "string" }, "description": "accepted_values only." },
+        "to": { "$ref": "#/$defs/id", "description": "relationships only: the node the column points at." },
+        "field": { "type": "string", "description": "relationships only: the column on the other side." },
+        "test": { "type": "string", "description": "custom only: the test or constraint, as written (dbt_utils.unique_combination_of_columns, check)." },
+        "expression": { "type": "string", "description": "A check or custom constraint's expression, or a foreign key written as an expression." },
+        "columns": { "type": "array", "items": { "type": "string" }, "description": "A model-level constraint's columns." }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": ["name", "type", "description", "constraints"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "constraints": { "type": "array", "items": { "$ref": "#/$defs/constraint" } }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "kind", "name", "description", "columns", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["model", "source", "seed", "snapshot", "procedure", "view", "table"] },
+        "name": { "type": "string", "minLength": 1 },
+        "schema": { "type": "string" },
+        "description": { "type": "string" },
+        "materialized": { "type": "string" },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "constraints": { "type": "array", "items": { "$ref": "#/$defs/constraint" }, "description": "Model-level tests and constraints." },
+        "contract": { "type": "object", "required": ["enforced"], "additionalProperties": false, "properties": { "enforced": { "type": "boolean" } } },
+        "latest_version": { "type": "string" },
+        "versions": {
+          "type": "array",
+          "description": "A versioned model is one node; its version files are listed here.",
+          "items": { "type": "object", "required": ["v"], "additionalProperties": false, "properties": { "v": { "type": "string" }, "file": { "type": "string" } } }
+        },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["from", "to", "kind", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["ref", "source", "calls"] },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      }
+    },
+    "unresolved": {
+      "type": "object",
+      "required": ["file", "line", "text", "why"],
+      "additionalProperties": false,
+      "properties": { "file": { "type": "string" }, "line": { "type": "integer", "minimum": 0 }, "text": { "type": "string" }, "why": { "type": "string" } }
+    }
+  }
+}
