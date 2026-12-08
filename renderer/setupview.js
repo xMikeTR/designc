@@ -149,7 +149,7 @@ function setupDataHtml() {
   return `<div class="block su-sec" id="suSec-data"><h3>Data scanner</h3><div class="note">Reads the data model in the codebase (dbt models, sources, seeds, snapshots and procedures, from the project files) into the code map's facts. Nothing is run and no database is contacted. Automatic is right when there is a <code>dbt_project.yml</code>.</div><div class="su-body">
     <label class="su-row${bad('adapter')}"><span>Reader</span><select data-su="data.adapter" ${aria('adapter')}>${Setup.DATA_ADAPTERS.map(([v, l]) => `<option value="${v}" ${v === d.adapter ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><small>${esc(errs.get('data.adapter') || 'Where the data model comes from.')}</small></label>
     <label class="su-row${bad('roots')}"><span>Folders</span><textarea data-su="data.roots" rows="2" ${aria('roots')} placeholder="warehouse" spellcheck="false">${esc(d.roots)}</textarea><small>${esc(errs.get('data.roots') || 'Optional, one per line, inside the codebase. Leave blank to look everywhere (a monorepo with dbt in a subfolder needs nothing here).')}</small></label>
-    ${d.adapter === 'dbt-manifest' ? `<label class="su-row${bad('manifest')}"><span>Manifest</span><input data-su="data.manifest" ${aria('manifest')} value="${esc(d.manifest)}" placeholder="warehouse/target/manifest.json" spellcheck="false"><small>${esc(errs.get('data.manifest') || 'The manifest.json that dbt parse wrote. It is read only when you choose it here.')}</small></label>` : ''}
+    ${d.adapter === 'dbt-manifest' ? `<label class="su-row${bad('manifest')}"><span>Manifest</span><input data-su="data.manifest" ${aria('manifest')} value="${esc(d.manifest)}" placeholder="Choose the manifest.json" spellcheck="false" readonly><small>${esc(errs.get('data.manifest') || 'The manifest.json that dbt parse wrote. It is read only when you choose it here.')}</small></label><div class="su-act"><button class="btn" data-su-manifest>Choose manifest…</button></div>` : ''}
     </div></div>`;
 }
 function setupDispatchHtml() {
@@ -260,9 +260,10 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
-  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-s2], [data-su-cmdcheck]'); if (!t) return;
+  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
   if (t.matches('[data-su-refadd]')) { SU.draft.references.push({ key: SU.draft.references.length ? '' : 'wpf', path: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
+  if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
   if (t.matches('[data-su-refpick]')) return host.chooseCodebase().then(p => { if (p) { SU.draft.references[+t.dataset.suRefpick].path = p; renderSetup(); } });
   if (t.matches('[data-su-s2]')) return host.chooseCodebase().then(async p => {
     if (!p) return;

@@ -307,6 +307,15 @@ handle('codebase:choose', async () => {
   const rel = path.relative(root, r.filePaths[0]).split(path.sep).join('/');
   return rel && !path.isAbsolute(rel) ? rel : r.filePaths[0];
 });
+// The dbt manifest.json for the data scanner: a file dialog, so nobody types a path. Inside the codebase the path is returned relative to it
+// (posix slashes, so designc.json travels between machines); outside, it is absolute. The file is only read later, by the extract.
+handle('data:chooseManifest', async () => {
+  const cb = readSettings().codebase, base = root && cb ? codebaseDir(cb) : root;
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the dbt manifest.json', properties: ['openFile'], filters: [{ name: 'dbt manifest', extensions: ['json'] }], ...(base ? { defaultPath: base } : {}) });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const rel = base ? path.relative(base, r.filePaths[0]) : '';
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : r.filePaths[0];
+});
 // A repo for a coding agent to build into (dispatch needs one). Check what a path is; or let the person pick or create a
 // folder and turn it into a repo on main with one empty commit. Only that folder is touched; no file in it is staged.
 handle('repo:check', async rel => (root && rel ? git.repoState(codebaseDir(rel)) : { exists: false, repo: false, base: false }));

@@ -204,7 +204,7 @@ function cmCodeScope() {
   const t = A.facts.code.types[0]; return t ? t.component : null;
 }
 function cmModel() {
-  if (A.cmLevel === 'data') return cmHasData() ? DataLevel.model(A.facts.data) : A.asbuilt;
+  if (A.cmLevel === 'data') return cmHasData() ? DataLevel.model(A.facts.data, { toggled: A.cmDataToggled }) : A.asbuilt;
   if (A.cmLevel === 'code') return cmHasCode() ? CodeLevel.model(A.facts.code, A.cmScope) : A.asbuilt;
   return A.asbuiltFull ? Core.view(A.asbuiltFull, { level: A.cmLevel, scope: A.cmScope }) : A.asbuilt;
 }
@@ -264,7 +264,7 @@ function renderCodemap() {
       ${cmSeg()}
       ${lyBar()}${typeof mmBar === 'function' ? mmBar() : ''}
       ${A.cmLevel === 'code' ? '<span class="legend"><i class="lg ghost"></i>type in another component</span>' : ''}
-      ${A.cmLevel === 'data' ? '<span class="legend">arrows run upstream to downstream: ref, source, called by</span>' : ''}
+      ${A.cmLevel === 'data' ? '<span class="legend">arrows run upstream to downstream: ref, source, called by · click a group to collapse or open it</span>' : ''}
       ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
       ${A.cmLevel === 'ui' ? cmUiBar() : ''}
       ${A.cmLevel === 'ui' && cmUiHasScreens(cmUiGraph()) ? `<label class="chk">Screen <select data-cmscreen aria-label="Screen">${cmUiGraph().screens.map(s => `<option value="${esc(s.name)}" ${s.name === A.cmScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
@@ -320,18 +320,26 @@ function drawCode(host_) {
 // The Data level: models, sources, seeds, snapshots and procedures from facts.data, drawn with the shared layout and drawing.
 // With a change open (chgDataState) a touched node is yellow and what is downstream of it has the faint dotted outline.
 function drawData(host_) {
-  const m = cmModel(), L = layout(m), st = typeof chgDataState === 'function' ? chgDataState() : null;
+  const m = cmModel(), L = layout(m, { groupEdges: !!m.grouped }), st = typeof chgDataState === 'function' ? chgDataState() : null;
+  // A collapsed group is one box standing for its nodes: it is touched or affected when any of them is.
+  const mark = (e, set) => e.members && e.members.some(id => set.has(id));
   host_.innerHTML = drawModel(m, L, {
     attr: 'cm', zoom: fitZoom(host_, L, A.cmZoom),
     edgeStyle: r => { const hot = A.cmSel && (r.src === A.cmSel || r.dst === A.cmSel); return { color: hot ? 'var(--accent)' : 'var(--ink3)', width: hot ? 2.2 : 1.3, dash: r.dataKind === 'calls' ? '6 4' : '', label: r.description }; },
     nodeStyle: e => {
       const on = A.cmSel === e.id, base = { stroke: on ? 'var(--accent)' : 'var(--ink)', sw: on ? 2.8 : 1.5, dash: '', note: e.schema ? e.schema : '' };
       if (!st) return base;
+      if (e.members && mark(e, st.touched)) return { ...base, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3.2 : 2.6, note: 'touched inside' };
+      if (e.members && mark(e, st.affected)) return { ...base, stroke: 'var(--chg)', sw: 1.4, dash: '1 4' };
       if (st.touched.has(e.id)) return { ...base, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3.2 : 2.6, note: st.touched.get(e.id).map(k => k.replace(/^[a-z]+:/, '')).join(' ') };
       if (st.affected.has(e.id)) return { ...base, stroke: 'var(--chg)', sw: 1.4, dash: '1 4' };
       return base;
     },
   });
+  // Groups: a click on a group's frame collapses it, a click on a collapsed group opens it (the choice is kept until the next extract).
+  const flip = id => { A.cmDataToggled = A.cmDataToggled || new Set(); if (!A.cmDataToggled.delete(id)) A.cmDataToggled.add(id); drawCodemap(); };
+  host_.querySelectorAll('[data-cmg]').forEach(g => { g.style.cursor = 'pointer'; g.addEventListener('click', ev => { ev.stopPropagation(); flip(g.dataset.cmg); }); });
+  host_.querySelectorAll('.node[data-cm^="grp:"]').forEach(g => g.addEventListener('click', ev => { ev.stopPropagation(); flip(g.dataset.cm); }, true));
   renderCmSide();
 }
 // The side panel at the data level: the node's columns, constraints and evidence, what is upstream and downstream, the code that calls it.
