@@ -442,6 +442,7 @@ function drawUi() {
   box.innerHTML = s.controls.length
     ? `<table class="t" aria-label="Controls on ${esc(s.name)}"><thead><tr><th>Role</th><th>Name</th><th>Element</th><th>When</th><th>Value</th><th>Where</th></tr></thead><tbody>${rows}</tbody></table>`
     : `<div class="hint" style="padding:16px">${s.roots.length ? `No controls found in ${plural(s.roots.length, 'file')} of this screen.` : 'The screen\'s patterns match no source file. See Unresolved.'}</div>`;
+  if (typeof chgDecorateUi === 'function') chgDecorateUi(box);
   renderCmSide();
   cmUiTagRef();
 }
@@ -479,7 +480,7 @@ function renderCmSide() { cmSideBase(); lyDecorateSide(); if (typeof mmDecorateS
 function cmSideBase() {
   const side = $('#cmside'); if (!side) return;
   const f = A.facts; const d = A.cmLevel === 'container' ? A.drift : null;
-  if (A.cmLevel === 'ui') { side.innerHTML = cmUiSide(); return; }
+  if (A.cmLevel === 'ui') { side.innerHTML = (typeof chgUiPanel === 'function' ? chgUiPanel() : '') + cmUiSide(); return; }
   if (A.cmLevel === 'code') {
     const t = A.cmSel && f.code.types.find(x => x.id === A.cmSel);
     side.innerHTML = t ? cmTypeSide(t) : `<h3>${esc(cmCompName(A.cmScope))}</h3><p class="muted">Select a type to see its methods. Dashed boxes belong to other components.</p>`;

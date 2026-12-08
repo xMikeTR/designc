@@ -69,6 +69,15 @@ const FeatureMap = (() => {
     return { from, hops, end: cur, screens };
   }
 
+  // The screens a journey passes (C6): where it starts, the screen of each step that names a state, and where it ends. Names as written in the
+  // file; a journey whose file is broken yields what can be read, never throws.
+  function journeyScreens(rec, j) {
+    if (!isObj(rec) || !isObj(j)) return [];
+    const w = walk(rec, j), out = [];
+    for (const s of [w.from && w.from.screen, ...w.hops.map(h => h.after.screen), w.end && w.end.screen]) if (isStr(s) && !out.includes(s.trim())) out.push(s.trim());
+    return out;
+  }
+
   // ---------- the checks ----------
   function problems(features, ctx = {}) {
     const out = [];
@@ -241,6 +250,6 @@ const FeatureMap = (() => {
     });
   }
 
-  return { parseFile, problems, stepProblem, CODES, SLUG, baseName };
+  return { parseFile, problems, stepProblem, journeyScreens, CODES, SLUG, baseName };
 })();
 if (typeof module !== 'undefined') module.exports = FeatureMap;

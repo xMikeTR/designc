@@ -55,6 +55,11 @@ const Landing = (() => {
     return { els, containers, compsOf, typesOf, endpoints, system };
   }
 
+  // C6: a screen (a UI spec read at the code map's ui level) is a node too: `ui:<Screen>`. It is never a box on the container or
+  // component map (the ui level draws it), so resolve gives it its own status and layerFor leaves it off the boxes.
+  const SCREEN_PREFIX = 'ui:';
+  const screenNode = name => SCREEN_PREFIX + str(name);
+  const screenOf = node => { const n = str(node); return n.startsWith(SCREEN_PREFIX) && n.slice(SCREEN_PREFIX.length).trim() ? n.slice(SCREEN_PREFIX.length).trim() : null; };
   const routeKey = r => String(r == null ? '' : r).trim().replace(/\{[^}]*\}/g, '{}').replace(/(^|\/):[^/]+/g, '$1{}').replace(/\/+$/, '') || '/';
   const containerById = (idx, id) => idx.els.get(id) || null;
   const methodOf = ep => String(ep.method || 'ANY').toUpperCase();
@@ -86,6 +91,8 @@ const Landing = (() => {
   function resolve(idx, nodeIn) {
     const node = str(nodeIn);
     if (!node) return novel(node, false);
+    const sc = screenOf(node);
+    if (sc) return { status: 'screen', node, kind: 'screen', screen: sc, container: null, component: null, type: null, endpoint: null, newContainer: false };
     const wantHandler = node.endsWith('#handler');
     const base = wantHandler ? node.slice(0, -'#handler'.length) : node;
     const { cname, rest } = splitNode(idx, base);
@@ -374,6 +381,7 @@ const Landing = (() => {
     const firstVisible = chain => chain.find(id => id && ids.has(id)) || null;
     const place = it => {
       const r = it.res = resolve(idx, it.node);
+      if (r.status === 'screen') return null;
       if (level === 'code') {
         const t = r.type && ids.has(r.type) ? r.type : null;
         return t ? { box: t } : null;
@@ -412,7 +420,7 @@ const Landing = (() => {
       const p = place(it);
       const r = it.res;
       const drawn = !!(p && (p.own || p.box));
-      it.mark = r.status === 'ambiguous' ? AMBIG : r.status === 'new' ? (drawn || level === 'code' ? NEWTXT : `${NEWTXT}, ${HIDDEN}`) : drawn ? null : HIDDEN;
+      it.mark = r.status === 'screen' ? null : r.status === 'ambiguous' ? AMBIG : r.status === 'new' ? (drawn || level === 'code' ? NEWTXT : `${NEWTXT}, ${HIDDEN}`) : drawn ? null : HIDDEN;
       if (!drawn) { where.set(it, null); continue; }
       const note = noteOf(it);
       if (p.own) { p.own.notes.push(note); where.set(it, p.own.id); }
@@ -607,6 +615,7 @@ const Landing = (() => {
     const outgoing = id => model.rels.filter(r => r.src === id && !CORE._shared.structural(model, r));
     for (const ch of list(rec && rec.changes)) {
       const node = str(ch && ch.node), r = resolve(idx, node);
+      if (r.status === 'screen') continue; // a screen is read at the ui level; the journeys through it are the check
       const S = r.status === 'mapped' ? [r.type, r.component, r.container].find(id => id && els.has(id)) || null : null;
       if (!S) { addUnknown(node, 'not on the code map'); continue; }
       const C = els.get(S).kind === 'component' && els.get(S).parent && els.has(els.get(S).parent) ? els.get(S).parent : null;
@@ -793,7 +802,42 @@ const Landing = (() => {
     return { change, fresh, likely: faint, line: `${label}: ${change.size} will change · ${faint.size} likely · ${fresh.size} new` };
   }
 
-  return { forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  // ---------- screens as nodes (C6) ----------
+  // The screens a list of node strings touches, in order, once each.
+  const screensOfNodes = nodes => [...new Set(list(nodes).map(screenOf).filter(Boolean))];
+  // The container each screen lives in: the project whose folder is the longest prefix of the screen's files. ui: facts.ui (screens with
+  // roots); projects: facts.projects [{name, file}]. {screen: project name}; a screen no project holds is left out.
+  function screenHomes(ui, projects) {
+    const dirs = list(projects).filter(p => p && p.name != null && p.file != null).map(p => ({ name: String(p.name), dir: String(p.file).replace(/\\/g, '/').split('/').slice(0, -1).join('/') }));
+    const out = {};
+    for (const sc of list(ui && ui.screens)) {
+      let best = null;
+      for (const f of list(sc.roots).map(r => String(r).replace(/\\/g, '/'))) for (const d of dirs) if ((!d.dir || f === d.dir || f.startsWith(d.dir + '/')) && (!best || d.dir.length > best.dir.length)) best = d;
+      if (best) out[sc.name] = best.name;
+    }
+    return out;
+  }
+  // What a change says about each screen. cf: forChange's result; names: the screens the ui level shows; homes: screenHomes;
+  // idx: the node index; touchedIds / affectedIds: container-level box ids (the touched boxes, and Core.affectedSet over them).
+  // touched: Map screen name -> unit keys (a `ui:` node of a unit's landing; the name as written there, matched to a shown screen without
+  // case or punctuation); affected: Set of screens whose container is touched or affected, minus the touched screens.
+  function screenPicture(cf, { names = [], homes = {}, idx = null, touchedIds = new Set(), affectedIds = new Set() } = {}) {
+    const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, ''), shown = new Map(list(names).map(n => [norm(n), n]));
+    const touched = new Map();
+    for (const u of list(cf && cf.units)) for (const sc of screensOfNodes(u.nodes)) {
+      const k = shown.get(norm(sc)) || sc, a = touched.get(k) || [];
+      if (!a.includes(u.key)) a.push(u.key); touched.set(k, a);
+    }
+    const hot = new Set([...touchedIds, ...affectedIds]), affected = new Set();
+    for (const n of list(names)) {
+      if (touched.has(n)) continue;
+      const cs = idx && homes[n] ? idx.containers.get(homes[n]) || [] : [];
+      if (cs.some(c => hot.has(c.id))) affected.add(n);
+    }
+    return { touched, affected };
+  }
+
+  return { SCREEN_PREFIX, screenNode, screenOf, screensOfNodes, screenHomes, screenPicture, forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();
