@@ -499,4 +499,4 @@ async function scan(ctx) {
   };
 }
 
-module.exports = { name: NAME, detect, scan, norm };
+module.exports = { name: NAME, detect, scan, norm, constraintsOf, parseTo };
