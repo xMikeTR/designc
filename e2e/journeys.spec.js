@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const { copyRegistry, launch, readLedger, cleanup } = require('./helpers');
+const { APP, copyRegistry, launch, readLedger, cleanup } = require('./helpers');
 
 let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
@@ -3156,4 +3156,79 @@ test('user touches a screen in a change, sees its journey gate the pre-merge, an
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-pm-journey="tags-search/find"]')).toContainText('pass through tags');
   await expect(pm.locator('[data-blocker="journey:tags-search/find"]')).toHaveCount(0);
+});
+
+// C7b: the data level on the code map. A data model (dbt) is read beside an API that calls one of its procedures; a unit touches a
+// staging model from the data level, and the marts downstream of it are drawn as affected. Invented fixtures only.
+function dataRegistry(parts, { withModel = true } = {}) {
+  const { execFileSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-data-'));
+  const reg = path.join(dir, 'registry'), code = path.join(dir, 'codebase');
+  fs.mkdirSync(path.join(reg, 'model'), { recursive: true });
+  for (const p of parts) fs.cpSync(path.join(APP, p), path.join(code, path.basename(p)), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', codebase: '../codebase' }));
+  fs.writeFileSync(path.join(reg, 'model/workspace.dsl'), 'workspace "Shop" {\n  model {\n    shop = softwareSystem "Shop" {\n      api = container "Shop Api" "" "Node"\n    }\n  }\n}\n');
+  for (const d of ['work', 'landings', 'changes', 'ledger']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-a.yaml'), 'id: W-a\ntitle: Fix order status\nkind: feature\nelements: [Shop Api]\ndone_when:\n  - gate: "true"\n');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - item: W-a\nstatus: open\n');
+  git('add', '-A'); git('commit', '-q', '-m', 'the change');
+  return { dir, reg };
+}
+
+test('user sees data nodes on the code map, touches a staging model in a change, and the marts downstream are affected', async () => {
+  test.setTimeout(180000);
+  const { dir, reg } = dataRegistry(['fixtures/dbt-shop', 'fixtures/dbt-shop-api']);
+  try {
+    session = await launch(reg);
+    const { page } = session;
+    await page.getByRole('button', { name: 'Code map', exact: true }).click();
+    await page.locator('[data-a="extract"]').first().click();
+    await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+    await page.locator('[data-level="data"]').click();
+    const node = id => page.locator(`#cmcanvas .node[data-cm="${id}"]`);
+    await expect(node('data:shop_analytics.stg_orders')).toBeVisible();
+    await expect(node('data:shop_analytics.orders')).toBeVisible();
+    await expect(node('data:shop_analytics.refresh_order_totals')).toBeVisible();
+
+    // A node's detail: columns, where it comes from, with a row that opens the file.
+    await node('data:shop_analytics.stg_orders').click();
+    await expect(page.locator('#cmside')).toContainText('Columns');
+    await expect(page.locator('#cmside [data-data-col]').first()).toBeVisible();
+    await expect(page.locator('#cmside [data-code]').first()).toBeVisible();
+    // The procedure the API calls shows its caller.
+    await node('data:shop_analytics.refresh_order_totals').click();
+    await expect(page.locator('#cmside')).toContainText('Called from code');
+    await expect(page.locator('#cmside')).toContainText('shop-api');
+
+    // Nothing is affected until a unit touches something.
+    await expect(page.locator('[data-chg-affected-row]')).toHaveCount(0);
+    await node('data:shop_analytics.stg_orders').click();
+    await page.locator('[data-chg-what]').fill('rename status');
+    await page.locator('[data-chg="touch"]').click();
+    await expect(page.locator('[data-chg-card]')).toContainText('landings/W-a.yaml');
+    expect(fs.readFileSync(path.join(reg, 'landings/W-a.yaml'), 'utf8')).toMatch(/node: data:shop_analytics\.stg_orders\n\s+what: rename status/);
+    await expect(page.locator('[data-chg-touched]')).toBeVisible();
+    // The marts that ref it are affected; a model that does not is not.
+    await expect(page.locator('[data-chg-affected-row][data-cmsel="data:shop_analytics.orders"]')).toBeVisible();
+    await expect(page.locator('[data-chg-affected-row][data-cmsel="data:shop_analytics.int_orders_by_segment"]')).toBeVisible();
+    await expect(page.locator('[data-chg-affected-row][data-cmsel="data:shop_analytics.stg_customers"]')).toHaveCount(0);
+  } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a folder with only a data model is a valid map: extract succeeds and the data level opens', async () => {
+  test.setTimeout(180000);
+  const { dir, reg } = dataRegistry(['fixtures/dbt-shop']);
+  try {
+    session = await launch(reg);
+    const { page } = session;
+    await page.getByRole('button', { name: 'Code map', exact: true }).click();
+    await page.locator('[data-a="extract"]').first().click();
+    await expect(page.locator('#cmcanvas .node[data-cm="data:shop_analytics.stg_orders"]')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('[data-level="data"]')).toHaveClass(/on/);
+  } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
 });
