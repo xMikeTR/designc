@@ -128,7 +128,7 @@ With no design yet, "Start the design from this map" turns the as-built model in
 
 ### Data scanner (dbt first)
 
-Extract Code Map also reads the data model in the codebase into `asbuilt/facts.json` under `data`: models, sources, seeds, snapshots and procedures, the `ref()` / `source()` lineage between them, columns with types, descriptions and constraints, and what could not be read. Nothing is run: no dbt install, no warehouse connection and no `target/` folder are needed, and nothing is added to the map yet (the map's data level is the next slice). The shape is neutral (`docs/data-facts.schema.json`): the map reads that shape, never dbt, so another source can map onto it later.
+Extract Code Map also reads the data model in the codebase into `asbuilt/facts.json` under `data`: models, sources, seeds, snapshots and procedures, the `ref()` / `source()` lineage between them, columns with types, descriptions and constraints, and what could not be read. Nothing is run: no dbt install, no warehouse connection and no `target/` folder are needed, and the map's Data level draws it (below). The shape is neutral (`docs/data-facts.schema.json`): the map reads that shape, never dbt, so another source can map onto it later.
 
 The default reader, `dbt-files`, follows dbt's documented conventions. It finds every `dbt_project.yml` in the codebase (a monorepo with dbt in a subfolder, or several dbt projects, need nothing special) and honours `model-paths`, `seed-paths`, `snapshot-paths`, `macro-paths` and `test-paths`. `dbt_packages/`, `target/` and `logs/` are skipped. It reads:
 
@@ -145,7 +145,7 @@ To choose the reader or limit where it looks, use **Help, Open settings** and th
 "data": { "adapter": "auto", "roots": ["warehouse"] }
 ```
 
-`adapter` is `auto` (dbt-files when a `dbt_project.yml` exists, otherwise no `data` at all), `dbt-files`, or `off`; `dbt-manifest` and `sql-ddl` are accepted but not available yet. `roots` limits the search to folders inside the codebase (with `repos`, start them with the repo key, like `extract.exclude`). `manifest` is for `dbt-manifest` later.
+`adapter` is `auto` (`dbt-files` when a `dbt_project.yml` exists, else `sql-ddl` when there are `.sql` files with `CREATE TABLE/VIEW/PROCEDURE`, else no `data` at all), `dbt-files`, `dbt-manifest`, `sql-ddl`, or `off`. `roots` limits the search to folders inside the codebase (with `repos`, start them with the repo key, like `extract.exclude`). `manifest` is the manifest file for `dbt-manifest`: pick it with the **Choose manifest** button in settings. `dbt-manifest` is opt-in only: `auto` never picks it and nothing reads `target/manifest.json` unless you name it. Working with a monorepo on Windows? See [docs/data-scanner.md](docs/data-scanner.md).
 
 #### The Data level (C7b)
 
@@ -153,7 +153,9 @@ When `facts.data` has nodes the Code map gets a **Data** level beside Context, C
 
 Where a C# or JS/TS file passes a Snowflake procedure's name in a string (`"CALL ops.refresh_order_totals(?)"`, or `"ops.refresh_order_totals"`), the extractor adds a link from that code element to the procedure, with the line as evidence (`facts.data.links`). Exact name, case-insensitive; the schema may be left out only when the name fits one procedure; a bare word with no `CALL` and no schema is never linked; two procedures that fit go to `unresolved`. Test files are skipped.
 
-With a change open, select a data node and use **Touches**: the unit's landing gets `node: data:<project>.<name>` (the same file and format as any touch, so "every unit has touches" and the manifest's `touches` count it unchanged). What is downstream in the data model is **affected** (faint dotted outline, listed in the panel): the marts that ref a touched staging model, a procedure that calls a touched model.
+The Data level groups nodes by schema (and by project when the codebase has several dbt projects) in plain boxes. Past 150 nodes the largest groups collapse into one box with the node count; click a group to open or collapse it. The wizard's level switcher has the same Data button.
+
+With a change open, select a data node and use **Touches**: the unit's landing gets `node: data:<project>.<name>` (the same file and format as any touch, so "every unit has touches" and the manifest's `touches` count it unchanged). What is downstream in the data model is **affected** (faint dotted outline, listed in the panel): the marts that ref a touched staging model, a procedure that calls a touched model. A touched or affected procedure also marks the code elements that call it (`facts.data.links`) as affected on the Containers and Components levels.
 
 ### Languages
 
