@@ -347,6 +347,7 @@ async function premergeRead(c, branch, rb) {
   const out = { tip: null, moved: false, base: c.base, error: null, inProgress: !!(rb && rb.inProgress), conflicts: (rb && rb.conflicts) || [], changed: {} };
   const refs = await host.gitRefs(), b = ((refs && refs.branches) || []).find(x => x.name === branch);
   out.tip = b ? b.hash : null;
+  if (CH.pm && CH.pm.tip === out.tip) out.changed = CH.pm.changed; // same tip: keep what was asked (pmAsked would never ask it again, and the review would turn stale)
   if (!out.inProgress) {
     const m = await host.gitBaseMoved(c.base, branch);
     if (m && m.error) out.error = m.error; else out.moved = !!(m && m.moved);

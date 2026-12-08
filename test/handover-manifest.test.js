@@ -83,3 +83,12 @@ test('change_sent and the handover event\'s change and units: the same cases in 
   for (const c of cases) assert.deepEqual(Ledger.validate({ schema_version: 1, event_id: 'aaaaaaaa-1', ts: 1, ...c.event }), c.errors, c.name);
   assert.equal(Ledger.KINDS.change_sent.stream, 'designc.jsonl');
 });
+
+test('item_done is keyed by the unit id, and a requirement id is a unit id', () => {
+  const done = { schema_version: 1, event_id: 'aaaaaaaa-2', ts: 1, by: 'dev', kind: 'item_done', commit: 'abc1234', evidence: ['gate:dotnet test'] };
+  assert.deepEqual(Ledger.validate({ ...done, item: 'wi-b' }), []);
+  assert.deepEqual(Ledger.validate({ ...done, item: 'RE-1' }), []);
+  const Work = require('../renderer/work.js');
+  const states = Work.states ? Work.states([{ id: 'RE-1' }], [{ kind: 'item_pulled', item: 'RE-1' }, { ...done, item: 'RE-1' }]) : null;
+  if (states) assert.equal(states['RE-1'], 'done');
+});
