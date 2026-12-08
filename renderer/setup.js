@@ -8,6 +8,10 @@ const Setup = (() => {
   const D = typeof module === 'object' && module.exports ? require('./dispatch.js') : Dispatch;
   const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
   const DEFAULTS = { apiKeyEnv: 'DESIGNC_LLM_API_KEY', publicKeyEnv: 'LANGFUSE_PUBLIC_KEY', secretKeyEnv: 'LANGFUSE_SECRET_KEY' };
+  // designc.json `data` (the data scanner, extract/data/): which adapter reads the data model. auto uses dbt-files when a dbt_project.yml is found.
+  const DATA_ADAPTERS = [['auto', 'Automatic (dbt project files when there is a dbt_project.yml)'], ['dbt-files', 'dbt project files (no dbt install or connection needed)'],
+    ['dbt-manifest', 'A dbt manifest.json you point at (not available yet)'], ['sql-ddl', 'Loose SQL files with CREATE TABLE/VIEW/PROCEDURE (not available yet)'], ['off', 'Off: do not scan for a data model']];
+  const dataRoots = v => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[\r\n,]+/)).map(x => String(x).trim()).filter(Boolean);
   const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
   const STARTER_MODEL = `workspace "New design" {
@@ -103,6 +107,17 @@ const Setup = (() => {
         if (!blank(d.resume)) { const c = D.command(String(d.resume), full); if (c && c.error) errs.push({ field: 'dispatch.resume', msg: c.error }); }
       }
     }
+    // Data scanner: the adapter, the folders to look in (inside the codebase), and a manifest path for dbt-manifest.
+    if (draft.data && typeof draft.data === 'object') {
+      const d = draft.data;
+      if (!blank(d.adapter) && !DATA_ADAPTERS.some(a => a[0] === d.adapter)) errs.push({ field: 'data.adapter', msg: `Unknown adapter ${d.adapter}. Use ${DATA_ADAPTERS.map(a => a[0]).join(', ')}.` });
+      for (const r of dataRoots(d.roots)) {
+        const n = r.replace(/\\/g, '/');
+        if (/^([A-Za-z]:|\/)/.test(n) || n.split('/').includes('..')) { errs.push({ field: 'data.roots', msg: `${r} is outside the codebase. Enter folders inside it, like warehouse or analytics/dbt.` }); break; }
+      }
+      if (d.adapter === 'dbt-manifest' && blank(d.manifest)) errs.push({ field: 'data.manifest', msg: 'Enter the path to the manifest.json (dbt parse writes it to target/manifest.json).' });
+      if (!blank(d.manifest) && !/\.json$/i.test(String(d.manifest).trim())) errs.push({ field: 'data.manifest', msg: 'Enter the path to a manifest.json file.' });
+    }
     urlField(draft.llm, 'llm'); envField(draft.llm, 'llm', 'apiKeyEnv');
     urlField(draft.langfuse, 'langfuse'); envField(draft.langfuse, 'langfuse', 'publicKeyEnv'); envField(draft.langfuse, 'langfuse', 'secretKeyEnv');
     return errs;
@@ -144,6 +159,15 @@ const Setup = (() => {
         next[k] = { ...(old[k] || {}), kind: 'legacy', path: String(r.path).trim() };
       }
       if (Object.keys(next).length) out.references = next; else delete out.references;
+    }
+    // The data scanner: automatic with no folders and no manifest is the default and leaves no `data` key; anything else is written.
+    if (draft.data && typeof draft.data === 'object') {
+      const d = draft.data, old = out.data && typeof out.data === 'object' && !Array.isArray(out.data) ? out.data : {};
+      const next = { ...old }, adapter = blank(d.adapter) ? 'auto' : String(d.adapter).trim(), roots = dataRoots(d.roots).map(r => r.replace(/\\/g, '/'));
+      next.adapter = adapter;
+      if (roots.length) next.roots = roots; else delete next.roots;
+      if (!blank(d.manifest)) next.manifest = String(d.manifest).trim(); else delete next.manifest;
+      if (adapter === 'auto' && !roots.length && !next.manifest) { delete next.adapter; if (Object.keys(next).length) out.data = next; else delete out.data; } else out.data = next;
     }
     // One dispatch target. A null draft (the file names several targets) leaves the section as it is.
     if (draft.dispatch && typeof draft.dispatch === 'object') {
@@ -251,7 +275,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, dataRoots, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

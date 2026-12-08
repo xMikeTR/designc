@@ -39,7 +39,8 @@ async function openSetup() {
   const c = SU.current, pick = (o, ks) => Object.fromEntries(ks.map(k => [k, (o && o[k]) || '']));
   SU.draft = { kind: Setup.kind(c).kind, model: c.model || 'model/workspace.dsl', llm: pick(c.llm, ['provider', 'baseUrl', 'model', 'apiKeyEnv', 'project', 'region']), langfuse: pick(c.langfuse, ['baseUrl', 'publicKeyEnv', 'secretKeyEnv']),
     references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '' })),
-    dispatch: setupDispatchDraft(c.dispatch) };
+    dispatch: setupDispatchDraft(c.dispatch),
+    data: { adapter: (c.data && c.data.adapter) || 'auto', roots: Setup.dataRoots(c.data && c.data.roots).join('\n'), manifest: (c.data && c.data.manifest) || '' } };
   SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.errors = []; SU.busy = '';
   await setupCheckModel();
   await setupRefreshEnv();
@@ -60,7 +61,7 @@ async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
-const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch });
+const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null });
 
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
@@ -141,6 +142,16 @@ function setupCommandHtml() {
 // The factory-s2 line for a source checkout: dotnet run over src/Factory.S2 in the folder the person chooses.
 const S2_ARGS = 'run --handover {handover} --repo {repo} --registry {registry} --base {base}';
 function s2Command(dir) { const p = `${String(dir).replace(/\\/g, '/').replace(/\/$/, '')}/src/Factory.S2`; return `dotnet run --project ${/\s/.test(p) ? `"${p}"` : p} -- ${S2_ARGS}`; }
+// Data scanner: where the data model (dbt models, sources, procedures) is read from for the code map. Saved under data in designc.json.
+function setupDataHtml() {
+  const d = SU.draft.data, errs = new Map(SU.errors.map(e => [e.field, e.msg]));
+  const bad = f => (errs.has(`data.${f}`) ? ' bad' : ''), aria = f => (errs.has(`data.${f}`) ? 'aria-invalid="true"' : '');
+  return `<div class="block su-sec" id="suSec-data"><h3>Data scanner</h3><div class="note">Reads the data model in the codebase (dbt models, sources, seeds, snapshots and procedures, from the project files) into the code map's facts. Nothing is run and no database is contacted. Automatic is right when there is a <code>dbt_project.yml</code>.</div><div class="su-body">
+    <label class="su-row${bad('adapter')}"><span>Reader</span><select data-su="data.adapter" ${aria('adapter')}>${Setup.DATA_ADAPTERS.map(([v, l]) => `<option value="${v}" ${v === d.adapter ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><small>${esc(errs.get('data.adapter') || 'Where the data model comes from.')}</small></label>
+    <label class="su-row${bad('roots')}"><span>Folders</span><textarea data-su="data.roots" rows="2" ${aria('roots')} placeholder="warehouse" spellcheck="false">${esc(d.roots)}</textarea><small>${esc(errs.get('data.roots') || 'Optional, one per line, inside the codebase. Leave blank to look everywhere (a monorepo with dbt in a subfolder needs nothing here).')}</small></label>
+    ${d.adapter === 'dbt-manifest' ? `<label class="su-row${bad('manifest')}"><span>Manifest</span><input data-su="data.manifest" ${aria('manifest')} value="${esc(d.manifest)}" placeholder="warehouse/target/manifest.json" spellcheck="false"><small>${esc(errs.get('data.manifest') || 'The manifest.json that dbt parse wrote. It is read only when you choose it here.')}</small></label>` : ''}
+    </div></div>`;
+}
 function setupDispatchHtml() {
   const d = SU.draft.dispatch;
   if (!d) return '<div class="block su-sec"><h3>Dispatch</h3><div class="note">designc.json names several dispatch targets. Edit them in the file; this page leaves them as they are. <button class="l" data-su-open>Open designc.json</button></div></div>';
@@ -169,6 +180,7 @@ function renderSetup() {
     ${['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : setupModelHtml(modelErr)}
     ${SU.draft.kind === 'design' ? setupReferencesHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDispatchHtml() : ''}
+    ${SU.draft.kind === 'design' ? setupDataHtml() : ''}
     ${setupSection('llm', 'Model provider (LLM)', 'Used by grill-me, drafting and the built-in agent. The model must support tool calling.')}
     ${setupSection('langfuse', 'Langfuse', 'Where Build reads agent runs from. designc only reads; it needs a project\'s public and secret key.')}
     <div class="su-save"><button class="btn primary" data-su-save ${SU.invalid || SU.busy ? 'disabled' : ''}>${SU.exists ? 'Save designc.json' : 'Create designc.json'}</button>
@@ -179,6 +191,7 @@ function renderSetup() {
 function setupFieldLabel(field) {
   const [kind, f, g] = field.split('.');
   if (kind === 'model') return 'Model file';
+  if (kind === 'data') return `Data scanner ${f === 'adapter' ? 'reader' : f === 'roots' ? 'folders' : 'manifest'}`;
   if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : 'label'}`;
   if (kind === 'references') return `Reference ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (f === 'provider') return 'Model provider';
@@ -224,6 +237,7 @@ document.addEventListener('input', e => {
   const t = e.target.closest('[data-su]'); if (!t || !SU.draft) return;
   const [kind, f, g] = t.dataset.su.split('.');
   if (kind === 'references') SU.draft.references[+f][g] = t.value;
+  else if (kind === 'data') SU.draft.data[f] = t.value;
   else if (kind === 'dispatch') { SU.draft.dispatch[f] = t.value; if (f === 'command') SU.cmdCheck = null; }
   else if (f) SU.draft[kind][f] = t.value; else SU.draft.model = t.value;
 });
@@ -237,6 +251,7 @@ document.addEventListener('change', async e => {
   if (t.matches('[data-su-skip]')) { SU.skip[t.dataset.suSkip] = t.checked; return renderSetup(); }
   if (!t.matches('[data-su]') || !SU.draft) return;
   const kind = t.dataset.su.split('.')[0];
+  if (kind === 'data') return t.dataset.su === 'data.adapter' ? renderSetup() : undefined;
   if (kind === 'references' || kind === 'dispatch') return;
   if (kind === 'model') { await setupCheckModel(); return renderSetup(); }
   if (t.dataset.su === 'llm.provider') { SU.results.llm = null; await setupRefreshEnv(); return renderSetup(); }
