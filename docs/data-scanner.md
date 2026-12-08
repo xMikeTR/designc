@@ -49,7 +49,7 @@ Anything the scanner could not read is listed under `data.unresolved` with the f
 
 | Message contains | Meaning | What to do |
 |---|---|---|
-| `dynamic ref` / `built from a variable` | `ref(var)` cannot be known without running dbt | Use the manifest reader, or ignore |
+| `the target is not a ref() or source() call` | `ref(var)` cannot be known without running dbt | Use the manifest reader, or ignore |
 | `matches 2 objects ... no edge` | A bare table name fits more than one schema | Qualify the name in the SQL (`core.orders`) |
 | `built with a template` | `{{ }}` in an object name in plain SQL | Use dbt, or accept the gap |
 | `could not be read` / `not valid JSON` | Wrong manifest path or a damaged file | Pick the file again |
