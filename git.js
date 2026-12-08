@@ -232,7 +232,8 @@ async function resolveRef(root, ref) {
 
 // Merge a local branch into the current one with a merge commit (--no-ff). Never resolves a conflict: the files git could not merge
 // come back as a list and the merge stays open in the working tree, so a person (or the conflict view) decides. Needs a clean tree.
-async function merge(root, name) {
+// opts.abort: on a conflict, give the merge up (git merge --abort) so the tree is as it was; the conflicting files are still returned (C5 send-off).
+async function merge(root, name, opts = {}) {
   if (typeof name !== 'string' || !SAFE_REF.test(name)) return { error: `${name} is not a valid branch name` };
   const have = await refs(root); if (have.error) return { error: have.error };
   if (!have.branches.some(b => b.name === name)) return { error: `No branch named ${name}` };
@@ -242,6 +243,7 @@ async function merge(root, name) {
   if (!r.error) { const h = await run(root, ['rev-parse', 'HEAD']); return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() }; }
   const u = await run(root, ['diff', '--name-only', '--diff-filter=U', '--relative', '-z', '--', '.']);
   const conflicts = u.error ? [] : u.out.split('\0').filter(Boolean);
+  if (opts && opts.abort) await run(root, ['merge', '--abort']);
   return conflicts.length ? { conflicts, error: `Merge conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` } : { error: r.error };
 }
 

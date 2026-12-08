@@ -206,6 +206,7 @@ document.addEventListener('click', async e => {
   if (k === 'diverge') return premergeDiverge(t.dataset.scenario, (t.dataset.reqs || '').split(',').filter(Boolean));
   if (k === 'rebase') return premergeRebase();
   if (k === 'rebase-abort') return premergeAbort();
+  if (k === 'sendoff') return changeSendoff();
   if (k === 'open-file') return openFile(t.dataset.file);
 });
 
@@ -410,15 +411,18 @@ function premergeHtml() {
   const rebaseDetail = pm.inProgress
     ? `<div>Stopped on a conflict. Nothing was resolved for you.</div><ul data-pm-conflicts>${pm.conflicts.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><button class="btn" data-chg="rebase-abort">Abort rebase</button><div class="desc" data-pm-agent>Agent-proposed resolution: skipped for now (not built yet).</div>`
     : pm.moved ? `<div>${esc(c.base)} has commits this branch lacks.</div><button class="btn" data-chg="rebase">Rebase onto ${esc(c.base)}</button>` : pm.error ? `<div style="color:var(--warn)">${esc(pm.error)}</div>` : '';
+  const sc = CH.sendConflict && CH.sendConflict.change === c.id ? CH.sendConflict : null;
+  const sendDetail = sc ? `<div data-pm-merge-conflict style="color:var(--warn)">Merging into ${esc(sc.base)} stopped on a conflict. Nothing was merged or deleted; the handover stays frozen. Conflicting files:</div><ul data-pm-conflicts>${sc.files.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><div class="desc">Rebase onto ${esc(sc.base)} (above), settle each file, then Send off again.</div>` : '';
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
   return `<h4 class="hint" data-pm-head>Pre-merge</h4><div data-pm-body>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity', pr.some(p => p.state === 'fail') ? tag('fail', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
+    ${sendDetail}
     ${units ? row('units', 'Units with no work', tag('fail', 'none placed'), `<ul>${units}</ul>`) : ''}
-    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" disabled title="${r.ready ? 'Send off arrives with the next step (C5).' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Send off</button>
-      ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Send off is wired up in the next step.</div>'}</div></div>`;
+    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, merge it into ' + esc(c.base) + ' and delete the branch.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Send off</button>
+      ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Send off freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}</div></div>`;
 }
 
 // Commit the ledger line a record just made, so the tree stays clean and switching away works. A ledger that git ignores stays out.
@@ -460,6 +464,7 @@ async function premergeDiverge(scenario, reqs) {
 
 async function premergeRebase() {
   const c = changeNow(); if (!c || !changeGitReady()) return;
+  CH.sendConflict = null;
   if (dirtyBuffers()) return toast('Save or close your unsaved edits before rebasing.', 'warning');
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control). A rebase needs a clean tree.`, 'warning');
   G.busy = true;
@@ -474,4 +479,72 @@ async function premergeAbort() {
   const r = await host.gitRebaseAbort();
   await onFolder(A.root); showActivity('design');
   toast(r && r.error ? `Abort rebase: ${r.error}` : 'Rebase aborted: the branch is as it was.', r && r.error ? 'warning' : 'info');
+}
+
+// ---------------------------------------------------------------- send off (C5)
+// The change goes off as one handover: freeze it on the branch (one commit), mark the record sent (one commit), merge the branch into its base
+// with a merge commit, delete the branch, record change_sent. Each step is a commit, so a stop in the middle leaves the work in git. A merge
+// that conflicts is given up (nothing merged, nothing deleted), the record goes back to open, and the files are listed.
+const CH_JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
+// The change as freezePrepare wants it: {id, base, units: [{id, kind, order, jira?, requirements, elements, in_scope, touches}]}.
+function sendoffChange(c) {
+  const cf = Landing.forChange(A.landings, c, A.work || [], A.requirements || []);
+  const units = cf.units.map((u, i) => {
+    const it = u.kind === 'item' ? (A.work || []).find(x => String(x.id) === u.id) : null;
+    const jira = it ? (it.jira || (it.target && typeof it.target === 'object' ? it.target.jira : null)) : CH_JIRA_KEY.test(u.id) ? u.id : null;
+    return { id: u.id, kind: u.kind, order: i + 1, ...(jira ? { jira: String(jira) } : {}), requirements: u.kind === 'requirement' ? [u.id] : it ? Work.reqs(it).map(String) : [], elements: u.elements.map(String), in_scope: u.elements.map(String), touches: u.nodes };
+  });
+  return { id: c.id, base: c.base, units };
+}
+async function changeSendoff() {
+  const c = changeNow(); if (!c || !CH.pm || !CH.current || A.freezing) return;
+  const r = premergeCheck();
+  if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
+  if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Send off merges a clean branch.`, 'warning');
+  const branch = CH.current.branch, ch = sendoffChange(c);
+  A.freezing = true;
+  try {
+    const p = await freezePrepare(null, { change: ch });
+    let id;
+    if (p.refused && !p.already) return;
+    if (p.already) id = p.already; // frozen on an earlier try that stopped part way: carry on from there
+    else {
+      if (!confirm(p.confirmText)) return;
+      if ((p.plan.binaryCopies || []).length) {
+        try { await host.uiCopyPreviews(p.plan.binaryCopies); } catch (e) { return toast(`Not sent: ${String(e.message || e)}`, 'error'); }
+      }
+      for (const f of p.plan.files) await host.write(f.path, f.text);
+      const rev = p.plan.files[0].text.match(/^revision: r-(\w+)/m)[1];
+      id = p.plan.id;
+      const ev = await recordEvent('handover', { handover: id, revision: rev, commit: p.st.repo ? p.st.head || null : null, dirty: false, change: c.id, units: ch.units.map(u => u.id) });
+      if (!ev || !ev.ok) return;
+      await host.gitStage([`handovers/${id}`, ledgerFileFor('handover')]);
+      const f = await host.gitCommit(`Freeze handover ${id}`);
+      if (f.error) { toast(`Send off: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Send off again.`, 'error'); return gitRefresh(); }
+    }
+    // The record says sent, on the branch, so main gets it with the merge.
+    const rec = { ...CH.current.rec, status: 'sent', handover: id };
+    await host.write(CH.current.path, Change.toYaml(rec));
+    const sent = await changeStageCommit([CH.current.path], `Send off change ${c.id} as handover ${id}`);
+    if (sent.error) { toast(`Send off: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
+    const sw = await host.gitSwitch(c.base);
+    if (sw && sw.error) { toast(`Send off: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
+    const m = await host.gitMerge(branch, { abort: true });
+    if (m && !m.ok) {
+      // Nothing was merged. Back on the branch, the record goes back to open (the frozen handover stays: a retry reuses it).
+      await host.gitSwitch(branch);
+      await host.write(CH.current.path, Change.toYaml({ ...rec, status: 'open', handover: '' }));
+      await changeStageCommit([CH.current.path], `Send off of ${c.id} stopped: ${c.base} could not be merged`);
+      CH.sendConflict = { change: c.id, base: c.base, files: (m && m.conflicts) || [] };
+      await onFolder(A.root); showActivity('design');
+      return toast(m && m.conflicts ? `Merging ${branch} into ${c.base} stopped: ${plural(m.conflicts.length, 'file')} conflict. Nothing was merged or deleted.` : `Merge: ${(m && m.error) || 'failed'}. Nothing was merged or deleted.`, 'warning');
+    }
+    const del = await host.gitDeleteBranch(branch);
+    await recordEvent('change_sent', { change: c.id, handover: id, merge_commit: m.hash });
+    await changeStageCommit([ledgerFileFor('change_sent')], `Record change ${c.id} sent`);
+    CH.sendConflict = null;
+    await onFolder(A.root); showActivity('design');
+    toast(del && del.error ? `Sent ${c.id} as handover ${id}, merged into ${c.base}. The branch ${branch} was not deleted: ${del.error}` : `Sent ${c.id} as handover ${id}, merged into ${c.base}; ${branch} is deleted.`);
+  } finally { A.freezing = false; if (A.activity === 'design') renderSidebar(); }
 }

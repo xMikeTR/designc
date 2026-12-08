@@ -323,6 +323,20 @@ test('merge returns conflicts as a list, resolves nothing and leaves the merge o
   assert.ok(fs.existsSync(path.join(top, '.git', 'MERGE_HEAD')));
 });
 
+test('merge with abort gives a conflicting merge up: clean tree, nothing merged, the branch still there', async () => {
+  const { top, reg } = repo();
+  g(top, 'switch', '-q', '-c', 'change/c'); put(top, 'reg/model/workspace.dsl', 'branch\n'); g(top, 'commit', '-qam', 'b');
+  g(top, 'switch', '-q', 'main'); put(top, 'reg/model/workspace.dsl', 'main\n'); g(top, 'commit', '-qam', 'm');
+  const before = g(top, 'rev-parse', 'HEAD');
+  const m = await git.merge(reg, 'change/c', { abort: true });
+  assert.deepEqual(m.conflicts, ['model/workspace.dsl']);
+  assert.ok(!fs.existsSync(path.join(top, '.git', 'MERGE_HEAD')));
+  assert.equal(g(top, 'rev-parse', 'HEAD'), before);
+  assert.equal(g(top, 'status', '--porcelain'), '');
+  assert.ok((await git.refs(reg)).branches.some(b => b.name === 'change/c'));
+  assert.match((await git.deleteBranch(reg, 'change/c')).error, /not merged/);
+});
+
 test('diffNames lists the registry files that differ, relative to it, and rejects flags', async () => {
   const { top, reg } = repo();
   g(top, 'switch', '-q', '-c', 'change/d'); put(top, 'reg/new.yaml', 'n\n'); put(top, 'other/z.txt', 'z\n'); put(top, 'reg/model/workspace.dsl', 'v9\n');

@@ -44,7 +44,7 @@ contextBridge.exposeInMainWorld('host', {
   gitStashApply: ref => ipcRenderer.invoke('git:stashApply', ref),
   gitStashPop: () => ipcRenderer.invoke('git:stashPop'),
   gitStashDrop: ref => ipcRenderer.invoke('git:stashDrop', ref),
-  gitMerge: name => ipcRenderer.invoke('git:merge', name),
+  gitMerge: (name, opts) => ipcRenderer.invoke('git:merge', name, opts),
   gitDeleteBranch: name => ipcRenderer.invoke('git:deleteBranch', name),
   gitBaseMoved: (base, branch) => ipcRenderer.invoke('git:baseMoved', base, branch),
   gitRebase: onto => ipcRenderer.invoke('git:rebase', onto),
