@@ -188,7 +188,7 @@ async function scan(ctx) {
       hold(c.constraints, node.evidence.file, `${node.name}.${c.name}`);
     }
     const ts = (byNode.get(`${node.id}\u0000`) || []).sort((a, b) => cmp(a.uid, b.uid));
-    const cons = [...node.__cons];
+    const cons = [...(node.__cons || [])];
     for (const x of files.constraintsOf({ data_tests: ts.map(t => t.entry) }, probs, node.name)) if (!cons.some(y => JSON.stringify(y) === JSON.stringify(x))) cons.push(x);
     for (const w of probs) un(node.evidence.file, node.name, w);
     if (cons.length) { node.constraints = cons; hold(cons, node.evidence.file, node.name); }
