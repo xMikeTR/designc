@@ -1182,6 +1182,7 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'reviewland') { showActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
   if (action === 'scenarios') return draftTestScenarios(req);
   if (action === 'readpage') return chooseFolderForConcerns();
+  if (action === 'qualityno') return noQuality(req);
   if (action === 'quality') return draftQualityScenarios(req);
   if (action === 'acceptance') return draftAcceptance(req);
   if (action === 'item') return workFromRequirement(req);

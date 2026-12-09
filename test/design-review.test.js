@@ -182,3 +182,15 @@ test('a list of units (a change): touched, structure and findings read the union
   assert.deepEqual(DR.findings(BEFORE, units, {}).filter(f => f.source === 'blast').map(f => f.id), ['blast:bookings-api']);
   assert.deepEqual(DR.findings(BEFORE, [], {}), []);
 });
+
+test('evidence: no landing places nothing (so "no structural change" is only an absence); existing nodes are counted, a new node is structural', () => {
+  const i = idx(BEFORE);
+  assert.deepEqual(DR.structure({ landing: null, index: i, before: null, after: BEFORE }).evidence, { placed: 0, existing: 0 });
+  assert.deepEqual(DR.structure({ landing: layer([]), index: i, before: null, after: BEFORE }).evidence, { placed: 0, existing: 0 }, 'an approved layer with no change places nothing');
+  const own = DR.structure({ landing: layer([{ node: 'Bookings API', what: 'a' }, { node: 'Bookings DB', what: 'b' }, { node: 'Bookings API', what: 'c' }]), index: i, after: BEFORE });
+  assert.equal(own.structural, false);
+  assert.deepEqual(own.evidence, { placed: 2, existing: 2 }, 'distinct existing nodes');
+  const added = DR.structure({ landing: layer([{ node: 'Bookings API', what: 'a' }, { node: 'Quotes API', what: 'new' }]), index: i, after: BEFORE });
+  assert.equal(added.structural, true);
+  assert.deepEqual(added.evidence, { placed: 2, existing: 1 });
+});

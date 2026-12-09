@@ -48,7 +48,14 @@ function reviewCtx(it) {
 // For Flow.of: the open item's review state.
 function drFlow(it) {
   const st = drStructure(it);
-  return st ? { structural: st.structural, performance: it.kind === 'performance', recorded: !!drRecorded(it) } : undefined;
+  if (!st) return undefined;
+  // placed: the landing names at least one node, and no unit of the open change is left unplaced. Without it "no structural change" is only an absence.
+  let placed = st.evidence.placed > 0;
+  if (placed && typeof changeNow === 'function' && changeNow()) {
+    const cf = Landing.forChange(A.landings, changeNow(), A.work || [], A.requirements || []), reqs = Work.reqs(it).map(String);
+    if (cf.units.some(u => !u.placed && (u.kind === 'item' ? u.id === String(it.id) : reqs.includes(u.id)))) placed = false;
+  }
+  return { structural: st.structural, performance: it.kind === 'performance', recorded: !!drRecorded(it), placed, existing: st.evidence.existing };
 }
 function drFindings(it) {
   const st = drStructure(it);

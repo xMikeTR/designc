@@ -54,7 +54,9 @@ const Flow = (() => {
   // s: {elements: n, codeMap: bool, landing: 'none'|'proposed'|'approved' (the layer of the open item, or the requirement's own
   //     from before items had layers), scenarios: n, ui: the uiSignals result (a bool still means tagged or not),
   //     quality: {concern: sentence|null (the page states none), or undefined when the page is not read (the step is open, asking for the folder); scenarios: n naming the requirement},
-  //     review: {structural: bool, performance: bool, recorded: bool} for the open item (undefined: not known, so skipped),
+  //     review: {structural: bool, performance: bool, recorded: bool, placed: bool (the landing names changes, every unit placed), existing: n components it edits} for the open item
+  //     (undefined, or not placed: not known, so the step asks for the landing; it is skipped only on a placed landing that is not structural),
+  //     quality.none: bool (`quality: none` recorded on the requirement),
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
@@ -77,10 +79,18 @@ const Flow = (() => {
       frozen: items.length > 0 && items.every(i => i.frozen || i.state === 'done'),
       done: items.length > 0 && items.every(i => i.state === 'done'),
     };
-    const skip = { qualified: q.concern === null ? 'no quality concern on the page' : null, reviewed: !rv.structural && !rv.performance ? 'no structural change' : null };
+    // A step is skipped only on positive evidence. A page with no quality keyword is not a page with no quality need: it asks.
+    const unplaced = !rv.placed;
+    const skip = {
+      qualified: null,
+      reviewed: !unplaced && !rv.structural && !rv.performance ? `edits ${rv.existing || 0} existing component${rv.existing === 1 ? '' : 's'}; no new container, endpoint or call` : null,
+    };
+    // Recorded `quality: none` is the person's answer: the step is done, with its reason (it is not a skip).
+    const answered = q.scenarios === 0 && !!q.none;
+    if (answered) done.qualified = true;
     const steps = STEPS.map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
-      return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : {}), done: state !== 'open' };
+      return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : x.key === 'qualified' && answered ? { reason: 'recorded: no quality need' } : {}), done: state !== 'open' };
     });
     let stage = 'imported', index = 0;
     for (const x of steps) { if (!x.done) break; stage = x.key; index++; }
@@ -93,13 +103,18 @@ const Flow = (() => {
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
       described: { action: 'scenarios', label: 'Draft test scenarios' },
       // An unread page is open, not skipped: designc does not know, so it asks for the folder.
-      qualified: q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' } : { action: 'quality', label: 'Draft quality scenarios' },
+      // A page with no quality keyword asks one question: No records `quality: none`, Yes / not sure drafts the scenarios.
+      qualified: q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' }
+        : q.concern === null ? { action: 'qualityno', label: 'No', question: `Any speed, volume or availability need for ${s.req || 'this requirement'}?`, alt: { action: 'quality', label: 'Yes / not sure' } }
+        : { action: 'quality', label: 'Draft quality scenarios' },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
           : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })
         : { action: 'acceptance', label: 'Draft acceptance criteria' },
       itemised: { action: 'item', label: 'New work item' },
-      reviewed: { action: 'review', label: `Review the design of ${open ? open.id : 'the item'}`, item: open ? open.id : null, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: open ? open.id : null } }) },
+      // Nothing placed (or a unit of the change unplaced): "no structural change" would only be an absence, so the step asks for the landing first.
+      reviewed: unplaced ? { action: s.landing === 'proposed' ? 'reviewland' : 'land', label: 'Place this change on the code map first', item: open ? open.id : null }
+        : { action: 'review', label: `Review the design of ${open ? open.id : 'the item'}`, item: open ? open.id : null, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: open ? open.id : null } }) },
       frozen: { action: 'freeze', label: `Freeze ${open ? open.id : 'the item'}`, item: open ? open.id : null },
       done: { action: 'work', label: `Build ${open ? open.id : 'the item'} and mark it done`, item: open ? open.id : null },
     };
