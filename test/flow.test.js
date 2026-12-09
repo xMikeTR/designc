@@ -6,7 +6,7 @@ const Flow = require('../renderer/flow.js');
 const Work = require('../renderer/work.js');
 
 const TAGGED = { tagged: ['Orders UI'], likely: [], images: false, none: false };
-const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [], quality: { concern: null, scenarios: 0 } };
+const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
 const next = s => Flow.of({ ...base, ...s }).next;
 
 test('flow: each step names the one next action, in order', () => {
@@ -156,8 +156,16 @@ test('flow: qualified is open with a concern and no scenario, done once one name
   const done = Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { ...Q, scenarios: 1 } });
   assert.equal(step(done, 'qualified').state, 'done');
   assert.equal(done.next.action, 'item');
+  // base records `quality: none`, an answer: done with its reason, not skipped.
   const none = Flow.of({ ...base, elements: 1, scenarios: 1 });
-  assert.deepEqual([step(none, 'qualified').state, step(none, 'qualified').reason, step(none, 'qualified').done], ['skipped', 'no quality concern on the page', true]);
+  assert.deepEqual([step(none, 'qualified').state, step(none, 'qualified').reason, step(none, 'qualified').done], ['done', 'recorded: no quality need', true]);
+  // No keyword and no `quality:` field is not an answer: the step asks one question.
+  const ask = Flow.of({ ...base, req: 'RE-1', elements: 1, acceptance: 1, scenarios: 1, quality: { concern: null, scenarios: 0 } });
+  assert.deepEqual([step(ask, 'qualified').state, step(ask, 'qualified').done], ['open', false]);
+  assert.deepEqual(ask.next, { action: 'qualityno', label: 'No', question: 'Any speed, volume or availability need for RE-1?', alt: { action: 'quality', label: 'Yes / not sure' } });
+  assert.equal(ask.stage, 'described');
+  // A keyword match is today's behaviour even when `quality: none` is not recorded.
+  assert.deepEqual(Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { ...Q, none: false } }).next, { action: 'quality', label: 'Draft quality scenarios' });
   const unread = Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { scenarios: 0 } });
   assert.deepEqual([step(unread, 'qualified').state, step(unread, 'qualified').done], ['open', false]);
   assert.deepEqual(unread.next, { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' });
@@ -176,21 +184,44 @@ test('flow: the design review is required for a structural item, offered for a p
   const W = [{ id: 'W-1', frozen: false, state: 'backlog' }];
   const at = review => Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: W, review });
   const step = f => f.steps.find(x => x.key === 'reviewed');
-  const none = at({ structural: false, performance: false, recorded: false });
+  const rv = o => ({ structural: false, performance: false, recorded: false, placed: true, existing: 3, ...o });
+  const none = at(rv());
   assert.equal(step(none).state, 'skipped');
-  assert.equal(step(none).reason, 'no structural change');
+  assert.equal(step(none).reason, 'edits 3 existing components; no new container, endpoint or call', 'the skip cites its evidence');
   assert.equal(none.next.action, 'freeze', 'a skipped review never stands between the item and the freeze');
-  assert.equal(at(undefined).next.action, 'freeze', 'an unknown review is skipped');
-  const s = at({ structural: true, performance: false, recorded: false });
+  // No evidence is not a skip: nothing placed (or a unit of the change unplaced, or the review unknown) asks for the landing.
+  for (const x of [rv({ placed: false }), undefined]) {
+    const f = at(x);
+    assert.equal(step(f).state, 'open');
+    assert.deepEqual(f.next, { action: 'land', label: 'Place this change on the code map first', item: 'W-1' });
+  }
+  assert.equal(Flow.of({ ...base, elements: 2, landing: 'proposed', scenarios: 1, acceptance: 1, items: W, review: rv({ placed: false }) }).next.action, 'reviewland');
+  const s = at(rv({ structural: true }));
   assert.equal(step(s).state, 'open');
   assert.equal(s.stage, 'landed');
   assert.deepEqual(s.next, { action: 'review', label: 'Review the design of W-1', item: 'W-1' }, 'a structural review has no way round it');
-  const p = at({ structural: false, performance: true, recorded: false });
+  const p = at(rv({ performance: true }));
   assert.equal(step(p).state, 'open');
   assert.deepEqual(p.next.alt, { action: 'noreview', label: 'Not needed', item: 'W-1' });
-  const done = at({ structural: true, performance: false, recorded: true });
+  const done = at(rv({ structural: true, recorded: true }));
   assert.equal(step(done).state, 'done');
   assert.equal(done.next.action, 'freeze');
   const frozen = Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: [{ id: 'W-1', frozen: true, state: 'active' }], review: { structural: true, recorded: false } });
   assert.equal(step(frozen).state, 'done', 'an item already frozen is past its review');
+});
+
+test('records: a requirement may record quality: none and nothing else for quality', () => {
+  const Records = require('../renderer/records.js');
+  assert.deepEqual(Records.validate('requirement', { id: 'x', title: 't', quality: 'none' }), []);
+  assert.equal(Records.validate('requirement', { id: 'x', title: 't', quality: 'fast' }).length, 1);
+});
+
+test('flow: a new node in the landing is required, an unplaced landing never skips, and every remaining skip carries its reason', () => {
+  const W = [{ id: 'W-1', frozen: false, state: 'backlog' }];
+  const f = review => Flow.of({ ...base, elements: 2, landing: 'approved', scenarios: 1, acceptance: 1, items: W, review });
+  const r = f({ structural: true, performance: false, recorded: false, placed: true, existing: 1 });
+  assert.equal(r.steps.find(x => x.key === 'reviewed').state, 'open');
+  assert.equal(r.next.action, 'review');
+  for (const x of [undefined, { structural: false, placed: false }, {}]) assert.notEqual(f(x).steps.find(y => y.key === 'reviewed').state, 'skipped');
+  for (const x of [f(base.review), f(undefined)]) for (const st of x.steps) if (st.state === 'skipped') assert.ok(st.reason, st.key);
 });

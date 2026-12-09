@@ -84,10 +84,10 @@ const Wizard = (() => {
     // 5 Design review: required for a structural change, offered for a performance item, skipped otherwise.
     {
       const rv = s.review;
-      const recorded = !!(rv && rv.recorded), applies = !!(rv && (rv.structural || rv.performance));
+      const recorded = !!(rv && rv.recorded), unplaced = !(rv && rv.placed), applies = !!(rv && (rv.structural || rv.performance));
       out.push({
-        ...STEPS[4], state: recorded ? 'done' : applies ? 'open' : 'skipped', ...(!recorded && !applies ? { reason: 'no structural change' } : {}), req: null,
-        next: applies && !recorded ? { action: 'review', label: `Review the design of ${id}`, item: id, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: id } }) } : null,
+        ...STEPS[4], state: recorded ? 'done' : applies || unplaced ? 'open' : 'skipped', ...(!recorded && !applies && !unplaced ? { reason: `edits ${rv.existing || 0} existing component${rv.existing === 1 ? '' : 's'}; no new container, endpoint or call` } : {}), req: null,
+        next: unplaced && !recorded ? { action: 'land', label: 'Place this change on the code map first', item: id } : applies && !recorded ? { action: 'review', label: `Review the design of ${id}`, item: id, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: id } }) } : null,
       });
     }
 

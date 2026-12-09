@@ -855,6 +855,14 @@ test('a requirement shows where it is and its one next step; New work item is de
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
+  // The page states no quality concern, which is not the same as none: the flow asks, and No is recorded on the requirement as `quality: none`.
+  await expect(flow('FARE-1')).toContainText('Any speed, volume or availability need for FARE-1?');
+  await expect(flow('FARE-1').locator('[data-flow="qualityno"]')).toHaveText('No');
+  await expect(flow('FARE-1').locator('[data-flow="quality"]')).toHaveText('Yes / not sure');
+  await flow('FARE-1').locator('[data-flow="qualityno"]').click();
+  await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
+  await expect(flow('FARE-1')).toContainText('recorded: no quality need');
   await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Extract the code map, to say where it lands');
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
 });
@@ -1998,6 +2006,8 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   }
 }
 `);
+  // The page has no quality keyword: the quality step asks, and the person has answered No, so the review is the next step.
+  fs.appendFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'quality: none\n');
   fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'pages/QT-1.md'), '---\nid: QT-1\ntitle: A reseller can request a booking\nversion: 1\n---\n# A reseller can request a booking\n\nA reseller requests a booking.\n');
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
@@ -2328,6 +2338,8 @@ test('user can step through a work item wizard and see the design follow @critic
   // One item for two requirements, each mapped to its own element; QT-1 has its behaviour, QT-2 has none yet.
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'id: QT-2\ntitle: A reseller gets a receipt\nsource: ""\nversion: 1\nelements: [Reseller]\n');
+  // Neither page states a quality concern; both requirements record the answer (No), so quality does not hold the first requirement.
+  fs.appendFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'quality: none\n'); fs.appendFileSync(path.join(reg, 'requirements/QT-2.yaml'), 'quality: none\n');
   fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
   for (const id of ['QT-1', 'QT-2']) fs.writeFileSync(path.join(reg, `pages/${id}.md`), `---\nid: ${id}\ntitle: ${id}\nversion: 1\n---\n# ${id}\n\nA reseller can use it.\n`);
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });

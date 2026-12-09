@@ -5,12 +5,12 @@ const Flow = require('../renderer/flow.js');
 const Wizard = require('../renderer/wizard.js');
 
 const TAGGED = { tagged: ['Orders UI'], likely: [], images: false, none: false };
-const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [{ id: 'W-7', frozen: false, state: 'backlog' }], quality: { concern: null, scenarios: 0 } };
+const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [{ id: 'W-7', frozen: false, state: 'backlog' }], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
 const flow = o => Flow.of({ ...base, ...o });
 const READY = { elements: 2, acceptance: 1, scenarios: 1 };
 const step = (w, k) => w.steps.find(x => x.key === k);
 const item = { id: 'W-7', kind: 'feature', elements: ['Bookings API'] };
-const review = { structural: false, performance: false, recorded: false };
+const review = { structural: false, performance: false, recorded: false, placed: true, existing: 1 };
 
 test('wizard: six item-level steps, in order', () => {
   assert.deepEqual(Wizard.of({ item, requirements: [{ id: 'RE-1', flow: flow(READY) }] }).steps.map(s => s.key), ['scope', 'map', 'behaviour', 'lands', 'review', 'handover']);
@@ -36,14 +36,16 @@ test('wizard: a two-requirement item mid-way: the current requirement is the fir
   assert.equal(early.next.req, 'RE-3');
 });
 
-test('wizard: a bundle where one requirement skips quality still passes Behaviour, and says why', () => {
-  const skipQ = flow(READY); // quality.concern null: skipped
-  assert.equal(skipQ.steps.find(s => s.key === 'qualified').state, 'skipped');
+test('wizard: a bundle where one requirement recorded no quality need still passes Behaviour; an unanswered one holds it and asks', () => {
+  const skipQ = flow(READY); // quality: none recorded: done, with its reason, never a silent skip
+  assert.deepEqual([skipQ.steps.find(s => s.key === 'qualified').state, skipQ.steps.find(s => s.key === 'qualified').reason], ['done', 'recorded: no quality need']);
+  const ask = Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: flow({ ...READY, quality: { concern: null, scenarios: 0 } }) }] });
+  assert.deepEqual([ask.current, ask.next.action], [{ step: 'behaviour', req: 'RE-1' }, 'qualityno']);
   const wantsQ = flow({ ...READY, quality: { concern: 'within 2 seconds', scenarios: 1 } });
   const w = Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: skipQ }, { id: 'RE-2', flow: wantsQ }] });
   const b = step(w, 'behaviour');
   assert.equal(b.state, 'done');
-  assert.deepEqual(b.skips.map(x => [x.req, x.reason]), [['RE-1', 'no quality concern on the page']]);
+  assert.deepEqual(b.skips, []);
   assert.equal(w.current.step, 'lands');
   // A quality concern with no scenario yet holds the step on that requirement.
   const open = Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: skipQ }, { id: 'RE-2', flow: flow({ ...READY, quality: { concern: 'within 2 seconds', scenarios: 0 } }) }] });
@@ -77,8 +79,9 @@ test('wizard: the scope step is open until the kind is confirmed', () => {
 test('wizard: design review is skipped without a structural change, open with one, done once recorded', () => {
   const reqs = [{ id: 'RE-1', flow: flow(READY) }];
   const at = rv => step(Wizard.of({ item, requirements: reqs, landing: 'approved', review: rv }), 'review');
-  assert.deepEqual([at(review).state, at(review).reason], ['skipped', 'no structural change']);
-  assert.equal(at(undefined).state, 'skipped');
+  assert.deepEqual([at(review).state, at(review).reason], ['skipped', 'edits 1 existing component; no new container, endpoint or call']);
+  assert.equal(at(undefined).state, 'open', 'no evidence is not a skip');
+  assert.deepEqual(at({ ...review, placed: false }).next, { action: 'land', label: 'Place this change on the code map first', item: 'W-7' });
   assert.equal(at({ ...review, structural: true }).state, 'open');
   assert.equal(at({ ...review, structural: true }).next.alt, undefined);
   assert.equal(at({ ...review, performance: true }).next.alt.action, 'noreview');

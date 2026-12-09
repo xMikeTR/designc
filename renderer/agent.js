@@ -787,6 +787,19 @@ done_when:
         return `Recorded: ${req.id} has no UI.`;
       } };
   },
+  set_requirement_quality: a => {
+    const req = A.requirements.find(r => r.id === a.id);
+    if (!req || !req._path) return { error: `Requirement ${a.id} is not in the registry.` };
+    return { title: `Record that ${req.id} has no quality need`, detail: `${req.title || ''}`,
+      preview: `<div class="diffhead">${esc(req._path)}</div>${diffHTML('', 'quality: none')}<div class="note">The flow stops asking about quality scenarios. Remove the line to be asked again.</div>`,
+      apply: async () => {
+        const text = await readText(req._path); if (text == null) throw new Error(`${req._path} could not be read.`);
+        const next = /^quality:.*$/m.test(text) ? text.replace(/^quality:.*$/m, 'quality: none') : text.replace(/\s*$/, '') + '\nquality: none\n';
+        AG.approved.set(req._path, Date.now()); await host.write(req._path, next);
+        A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
+        return `Recorded: ${req.id} has no quality need.`;
+      } };
+  },
   group_reviews: a => {
     const g = Ledger.reviewGrouping(A.ledger, A.taxonomy, a.groups);
     if (g.error) return { error: g.error };
@@ -1490,6 +1503,8 @@ function tagUi(id, name) {
   return flowCard('propose_model_edit', { find: line, replace: next, reason: `${id} has a UI (${e.technology || name}); tag ${name} as UI so its acceptance criteria are asked for.` });
 }
 function noUi(id) { return flowCard('set_requirement_ui', { id }); }
+// The person answers the quality question with No: `quality: none` on the requirement, through the same approved write as `ui: none`.
+function noQuality(id) { return flowCard('set_requirement_quality', { id }); }
 // Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
 function draftQualityScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }

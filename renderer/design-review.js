@@ -50,6 +50,15 @@ const DesignReview = (() => {
     return out;
   }
 
+  // What the landing places: {placed: distinct nodes it names, existing: how many of them are already in the model (a container,
+  // component or endpoint that exists)}. The positive evidence behind "no structural change": with placed 0 nothing is known.
+  function landingEvidence(records, index) {
+    const recs = list(Array.isArray(records) ? records : [records]).filter(Boolean), nodes = new Set();
+    for (const rec of recs) for (const n of [rec.entry && rec.entry.node, ...list(rec.path).map(p => p && p.node), ...list(rec.changes).map(c => c && c.node)].map(str).filter(Boolean)) nodes.add(n);
+    const existing = index ? [...nodes].filter(n => LANDING.resolve(index, n).status === 'mapped').length : 0;
+    return { placed: nodes.size, existing };
+  }
+
   // What the model says changed. before may be null (no earlier handover to compare with): then nothing is claimed from the model.
   // scope(item, before, after): the names of the item's own elements and their direct parents and children, in either model.
   function scopeNames(item, before, after) {
@@ -100,7 +109,7 @@ const DesignReview = (() => {
   function structure({ landing = null, index = null, before = null, after = null, item = null } = {}) {
     const lr = landingReasons(landing, index, after), mr = modelReasons(before, after, item);
     const reasons = [...lr, ...mr.reasons];
-    return { structural: reasons.length > 0, reasons, known: { landing: !!index && list(Array.isArray(landing) ? landing : [landing]).filter(Boolean).length > 0, model: !!before }, diff: mr.diff };
+    return { structural: reasons.length > 0, reasons, known: { landing: !!index && list(Array.isArray(landing) ? landing : [landing]).filter(Boolean).length > 0, model: !!before }, evidence: landingEvidence(landing, index), diff: mr.diff };
   }
 
   // The elements and relationships the change touches, for the findings: the own elements of the item (or of every unit in a list), plus
@@ -200,6 +209,6 @@ const DesignReview = (() => {
       findings: outcome === 'reviewed' ? list(fs).map(f => ({ id: f.id, source: f.source, verdict: judged[f.id].verdict, ...(judged[f.id].reason ? { reason: str(judged[f.id].reason) } : {}) })) : [] };
   }
 
-  return { VERDICTS, structure, touched, findings, judgementProblem, unjudged, stateOf, eventOf, landingReasons, modelReasons };
+  return { VERDICTS, structure, touched, findings, judgementProblem, unjudged, stateOf, eventOf, landingReasons, landingEvidence, modelReasons };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = DesignReview;

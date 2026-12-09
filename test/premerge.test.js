@@ -140,3 +140,11 @@ test('change_reviewed and parity_divergence are valid designc.jsonl events and n
   assert.deepEqual(Ledger.validate(div), []); assert.equal(Ledger.KINDS.parity_divergence.stream, 'designc.jsonl');
   for (const f of ['scenario', 'requirement', 'reason']) assert.ok(Ledger.validate({ ...div, [f]: undefined }).length > 0, f);
 });
+
+test('an approved review never lets an unplaced unit through: the design-review blocker is the approval, and the unit blocks on its own', () => {
+  const b = base(); b.units = [{ ...units[0], placed: 0 }, { ...units[1], placed: 0 }]; b.diff = null;
+  const r = Premerge.evaluate(b);
+  assert.equal(r.review.approved, true, 'the approval is current');
+  assert.deepEqual(keys(r), ['unit:requirement:R-1', 'unit:item:wi-2'], 'nothing is waved through as "no structural change"');
+  assert.equal(r.ready, false);
+});
