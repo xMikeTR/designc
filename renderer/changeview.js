@@ -62,6 +62,7 @@ const changeRepoNote = () => {
 async function changeSwitch(branch) {
   if (!changeGitReady() || branch === G.state.branch) return;
   if (dirtyBuffers()) return toast('Save or close your unsaved edits before switching.', 'warning');
+  await changeCommitLedger();
   const n = (G.state.files || []).length;
   if (n) return toast(`Commit or stash your ${plural(n, 'changed file')} first (Source control). Switching needs a clean tree.`, 'warning');
   G.busy = true;
@@ -94,6 +95,16 @@ const changeStageCommit = async (paths, message) => {
   return host.gitCommit(message);
 };
 
+// A commit or an agent turn appends to ledger/*.jsonl, which would leave the tree "dirty" for every guard below.
+// When ledger files are the only changes, commit them (append-only, merge=union) so the guard sees a clean tree.
+async function changeCommitLedger() {
+  const files = G.state.files || [];
+  if (!Change.onlyLedgerChanges(files)) return;
+  const c = await changeStageCommit(files.map(f => f.path), 'Record ledger');
+  if (c && c.error) return;
+  await gitRefresh();
+}
+
 // Start change: a branch, its record and the ledger line. `unit` is the first unit, {kind, id}.
 async function changeStart(unit) {
   if (!changeGitReady()) return toast('Trust this folder and use a git repository first: a change is a git branch of the registry.', 'warning');
@@ -101,7 +112,8 @@ async function changeStart(unit) {
   if (!s.branch) return toast('Switch to a branch first: a change starts from a branch.', 'warning');
   if (CH.current) return toast(`You are on ${CH.current.branch}. Add to it, or switch to main to start another change.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first.', 'warning');
-  if ((s.files || []).length) return toast(`Commit or stash your ${plural(s.files.length, 'changed file')} first (Source control): a change starts from a clean tree.`, 'warning');
+  await changeCommitLedger();
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): a change starts from a clean tree.`, 'warning');
   const held = Change.holderOf(unit, CH.open);
   if (held) return toast(`${changeUnitText(unit)} is already in the open change ${held}.`, 'warning');
   const suggest = String(unit.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -543,6 +555,7 @@ async function premergeAfter() {
 async function premergeApprove() {
   const c = changeNow(); if (!c || !CH.pm) return;
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: the approval is for what is committed.', 'warning');
+  await changeCommitLedger();
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): the approval names the commit you reviewed.`, 'warning');
   const r = premergeCheck(); if (!r) return;
   // The tip as it is now, not as it was when git was last read: the approval names the commit that was reviewed.
@@ -573,6 +586,7 @@ async function premergeRebase() {
   const c = changeNow(); if (!c || !changeGitReady()) return;
   CH.sendConflict = null;
   if (dirtyBuffers()) return toast('Save or close your unsaved edits before rebasing.', 'warning');
+  await changeCommitLedger();
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control). A rebase needs a clean tree.`, 'warning');
   G.busy = true;
   const r = await host.gitRebase(c.base);
@@ -608,6 +622,7 @@ async function changeSendoff() {
   const r = premergeCheck();
   if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');
+  await changeCommitLedger();
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Send off merges a clean branch.`, 'warning');
   const branch = CH.current.branch, ch = sendoffChange(c);
   A.freezing = true;

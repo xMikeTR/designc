@@ -42,3 +42,14 @@ test('change_started is a valid designc.jsonl ledger event', () => {
   assert.deepEqual(Ledger.validate(ev), []);
   assert.ok(Ledger.validate({ ...ev, commit: undefined }).length > 0);
 });
+
+test('onlyLedgerChanges: ledger files only count as clean', () => {
+  const f = (path, index = '.', worktree = 'M') => ({ path, index, worktree });
+  assert.equal(Change.onlyLedgerChanges([f('ledger/checks.jsonl'), f('ledger/agents.jsonl'), f('ledger/runs/20261016-1.jsonl', '?', '?')]), true);
+  assert.equal(Change.onlyLedgerChanges([f('ledger/checks.jsonl', 'M', '.')]), true);
+  assert.equal(Change.onlyLedgerChanges([f('ledger/checks.jsonl'), f('model/orders.dsl')]), false);
+  assert.equal(Change.onlyLedgerChanges([f('decisions/D-1.yaml', 'A', '.')]), false);
+  assert.equal(Change.onlyLedgerChanges([f('ledger/notes.md')]), false);
+  assert.equal(Change.onlyLedgerChanges([]), false);
+  assert.equal(Change.onlyLedgerChanges(undefined), false);
+});
