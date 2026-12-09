@@ -4,7 +4,7 @@
    for that folder, the layer bar, the drawing hooks codemapview calls, the side panel and Save. It never mutates
    A.asbuilt, A.asbuiltFull or A.facts: the layer is drawn on a copy of the view model. Buttons only, all HTML through esc(). */
 A.landings = []; A.landingErrors = [];
-A.layer = { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, saving: false, bad: null, root: null };
+A.layer = { req: null, draft: null, loadedText: null, file: null, dirty: false, typed: '', what: '', stage: '', pick: null, pickFor: null, selSeen: null, saving: false, bad: null, root: null, gstep: null, chk: new Set(), adv: false };
 A.reqLayer = { on: false, req: null, item: null, opened: false };
 let lyCache = null, lyIdxKey = null, lyIdx = null, lySig = null;
 
@@ -41,7 +41,7 @@ const lyBadFor = req => A.landingErrors.find(x => x.requirement === req || Strin
 const lyWorkItem = key => (A.work || []).find(i => String(i.id) === String(key)) || null;
 // Open a layer as the working draft (a copy: the loaded record is never edited in place). A work item with no file gets an item layer.
 function lyOpen(req) {
-  const L = A.layer; L.req = req || null; L.dirty = false; L.pick = null; L.pickFor = null; L.typed = ''; L.what = ''; L.stage = ''; L.bad = null; L.file = null; L.selSeen = A.cmSel;
+  const L = A.layer; L.req = req || null; L.dirty = false; L.pick = null; L.pickFor = null; L.typed = ''; L.what = ''; L.stage = ''; L.bad = null; L.file = null; L.selSeen = A.cmSel; L.gstep = null; L.chk = new Set();
   if (!req) { L.draft = null; L.loadedText = null; return; }
   const bad = lyBadFor(req);
   if (bad) { L.draft = null; L.loadedText = null; L.bad = bad; return; }
@@ -160,6 +160,103 @@ function lyDecorate(svg, L) {
   return at < 0 ? svg.replace(/<\/svg>$/, () => h + '</svg>') : svg.slice(0, at) + h + svg.slice(at);
 }
 
+
+// ---------------------------------------------------------------- the guided card
+// Augmented, not automated: the person draws the landing, one plain question at a time. Every suggestion is a chip they press; nothing
+// here drafts anything. It edits the same record as the typed editor (Landing.setEntry/addStep/setNodeChange...), so the file is the same.
+const LY_STEPS = [
+  { n: 1, title: 'Where does it start?', help: 'The screen the user is on, or the endpoint a caller hits.' },
+  { n: 2, title: 'What does it go through?', help: 'Each box the request passes, in order: screen → API → handler → store.' },
+  { n: 3, title: 'What will you change?', help: 'Tick every box you will change, and say what changes in it.' },
+];
+// The design elements this layer is about (the item's, and those of each requirement it covers), as objects with a name and technology.
+function lyAboutElements(rec) {
+  const wi = Landing.isItemLayer(rec) ? lyWorkItem(rec.item) : null;
+  const reqs = wi ? Landing.itemReqs(wi) : rec.requirement ? [String(rec.requirement)] : [];
+  const names = [...(wi && wi.elements || [])];
+  for (const r of reqs) { const q = (A.requirements || []).find(x => String(x.id) === r); if (q) names.push(...(q.elements || [])); }
+  return [...new Set(names)].map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
+}
+const lyChip = (a, c, extra = '') => `<button class="btn ly-chip" data-a="${a}" data-node="${esc(c.node)}" ${extra} title="${esc(c.why || c.node)}">${esc(c.label)} <span class="desc">${esc(c.kind)}</span></button>`;
+const lyNone = '<span class="muted" data-ly-nosuggest>No suggestion here. Click a box on the code map, or search by name.</span>';
+// The box selected on the map (or an endpoint row picked), as a chip, when it can be a node.
+function lySelChip(idx, a, skip) {
+  const tg = lyTarget(); if (!tg || !tg.node || tg.how === 'typed' || skip.includes(tg.node)) return '';
+  return lyChip(a, { node: tg.node, label: Landing.nodeLabel(idx, tg.node), kind: 'selected on the map', why: 'the box you selected on the code map' });
+}
+const lyFindBox = (a) => `<div style="margin:6px 0"><input data-ly-find data-for="${a}" type="text" placeholder="Search a box by name" aria-label="Search a box by name" autocomplete="off" style="width:100%;box-sizing:border-box"><div data-ly-found style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div></div>`;
+function lyStepBody(n, rec, idx) {
+  const lab = nd => esc(Landing.nodeLabel(idx, nd));
+  if (n === 1) {
+    const e = rec.entry;
+    const cur = e ? `<div data-ly-g-entry class="evrow"><span class="tag">Starts at</span> <b>${lab(e.node)}</b> <span class="desc">${esc(e.kind)}</span> <button class="lnk" data-a="ly-g-del" data-kind="entry" aria-label="Remove the start">×</button></div>
+      ${Landing.entryKindSure(idx, e.node) ? '' : `<label class="chk" data-ly-g-kindask>This is a guess, what kind of start is it? <select data-ly-g-kind aria-label="Kind of start">${Landing.ENTRY_KINDS.map(k => `<option ${k === e.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>`}` : '';
+    const likely = [...Landing.likelyBoxes(idx, lyAboutElements(rec), [A.cdrift && A.cdrift.toBuilt, A.drift && A.drift.toBuilt], A.asbuiltFull || A.asbuilt)];
+    const chips = Landing.startChips(idx, { likelyIds: likely, elements: lyAboutElements(rec) });
+    const sel = lySelChip(idx, 'ly-g-start', chips.map(c => c.node));
+    return `${cur}<div class="muted">Suggested starts</div><div data-ly-chips="start" style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0">${chips.map(c => lyChip('ly-g-start', c)).join('') + sel || lyNone}</div>${lyFindBox('ly-g-start')}`;
+  }
+  if (n === 2) {
+    const path = rec.path || [];
+    const list = path.map((s, i) => `<div class="evrow" data-ly-g-path="${i}"><span class="tag">${i + 1}</span> <b>${lab(s.node)}</b> <span class="desc">${esc(s.stage)}</span>
+      <button class="lnk" data-a="ly-g-move" data-i="${i}" data-dir="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="lnk" data-a="ly-g-move" data-i="${i}" data-dir="1" aria-label="Move down" ${i === path.length - 1 ? 'disabled' : ''}>↓</button><button class="lnk" data-a="ly-g-del" data-kind="path" data-i="${i}" aria-label="Remove from the path">×</button></div>`).join('');
+    const from = path.length ? path[path.length - 1].node : rec.entry && rec.entry.node;
+    if (!from) return '<p class="muted">Pick where it starts first (step 1).</p>';
+    const exclude = path.map(s => s.node);
+    const hops = Landing.nextHops(idx, A.asbuiltFull || A.asbuilt, from, { exclude });
+    const sel = lySelChip(idx, 'ly-g-add', [...exclude, ...hops.map(h => h.node)]);
+    return `${list || '<div class="muted">Nothing on the path yet.</div>'}<div class="muted" style="margin-top:6px">Next, after ${lab(from)}</div><div data-ly-chips="next" style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0">${hops.map(c => lyChip('ly-g-add', c)).join('') + sel || lyNone}</div>${lyFindBox('ly-g-add')}`;
+  }
+  const rows = Landing.changeRows(idx, rec);
+  if (!rows.length) return '<p class="muted">Pick where it starts first. Its boxes then appear here to tick.</p>';
+  return rows.map((r, i) => {
+    const on = r.change >= 0 || A.layer.chk.has(r.node);
+    return `<div class="evrow" data-ly-g-row="${i}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><label class="chk"><input type="checkbox" data-ly-g-chk data-node="${esc(r.node)}" ${on ? 'checked' : ''} aria-label="I change this: ${esc(r.label)}"> I change this</label> <b>${esc(r.label)}</b>${r.isNew ? ' <span class="tag warning" data-ly-g-new>NEW</span>' : ''}
+      ${on ? `<input data-ly-g-what data-node="${esc(r.node)}" type="text" placeholder="what changes" aria-label="what changes in ${esc(r.label)}" value="${esc(r.what)}" style="flex:1;min-width:140px;box-sizing:border-box">` : ''}
+      ${r.isNew ? '<div class="desc" style="flex-basis:100%">new box: the design review will be required</div>' : ''}</div>`;
+  }).join('');
+}
+function lyStepSummary(n, rec, idx) {
+  const lab = nd => Landing.nodeLabel(idx, nd);
+  if (n === 1) return rec.entry ? `Starts at ${lab(rec.entry.node)}` : 'not chosen yet';
+  if (n === 2) return (rec.path || []).length ? (rec.path || []).map(s => lab(s.node)).join(' → ') : 'nothing yet';
+  const c = (rec.changes || []).length; return c ? `${c} change${c === 1 ? '' : 's'}` : 'nothing marked yet';
+}
+const lyAutoStep = rec => (!rec.entry ? 1 : !(rec.path || []).length ? 2 : 3);
+function lyPreviewHtml(rec, idx) {
+  return Landing.preview(idx, rec).map(p => {
+    const ids = [...new Set(p.nodes.map(nd => Landing.boxChain(idx, nd).join('|')).filter(Boolean))];
+    return `<div class="desc" data-ly-sent="${esc(p.key)}" data-ids="${esc(ids.join(' '))}" style="cursor:default">${esc(p.text)}</div>`;
+  }).join('');
+}
+const lyPreview = (rec, idx) => `<div data-ly-preview style="margin:8px 0"><h4>In plain words</h4><div data-ly-preview-body>${lyPreviewHtml(rec, idx)}</div></div>`;
+function lyGuided(rec, idx) {
+  const L = A.layer, cur = L.gstep || lyAutoStep(rec);
+  const steps = LY_STEPS.map(st => {
+    const open = st.n === cur;
+    return `<section data-ly-step="${st.n}" data-open="${open}" style="margin:6px 0;padding:6px 8px;border:1px solid var(--line, #8884);border-radius:6px">
+      <button class="lnk" data-a="ly-g-open" data-step="${st.n}" aria-expanded="${open}"><b>${st.n}. ${st.title}</b></button>${open ? `<div class="desc">${st.help}</div>${lyStepBody(st.n, rec, idx)}${st.n < 3 ? `<div style="margin-top:6px"><button class="btn" data-a="ly-g-open" data-step="${st.n + 1}">Next: ${LY_STEPS[st.n].title}</button></div>` : ''}` : ` <span class="desc" data-ly-g-sum>${esc(lyStepSummary(st.n, rec, idx))}</span>`}</section>`;
+  }).join('');
+  return `<div data-ly-guided>${steps}<div style="margin:6px 0"><button class="lnk" data-a="ly-g-adv">Advanced: type a node yourself</button></div></div>`;
+}
+// Hovering a plain sentence lights the boxes it speaks of on the code map: the same dim-the-rest highlight the wizard uses (CSS .hl .node.hot).
+function lyHover(ids) {
+  const c = document.querySelector('#cmcanvas'); if (!c) return;
+  c.querySelectorAll('.node.hot').forEach(n => n.classList.remove('hot'));
+  c.classList.toggle('hl', ids.length > 0);
+  // each entry is one node's boxes, most specific first: the first one drawn at this level is lit
+  for (const chain of ids) { const hit = chain.split('|').map(id => [...c.querySelectorAll('.node[data-cm]')].find(n => n.getAttribute('data-cm') === id)).find(Boolean); if (hit) hit.classList.add('hot'); }
+}
+document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('[data-ly-sent]'); if (t) lyHover((t.dataset.ids || '').split(' ').filter(Boolean)); });
+document.addEventListener('mouseout', e => { const t = e.target.closest && e.target.closest('[data-ly-sent]'); if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) lyHover([]); });
+// Typing in a "what changes" line edits the record at once but does not redraw (a redraw would drop the cursor).
+function lyQuiet(rec) {
+  const L = A.layer; L.draft = rec; L.dirty = true;
+  document.querySelectorAll('[data-a="ly-save"], [data-a="ly-discard"]').forEach(b => { b.disabled = false; });
+  const pv = document.querySelector('[data-ly-preview-body]'), idx = lyIndex(); if (pv && idx) pv.innerHTML = lyPreviewHtml(rec, idx);
+  const h = document.querySelector('[data-ly-panel] h3'); if (h && !h.querySelector('[data-ly-unsaved]')) h.insertAdjacentHTML('beforeend', ' <span class="tag warning" data-ly-unsaved>unsaved</span>');
+}
+
 // ---------------------------------------------------------------- the side panel
 // A new selection starts a new target: the typed node and the stage chosen for the previous target are dropped.
 function lySyncSel() {
@@ -256,7 +353,8 @@ function lyPanel() {
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0"><select data-ly-cprop aria-label="Principle">${Landing.PRINCIPLE_PROPS.map(x => `<option ${x === pr.prop ? 'selected' : ''}>${x}</option>`).join('')}</select><input data-ly-celem type="text" placeholder="Design element" aria-label="Design element" value="${esc(pr.element || '')}" style="flex:1;min-width:0;box-sizing:border-box"><button class="btn" data-a="ly-cprinciple">Use this principle</button></div>
       <div class="muted">Edit the model first: the principle counts once the element has it.</div>
       <div style="margin:6px 0"><button class="btn" data-a="ly-draftrule">Draft rule proposal</button>${rec.correction && rec.correction.proposal ? ` <span class="desc">${esc(rec.correction.proposal)}</span>` : ''}</div></div>` : '';
-  return `<div ${LY_PANEL}>${head}${banner}${target}${draw}${save}${ask}${lyLines(rec, false)}${review}${corr}${effects}${approve}${lyRows(idx)}${badList}<hr></div>`;
+  if (!L.adv) return `<div ${LY_PANEL}>${head}${banner}${lyGuided(rec, idx)}${lyPreview(rec, idx)}${save}${ask}${review}${corr}${effects}${approve}${badList}<hr></div>`;
+  return `<div ${LY_PANEL}>${head}${banner}<div style="margin:6px 0"><button class="btn" data-a="ly-g-adv" data-back="1">Back to the guided steps</button></div>${target}${draw}${save}${ask}${lyLines(rec, false)}${lyPreview(rec, idx)}${review}${corr}${effects}${approve}${lyRows(idx)}${badList}<hr></div>`;
 }
 // The requirement a new change is for: the wizard's focus, else the first with no change yet, else the first. None for an item with no requirement.
 function lyForReq(rec, reqs) {
@@ -370,6 +468,7 @@ document.addEventListener('click', e => {
   if (a === 'ly-wizard') return wizardOpen(t.dataset.id, 'lands');
   if (a === 'ly-hide') { lyOpen(null); A.cmSel = null; return renderCodemap(); }
   if (a === 'ly-cprinciple') { const pe = document.querySelector('[data-ly-cprop]'), el = document.querySelector('[data-ly-celem]'); if (!el || !String(el.value).trim()) return toast('Name the design element first.', 'warning'); return lySetCorrection({ principle: { prop: pe.value, element: el.value.trim() } }); }
+  if (a.startsWith('ly-g-')) return lyGuidedClick(a, t, idx);
   const tg = lyTarget(); if (!(tg && tg.node) && !/ly-del/.test(a)) return;
   const stage = () => { const s = document.querySelector('[data-ly-stage]'); return s ? s.value : undefined; };
   if (a === 'ly-entry') return lyEdit(rec => Landing.setEntry(idx, rec, tg.node));
@@ -380,13 +479,40 @@ document.addEventListener('click', e => {
   }
   if (a === 'ly-del') { const i = +t.dataset.i, k = t.dataset.kind; return lyEdit(rec => k === 'entry' ? Landing.clearEntry(rec) : k === 'path' ? Landing.removeStep(rec, i) : Landing.removeChange(rec, i)); }
 });
+function lyGuidedClick(a, t, idx) {
+  const L = A.layer, node = t.dataset.node;
+  if (a === 'ly-g-open') { L.gstep = +t.dataset.step; return renderCmSide(); }
+  if (a === 'ly-g-adv') { L.adv = !L.adv; return renderCmSide(); }
+  if (a === 'ly-g-start') { L.gstep = Landing.entryKindSure(idx, node) ? 2 : 1; // a guessed kind is asked about here, in step 1
+    return lyEdit(rec => Landing.setEntry(idx, rec, node)); }
+  if (a === 'ly-g-add') { L.gstep = 2; return lyEdit(rec => Landing.addStep(idx, rec, node)); }
+  if (a === 'ly-g-del') { const i = +t.dataset.i; return lyEdit(rec => t.dataset.kind === 'entry' ? Landing.clearEntry(rec) : Landing.removeStep(rec, i)); }
+  if (a === 'ly-g-move') { const i = +t.dataset.i, d = +t.dataset.dir; return lyEdit(rec => Landing.moveStep(rec, i, d)); }
+}
 document.addEventListener('change', e => {
   const t = e.target; if (!t || !t.matches) return;
   if (t.matches('[data-ly-stage]')) A.layer.stage = t.value;
+  else if (t.matches('[data-ly-g-kind]')) { const idx = lyIndex(); lyEdit(rec => rec.entry ? Landing.setEntry(idx, rec, rec.entry.node, t.value) : rec); }
+  else if (t.matches('[data-ly-g-chk]')) {
+    const node = t.dataset.node, L = A.layer;
+    if (t.checked) { L.chk.add(node); renderCmSide(); }
+    else { L.chk.delete(node); if (L.draft && L.draft.changes.some(c => c.node === node)) lyEdit(rec => Landing.clearNodeChange(rec, node)); else renderCmSide(); }
+  }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t || !t.matches) return;
-  if (t.matches('[data-ly-node]')) { lySyncSel(); A.layer.typed = t.value; lyTypedRefresh(); }
+  if (t.matches('[data-ly-g-what]')) {
+    const L = A.layer, rec = L.draft; if (!rec || !Landing.editable(rec)) return;
+    const next = Landing.setNodeChange(rec, t.dataset.node, t.value, Landing.isItemLayer(rec) ? lyForReq(rec, Landing.itemReqs(lyWorkItem(rec.item))) : null);
+    if (next !== rec) lyQuiet(next);
+  }
+  else if (t.matches('[data-ly-find]')) {
+    const idx = lyIndex(), box = t.parentNode.querySelector('[data-ly-found]'), rec = A.layer.draft; if (!idx || !box || !rec) return;
+    const skip = t.dataset.for === 'ly-g-add' ? (rec.path || []).map(s => s.node) : [];
+    const hits = Landing.searchNodes(idx, t.value, { skip });
+    box.innerHTML = hits.length ? hits.map(c => lyChip(t.dataset.for, c)).join('') : (t.value.trim() ? '<span class="muted">No box has that name. Use Advanced to type a node.</span>' : '');
+  }
+  else if (t.matches('[data-ly-node]')) { lySyncSel(); A.layer.typed = t.value; lyTypedRefresh(); }
   else if (t.matches('[data-ly-what]')) A.layer.what = t.value;
 });
 // Typing a node updates the target line and enables the buttons without redrawing the inputs (which would drop focus).

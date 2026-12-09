@@ -52,7 +52,8 @@ const Landing = (() => {
     const f = facts || {};
     for (const t of list(f.code && f.code.types)) { if (!typesOf.has(t.component)) typesOf.set(t.component, []); typesOf.get(t.component).push(t); }
     const endpoints = list(f.endpoints);
-    return { els, containers, compsOf, typesOf, endpoints, system };
+    const screens = list(f.ui && f.ui.screens).map(x => str(x && x.name)).filter(Boolean);
+    return { els, containers, compsOf, typesOf, endpoints, system, screens, homes: screens.length ? screenHomes(f.ui, f.projects) : {} };
   }
 
   // C6: a screen (a UI spec read at the code map's ui level) is a node too: `ui:<Screen>`. It is never a box on the container or
@@ -292,6 +293,7 @@ const Landing = (() => {
   }
   function entryKind(idx, node) {
     const r = resolve(idx, node);
+    if (r.status === 'screen') return 'screen';
     if (r.status === 'mapped') {
       if (r.kind === 'endpoint' || r.kind === 'handler') return 'endpoint';
       if (isUiEl(idx.els.get(r.container))) return 'screen';
@@ -843,7 +845,158 @@ const Landing = (() => {
     return { touched, affected };
   }
 
-  return { DATA_PREFIX, dataNode, dataOf, SCREEN_PREFIX, screenNode, screenOf, screensOfNodes, screenHomes, screenPicture, forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
+  // ---------- the guided card (augmented, not automated) ----------
+  // Everything below only reads the index and the model and returns suggestions or edited copies of a record. Nothing here draws a
+  // landing for the person: they pick each chip. The record format and validate are untouched.
+  const boxIdOfRes = r => (r && r.status === 'mapped' ? r.type || r.component || r.container || null : null);
+  // The box a node is drawn as on the code map (a screen and a new node have none), for the hover highlight.
+  const boxIdOf = (idx, node) => boxIdOfRes(resolve(idx, node));
+  // The boxes a node may be drawn as, most specific first (a component box is absent at the Containers level, its container is there).
+  const boxChain = (idx, node) => { const r = resolve(idx, node); return r.status === 'mapped' ? [r.type, r.component, r.container].filter(Boolean) : []; };
+  const epOf = (idx, r) => (r && r.endpoint ? idx.endpoints.find(e => e.id === r.endpoint) || null : null);
+  // A plain name for a node: what the person sees instead of `Shop.Api/POST /discounts#handler`.
+  function nodeLabel(idx, node) {
+    const n = str(node), r = resolve(idx, n);
+    if (r.status === 'screen') return r.screen;
+    if (r.status === 'data') return r.data.replace(DATA_PREFIX, '');
+    if (r.status === 'mapped') {
+      const ep = r.kind === 'endpoint' || r.kind === 'handler' ? epOf(idx, r) : null;
+      if (ep) return r.kind === 'handler' ? `handler of ${endpointLabel(ep)}` : endpointLabel(ep);
+      const e = idx.els.get(r.container), c = e ? e.name : n;
+      if (r.kind === 'container') return c;
+      if (r.kind === 'component') return `${c} / ${(idx.els.get(r.component) || {}).name || n}`;
+      return n.includes('/') ? `${c} / ${n.slice(n.indexOf('/') + 1)}` : n;
+    }
+    return n;
+  }
+  const kindWord = (idx, node) => {
+    const r = resolve(idx, node);
+    return r.status === 'screen' ? 'screen' : r.status === 'new' ? 'new' : r.status === 'mapped' ? (r.kind === 'container' ? (isStoreEl(idx.els.get(r.container)) ? 'store' : isUiEl(idx.els.get(r.container)) ? 'screen' : 'container') : r.kind) : r.status;
+  };
+  // Every node a person might mean, by display name: screens, containers, components, endpoints and their handlers.
+  function allNodes(idx) {
+    const out = [];
+    for (const name of idx.screens || []) out.push({ node: screenNode(name), label: name, kind: 'screen' });
+    for (const e of idx.els.values()) {
+      if (e.kind !== 'container' && e.kind !== 'component') continue;
+      const n = nodeOfBox(idx, e.id); if (n) out.push({ node: n, label: nodeLabel(idx, n), kind: kindWord(idx, n) });
+    }
+    for (const ep of idx.endpoints) {
+      if (ep.node) out.push({ node: ep.node, label: endpointLabel(ep) + (ep.container ? ` (${ep.container})` : ''), kind: 'endpoint' });
+      const h = handlerNode(ep); if (h) out.push({ node: h, label: `handler of ${endpointLabel(ep)}` + (ep.container ? ` (${ep.container})` : ''), kind: 'handler' });
+    }
+    return out;
+  }
+  // Autocomplete by display name. Names that start with the text come first. `skip` is a list of nodes already offered.
+  function searchNodes(idx, q, { limit = 8, skip = [] } = {}) {
+    const t = str(q).toLowerCase(); if (!t) return [];
+    const seen = new Set(list(skip)), hits = [];
+    for (const c of allNodes(idx)) {
+      if (seen.has(c.node)) continue;
+      const l = c.label.toLowerCase(), i = l.indexOf(t), j = c.node.toLowerCase().indexOf(t);
+      if (i < 0 && j < 0) continue;
+      seen.add(c.node); hits.push({ ...c, rank: i === 0 ? 0 : i > 0 ? 1 : 2 });
+    }
+    return hits.sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label)).slice(0, limit).map(({ rank, ...c }) => c);
+  }
+  // Where it can start: the screens and endpoints in the boxes the requirement or unit is likely about (likelyIds, from likelyBoxes),
+  // plus the screens of the UI-tagged design elements it names and the endpoints of the others (elements: element objects with a name and technology).
+  function startChips(idx, { likelyIds = [], elements = [], limit = 10 } = {}) {
+    const out = [], seen = new Set();
+    const add = (node, why) => { if (node && !seen.has(node)) { seen.add(node); out.push({ node, label: nodeLabel(idx, node), kind: kindWord(idx, node), why }); } };
+    const screensIn = cname => (idx.screens || []).filter(s => idx.homes && idx.homes[s] === cname).forEach(s => add(screenNode(s), 'screen'));
+    const fromContainer = (c, why) => {
+      if (isUiEl(c)) { screensIn(c.name); add(c.name, why); }
+      for (const ep of endpointsOf(idx, { container: c.id })) add(ep.node, why);
+    };
+    for (const id of list(likelyIds)) {
+      const e = idx.els.get(id); if (!e) continue;
+      if (e.kind === 'container') fromContainer(e, 'likely for this');
+      else if (e.kind === 'component') { for (const ep of endpointsOf(idx, { component: e.id })) add(ep.node, 'likely for this'); const c = idx.els.get(e.parent); if (c && isUiEl(c)) fromContainer(c, 'likely for this'); }
+    }
+    for (const de of list(elements)) {
+      if (!de) continue;
+      for (const c of idx.containers.get(de.name) || []) {
+        if (isUiEl(de) || isUiEl(c)) { screensIn(c.name); add(c.name, 'a UI element of this'); }
+        else for (const ep of endpointsOf(idx, { container: c.id })) add(ep.node, 'an endpoint of an element of this');
+      }
+    }
+    return out.slice(0, limit);
+  }
+  // The next hop after `node`: where the request can go from there, read from the model's relationships. An endpoint goes to its
+  // #handler; a box with endpoints offers them; the stores it writes to come last. opts.exclude: nodes already on the path.
+  function nextHops(idx, model, node, { exclude = [], limit = 10 } = {}) {
+    const n = str(node), r = resolve(idx, n), out = [], seen = new Set([n, ...list(exclude)]);
+    const els = (model && model.elements) || idx.els, rels = list(model && model.rels);
+    const hops = { plain: [], stores: [], eps: [], handler: [] };
+    const push = (bucket, nd, why) => { if (nd && !seen.has(nd)) { seen.add(nd); hops[bucket].push({ node: nd, label: nodeLabel(idx, nd), kind: kindWord(idx, nd), why }); } };
+    let srcIds = [];
+    if (r.status === 'screen') { const c = idx.homes && idx.homes[r.screen]; srcIds = ((idx.containers.get(c) || [])[0] ? [(idx.containers.get(c) || [])[0].id] : []); }
+    else if (r.status === 'mapped') srcIds = [r.type, r.component, r.container].filter((id, i, a) => id && els.has(id) && a.indexOf(id) === i);
+    else return [];
+    if (r.kind === 'endpoint') { const ep = epOf(idx, r); const h = ep && handlerNode(ep); if (h) push('handler', h, 'its handler'); }
+    if (r.kind === 'container') for (const ep of endpointsOf(idx, { container: r.container })) push('eps', ep.node, 'its endpoint');
+    for (const sid of srcIds) for (const rel of rels) {
+      if (rel.src !== sid || !els.has(rel.dst) || (CORE && CORE._shared && model && CORE._shared.structural(model, rel))) continue;
+      const d = els.get(rel.dst); if (d.kind !== 'container' && d.kind !== 'component') continue;
+      const nd = nodeOfBox(idx, rel.dst); if (!nd) continue;
+      const st = CORE && CORE.isStore ? CORE.isStore(d) : isStoreEl(d);
+      if (st) push('stores', nd, 'a store it writes to');
+      else if (r.kind !== 'endpoint') push('plain', nd, rel.description ? `calls it (${rel.description})` : 'calls it');
+    }
+    out.push(...hops.handler, ...hops.plain, ...hops.eps, ...hops.stores);
+    return out.slice(0, limit);
+  }
+  // Is the entry kind sure? A screen, an endpoint or a handler, or a UI container, is; anything else is a guess the person is asked about.
+  function entryKindSure(idx, node) {
+    const r = resolve(idx, node);
+    return r.status === 'screen' || (r.status === 'mapped' && (r.kind === 'endpoint' || r.kind === 'handler' || isUiEl(idx.els.get(r.container))));
+  }
+  // Move a path step up (-1) or down (+1).
+  function moveStep(rec, i, dir) {
+    const p = list(rec.path), j = i + dir;
+    if (!(i >= 0 && i < p.length && j >= 0 && j < p.length)) return rec;
+    const q = p.slice(); [q[i], q[j]] = [q[j], q[i]];
+    return cleared({ ...rec, path: q });
+  }
+  // Step 3's rows: the entry, then each path node, then any changed node that is on neither, once each. `change` is the record's
+  // change index for that node (the first), or -1.
+  function changeRows(idx, rec) {
+    const nodes = [];
+    const add = (nd, role) => { const n = str(nd); if (n && !nodes.some(x => x.node === n)) nodes.push({ node: n, role }); };
+    if (rec.entry) add(rec.entry.node, 'entry');
+    list(rec.path).forEach(s => add(s.node, 'path'));
+    list(rec.changes).forEach(c => add(c.node, 'change'));
+    return nodes.map(x => {
+      const change = list(rec.changes).findIndex(c => str(c.node) === x.node);
+      return { ...x, change, what: change >= 0 ? str(rec.changes[change].what) : '', isNew: resolve(idx, x.node).status === 'new', label: nodeLabel(idx, x.node) };
+    });
+  }
+  // "I change this": checked with a line -> a change; unchecked -> the node's changes are removed. Editing the line edits the change.
+  // A checked row with no line yet is not a change (validate needs a what): the view keeps it checked until the line is written.
+  function setNodeChange(rec, node, what, requirement = null) {
+    const n = str(node), w = str(what); if (!n) return rec;
+    const at = list(rec.changes).findIndex(c => str(c.node) === n);
+    if (!w) return at < 0 ? rec : cleared({ ...rec, changes: list(rec.changes).filter(c => str(c.node) !== n) });
+    if (at < 0) return addChange(rec, n, w, requirement);
+    if (str(rec.changes[at].what) === w) return rec;
+    return cleared({ ...rec, changes: list(rec.changes).map((c, i) => (i === at ? { ...c, what: w } : c)) });
+  }
+  const clearNodeChange = (rec, node) => (list(rec.changes).some(c => str(c.node) === str(node)) ? cleared({ ...rec, changes: list(rec.changes).filter(c => str(c.node) !== str(node)) }) : rec);
+  // The plain sentences under the card. Each names the nodes it speaks of, so the view can light their boxes while it is hovered.
+  function preview(idx, rec) {
+    const out = [], lab = nd => { const r = resolve(idx, nd); return r.status === 'screen' ? `the ${r.screen} page` : nodeLabel(idx, nd); };
+    if (rec.entry) out.push({ key: 'entry', text: `Starts at ${lab(rec.entry.node)}.`, nodes: [rec.entry.node] });
+    else out.push({ key: 'entry', text: 'No start yet.', nodes: [] });
+    const p = list(rec.path).map(s => s.node);
+    if (p.length) out.push({ key: 'path', text: `Goes through ${p.map(lab).join(', ')}.`, nodes: p });
+    const ch = list(rec.changes);
+    if (ch.length) out.push({ key: 'changes', text: `Changes: ${ch.map(c => `${lab(c.node)} (${str(c.what)})`).join('; ')}.`, nodes: ch.map(c => c.node) });
+    else out.push({ key: 'changes', text: 'Nothing marked as changing yet.', nodes: [] });
+    return out;
+  }
+
+  return { boxChain, nodeLabel, kindWord, allNodes, searchNodes, startChips, nextHops, entryKindSure, moveStep, changeRows, setNodeChange, clearNodeChange, preview, boxIdOf, DATA_PREFIX, dataNode, dataOf, SCREEN_PREFIX, screenNode, screenOf, screensOfNodes, screenHomes, screenPicture, forRequirement, forWholeItem, forChange, changePicture, designDiff, designBoxes, unitTarget, likelyBoxes, picture, ENTRY_KINDS, STAGES, AUTHORS, STATUSES, EDGE_STYLE, OWN_LABEL, buildIndex, resolve, endpointsOf, endpointNode, handlerNode, nodeOfBox, endpointLabel, saveFile, shortNote, fullNote, validate, normalize, parseFile, newRecord, newItemRecord, keyOf, isItemLayer, itemProblems, coverage, bannerText, migrationPlan, forItem, changeNodes, setChangeRequirement, moveIntoItem, itemReqs, editable, statusText, fileFor, safeId,
     defaultStage, entryKind, setEntry, addStep, removeStep, addChange, removeChange, clearEntry, prepareSave, layerFor, augment, noteText, effects,
     contentHash, approvalState, isApproved, effectCounts, correct, corrected, correctionProblem, approvable, prepareApprove, forHandover, draftProposal, PRINCIPLE_PROPS, proposalCheck, reviewCheck, reviewFor };
 })();

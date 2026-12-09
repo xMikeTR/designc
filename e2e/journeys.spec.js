@@ -1110,6 +1110,7 @@ async function wizardAt(page, id, stepName) {
   await page.locator('.wz-rail-step', { hasText: stepName }).click();
   await expect(page.locator(`[data-wizard="${id}"]`)).toBeVisible();
 }
+const typedMode = panel => panel.getByRole('button', { name: 'Advanced: type a node yourself' }).click(); // the guided card's way out to the typed editor
 const fareItem = (reg, id = 'W-fare') => {
   fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
   fs.writeFileSync(path.join(reg, `work/${id}.yaml`), `id: ${id}\ntitle: Filter fares by discount code\nkind: feature\nrequirement: FARE-1\nelements: [Shop.Api]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n`);
@@ -1137,6 +1138,7 @@ test('user can draw a work item change layer in the wizard and keep it', async (
   // The wizard opens the item's layer by itself: no Layer select, the banner says nothing is placed yet.
   await expect(page.getByLabel('Layer', { exact: true })).toHaveCount(0);
   await expect(panel).toContainText('Layer W-fare');
+  await typedMode(panel);
   await expect(page.locator('.wz-banner[data-wz-banner]')).toHaveText('W-fare · FARE-1 has no change yet');
   // Four steps: ui, the API container's endpoint row, its handler row, the store. The first step is also the entry.
   await box('e_ui').click();
@@ -1206,6 +1208,78 @@ test('user can draw a work item change layer in the wizard and keep it', async (
   expect(geo.sideways).toBeLessThanOrEqual(0);
 });
 
+// The guided card: the person draws a landing by pressing suggestion chips only (no node string is typed; the one thing typed is the sentence of
+// what changes), sees it said back in plain words, and saves the same record format the typed editor writes.
+test('user can draw a landing with the guided card, pressing chips only, and keep it', async () => {
+  test.setTimeout(150000);
+  const yaml = require('js-yaml');
+  const Landing = require('../renderer/landing.js');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n');
+  fareItem(reg);
+  session = await launch(reg);
+  const { page } = session;
+  await wizardAt(page, 'W-fare', 'Where it lands');
+  await page.getByRole('button', { name: 'Extract the code map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
+  const facts = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts.json'), 'utf8'));
+  const ep = facts.endpoints.find(e => e.container === 'Shop.Api' && e.method === 'POST' && e.handler && e.handler.kind === 'inline');
+  const epName = `${ep.method} ${ep.route}`;
+  const panel = page.locator('[data-ly-panel]');
+  const step = n => panel.locator(`[data-ly-step="${n}"]`);
+  // Step 1 is open, in plain words, with suggested starts; nothing is drawn for the person.
+  await expect(step(1)).toHaveAttribute('data-open', 'true');
+  await expect(step(1)).toContainText('Where does it start?');
+  await expect(step(1)).toContainText('The screen the user is on, or the endpoint a caller hits');
+  await expect(panel.locator('[data-ly-preview]')).toContainText('No start yet.');
+  await step(1).locator('[data-ly-chips="start"]').getByRole('button', { name: epName }).click();
+  await expect(step(1).locator('[data-ly-g-sum]')).toContainText(`Starts at ${epName}`);
+  await step(1).getByRole('button', { name: /^1\./ }).click(); // reopen it: the kind was inferred, and is not asked
+  await expect(panel.locator('[data-ly-g-entry]')).toContainText('endpoint');
+  await expect(panel.locator('[data-ly-g-kindask]')).toHaveCount(0);
+  await step(1).getByRole('button', { name: /^Next: / }).click();
+  // The next hop is suggested from the endpoint, then from the handler.
+  await expect(step(2)).toHaveAttribute('data-open', 'true');
+  await step(2).locator('[data-ly-chips="next"]').getByRole('button', { name: 'handler of' }).click();
+  await expect(panel.locator('[data-ly-g-path]')).toHaveCount(1);
+  await step(2).locator('[data-ly-chips="next"] button', { hasText: 'store' }).first().click();
+  await expect(panel.locator('[data-ly-g-path]')).toHaveCount(2);
+  // Reorder and put it back; remove and re-add is the same thing by chips.
+  await panel.locator('[data-ly-g-path="0"] [aria-label="Move down"]').click();
+  await expect(panel.locator('[data-ly-g-path]').first()).toContainText('store');
+  await panel.locator('[data-ly-g-path="1"] [aria-label="Move up"]').click();
+  await expect(panel.locator('[data-ly-g-path]').first()).toContainText('handler of');
+  // Step 3: every entry and path node is a row to tick.
+  await step(2).getByRole('button', { name: /^Next: / }).click();
+  await expect(step(3)).toHaveAttribute('data-open', 'true');
+  await expect(panel.locator('[data-ly-g-row]')).toHaveCount(3);
+  await panel.getByLabel(`I change this: handler of ${epName}`).check();
+  await panel.getByLabel(new RegExp(`^what changes in handler of`)).fill('accept the discount code');
+  await expect(panel.locator('[data-ly-unsaved]').first()).toBeVisible();
+  // The plain sentences, and hovering one lights its box on the code map.
+  const sent = panel.locator('[data-ly-sent="changes"]');
+  await expect(panel.locator('[data-ly-sent="entry"]')).toContainText(`Starts at ${epName}.`);
+  await expect(panel.locator('[data-ly-sent="path"]')).toContainText('Goes through handler of');
+  await expect(sent).toContainText('Changes: handler of');
+  await expect(sent).toContainText('accept the discount code');
+  await sent.hover();
+  await expect(page.locator('#cmcanvas.hl .node.hot')).not.toHaveCount(0);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved landings/W-fare.yaml.')).toBeVisible();
+  const rec = yaml.load(fs.readFileSync(path.join(reg, 'landings/W-fare.yaml'), 'utf8'));
+  expect(Landing.validate(rec, { file: 'landings/W-fare.yaml' })).toEqual([]);
+  expect(rec.item).toBe('W-fare');
+  expect(rec.author).toBe('human');
+  expect(rec.entry.kind).toBe('endpoint');
+  expect(rec.path.map(x => x.stage)).toEqual(['handler', 'store']);
+  expect(rec.changes).toHaveLength(1);
+  expect(rec.changes[0]).toMatchObject({ what: 'accept the discount code', requirement: 'FARE-1' });
+  // The typed editor is still there as the advanced option, and shows the same lines.
+  await typedMode(panel);
+  await expect(panel.locator('[data-ly-line="path"]')).toHaveCount(2);
+});
+
 // S4: an agent proposes where a requirement lands, a person corrects it and approves it. The agent is scripted: its tool calls go through
 // runTool exactly as a real agent's do (card, Approve), but no model runs. A high-risk area is refused before any card.
 test('user can approve an agent landing proposal after correcting it', async () => {
@@ -1239,6 +1313,7 @@ test('user can approve an agent landing proposal after correcting it', async () 
   await expect(panel.locator('[data-ly-effects]')).toContainText(/\d+ callers/);
   // Correct: an editable human copy. Changing a line makes it corrected; Approve stays off until there is a correction.
   await panel.getByRole('button', { name: 'Correct', exact: true }).click();
+  await typedMode(panel);
   await panel.locator('[data-ly-line="change"] button', { hasText: 'Remove' }).click();
   await panel.getByLabel('Node', { exact: true }).fill('Shop.Api');
   await panel.getByLabel('What changes here').fill('accept the discount code and reject a stale one');
@@ -2392,6 +2467,7 @@ test('user can place the changes of a two-requirement item in wizard step 4', as
   const box = id => page.locator(`#cmcanvas .node[data-cm="${id}"]`);
   await expect(banner).toHaveText('W-two · FARE-1 has no change yet · FARE-2 has no change yet');
   await expect(page.locator('[data-wz-req="FARE-1"].cur')).toBeVisible();
+  await typedMode(panel);
   // The map is fitted to its pane.
   await expect(page.locator('#cmcanvas svg')).toBeVisible();
   const fits = () => page.evaluate(() => { const c = document.querySelector('#cmcanvas').getBoundingClientRect(), s = document.querySelector('#cmcanvas svg').getBoundingClientRect(); return s.width <= c.width + 1 && s.height <= c.height + 1; });
@@ -2441,6 +2517,7 @@ test('user can place the change of a bug item with no requirement in wizard step
   await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
   const banner = page.locator('.wz-banner[data-wz-banner]'), panel = page.locator('[data-ly-panel]');
   await expect(banner).toHaveText('W-bug · no change yet');
+  await typedMode(panel);
   await page.locator('#cmcanvas .node[data-cm="e_shopapi"]').click();
   await panel.getByLabel('What changes here').fill('take the discount off once');
   await panel.getByRole('button', { name: 'Change here' }).click();
