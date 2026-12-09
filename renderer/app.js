@@ -920,10 +920,7 @@ const yamlList = a => `[${(a || []).map(x => /[:,\[\]{}#&*!|>'"%@`]/.test(x) ? J
 const yamlStr = s => JSON.stringify(String(s || ''));
 async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work } = {}) {
   if (!A.root) return;
-  const id = Core.slugId(idFrom || statement || (finding ? `${finding.code} ${(finding.loc.names || [])[0] || ''}` : 'decision'), A.decisions.map(d => d.id));
-  if (finding) { binds = binds || finding.loc.names.slice(0, finding.loc.kind === 'element' ? 1 : 2); resolves = resolves || [finding.code]; }
-  const text = Refactor.decisionDraft({ id, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, work });
-  const path = `decisions/${id}.yaml`;
+  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work }, A.decisions.map(d => d.id));
   if (open) await createAndOpen(path, text, statement ? null : 8);
   else { await host.write(path, text); A.tree = await host.tree(); await loadRegistry(); }
   return { id, path };
@@ -982,6 +979,41 @@ async function decisionForFinding(f) {
   if (!f) return;
   const statement = await askText(`${f.code} on ${f.loc.label}: ${f.msg.replace(/\.?$/, '.')} What was decided? (leave blank to fill in later)`); if (statement == null) return;
   return recordDecision({ finding: f, statement: statement.trim() });
+}
+// Record for all n: one dialog, one decision per ticked element, each written by recordDecision (same format, same write path). The
+// person writes every reason; nothing is drafted for them. Resolves to the ids written, or null on Cancel.
+function askBatch(f, entries) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox'; el.dataset.batch = '';
+    const rows = entries.map((e, i) => `<div class="batchrow" style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" data-bchk="${i}" checked aria-label="Record for ${esc(e.label)}"><span style="min-width:30%">${esc(e.label)}</span><input data-bbecause="${i}" placeholder="because" spellcheck="false" style="flex:1"></div>`).join('');
+    el.innerHTML = `<div class="askcard" style="width:620px"><label>${esc(f.code)} fires on ${entries.length} elements: ${esc(f.msg.replace(/\.?$/, '.'))} What was decided? (leave blank to fill in later)</label><input data-btitle spellcheck="false" placeholder="What was decided"><label style="margin-top:8px">Because (fills the rows you have not edited)</label><input data-bshared spellcheck="false"><div class="checklist" style="max-height:40vh;overflow:auto;margin-top:6px">${rows}</div><div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok"></button></div></div>`;
+    const q = s => el.querySelector(s), checks = [...el.querySelectorAll('[data-bchk]')], becauses = [...el.querySelectorAll('[data-bbecause]')], edited = new Set(), ok = q('[data-ask=ok]');
+    const ticked = () => entries.map((e, i) => ({ ...e, because: becauses[i].value.trim(), on: checks[i].checked })).filter(e => e.on);
+    const refresh = () => { const n = ticked().length; ok.textContent = `Record ${n} decision${n === 1 ? '' : 's'}`; ok.disabled = !n; };
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('input', e => {
+      if (e.target.matches('[data-bshared]')) becauses.forEach((b, i) => { if (!edited.has(i)) b.value = e.target.value; });
+      else if (e.target.matches('[data-bbecause]')) edited.add(+e.target.dataset.bbecause);
+    });
+    el.addEventListener('change', refresh);
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation();
+      if (b.dataset.ask === 'no') return done(null);
+      ok.disabled = true;
+      const picked = ticked(), statement = q('[data-btitle]').value.trim(), ids = [];
+      for (const p of picked) { const r = await recordDecision({ finding: p.finding, statement, rationale: p.because, open: false }); if (r) ids.push(r.id); }
+      done(ids);
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); refresh(); q('[data-btitle]').focus();
+  });
+}
+async function decisionsForFindings(f, gate) {
+  const entries = Decisions.batchFor(gate || A.gate, { finding: f }, { decisions: A.decisions });
+  if (entries.length < 2) return;
+  const ids = await askBatch(f, entries);
+  if (ids && ids.length) toast(`Recorded ${plural(ids.length, 'decision')} for ${f.code}.`);
+  return ids;
 }
 // What the decision answering a finding is waiting for, in Problems.
 function decisionNote(d) {
@@ -1971,9 +2003,14 @@ function clauseHelp(c) {
   return '';
 }
 function evidenceHost(c) { const m = c.kind === 'evidence' && /evidence host (\S+) is not allowed/.exec(c.text); return m ? m[1] : null; }
+// "Record for all n" when the same code fires on 2 or more elements in the gate (errors and worth-a-look together).
+function batchBtn(f, gate, item) {
+  const n = Decisions.batchFor(gate || A.gate, { finding: f }, { decisions: A.decisions }).length, fi = A.diags.indexOf(f);
+  return n >= 2 && fi >= 0 ? `<button class="lnk" data-batchfi="${fi}"${item ? ` data-batchitem="${esc(item)}"` : ''} title="One dialog, one decision per element you tick; you write each reason">Record for all ${n}</button>` : '';
+}
 function clauseActions(c) {
   const b = (attr, v, label, title) => `<button class="lnk" ${attr}="${esc(String(v))}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
-  if (c.kind === 'finding') { const fi = A.diags.indexOf(c.finding), dec = Core.decisionsFor(c.finding, A.decisions)[0]; if (dec) return b('data-file', dec._path, decisionNote(dec), 'Open the decision'); return fi < 0 ? '' : b('data-fixfi', fi, 'Record decision') + (c.finding.sev !== 'note' && !c.finding.unknown ? b('data-accfi', fi, 'Accept risk') + b('data-bldfi', fi, 'Build it') : '') + b('data-askfi', fi, 'Ask the tutor'); }
+  if (c.kind === 'finding') { const fi = A.diags.indexOf(c.finding), dec = Core.decisionsFor(c.finding, A.decisions)[0]; if (dec) return b('data-file', dec._path, decisionNote(dec), 'Open the decision'); return fi < 0 ? '' : b('data-fixfi', fi, 'Record decision') + batchBtn(c.finding) + (c.finding.sev !== 'note' && !c.finding.unknown ? b('data-accfi', fi, 'Accept risk') + b('data-bldfi', fi, 'Build it') : '') + b('data-askfi', fi, 'Ask the tutor'); }
   if (c.kind === 'decision' && / has no check$/.test(c.text) && c.decision) return b('data-draftcheck', c.decision, 'Draft a check', 'The agent drafts the check script; you read it before it is saved');
   if (c.kind === 'decision' && / is (minted|checked), not bound$/.test(c.text)) return b('data-bind', c.decision, 'Bind', 'Bind the decision after reading it');
   if (c.kind === 'domain' && c.pack && /not pinned|changed in its registry|edited after/.test(c.text)) return b('data-pin', c.pack, /edited after|changed in/.test(c.text) ? 'Re-pin' : 'Pin', 'Copies the pack from its registry into domain/ and records that you accepted it');
@@ -2979,6 +3016,7 @@ document.addEventListener('click', async e => {
   if (d.supersede) { e.stopPropagation(); return supersedeDecision(A.decisions.find(x => x.id === d.supersede)); }
   if (d.file) return openFile(d.file);
   if (d.askfi) { e.stopPropagation(); const f = A.diags[+d.askfi]; return f && askTutor(`Explain finding ${f.code} on ${f.loc.label}: "${f.msg}". Why does it matter, and what does a good answer look like?`); }
+  if (d.batchfi) { e.stopPropagation(); return decisionsForFindings(A.diags[+d.batchfi], d.batchitem ? itemGate((A.work || []).find(i => i.id === d.batchitem)) : null); }
   if (d.fixfi) { e.stopPropagation(); return decisionForFinding(A.diags[+d.fixfi]); }
   if (d.accfi) { e.stopPropagation(); return acceptRisk(A.diags[+d.accfi]); }
   if (d.bldfi) { e.stopPropagation(); return buildIt(A.diags[+d.bldfi]); }

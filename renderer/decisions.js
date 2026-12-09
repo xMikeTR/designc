@@ -1,0 +1,47 @@
+/* designc desktop: recording decisions for findings. Pure, no I/O.
+   Dual-load like renderer/work.js: <script src="decisions.js"> in the renderer, require('./renderer/decisions.js') from tests.
+   One place that turns a finding and what the person wrote into a decision file, so the single Record decision and the
+   batch one write the same bytes (the format is Refactor.decisionDraft's; verify, handover and Factory read it unchanged).
+
+   batchFor(gate, clause, {decisions}) -> [{finding, label}]  the findings in the gate (errors and worth-a-look) with the clause's code
+   draft(opts, taken) -> {id, path, text}                    one decision file; `taken` is every id already used
+   buildBatch({entries, statement, taken}) -> [{id, path, text}]  one per entry {finding, because}, ids kept apart */
+const Decisions = (() => {
+  const Core_ = typeof Core !== 'undefined' ? Core : require('./core.js');
+  const Refactor_ = typeof Refactor !== 'undefined' ? Refactor : require('./refactor.js');
+
+  // The same code on 2 or more elements is a batch. A finding that already has a live decision is not offered again.
+  function batchFor(gate, clause, { decisions = [] } = {}) {
+    const f = clause && (clause.finding || (clause.code && clause.loc ? clause : null));
+    if (!f) return [];
+    const all = [...((gate && gate.clauses) || []), ...((gate && gate.warnings) || [])];
+    const seen = new Set(), out = [];
+    for (const c of all) {
+      const x = c.finding; if (!x || x.code !== f.code || seen.has(x)) continue;
+      seen.add(x);
+      if (Core_.decisionsFor(x, decisions).length) continue;
+      out.push({ finding: x, label: x.loc.label });
+    }
+    return out;
+  }
+
+  // Exactly what app.js recordDecision writes for a finding (or, without one, for a bare statement).
+  function draft({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], idFrom, work } = {}, taken = []) {
+    const id = Core_.slugId(idFrom || statement || (finding ? `${finding.code} ${(finding.loc.names || [])[0] || ''}` : 'decision'), taken);
+    if (finding) { binds = binds || finding.loc.names.slice(0, finding.loc.kind === 'element' ? 1 : 2); resolves = resolves || [finding.code]; }
+    return { id, path: `decisions/${id}.yaml`, text: Refactor_.decisionDraft({ id, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, work }) };
+  }
+
+  // n ticked entries make n drafts, each the single-mode output for that finding with its own because as the rationale.
+  function buildBatch({ entries, statement = '', taken = [] }) {
+    const used = [...taken], out = [];
+    for (const e of entries) {
+      const r = draft({ finding: e.finding, statement, rationale: e.because || '' }, used);
+      used.push(r.id); out.push(r);
+    }
+    return out;
+  }
+
+  return { batchFor, draft, buildBatch };
+})();
+if (typeof module !== 'undefined') module.exports = Decisions;

@@ -219,7 +219,7 @@ function wzStepBody(it, w, st) {
   const clauses = sg && sg.clauses ? sg.clauses : [];
   const can = sg && sg.ready && sg.freezable !== false;
   return `${froze ? `<div class="note">Frozen as <button class="lnk" data-file="handovers/${esc(froze.handover)}/BUILD.md">BUILD.md</button> in <button class="lnk" data-file="handovers/${esc(froze.handover)}/handover.yaml">${esc(froze.handover)}</button> at ${esc(froze.revision)}.</div>` : ''}`
-    + (clauses.length ? `<div class="note" style="color:var(--warn)"><b>${clauses.length} blocking item${clauses.length === 1 ? '' : 's'} before ${id} can freeze:</b><ul>${clauses.slice(0, 8).map(c => `<li>${esc(c.text || c.kind)}</li>`).join('')}</ul></div>` : '')
+    + (clauses.length ? `<div class="note" style="color:var(--warn)"><b>${clauses.length} blocking item${clauses.length === 1 ? '' : 's'} before ${id} can freeze:</b><ul>${clauses.slice(0, 8).map(c => `<li>${esc(c.text || c.kind)}${c.kind === 'finding' && c.finding ? ` ${batchBtn(c.finding, sg, it.id)}` : ''}</li>`).join('')}</ul></div>` : '')
     + (can ? '<div data-wz-preview class="wz-preview"><div class="note">Preparing the preview of the handover…</div></div>' : '')
     + `<div class="acts"><button class="btn primary" data-wz="freeze" data-wzitem="${id}" disabled ${can ? '' : 'title="Clear the blocking items first"'}>${froze ? 'Freeze again' : `Freeze ${id}`}</button></div>`;
 }
