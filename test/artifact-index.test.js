@@ -247,3 +247,54 @@ test('a row never lacks the documented fields', () => {
   assert.equal(ix.rows.length, 8);
   for (const r of ix.rows) assert.deepEqual(Object.keys(r), ['kind', 'id', 'title', 'path', 'status', 'attention', 'why', 'elements', 'requirement', 'refs']);
 });
+
+// ---------- sidebar grouping (A3) ----------
+const R = (id, o = {}) => ({ kind: 'decision', id, title: '', path: '', status: 'bound', attention: 'settled', why: '', elements: [], requirement: '', refs: [], ...o });
+
+test('defaultGroup: the per-kind table', () => {
+  assert.deepEqual(['decision', 'requirement', 'acceptance', 'scenario', 'eval', 'proposal', 'whatever'].map(AI.defaultGroup),
+    ['element', 'none', 'requirement', 'element', 'element', 'sub', 'none']);
+});
+
+test('groupRows: by element puts a multi-element artifact under each, and counts it once in the header', () => {
+  const rows = [R('D-1', { elements: ['B', 'A'] }), R('D-2', { elements: ['A'], attention: 'needs', why: 'x' })];
+  const g = AI.groupRows(rows, 'element');
+  assert.deepEqual(g.map(x => [x.key, x.rows.map(r => r.id)]), [['A', ['D-1', 'D-2']], ['B', ['D-1']]]);
+  assert.equal(AI.headerText('Decisions', rows), 'Decisions (1 need you · 2)');
+});
+
+test('groupRows: "Not linked yet" sorts first; a business decision groups by its requirement', () => {
+  const rows = [R('D-1', { elements: ['Z'] }), R('D-2'), R('D-3', { requirement: 'R-1' }), R('D-4', { elements: ['A'], requirement: 'R-9' })];
+  const g = AI.groupRows(rows, 'element');
+  assert.deepEqual(g.map(x => x.label), [AI.NOT_LINKED, 'A', 'R-1', 'Z']);
+  assert.deepEqual(g[0].rows.map(r => r.id), ['D-2']);
+  assert.equal(g[0].key, '');
+});
+
+test('groupRows: splits each group by attention and counts what is not archived', () => {
+  const rows = [R('1', { elements: ['A'], attention: 'needs' }), R('2', { elements: ['A'] }), R('3', { elements: ['A'], attention: 'archived' })];
+  const [g] = AI.groupRows(rows, 'element');
+  assert.deepEqual([g.needs.length, g.settled.length, g.archived.length, g.total], [1, 1, 1, 2]);
+});
+
+test('groupRows: none, an unknown by, or no key anywhere is one unlabelled group', () => {
+  const rows = [R('1'), R('2')];
+  for (const by of ['none', 'bogus', 'element', 'sub']) { const g = AI.groupRows(rows, by); assert.equal(g.length, 1); assert.equal(g[0].key, null); assert.equal(g[0].rows.length, 2); }
+});
+
+test('groupRows: by requirement, status and sub', () => {
+  const rows = [R('1', { requirement: 'R-2', status: 'minted', sub: 'lint rule' }), R('2', { requirement: 'R-1', status: 'bound' })];
+  assert.deepEqual(AI.groupRows(rows, 'requirement').map(g => g.label), ['R-1', 'R-2']);
+  assert.deepEqual(AI.groupRows(rows, 'status').map(g => g.label), ['bound', 'minted']);
+  assert.deepEqual(AI.groupRows(rows, 'sub').map(g => g.label), [AI.NOT_LINKED, 'lint rule']);
+});
+
+test('headerText: names what needs you, and says nothing about archived', () => {
+  assert.equal(AI.headerText('Decisions', [R('1'), R('2', { attention: 'archived' })]), 'Decisions (1)');
+  assert.equal(AI.headerText('Decisions', [R('1', { attention: 'needs' }), R('2'), R('3', { attention: 'needs' })]), 'Decisions (2 need you · 3)');
+  assert.equal(AI.headerText('X', []), 'X (0)');
+});
+
+test('settledFolded: every kind folds Settled except requirements, which carry a next step', () => {
+  assert.deepEqual(['decision', 'acceptance', 'scenario', 'eval', 'proposal', 'requirement'].map(AI.settledFolded), [true, true, true, true, true, false]);
+});
