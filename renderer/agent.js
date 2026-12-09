@@ -713,6 +713,9 @@ done_when:
     const reg = { files: contracts, yamlLoad: jsyaml.load };
     const refused = TestScenarios.refusal(files, { pageText: page.text, pageImages: page.images, specs: (A.ui && A.ui.specs) || [], resolveOperation: id => Core.resolveOperation(reg, id), operationErrors: Core.operations(reg).errors, entities: Core.packAggregates(A.packs || []), operationInputs: id => Core.operationInputs(reg, id) });
     if (refused) return { error: refused };
+    const recsNow = (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
+    const clash = TestScenarios.mintRunConflict(recsNow, req.id, a.run);
+    if (clash) return { error: clash };
     if (a.run != null) {
       const prior = TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
       if (prior.error) return { error: prior.error };
@@ -1457,7 +1460,21 @@ async function writeTestScenarioFiles(files) {
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
 }
 // Grill-me on one imported requirement: reads its page and proposes test scenarios in one batch card.
-function draftTestScenarios(id, commit = false, run = 'a') {
+const scenRecs = () => (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
+// The requirement row's draft button: the count once it has scenarios, so a second draft is a visible choice.
+function draftLabel(id) { const n = TestScenarios.existingFor(scenRecs(), id).total; return n ? `Test scenarios (${n})` : 'Draft test scenarios'; }
+// Never mints on top of existing scenarios without asking: show them, check variance, or draft again under a new run tag.
+async function draftTestScenarios(id, commit = false, run = 'a', { force = false } = {}) {
+  const ex = TestScenarios.existingFor(scenRecs(), id);
+  if (!force && ex.total > 0) {
+    const pick = await askChoice(`${id} already has ${ex.total} test scenario${ex.total === 1 ? '' : 's'} (runs: ${TestScenarios.describeRuns(ex)}). What now?`, [
+      { label: 'Show them', value: 'show', primary: true }, { label: 'Check variance', value: 'variance' }, { label: 'Draft anyway', value: 'again' }]);
+    if (pick === 'show') { const row = document.querySelector(`[data-draftts="${CSS.escape(id)}"]`); const item = row && row.closest('.item'); if (item) item.scrollIntoView({ block: 'center' }); else toast(`${id} has ${ex.total} test scenarios; they are listed under it in Design.`, 'info'); return; }
+    if (pick === 'variance') return checkVariance(id);
+    if (pick !== 'again') return;
+    if (await askChoice(`Draft another set for ${id}? It will not replace the ${ex.total} it has, and each set needs binding or deleting later.`, [{ label: 'Draft another set', value: 'go' }]) !== 'go') return;
+    return draftTestScenarios(id, commit, TestScenarios.nextRun(scenRecs(), id), { force: true });
+  }
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
@@ -1495,7 +1512,7 @@ function checkVariance(id) {
   if (!prior.tag) { toast(prior.error || 'Mint run a first (Draft test scenarios).', 'warning'); return; }
   const next = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].find(t => t !== prior.tag);
   newChat();
-  draftTestScenarios(id, false, next);
+  draftTestScenarios(id, false, next, { force: true });
 }
 // Grill-me takes the open questions of one structured test scenario. Business questions go to the BA; it writes nothing, a person edits the file and binds.
 function askScenarioQuestions(id) {
