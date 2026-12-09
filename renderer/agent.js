@@ -54,7 +54,7 @@ const obj = (props, req = []) => ({ type: 'object', properties: props, required:
 const TOOLS = {
   read_model: { d: 'Read the design model (Structurizr DSL) with line numbers. Optional line range.', p: obj({ from: { type: 'integer' }, to: { type: 'integer' } }) },
   get_findings: { d: 'Current lint findings on the model (code, severity, location, line, message, hint, suppressed).', p: obj({}) },
-  get_gate: { d: 'Definition-of-ready verdict and every blocking clause.', p: obj({}) },
+  get_gate: { d: 'Definition-of-ready verdict, every blocking clause, and the warnings worth a look (not blocking).', p: obj({}) },
   list_decisions: { d: 'All decisions with status, effect, bindings, checks and latest check result; also requirements.', p: obj({}) },
   read_registry_file: { d: 'Read a file in the registry folder, e.g. decisions/D-0001.yaml or behaviour/bookings-writes.p.', p: obj({ path: { type: 'string' } }, ['path']) },
   get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: obj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
@@ -164,7 +164,7 @@ const READERS = {
   },
   read_model: a => A.modelText ? cap(numbered(A.modelText, a.from || 1, a.to || Infinity)) + (modelSpans() ? '\n' + spansNote() : '') : `No model at ${A.cfg.model} yet.`,
   get_findings: () => JSON.stringify(A.diags.map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line, file: f.loc.file, message: f.msg, hint: f.hint, unknownProperty: f.unknown || undefined, suppressed: f.suppressed || undefined }))),
-  get_gate: () => JSON.stringify({ ready: A.gate.ready, blocking: A.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) }),
+  get_gate: () => JSON.stringify({ ready: A.gate.ready, blocking: A.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (A.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) }),
   list_decisions: () => JSON.stringify({
     decisions: A.decisions.map(d => ({ id: d.id, status: d.status, effect: d.effect, statement: d.statement, binds: d.binds, resolves: d.resolves, checks: d.checks, requirement: d.requirement, assumptions: d.assumptions || [], latestCheck: (Core.latestCheck(A.ledger, d.id) || {}).outcome || null, file: d._path })),
     requirements: A.requirements.map(r => ({ id: r.id, title: r.title, elements: r.elements })),
@@ -1091,7 +1091,7 @@ function designcState() {
     model: { path: A.cfg.model, revision: modelRev(), elements: A.model ? A.model.elements.size : 0 },
     findings: { errors: live.filter(f => f.sev === 'error').length, warnings: live.filter(f => f.sev === 'warning').length,
       top: live.slice(0, 25).map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line })) },
-    gate: { ready: !!(A.gate && A.gate.ready), blocking: A.gate ? A.gate.clauses.slice(0, 25).map(c => c.text) : [] },
+    gate: { ready: !!(A.gate && A.gate.ready), blocking: A.gate ? A.gate.clauses.slice(0, 25).map(c => c.text) : [], worth_a_look: A.gate ? (A.gate.warnings || []).slice(0, 25).map(c => c.text) : [] },
     drift: A.drift ? { inCodeNotDesign: A.drift.undeclared.map(u => `${u.from} -> ${u.to}`), elementsInCodeOnly: A.drift.unknownEls } : null,
     decisions: A.decisions.map(d => ({ id: d.id, status: d.status, statement: d.statement })),
   } };

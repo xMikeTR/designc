@@ -872,6 +872,8 @@ const Core = (() => {
   }
   function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now() }) {
     const clauses = [];
+    // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
+    const warnings = [];
     if (model.errors.length) clauses.push({ kind: 'parse', text: `${model.errors.length} model error(s) must be fixed first`, line: model.errors[0].line, file: model.errors[0].file ?? null });
     for (const [kind, list] of [['decision', decisions], ['requirement', requirements]]) {
       const seen = new Set(), said = new Set();
@@ -886,7 +888,7 @@ const Core = (() => {
     for (const f of diags) {
       if (f.suppressed || f.sev === 'note') continue;
       if (bound.some(dec => covers(dec, f))) continue;
-      clauses.push({ kind: 'finding', text: `${f.code} on ${f.loc.label} is neither fixed nor accepted`, line: f.loc.line, file: f.loc.file ?? null, finding: f, about: [...f.loc.names, ...f.related.flatMap(r => r.names || [])] });
+      (f.sev === 'warning' ? warnings : clauses).push({ kind: 'finding', text: `${f.code} on ${f.loc.label} is neither fixed nor accepted`, line: f.loc.line, file: f.loc.file ?? null, finding: f, about: [...f.loc.names, ...f.related.flatMap(r => r.names || [])] });
     }
     const boundBusiness = new Set(decisions.filter(d => d.status === 'bound' && d.kind === 'business').map(d => d.id));
     for (const dec of decisions) {
@@ -998,7 +1000,7 @@ const Core = (() => {
     // B4: structured test scenarios (ui specs name the commits transitions, testScenarios are the parsed test-scenarios/*.yaml with _path).
     clauses.push(...TS().clauses({ specs: ui ? ui.specs : [], testScenarios }));
     if (domains) { const dc = domainClauses({ model, ledger, ...domains }); clauses.push(...dc.clauses); notes.push(...dc.notes); notes.push(...termNotes(acceptance, domains.packs || [])); }
-    if (!ui) return { ready: clauses.length === 0, clauses, notes, scopedOnly };
+    if (!ui) return { ready: clauses.length === 0, clauses, warnings, notes, scopedOnly };
     // ui: {pack: {components, templates}, specs, holdouts, tokens, sources, scenarios (parsed parity/scenarios)}. Opt-in: nothing runs without a pack or a spec.
     // A criterion joins a spec by its element's component name: the last segment of its elements.json id.
     const uiAcceptance = acceptance.filter(a => a && typeof a === 'object' && a.element && (verifiedBy(a) || []).includes('ui')).map(a => ({ a, el: Core.resolveElement(model, a.element) })).filter(x => x.el)
@@ -1007,7 +1009,7 @@ const Core = (() => {
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
     const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...ui, decisions, ledger, hash: hash16 });
     clauses.push(...uc.clauses); notes.push(...uc.notes);
-    return { ready: clauses.length === 0, clauses, notes, scopedOnly, coverage: uc.coverage };
+    return { ready: clauses.length === 0, clauses, warnings, notes, scopedOnly, coverage: uc.coverage };
   }
   // ---------- domain packs ----------
   // domains: {listed, packs: [{key, path, text}], sources: {key: text|null}, behaviour: [{path, text}]}. The owners
@@ -1239,23 +1241,26 @@ const Core = (() => {
   // `about` names one. A clause that names nothing counts: it is never hidden because it cannot be placed.
   // `elements` are element names; the hierarchical label of each also matches (a needs-decision names either).
   // A warning on an in-scope element does not block an item: it often only says a property is undeclared. It comes back
-  // as `warnings` for the person to check. Errors still block, and the whole gate still counts both.
+  // as `warnings` for the person to check. The whole gate does the same (g.warnings), so errors alone block.
   function scopedGate(g, { model, elements = [], requirement = null, decisions = [] }) {
     const inScope = new Set(elements);
     for (const e of model.elements.values()) if (inScope.has(e.name)) inScope.add(model.label(e.id));
     const touches = names => names.some(n => inScope.has(n));
     const wanted = [].concat(requirement);
-    const kept = g.clauses.filter(c => {
+    const inItem = c => {
       if (c.kind === 'parse' || c.kind === 'registry' || c.kind === 'duplicate') return true;
       if (c.kind === 'requirement') return wanted.includes(c.requirement);
       if (c.kind === 'scenario' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.kind === 'acceptance' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.decision != null) { const d = decisions.find(x => x.id === c.decision); return !d || touches(d.binds || []); }
       return c.about ? touches(c.about) : true;
-    });
+    };
+    // The gate keeps warnings apart (g.warnings); a gate built before that may still carry one among its clauses, so split those too. The two lists never overlap.
     const isWarning = c => c.kind === 'finding' && c.finding && c.finding.sev === 'warning';
-    const clauses = [...kept.filter(c => !isWarning(c)), ...(g.scopedOnly || []).filter(c => wanted.includes(c.requirement))];
-    return { ready: clauses.length === 0, clauses, warnings: kept.filter(isWarning), scoped: true, outside: g.clauses.length - kept.length };
+    const own = g.clauses.filter(c => !isWarning(c)), keptOwn = own.filter(inItem);
+    const warnings = [...g.clauses.filter(isWarning), ...(g.warnings || [])].filter((c, i, all) => all.indexOf(c) === i).filter(inItem);
+    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => wanted.includes(c.requirement))];
+    return { ready: clauses.length === 0, clauses, warnings, scoped: true, outside: own.length - keptOwn.length };
   }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
   // Bound by one of designc.json businessOwners, the bind itself is the record, so no link is needed.

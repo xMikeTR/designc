@@ -54,6 +54,10 @@ test('user can freeze a handover @critical', async () => {
   session = await launch(sample.reg);
   await session.page.getByRole('button', { name: 'Design' }).click();
   await expect(session.page.locator('#sbBody').getByText(/✗ \d+ blocking items/)).toBeVisible();
+  // Warnings are listed apart, folded, and never counted in the blocking number.
+  await expect(session.page.locator('#sbBody').getByText(/Worth a look \(\d+\)/)).toBeVisible();
+  await session.page.locator('#sbBody').getByText(/Worth a look \(\d+\)/).click();
+  await expect(session.page.locator('#sbBody [data-wclause]').first()).toBeVisible();
   await expect(session.page.getByRole('button', { name: 'Freeze the whole design' })).toHaveCount(0);
   await session.app.close();
 
