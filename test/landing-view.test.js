@@ -56,6 +56,7 @@ test('item 2 in the panel: a box whose name is shared has no target, the buttons
   const facts = { code: { types: [{ id: 't2', key: 'Billing', name: 'Billing', kind: 'class', component: 'a', container: 'Api' }] }, endpoints: [] };
   const s = await setup(new Map(), { facts, model });
   s.run("lyOpen('R-1')"); s.A.active = 'special:wizard'; s.A.wizard.item = 'R-1';
+  s.L.adv = true; // the typed editor: these are its rules
   s.A.cmSel = 't2';
   assert.equal(s.run('lyTarget()').node, null);
   const html = s.run('lyPanel()');
@@ -163,6 +164,7 @@ test('item 2: a software system, an external system, a person or a vanished box 
   const facts = { code: { types: [] }, endpoints: [] };
   const s = await setup(new Map(), { facts, model });
   s.run("lyOpen('R-1')"); s.A.active = 'special:wizard'; s.A.wizard.item = 'R-1';
+  s.L.adv = true; // the typed editor: these are its rules
   const ids = [...model.elements.values()].filter(e => e.kind !== 'container' && e.kind !== 'component').map(e => e.id).concat(['gone_box']);
   assert.ok(ids.length >= 3);
   for (const id of ids) {
@@ -246,7 +248,7 @@ test('item layers: open a work item in the wizard, changes for its requirements,
   const s = await setup(new Map());
   s.A.work = [{ id: 'W-7', title: 'Discounts', requirement: ['R-1', 'R-2'] }];
   s.A.requirements = [{ id: 'R-1' }, { id: 'R-2' }];
-  s.run("lyOpen('W-7')"); inWizard(s, 'W-7');
+  s.run("lyOpen('W-7')"); inWizard(s, 'W-7'); s.L.adv = true;
   assert.equal(s.L.draft.item, 'W-7');
   s.A.cmSel = 'e_shopapi'; s.run('lyTarget()');
   let html = s.run('lyPanel()');
@@ -308,4 +310,29 @@ test('item layers: Approve waits for coverage; the migrated layer is a proposal 
   const html = s.run('lyPanel()');
   assert.match(html, /R-2 has no change on the layer/);
   assert.match(html, /data-a="ly-approve" disabled title="Cover every requirement first/);
+});
+
+// The guided card in the panel: chips edit the same record, the checked rows become changes, the NEW hint is shown.
+test('guided card: chips, ticked rows and the NEW hint edit the layer; the record stays in today\'s format', async () => {
+  const s = await setup(new Map());
+  s.run("lyOpen('R-1')"); s.A.active = 'special:wizard'; s.A.wizard.item = 'R-1';
+  const click = (a, dataset = {}) => s.handlers.click({ target: { closest: () => ({ dataset: { a, ...dataset }, disabled: false }) } });
+  let html = s.run('lyPanel()');
+  assert.match(html, /1\. Where does it start\?/); assert.match(html, /data-ly-step="1" data-open="true"/); assert.doesNotMatch(html, /data-ly-node/, 'no typed node syntax by default');
+  assert.match(html, /Starts|No start yet\./);
+  click('ly-g-start', { node: 'Shop.Api/POST /api/v1/orders' });
+  assert.deepEqual(s.L.draft.entry, { kind: 'endpoint', node: 'Shop.Api/POST /api/v1/orders' }); assert.equal(s.L.gstep, 2);
+  click('ly-g-add', { node: 'Shop.Api/POST /api/v1/orders#handler' }); click('ly-g-add', { node: 'Snowflake' });
+  assert.deepEqual(s.L.draft.path.map(x => x.stage), ['handler', 'store']);
+  click('ly-g-move', { i: '0', dir: '1' }); assert.equal(s.L.draft.path[0].node, 'Snowflake');
+  click('ly-g-del', { kind: 'path', i: '0' }); assert.equal(s.L.draft.path.length, 1);
+  // tick a row, write its line; a new box carries the NEW tag and hint
+  s.L.draft = Landing.setNodeChange(s.L.draft, 'Shop.Api/DiscountFilter', 'new filter');
+  s.L.gstep = 3; html = s.run('lyPanel()');
+  assert.match(html, /data-ly-g-new/); assert.match(html, /new box: the design review will be required/);
+  s.handlers.input({ target: { matches: x => x === '[data-ly-g-what]', value: 'accept it', dataset: { node: 'Shop.Api/POST /api/v1/orders#handler' } } });
+  assert.deepEqual(s.L.draft.changes.map(c => c.what), ['new filter', 'accept it']);
+  s.handlers.change({ target: { matches: x => x === '[data-ly-g-chk]', checked: false, dataset: { node: 'Shop.Api/DiscountFilter' } } });
+  assert.deepEqual(s.L.draft.changes.map(c => c.node), ['Shop.Api/POST /api/v1/orders#handler']);
+  assert.deepEqual(Landing.validate({ ...s.L.draft }, { file: 'landings/R-1.yaml' }), []);
 });
