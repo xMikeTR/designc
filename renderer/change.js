@@ -84,6 +84,11 @@ const Change = (() => {
       `status: ${r.status || 'open'}`, ...(r.handover ? [`handover: ${scalar(r.handover)}`] : [])].join('\n') + '\n';
   }
 
-  return { ID, STATUSES, KINDS, BRANCH, branchOf, idOfBranch, unitKey, unitText, read, unitsOf, holderOf, validate, withUnit, toYaml };
+  // True when every changed file (git status entries, paths relative to the registry) is a registry ledger stream and there is at least one.
+  // The ledger is append-only and designc's own bookkeeping, so such a tree counts as clean for the change guards.
+  const LEDGER_FILE = /^ledger\/(runs\/)?[^/]+\.jsonl$/;
+  const onlyLedgerChanges = files => Array.isArray(files) && files.length > 0 && files.every(f => f && typeof f.path === 'string' && LEDGER_FILE.test(f.path));
+
+  return { onlyLedgerChanges, ID, STATUSES, KINDS, BRANCH, branchOf, idOfBranch, unitKey, unitText, read, unitsOf, holderOf, validate, withUnit, toYaml };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Change;
