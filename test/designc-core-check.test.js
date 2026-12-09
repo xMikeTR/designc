@@ -64,12 +64,15 @@ test('synthetic model with every rule: shim equals the core', () => {
 
 // ---- the AG rules, which only the Node front end has
 const REPRO = 'workspace { model { s = softwareSystem "S" { t = container "Triage agent" { tags "Agent" properties { "d.agent.pattern" "orchestrator-workers" } } } } }';
-test('the R1 repro model exits 1 with AG001, AG003, AG005 and AG011 as blocking clauses', () => {
+// AG001, AG003, AG005 and AG011 are warnings: they are findings, but they no longer block the gate (worth a look, not a clause).
+const ERRMODEL = 'workspace { model { s = softwareSystem "S" { t = container "T" { properties { "d.nope" "x" } } } } }';
+test('the R1 repro model exits 0 with AG001, AG003, AG005 and AG011 as findings, not blocking clauses', () => {
   const r = js(tmpRegistry({ 'model/workspace.dsl': REPRO }));
-  assert.equal(r.status, 1);
+  assert.equal(r.status, 0);
   const out = JSON.parse(r.stdout);
-  assert.equal(out.gate.ready, false);
-  assert.deepEqual(out.gate.clauses.map(c => c.text), ['AG001', 'AG003', 'AG005', 'AG011'].map(c => `${c} on Triage agent is neither fixed nor accepted`));
+  assert.equal(out.gate.ready, true);
+  assert.deepEqual(out.gate.clauses, []);
+  assert.deepEqual(['AG001', 'AG003', 'AG005', 'AG011'].filter(c => !out.findings.some(f => f.code === c && f.sev === 'warning')), []);
   assert.ok(!out.findings.some(f => f.code === 'DC000'));
 });
 test('fixtures/agent-registry fails headless with AG findings (and the same findings through the library)', () => {
@@ -170,9 +173,11 @@ test('exit 0 ready, 1 not ready, 2 cannot run; the text report is the same throu
   const ok = tmpRegistry({ 'model/workspace.dsl': CLEAN });
   const r0 = await run(['check', ok, '--no-record']);
   assert.equal(r0.code, 0); assert.match(r0.out, /Ready for handover\./);
-  const bad = tmpRegistry({ 'model/workspace.dsl': REPRO });
+  const warned = await run(['check', tmpRegistry({ 'model/workspace.dsl': REPRO }), '--no-record']);
+  assert.equal(warned.code, 0); assert.match(warned.out, /Ready for handover\./);
+  const bad = tmpRegistry({ 'model/workspace.dsl': ERRMODEL });
   const r1 = await run(['check', bad, '--no-record']);
-  assert.equal(r1.code, 1); assert.match(r1.out, /Not ready: 4 clauses block the gate\./);
+  assert.equal(r1.code, 1); assert.match(r1.out, /Not ready: 1 clause block the gate\./);
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-core-empty-'));
   const r2 = await run(['check', empty, '--no-record']);
   assert.equal(r2.code, 2); assert.match(r2.err, /cannot read model\/workspace\.dsl in .*Open a registry folder/);
@@ -258,12 +263,13 @@ test('the shim with DESIGNC_NODE pointing nowhere reports could not run (exit 2)
 });
 
 // ---- the agent fixtures through the shim
-test('R1 repro and fixtures/agent-registry through the shim: exit 1, the AG findings', () => {
+test('R1 repro and fixtures/agent-registry through the shim: exit 0 (warnings only), the AG findings', () => {
   const repro = py(tmpRegistry({ 'model/workspace.dsl': REPRO }));
-  assert.equal(repro.status, 1);
-  assert.deepEqual(JSON.parse(repro.stdout).gate.clauses.map(c => c.text), ['AG001', 'AG003', 'AG005', 'AG011'].map(c => `${c} on Triage agent is neither fixed nor accepted`));
+  assert.equal(repro.status, 0);
+  assert.deepEqual(JSON.parse(repro.stdout).gate.clauses, []);
+  assert.deepEqual(['AG001', 'AG003', 'AG005', 'AG011'].filter(c => !JSON.parse(repro.stdout).findings.some(f => f.code === c)), []);
   const reg = py(path.join(ROOT, 'fixtures/agent-registry'));
-  assert.equal(reg.status, 1);
+  assert.equal(reg.status, 1); // blocked by something other than the AG011 warning
   assert.deepEqual([...new Set(JSON.parse(reg.stdout).findings.map(f => f.code))], ['AG011']);
 });
 

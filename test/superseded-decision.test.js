@@ -21,7 +21,10 @@ test('a superseded decision no longer covers its finding', () => {
   const model = Core.parse(DSL);
   const finding = { code: 'DC005', sev: 'warning', loc: { label: 'Bookings API', names: ['Bookings API'] }, related: [] };
   const g = Core.gate({ model, diags: [finding], decisions: [{ id: 'D-1', status: 'superseded', effect: 'accept', resolves: ['DC005'], binds: ['Bookings API'] }], requirements: [], ledger: [] });
-  assert.deepEqual(g.clauses.map(c => c.text), ['DC005 on Bookings API is neither fixed nor accepted']);
+  assert.deepEqual(g.warnings.map(c => c.text), ['DC005 on Bookings API is neither fixed nor accepted']);
+  assert.deepEqual(g.clauses, []);
+  const err = Core.gate({ model, diags: [{ ...finding, sev: 'error' }], decisions: [{ id: 'D-1', status: 'superseded', effect: 'accept', resolves: ['DC005'], binds: ['Bookings API'] }], requirements: [], ledger: [] });
+  assert.deepEqual(err.clauses.map(c => c.text), ['DC005 on Bookings API is neither fixed nor accepted']);
 });
 
 test('the Python gate ignores a superseded decision too', () => {

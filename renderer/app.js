@@ -1896,7 +1896,7 @@ function renderStatus() {
     ${pos ? `<button>${pos}</button>` : ''}${lang ? `<button>${lang}</button>` : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
-    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="Definition of ready">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}</button>` : ''}`;
+    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="Definition of ready">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
 }
 
 // ---------------------------------------------------------------- sidebar
@@ -2233,6 +2233,14 @@ function propertiesHtml() {
   }).join('');
   return section('properties', `Properties (${list.length})`, body, '');
 }
+// Warnings never block the gate. They sit apart, folded until the person opens them; each keeps its Record decision / Accept risk actions.
+function worthALookHtml(g) {
+  const list = (g && g.warnings) || [];
+  if (!list.length) return '';
+  const open = !!A.warnOpen;
+  return `<div class="note" data-worthalook><button class="lnk" data-a="togglewarn" aria-expanded="${open}"><b>${open ? '▾' : '▸'} Worth a look (${list.length})</b></button> <span class="hint">not blocking</span>` +
+    (open ? list.map((c, i) => `<div class="clause" data-wclause="${i}"><span class="k">warning</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') : '') + '</div>';
+}
 // A requirement with no acceptance criteria does not block the project-wide gate; it blocks freezing a work item that carries it.
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
@@ -2306,7 +2314,7 @@ function designSidebar() {
   if (!hasModel) gate = `<div class="hint">No model at <b>${esc(A.cfg.model)}</b>.</div><button class="btn block" data-a="newmodel">Create ${esc(A.cfg.model)}</button>`;
   else gate = `<div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
     gateOrder(g.clauses).map(({ c, i }, n) => `<div class="clause" data-clause="${i}"><span class="k">${n === 0 ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') +
-    scopedOnlyHtml(g) +
+    scopedOnlyHtml(g) + worthALookHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
     codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze the whole design</button>' + wholeFreezeHint() : '') + dispatchButton();
   const decItem = d => `<div class="item" data-open="${esc(d._path)}">
@@ -2654,7 +2662,7 @@ function renderSheet() {
   const tb = $('#titleblock'); tb.style.display = host_.clientWidth < 560 ? 'none' : '';
   tb.innerHTML = `<table><tr><td colspan="2" class="t">${esc(m.name)}</td></tr><tr><td class="k">Revision</td><td>${modelRev()}</td></tr>
     <tr><td class="k">Findings</td><td>${plural(live.filter(d => d.sev === 'error').length, 'error')}, ${plural(live.filter(d => d.sev === 'warning').length, 'warning')}</td></tr>
-    <tr><td class="k">Gate</td><td class="${A.gate.ready ? 'ok' : 'no'}">${A.gate.ready ? 'Ready to hand over' : `${A.gate.clauses.length} blocking`}</td></tr>
+    <tr><td class="k">Gate</td><td class="${A.gate.ready ? 'ok' : 'no'}">${A.gate.ready ? 'Ready to hand over' : `${A.gate.clauses.length} blocking`}${(A.gate.warnings || []).length ? `, ${A.gate.warnings.length} worth a look` : ''}</td></tr>
     <tr><td class="k">As built</td><td>${A.drift ? (A.drift.undeclared.length + A.drift.unknownEls.length ? `<span class="no">${plural(A.drift.undeclared.length + A.drift.unknownEls.length, 'difference')}</span>` : '<span class="ok">matches the design</span>') : 'not mapped'}</td></tr>
     ${healthRows(health, byLabel, m)}
     <tr><td class="k">Handover</td><td>${last ? `${esc(last.id)} at ${esc(last.revision)}` : 'none yet'}</td></tr></table>`;
@@ -3027,8 +3035,8 @@ document.addEventListener('click', async e => {
   if (d.whyfail) return explainCheckFail(d.whyfail);
   if (d.cvline != null) return revealInCanvas(d.line ? +d.line : 0, d.cvline);
   if (d.open) return openFile(d.open, d.line ? +d.line : undefined);
-  if (d.clause) {
-    const c = A.gate.clauses[+d.clause];
+  if (d.clause || d.wclause) {
+    const c = d.clause ? A.gate.clauses[+d.clause] : A.gate.warnings[+d.wclause];
     if (c.line) return c.kind === 'finding' ? revealInCanvas(c.line, Core.locFile(c, A.cfg.model)) : openFile(Core.locFile(c, A.cfg.model), c.line);
     if (c.decision) { const x = A.decisions.find(y => y.id === c.decision); if (x) return openFile(x._path); }
     if (c.requirement) { const x = A.requirements.find(y => y.id === c.requirement); if (x) return openFile(x._path); }
@@ -3072,6 +3080,7 @@ document.addEventListener('click', async e => {
   if (a === 'suggestcode') return suggestCodeAreas();
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();
+  if (a === 'togglewarn') { A.warnOpen = !A.warnOpen; return renderSidebar(); }
   if (a === 'rebindall') return rebindAll();
   if (a === 'newdec') return newDecision();
   if (a === 'checkrecords') return checkRecords();

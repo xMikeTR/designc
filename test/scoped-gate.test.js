@@ -87,14 +87,24 @@ test('the /2 example in docs is what handoverElements writes', () => {
 });
 
 test('a warning on an in-scope element does not block the item; an error does', () => {
-  const finding = (code, sev) => ({ kind: 'finding', text: `${code} on Bookings API`, about: ['Bookings API'], finding: { code, sev } });
-  const g = { ready: false, clauses: [finding('DC001', 'warning'), finding('DC003', 'warning'), { kind: 'finding', text: 'DC003 on Mail', about: ['Mail'], finding: { code: 'DC003', sev: 'warning' } }] };
+  const finding = (code, sev, on = 'Bookings API') => ({ kind: 'finding', text: `${code} on ${on}`, about: [on], finding: { code, sev } });
+  // Core.gate keeps warnings in g.warnings, apart from g.clauses.
+  const g = { ready: true, clauses: [], warnings: [finding('DC001', 'warning'), finding('DC003', 'warning'), finding('DC003', 'warning', 'Mail')] };
   const warned = Core.scopedGate(g, { model, elements: ['Bookings API'], requirement: 'R-1', decisions: [] });
   assert.equal(warned.ready, true);
   assert.deepEqual(warned.warnings.map(c => c.text), ['DC001 on Bookings API', 'DC003 on Bookings API']);
-  assert.equal(warned.outside, 1);
-  const failed = Core.scopedGate({ ready: false, clauses: [...g.clauses, finding('DC004', 'error')] }, { model, elements: ['Bookings API'], requirement: 'R-1', decisions: [] });
+  assert.equal(warned.outside, 0);
+  const failed = Core.scopedGate({ ...g, ready: false, clauses: [finding('DC004', 'error'), finding('DC004', 'error', 'Mail')] }, { model, elements: ['Bookings API'], requirement: 'R-1', decisions: [] });
   assert.equal(failed.ready, false);
   assert.deepEqual(failed.clauses.map(c => c.text), ['DC004 on Bookings API']);
+  assert.equal(failed.outside, 1);
   assert.equal(failed.warnings.length, 2);
+});
+
+test('scopedGate does not duplicate warnings: a gate that also carries one in its clauses (an older shape) counts it once', () => {
+  const w = { kind: 'finding', text: 'DC001 on Bookings API', about: ['Bookings API'], finding: { code: 'DC001', sev: 'warning' } };
+  const sg = Core.scopedGate({ ready: false, clauses: [w], warnings: [w] }, { model, elements: ['Bookings API'], requirement: 'R-1', decisions: [] });
+  assert.equal(sg.warnings.length, 1);
+  assert.equal(sg.clauses.length, 0);
+  assert.equal(sg.ready, true);
 });

@@ -325,7 +325,7 @@ const mcpObj = (props, req = []) => ({ type: 'object', properties: props, requir
 const MCP_TOOLS = {
   read_model: { d: 'Read the design model (Structurizr DSL) with line numbers. Optional line range.', p: mcpObj({ from: { type: 'integer' }, to: { type: 'integer' } }) },
   get_findings: { d: 'Current lint findings on the model (code, severity, location, line, message, hint, suppressed).', p: mcpObj({}) },
-  get_gate: { d: 'Definition-of-ready verdict and every blocking clause.', p: mcpObj({}) },
+  get_gate: { d: 'Definition-of-ready verdict, every blocking clause, and the warnings worth a look (not blocking).', p: mcpObj({}) },
   get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: mcpObj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
 };
 const mcpCap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
@@ -361,7 +361,7 @@ function callTool(dir, name, args = {}) {
   if (s.error) return { isError: true, text: s.error };
   if (name === 'read_model') return { isError: false, text: s.modelText ? mcpCap(mcpNumbered(s.modelText, args.from || 1, args.to || Infinity)) + (s.model.sources.length > 1 ? `\n(this model also includes: ${s.model.sources.slice(1).map(f => f.path).join(', ')}; read them as files)` : '') : `No model at ${s.cfg.model} yet.` };
   if (name === 'get_findings') return { isError: false, text: JSON.stringify(s.diags.map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line, file: f.loc.file, message: f.msg, hint: f.hint, unknownProperty: f.unknown || undefined, suppressed: f.suppressed || undefined }))) };
-  if (name === 'get_gate') return { isError: false, text: JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) }) };
+  if (name === 'get_gate') return { isError: false, text: JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (s.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) }) };
   if (args.reference) {
     const key = String(args.reference), rel = RefMap.pathOf(key);
     const r = RefMap.answer({ refs: Dispatch.references(s.cfg.references), key, text: rel ? mcpRead(dir, rel) : null });

@@ -28,7 +28,7 @@ test('headless tool definitions equal the app\'s TOOLS (names, descriptions, sch
 test('get_gate equals the app handler on the same state (sample-registry)', () => {
   const s = Headless.checkState(SAMPLE);
   const g = Core.gate; assert.equal(typeof g, 'function');
-  const appText = JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) });
+  const appText = JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: s.gate.warnings.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) });
   const r = Headless.callTool(SAMPLE, 'get_gate');
   assert.equal(r.isError, false);
   assert.equal(r.text, appText);
@@ -36,6 +36,7 @@ test('get_gate equals the app handler on the same state (sample-registry)', () =
   assert.equal(JSON.parse(r.text).ready, rep.gate.ready);
   assert.deepEqual(JSON.parse(r.text).blocking.map(c => c.text), rep.gate.clauses.map(c => c.text));
   assert.ok(JSON.parse(r.text).blocking.length > 0);
+  assert.ok(JSON.parse(r.text).worth_a_look.length > 0);
 });
 
 test('get_findings has the app format', () => {

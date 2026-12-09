@@ -33,7 +33,8 @@ const f = diags.find(d => d.code === 'DC003');
 const dec = (o = {}) => ({
   id: 'build-dc003', status: 'bound', kind: 'technical', effect: 'build', work: 'W-1', binds: f.loc.names, resolves: ['DC003'], checks: [],
   promoted_against: f.loc.names.map(n => { const e = [...m.elements.values()].find(x => x.name === n); return { element: e.id, name: e.name, hash: Core.fingerprint(m, e.id).hash }; }), ...o });
-const gate = (d, workStates) => Core.gate({ model: m, diags, decisions: d ? [d] : [], requirements: [], ledger: [], workStates }).clauses.map(c => c.text);
+// Warnings do not block, but a decision still covers or fails to cover one: look at both lists.
+const gate = (d, workStates, only = false) => { const g = Core.gate({ model: m, diags, decisions: d ? [d] : [], requirements: [], ledger: [], workStates }); return (only ? g.clauses : [...g.clauses, ...g.warnings]).map(c => c.text); };
 const finding = t => /neither fixed nor accepted/.test(t);
 
 test('the finding is open with no decision', () => {
@@ -61,7 +62,7 @@ test('an unbound build decision does not cover the finding', () => {
   assert.ok(gate(dec({ status: 'minted' }), { 'W-1': 'active' }).some(finding));
 });
 
-test('the Python CLI reaches the same clauses', () => {
+test('the Python CLI reaches the same blocking clauses (warnings are not clauses)', () => {
   const states = { missing: null, backlog: [], active: [{ kind: 'item_pulled', item: 'W-1' }], done: [{ kind: 'item_pulled', item: 'W-1' }, { kind: 'item_done', item: 'W-1', commit: 'abc', evidence: [] }] };
   for (const [name, events] of Object.entries(states)) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'build-'));
@@ -73,7 +74,7 @@ test('the Python CLI reaches the same clauses', () => {
     if (events && events.length) fs.writeFileSync(path.join(dir, 'ledger', 'designc.jsonl'), events.map((e, i) => JSON.stringify({ schema_version: 1, event_id: `e${i}`, ts: 1000 + i, by: 'x', ...e })).join('\n') + '\n');
     const r = spawnSync(process.execPath, [CORE, 'check', dir, '--json'], { encoding: 'utf8' });
     const py = JSON.parse(r.stdout).gate.clauses.map(c => c.text).filter(t => /build-dc003|DC003/.test(t)).sort();
-    const js = gate(dec(), { 'W-1': events === null ? undefined : name === 'missing' ? undefined : name }).filter(t => /build-dc003|DC003/.test(t)).sort();
+    const js = gate(dec(), { 'W-1': events === null ? undefined : name === 'missing' ? undefined : name }, true).filter(t => /build-dc003|DC003/.test(t)).sort();
     assert.deepEqual(py, js, name);
   }
 });
