@@ -162,6 +162,44 @@ const ArtifactIndex = (() => {
     };
   }
 
-  return { ATTENTION, build, adapters: { decision, requirement, acceptance, scenario, testScenario, eval: evalRow, proposal, handover } };
+  // ---------- sidebar grouping (A3): pure, so the sidebar renders rows and holds no rules of its own ----------
+  // Every kind has a default group-by, taken from its row fields; the person's pick (kept per registry) overrides it.
+  //   element      row.elements (a decision's binds, a quality scenario's artifact, an eval's agent); a decision with none falls back to its requirement
+  //   requirement  row.requirement
+  //   status       row.status
+  //   sub          row.sub, a second key the caller may add to a row (a proposal's kind, a scenario's attribute); rows without it are not linked
+  //   none         one flat list
+  const GROUP_BYS = ['none', 'element', 'requirement', 'status', 'sub'];
+  const DEFAULT_GROUP = { decision: 'element', requirement: 'none', acceptance: 'requirement', scenario: 'element', eval: 'element', proposal: 'sub' };
+  const defaultGroup = kind => DEFAULT_GROUP[kind] || 'none';
+  // Settled is folded by default, except for requirements: a settled requirement still carries its next step (test scenarios, work item), which attention does not track.
+  const settledFolded = kind => kind !== 'requirement';
+  const NOT_LINKED = 'Not linked yet';
+  const keysOf = (r, by) => {
+    if (by === 'element') return r.elements.length ? r.elements : r.kind === 'decision' && r.requirement ? [r.requirement] : [];
+    if (by === 'requirement') return r.requirement ? [r.requirement] : [];
+    if (by === 'status') return r.status ? [r.status] : [];
+    if (by === 'sub') return r.sub ? [str(r.sub)] : [];
+    return [];
+  };
+  // rows -> [{key, label, rows, needs, settled, archived, total}] in order: "Not linked yet" first (key ''), then by name. An artifact with several
+  // keys appears under each. 'none', an unknown by, or no row with any key at all (nothing to group on) gives one group with key null and no label.
+  // needs/settled/archived are the group's rows split by attention, in the order given; total counts what is not archived.
+  function groupRows(rows, by) {
+    const split = (key, label, rs) => ({ key, label, rows: rs, needs: rs.filter(r => r.attention === 'needs'), settled: rs.filter(r => r.attention === 'settled'), archived: rs.filter(r => r.attention === 'archived'),
+      total: rs.filter(r => r.attention !== 'archived').length });
+    if (!GROUP_BYS.includes(by) || by === 'none' || !rows.some(r => keysOf(r, by).length)) return [split(null, '', rows)];
+    const m = new Map();
+    for (const r of rows) for (const k of (keysOf(r, by).length ? keysOf(r, by) : [''])) { if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+    const keys = [...m.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b, undefined, { numeric: true })));
+    return keys.map(k => split(k, k || NOT_LINKED, m.get(k)));
+  }
+  // `Decisions (7 need you · 65)`; with nothing needing you, `Decisions (65)`. The count is of rows not archived, each counted once.
+  const headerText = (label, rows) => {
+    const live = rows.filter(r => r.attention !== 'archived'), n = live.filter(r => r.attention === 'needs').length;
+    return n ? `${label} (${n} need you · ${live.length})` : `${label} (${live.length})`;
+  };
+
+  return { ATTENTION, GROUP_BYS, NOT_LINKED, defaultGroup, settledFolded, groupRows, headerText, build, adapters: { decision, requirement, acceptance, scenario, testScenario, eval: evalRow, proposal, handover } };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = ArtifactIndex;

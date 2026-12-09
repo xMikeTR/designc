@@ -34,7 +34,7 @@ const A = {
   decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
   ledgerRaw: [], ledger: [], ledgerErrors: [], ledgerFiles: [],
-  output: '', running: false, collapsed: new Set(), suiteOpen: new Set(),
+  output: '', running: false, collapsed: new Set(), fold: new Map(), suiteOpen: new Set(), index: null,
   grill: { busy: false, questions: [], error: null }, drafting: false,
   selected: null, zoom: 'fit', cursor: null,
   asbuilt: null, facts: null, drift: null, extracting: false, cmSel: null, cmZoom: 'fit', showGhost: true,
@@ -615,6 +615,7 @@ function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
   A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [] });
+  reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
   A.areas = A.facts ? Core.codeAreaDrift(A.model, A.facts.files) : null;
@@ -2242,6 +2243,63 @@ function scopedOnlyHtml(g) {
 function wholeFreezeHint() {
   return `<div class="hint" data-wholefreeze>For a greenfield build. To hand over part of the work, freeze a work item in Work.</div>${(A.work || []).length ? '<button class="lnk" data-a="work">Open Work</button>' : ''}`;
 }
+// ---------------------------------------------------------------- artifact sections (A3)
+// One shared body for the artifact lists: Needs you first, Settled folded, Archived behind a toggle, grouped by a per-kind default
+// (ArtifactIndex.defaultGroup) that a per-registry pick overrides. The rows and the grouping come from renderer/artifact-index.js; each kind
+// keeps its own item builder, so every button stays.
+function reindex() {
+  A.index = ArtifactIndex.build({ decisions: A.decisions, requirements: A.requirements, acceptance: A.acceptance, scenarios: A.scenarios, evals: A.evals, proposals: A.proposals,
+    handovers: A.handovers, testScenarios: A.testScenarios, ledger: A.ledger, model: A.model, behaviour: A.behaviourFiles });
+}
+const rowsOf = kind => (A.index ? A.index.byKind(kind) : []);
+const groupByKey = () => `designc.groupBy:${A.root ? (A.root.root || A.root.name) : ''}`;
+const groupByPrefs = () => { try { return JSON.parse(localStorage.getItem(groupByKey()) || '{}') || {}; } catch { return {}; } };
+const groupByOf = kind => { const v = groupByPrefs()[kind]; return ArtifactIndex.GROUP_BYS.includes(v) ? v : ArtifactIndex.defaultGroup(kind); };
+function setGroupBy(kind, by) {
+  try { localStorage.setItem(groupByKey(), JSON.stringify({ ...groupByPrefs(), [kind]: by })); } catch { /* no storage: the pick lasts until the next load */ }
+  renderSidebar();
+}
+const SUB_LABEL = { proposal: 'Kind', scenario: 'Attribute' };
+const GROUP_LABEL = (kind, by) => by === 'element' ? { eval: 'Agent', scenario: 'Artifact' }[kind] || 'Element' : by === 'sub' ? SUB_LABEL[kind] : { none: 'Nothing', requirement: 'Requirement', status: 'Status' }[by];
+const foldOpen = (key, dflt) => (A.fold.has(key) ? A.fold.get(key) : dflt);
+// The why goes just above the item's buttons (or at its end when it has none).
+function withWhy(html, why) {
+  if (!why) return html;
+  const w = `<div class="l2 why">${esc(why)}</div>`, i = html.lastIndexOf('<div class="acts">');
+  return i >= 0 ? html.slice(0, i) + w + html.slice(i) : html.replace(/<\/div>\s*$/, w + '</div>');
+}
+// itemOf(row) is the kind's own item html. extra is more html at the end (a kind's own footer rows).
+function artifactBody(kind, rows, itemOf, empty, extra = '') {
+  if (!rows.length) return `<div class="hint">${empty}</div>${extra}`;
+  const by = groupByOf(kind), grouped = by !== 'none' && ArtifactIndex.groupRows(rows, by).some(g => g.key !== null);
+  const groups = ArtifactIndex.groupRows(rows, by), nArch = new Set(rows.filter(r => r.attention === 'archived').map(r => r.id)).size;
+  const showArch = foldOpen(`a:${kind}`, false);
+  const anyNeeds = rows.some(r => r.attention === 'needs');   // with nothing open anywhere, groups start open: a section that is all folded looks empty
+  const item = r => withWhy(itemOf(r), r.attention === 'needs' ? r.why : '');
+  const toggle = (key, open, text, cls = 'ghead') => `<div class="${cls}" data-gtoggle="${esc(key)}" data-gopen="${open ? 1 : 0}" role="button" tabindex="0"><span class="tw">${open ? '▾' : '▸'}</span>${esc(text)}</div>`;
+  const inner = g => {
+    const sk = `s:${kind}:${g.key}`, sOpen = foldOpen(sk, !g.needs.length || !ArtifactIndex.settledFolded(kind));
+    return (g.needs.length && by === 'none' ? `<div class="gsub">Needs you (${g.needs.length})</div>` : '') + g.needs.map(item).join('')
+      + (g.settled.length ? toggle(sk, sOpen, `Settled (${g.settled.length})`, 'ghead sub') + (sOpen ? g.settled.map(item).join('') : '') : '')
+      + (showArch && g.archived.length ? `<div class="gsub">Archived (${g.archived.length})</div><div class="archived">${g.archived.map(item).join('')}</div>` : '');
+  };
+  const body = groups.filter(g => g.total || showArch).map(g => {
+    if (!grouped) return inner(g);
+    const gk = `g:${kind}:${g.key}`, open = foldOpen(gk, g.needs.length > 0 || !anyNeeds);
+    return `<div class="agrp">${toggle(gk, open, ArtifactIndex.headerText(g.label, g.rows))}${open ? inner(g) : ''}</div>`;
+  }).join('');
+  const opts = ['none', 'element', 'requirement', 'status', ...(SUB_LABEL[kind] ? ['sub'] : [])];
+  const pick = `<div class="gpick"><label>Group by <select class="inline" data-groupby="${kind}" aria-label="Group ${kind} by">${opts.map(o => `<option value="${o}" ${o === by ? 'selected' : ''}>${esc(GROUP_LABEL(kind, o))}</option>`).join('')}</select></label>`
+    + (nArch ? `<button class="lnk" data-gtoggle="a:${kind}" data-gopen="${showArch ? 1 : 0}">${showArch ? 'hide' : 'show'} archived (${nArch})</button>` : '') + '</div>';
+  return pick + body + extra;
+}
+const recOf = (list, r) => list.find(x => String(x.id) === r.id);
+// Human only, like supersedeDecision: an open proposal that is no longer wanted keeps its file as the record.
+async function supersedeProposal(p) {
+  if (!p || !confirm(`Supersede proposal ${p.id}? It leaves the open list and moves to Archived. Its file stays as the record.`)) return;
+  await editYaml(p._path, t => setField(t, 'status', 'superseded     # minted | checked | bound | rejected | superseded'));
+  toast(`${p.id} is superseded.`);
+}
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
   let gate;
@@ -2251,13 +2309,13 @@ function designSidebar() {
     scopedOnlyHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
     codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze the whole design</button>' + wholeFreezeHint() : '') + dispatchButton();
-  const decs = A.decisions.map(d => `<div class="item" data-open="${esc(d._path)}">
+  const decItem = d => `<div class="item" data-open="${esc(d._path)}">
       <div class="l1"><span class="dot ${checkState(d.id)}" title="${checkState(d.id) === 'pass' ? 'Last check passed' : checkState(d.id) === 'fail' ? 'Last check failed' : 'No check result yet'}"></span><span class="id">${esc(d.id)}</span><span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.effect === 'accept' ? '<span class="tag">accepted risk</span>' : ''}</div>
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
-      <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`).join('')
-    || '<div class="hint">No decisions yet. Use the lightbulb on a problem in the model, or the + above.</div>';
-  const reqs = A.requirements.map(r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${draftLabel(r.id)}</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`).join('')
-    || '<div class="hint">No requirements yet. Add the Jira keys this design answers.</div>';
+      <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`;
+  const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.');
+  const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${draftLabel(r.id)}</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
+  const reqs = artifactBody('requirement', rowsOf('requirement'), r => reqItem(recOf(A.requirements, r)), 'No requirements yet. Add the Jira keys this design answers.');
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
   rows.forEach((r, i) => { r._path = A.scenarios[i]._path; });
   const scnItem = r => {
@@ -2266,19 +2324,26 @@ function designSidebar() {
     const note = r.status === 'unresolved' ? `artifact "${esc(r.artifact)}" is not in the model` : an.status === 'met' || an.status === 'not-met' ? `availability ≈ ${an.value.toFixed(2)}%` : an.status === 'unknown' ? `declare d.availability on ${esc(an.missing.join(', '))}` : '';
     return `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="dot ${state}"></span><span class="id">${esc(r.id)}</span><span class="tag">${esc(r.attribute || '')}</span>${r.importance ? `<span class="tag" title="Importance">imp ${esc(r.importance)}</span>` : ''}${r.difficulty ? `<span class="tag" title="Difficulty">diff ${esc(r.difficulty)}</span>` : ''}${r.measureStatus === 'proposed' ? '<span class="tag warning" title="The measure is a proposal the business has not agreed yet (measure_status: proposed)">measure proposed</span>' : ''}</div><div class="l2">${esc(r.title)}${note ? ` · ${note}` : ''}${r.fitness.status !== 'none' ? ` · fitness ${r.fitness.status}` : ''}</div><div class="acts"><button class="lnk" data-rmrec="qas:${esc(r.id)}" title="Remove this quality scenario; one card shows every file it changes">Remove</button></div></div>`;
   };
-  const rated = rows.some(r => r.importance || r.difficulty);
-  const scn = (rated ? Core.utilityTree(rows).map(g => `<div class="hint"><b>${esc(g.attribute || 'no attribute')}</b></div>${g.scenarios.map(scnItem).join('')}`) : rows.map(scnItem)).join('') || '<div class="hint">No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.</div>';
-  const acc = A.acceptance.map(a => `<div class="item" data-open="${esc(a._path)}"><div class="l1">${PModel.link(a, PModel.read([])) ? `<span class="dot ${pRunState(a.id)}" title="${esc(pRunTitle(a.id))}"></span>` : ''}<span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}${pChipsHtml(a)}<div class="acts">${PModel.link(a, PModel.read([])) ? `<button class="lnk" data-runp="${esc(a.id)}" title="Runs p compile and p check on this criterion's P test case, in the folder of its .pproj, on this machine (the folder must be trusted)">Run P test</button>` : ''}<button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`).join('') || '<div class="hint">No acceptance criteria. A UI element needs one case per state.</div>';
+  const scnRows = rowsOf('scenario').map(r => ({ ...r, sub: (recOf(rows, r) || {}).attribute || '' }));
+  const scn = artifactBody('scenario', scnRows, r => { const rep = recOf(rows, r); return rep ? scnItem(rep) : `<div class="item" data-open="${esc(r.path)}"><div class="l1"><span class="id">${esc(r.id)}</span></div></div>`; },
+    'No scenarios yet. A scenario states a stimulus, the artifact it hits, the response and a measure.');
+  const accItem = a => `<div class="item" data-open="${esc(a._path)}"><div class="l1">${PModel.link(a, PModel.read([])) ? `<span class="dot ${pRunState(a.id)}" title="${esc(pRunTitle(a.id))}"></span>` : ''}<span class="id">${esc(a.id)}</span><span class="tag">${esc(a.requirement || '')}</span></div><div class="l2">${esc(a.element || '')} · ${(a.cases || []).length} case${(a.cases || []).length === 1 ? '' : 's'}</div>${termChipsHtml(a.terms)}${pChipsHtml(a)}<div class="acts">${PModel.link(a, PModel.read([])) ? `<button class="lnk" data-runp="${esc(a.id)}" title="Runs p compile and p check on this criterion's P test case, in the folder of its .pproj, on this machine (the folder must be trusted)">Run P test</button>` : ''}<button class="lnk" data-rmrec="ac:${esc(a.id)}" title="Remove this acceptance criterion; one card shows every file it changes">Remove</button></div></div>`;
+  const acc = artifactBody('acceptance', rowsOf('acceptance'), r => accItem(recOf(A.acceptance, r)), 'No acceptance criteria. A UI element needs one case per state.');
   const depsRow = testDepsHtml();
   const evr = Core.evalReport({ model: A.model, evals: A.evals, ledger: A.ledger });
-  const evs = evr.map(r => {
+  const evItem = r => {
     const dot = r.status === 'passing' ? 'pass' : r.status === 'failing' || r.status === 'invalid' ? 'fail' : '';
     const def = A.evals.find(e => String(e.id) === String(r.evalId));
     const metrics = r.thresholds.map(t => `${esc(t.metric)} ${t.actual === null ? '–' : esc(String(t.actual))} (${esc(t.op)} ${esc(String(t.value))})`).join(', ');
     return `<div class="item" ${def ? `data-open="${esc(def._path)}"` : ''}><div class="l1"><span class="dot ${dot}"></span><span class="id">${esc(r.agent)}</span><span class="tag">${esc(r.autonomy)}</span><span class="tag ${r.status === 'passing' ? '' : 'open'}">${esc(r.status)}</span></div>
       <div class="l2">${r.reason ? esc(r.reason) : metrics}${r.autonomy === 'suggest' && r.status !== 'passing' ? ' · suggest agents are not blocked' : ''}</div>
       ${def && !r.defInvalid ? `<div class="acts"><button class="lnk" data-runeval="${esc(String(def.id))}">Run eval</button></div>` : ''}</div>`;
-  }).join('') || '<div class="hint">No agent declares d.agent.autonomy yet. An agent that approves writes or acts alone needs an eval with thresholds.</div>';
+  };
+  // A row per eval definition; the agents' report rows ride with the eval that rates them, and an agent naming an eval that does not exist is kept after the list.
+  const evIds = new Set(rowsOf('eval').map(r => r.id)), evOrphans = evr.filter(r => !evIds.has(String(r.evalId)));
+  const evs = artifactBody('eval', rowsOf('eval'), r => evr.filter(x => String(x.evalId) === r.id).map(evItem).join('')
+      || `<div class="item" data-open="${esc(r.path)}"><div class="l1"><span class="dot"></span><span class="id">${esc(r.id)}</span></div></div>`,
+    'No agent declares d.agent.autonomy yet. An agent that approves writes or acts alone needs an eval with thresholds.', evOrphans.map(evItem).join(''));
   const G = A.grill;
   const grillBody = `<div class="hint">Reads the model, open findings, decisions and anything the pipeline is waiting on, then asks what most needs an answer.</div>
     <button class="btn block ${G.questions.length ? '' : 'primary'}" data-a="grill" ${G.busy || !hasModel ? 'disabled' : ''}>${G.busy ? 'Reading the design…' : G.questions.length ? 'Ask again' : 'Start grill-me'}</button>
@@ -2290,13 +2355,13 @@ function designSidebar() {
   return (typeof changeSection === 'function' ? changeSection() : '') + (look ? section('look', `Since last look${look.count ? ` (${look.count})` : ''}`, look.body,
       look.count ? '<button title="Mark as seen: changes start again from now" data-a="lookseen">✓</button>' : '') : '')
     + section('gate', 'Ready gate', gate)
-    + section('decisions', `Decisions (${A.decisions.length})`, decs, `<button title="New decision" data-a="newdec">+</button>${Object.keys(A.cfg.registries || {}).length ? '<button title="New decision from a study" data-a="newdecstudy">◇</button>' : ''}<button title="Run all checks" data-a="runall">▶</button><button title="Check records: what converting these decisions to the record format would flag. A dry run: nothing is written." data-a="checkrecords">≡</button>`)
-    + section('reqs', `Requirements (${A.requirements.length})`, reqs, `<button title="Import requirements from exported pages" data-a="importreq">⇩</button><button title="Import test scenarios from a .feature file" data-a="importfeature">⇧</button><button title="New requirement" data-a="newreq">+</button>`)
-    + section('scenarios', `Scenarios (${A.scenarios.length})`, scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
-    + section('acceptance', `Acceptance (${A.acceptance.length})`, acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
+    + section('decisions', ArtifactIndex.headerText('Decisions', rowsOf('decision')), decs, `<button title="New decision" data-a="newdec">+</button>${Object.keys(A.cfg.registries || {}).length ? '<button title="New decision from a study" data-a="newdecstudy">◇</button>' : ''}<button title="Run all checks" data-a="runall">▶</button><button title="Check records: what converting these decisions to the record format would flag. A dry run: nothing is written." data-a="checkrecords">≡</button>`)
+    + section('reqs', ArtifactIndex.headerText('Requirements', rowsOf('requirement')), reqs, `<button title="Import requirements from exported pages" data-a="importreq">⇩</button><button title="Import test scenarios from a .feature file" data-a="importfeature">⇧</button><button title="New requirement" data-a="newreq">+</button>`)
+    + section('scenarios', ArtifactIndex.headerText('Scenarios', rowsOf('scenario')), scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
+    + section('acceptance', ArtifactIndex.headerText('Acceptance', rowsOf('acceptance')), acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
     + propertiesHtml()
     + section('tokens', 'Design tokens', `<div class="item" ${A.tokens != null ? `data-open="${TOKENS}"` : ''}><div class="l1"><span class="id">${TOKENS}</span></div><div class="l2">${A.tokens != null ? 'W3C design tokens, copied into every handover. Text sizes below the minimum block the gate.' : 'None yet. A tokens file gives the build one set of sizes and colours, and the gate a minimum text size.'}</div></div>`, A.tokens == null ? `<button title="New design tokens file" data-a="newtokens">+</button>` : '')
-    + section('evals', `Evals (${A.evals.length})`, evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
+    + section('evals', ArtifactIndex.headerText('Evals', rowsOf('eval')), evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
     + contractsSection()
     + (domainsInput() || A.kind === 'domain' ? section('domain', 'Domain', domainBody()) : '')
     + (A.ui || (A.uiRegistries || []).length ? section('ui', 'UI', uiBody()) : '')
@@ -2353,11 +2418,12 @@ function improveSidebar() {
   const escapes = A.ledger.filter(e => e.kind === 'escape'), un = escapes.filter(e => !e.caught_by);
   const uh = un.map(e => `<div class="item"><div class="l1"><span class="id">${esc(e.id)}</span><span class="desc">${esc(e.element || '')}</span></div><div class="l2">${esc(e.description || '')}</div>
       <div class="acts"><select class="inline" data-classify="${esc(e.id)}" aria-label="Stage that should have caught ${esc(e.id)}"><option value="">Should have been caught by…</option>${STAGES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div></div>`).join('') || '<div class="hint">Every escape is classified.</div>';
-  const props = A.proposals.map(p => `<div class="item" data-open="${esc(p._path)}"><div class="l1"><span class="id">${esc(p.id)}</span><span class="tag ${esc(p.status || 'minted')}">${esc(p.status || 'minted')}</span><span class="desc">${esc(p.kind || '')}</span></div><div class="l2">${esc(p.statement || '')}</div>${propDeletable(p) ? `<div class="acts"><button class="lnk" data-delfile="${esc(p._path)}" title="Delete this proposal file. A bound proposal is superseded instead.">Delete</button></div>` : ''}</div>`).join('') || '<div class="hint">No proposals yet.</div>';
+  const propItem = p => `<div class="item" data-open="${esc(p._path)}"><div class="l1"><span class="id">${esc(p.id)}</span><span class="tag ${esc(p.status || 'minted')}">${esc(p.status || 'minted')}</span><span class="desc">${esc(p.kind || '')}</span></div><div class="l2">${esc(p.statement || '')}</div>${p._path && !['bound', 'rejected', 'superseded'].includes(p.status || 'minted') ? `<div class="acts">${propDeletable(p) ? `<button class="lnk" data-delfile="${esc(p._path)}" title="Delete this proposal file. A bound proposal is superseded instead.">Delete</button>` : ''}<button class="lnk" data-supersedeprop="${esc(p.id)}" title="Take this off the open list. Its file stays as the record.">Supersede</button></div>` : ''}</div>`;
+  const props = artifactBody('proposal', rowsOf('proposal').map(r => ({ ...r, sub: (recOf(A.proposals, r) || {}).kind || '' })), r => propItem(recOf(A.proposals, r)), 'No proposals yet.');
   const sug = telSuggestions();
   const sh = sug.map(t => `<div class="item"><div class="l1"><span class="id">${esc(t.task)}</span><span class="desc">${esc(elementLabel(t.element))}</span></div><div class="l2">${esc(t.why)}</div><div class="acts"><button class="lnk" data-telesc="${esc(t.task)}">Record as escape</button></div></div>`).join('');
   return (sug.length ? section('telsug', `Suggested by telemetry (${sug.length})`, sh) : '') + section('unclass', `Unclassified escapes (${un.length})`, uh)
-    + section('props', `Proposals (${A.proposals.length})`, props + `<button class="btn block" data-a="draftprops" ${A.drafting ? 'disabled' : ''}>${A.drafting ? 'Drafting…' : 'Draft proposals from escapes'}</button>`, `<button title="New proposal" data-a="newprop">+</button>`);
+    + section('props', ArtifactIndex.headerText('Proposals', rowsOf('proposal')), props + `<button class="btn block" data-a="draftprops" ${A.drafting ? 'disabled' : ''}>${A.drafting ? 'Drafting…' : 'Draft proposals from escapes'}</button>`, `<button title="New proposal" data-a="newprop">+</button>`);
 }
 
 // ---------------------------------------------------------------- panel
@@ -2888,7 +2954,7 @@ function suiteRunsHtml(L) {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button, input[data-a], [data-file], [data-dir], [data-open], [data-cvline], [data-wcheck], [data-tab], [data-clause], [data-toggle], [data-code], [data-cmsel], [data-dppick], [data-suite], .node, [data-s]'); if (!t) return;
+  const t = e.target.closest('button, input[data-a], [data-file], [data-dir], [data-open], [data-cvline], [data-wcheck], [data-tab], [data-clause], [data-toggle], [data-gtoggle], [data-code], [data-cmsel], [data-dppick], [data-suite], .node, [data-s]'); if (!t) return;
   const d = t.dataset;
   if (d.suite) { A.suiteOpen.has(d.suite) ? A.suiteOpen.delete(d.suite) : A.suiteOpen.add(d.suite); return renderSpecial(); }
   if (d.dppick) return pickDeployment(d.dppick);
@@ -2899,6 +2965,8 @@ document.addEventListener('click', async e => {
   if (d.delfile) { e.stopPropagation(); return deleteFile(d.delfile); }
   if (d.rmrec) { e.stopPropagation(); const [k, ...id] = d.rmrec.split(':'); return removeRecord(k, id.join(':')); }
   if (d.delreq) { e.stopPropagation(); return deleteRequirement(A.requirements.find(r => r.id === d.delreq)); }
+  if (d.gtoggle) { e.stopPropagation(); A.fold.set(d.gtoggle, d.gopen !== '1'); return renderSidebar(); }
+  if (d.supersedeprop) { e.stopPropagation(); return supersedeProposal(A.proposals.find(x => x.id === d.supersedeprop)); }
   if (d.supersede) { e.stopPropagation(); return supersedeDecision(A.decisions.find(x => x.id === d.supersede)); }
   if (d.file) return openFile(d.file);
   if (d.askfi) { e.stopPropagation(); const f = A.diags[+d.askfi]; return f && askTutor(`Explain finding ${f.code} on ${f.loc.label}: "${f.msg}". Why does it matter, and what does a good answer look like?`); }
@@ -3048,6 +3116,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   const d = e.target.dataset;
+  if (d.groupby) return setGroupBy(d.groupby, e.target.value);
   if (d.classify) await recordEvent('escape_classified', { escape: d.classify, caught_by: e.target.value || null });
   if (d.origin) {
     const esc0 = A.ledger.find(x => x.kind === 'escape' && x.id === d.origin);
@@ -3159,7 +3228,7 @@ require(['vs/editor/editor.main'], async () => {
   setupMonaco(window.monaco);
   const info = await host.boot();
   A.user = info.user; A.recent = info.recent; A.platform = info.platform;
-  A.model = Core.parse(''); A.diags = []; A.gate = Core.gate({ model: A.model, diags: [], decisions: [], requirements: [], ledger: [] });
+  A.model = Core.parse(''); A.diags = []; A.gate = Core.gate({ model: A.model, diags: [], decisions: [], requirements: [], ledger: [] }); reindex();
   document.querySelectorAll('#activity button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.act === 'explorer')));
   if (!info.root && tourState() !== 'done') A.tour = 0; // first run: show the tour inline
   if (info.root) await onFolder(info.root); else { activate(null); renderAll(); }

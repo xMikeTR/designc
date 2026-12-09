@@ -3286,3 +3286,57 @@ test('touching a procedure marks the code that calls it as affected on the conta
     await expect.poll(() => page.evaluate(() => { const p = lyCache && lyCache.pic; return p ? [...p.affected].map(id => (A.asbuiltFull.elements.get(id) || {}).name) : []; })).toContain('shop-api');
   } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// A3: the Design sidebar sections are Needs you / Settled / Archived over the artifact index, grouped by a per-kind default.
+test('a registry of 30 decisions shows what needs you first, folds the settled, hides the archived, and Supersede archives', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const put = (id, o) => fs.writeFileSync(path.join(reg, 'decisions', `${id}.yaml`),
+    Object.entries({ id, statement: `Statement of ${id}`, ...o }).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n') + '\n');
+  fs.mkdirSync(path.join(reg, 'decisions'), { recursive: true });
+  for (let i = 1; i <= 7; i++) put(`DN-${i}`, { status: 'minted', effect: 'fix', binds: i <= 4 ? ['Bookings API'] : i <= 6 ? ['Reseller'] : [] });
+  for (let i = 1; i <= 16; i++) put(`DS-${String(i).padStart(2, '0')}`, { status: 'bound', effect: 'accept', binds: i <= 8 || i > 12 ? ['Bookings API'] : i <= 11 ? ['Reseller'] : [] });
+  for (let i = 1; i <= 2; i++) put(`DB-${i}`, { status: 'bound', kind: 'business', requirement: 'QT-1', binds: ['QT-1'] });
+  for (let i = 1; i <= 5; i++) put(`DX-${i}`, { status: 'superseded', effect: 'fix', binds: ['Bookings API'] });
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design' }).click();
+  const sec = page.locator('.sec[data-sec="decisions"]'), items = sec.locator('.item'), ids = () => sec.locator('.item .id').allTextContents();
+  // Header: 7 need you, 25 not archived (the 5 superseded are hidden).
+  await expect(sec.locator('.sec-h')).toHaveText(/Decisions \(7 need you · 25\)/);
+  // Default group is the element; no binds is "Not linked yet" and sorts first.
+  await expect(sec.locator('.ghead').first()).toHaveText(/Not linked yet \(1 need you · 2\)/);
+  await expect(sec.locator('.ghead', { hasText: 'Bookings API (4 need you · 16)' })).toBeVisible();
+  await expect(sec.locator('.ghead', { hasText: 'Reseller (2 need you · 5)' })).toBeVisible();
+  // Needs you shows only the open ones, each with its why; the settled are folded and the group with nothing open is folded.
+  expect((await ids()).sort()).toEqual(['DN-1', 'DN-2', 'DN-3', 'DN-4', 'DN-5', 'DN-6', 'DN-7']);
+  await expect(items.filter({ hasText: 'DN-7' }).locator('.why')).toHaveText(/minted/);
+  await expect(sec.locator('.ghead', { hasText: 'QT-1 (2)' })).toBeVisible();
+  // A decision with no binds sits under "Not linked yet": it is the first group's only open row.
+  await expect(sec.locator('.agrp').first().locator('.item .id')).toHaveText(['DN-7']);
+  // Settled expands.
+  await sec.locator('.agrp', { hasText: 'Bookings API' }).locator('.ghead.sub', { hasText: 'Settled (12)' }).click();
+  await expect(items).toHaveCount(7 + 12);
+  expect(await ids()).toContain('DS-01');
+  // Archived stays hidden until asked for.
+  expect(await ids()).not.toContain('DX-1');
+  await sec.getByRole('button', { name: 'show archived (5)' }).click();
+  await expect(sec.locator('.archived .item')).toHaveCount(5);
+  await sec.getByRole('button', { name: 'hide archived (5)' }).click();
+  await expect(sec.locator('.archived')).toHaveCount(0);
+  // Group by status, remembered for this registry.
+  await sec.locator('select[data-groupby="decision"]').selectOption('status');
+  await expect(sec.locator('.ghead', { hasText: 'minted (7 need you · 7)' })).toBeVisible();
+  expect(await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('designc.groupBy:')).map(([, v]) => v))).toEqual(['{"decision":"status"}']);
+  // No grouping: one list, Needs you first, Settled folded with its count.
+  await sec.locator('select[data-groupby="decision"]').selectOption('none');
+  await expect(sec.locator('.gsub', { hasText: 'Needs you (7)' })).toBeVisible();
+  await sec.locator('.ghead.sub', { hasText: 'Settled (18)' }).click();
+  await expect(items).toHaveCount(7 + 18);
+  // Supersede asks, writes status: superseded, and the row moves to Archived.
+  await items.filter({ hasText: 'DS-01' }).getByRole('button', { name: 'Supersede' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/DS-01.yaml'), 'utf8')).toMatch(/^status: "?superseded/m);
+  await expect(sec.locator('.sec-h')).toHaveText(/Decisions \(7 need you · 24\)/);
+  expect(await ids()).not.toContain('DS-01');
+  await sec.getByRole('button', { name: 'show archived (6)' }).click();
+  await expect(sec.locator('.archived .item', { hasText: 'DS-01' })).toBeVisible();
+});
