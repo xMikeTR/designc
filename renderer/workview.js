@@ -312,6 +312,7 @@ async function loadTestScenarios() {
   }
   A.testScenarioIds = A.testScenarios.map(t => String(t.rec.id));
   refreshCoverage();
+  gapsInvalidate(); // the dry runs behind the gaps cards are about the files as they were
 }
 
 // Element refs to hierarchical ids (System/Container) through the open model, as the headless core reads them.
@@ -608,7 +609,8 @@ function flowState(req) {
     review: open ? drFlow(open) : undefined,
   };
 }
-function flowHtml(reqId) {
+// gaps: the Critical gaps card (renderer/gapsview.js) goes above the flow line. Off by default, so another view that draws the flow line stays as it is.
+function flowHtml(reqId, { gaps = false } = {}) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return '';
   const f = Flow.of(flowState(req));
   // A done step is a filled dot; a skipped one is a muted dash with its reason, never the done mark.
@@ -617,7 +619,7 @@ function flowHtml(reqId) {
   const skipped = f.steps.filter(x => x.state === 'skipped'), answers = f.steps.filter(x => x.state === 'done' && x.reason);
   const btn = (n, lead) => `<button class="lnk" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
   const shown = A.reqLayer && A.reqLayer.on && A.reqLayer.req === String(reqId);
-  return `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}${answers.length ? ` (${answers.map(x => `${x.label}: ${x.reason}`).join('; ')})` : ''}</span>`
+  return (gaps && typeof gapsHtml === 'function' ? gapsHtml(reqId) : '') + `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}${answers.length ? ` (${answers.map(x => `${x.label}: ${x.reason}`).join('; ')})` : ''}</span>`
     + (f.next ? ` · ${f.next.question ? `Next: ${esc(f.next.question)} ${btn(f.next, '')}` : btn(f.next, 'Next: ')}${f.next.alt ? ` ${btn(f.next.alt, '')}` : ''}` : ' · <span class="tag pass">done</span>') + '</div>'
     + `<div class="l2"><button class="lnk" data-reqmap="${esc(reqId)}" aria-pressed="${shown}" title="Draw what ${esc(reqId)} will change on the code map, in the middle. Read only: Place changes opens the wizard.">${shown ? 'Hide from code map' : 'Show on code map'}</button></div>`;
 }

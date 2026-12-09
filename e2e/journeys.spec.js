@@ -3458,4 +3458,35 @@ test('user records one decision for two elements that share a finding code', asy
   // Those findings now have a decision: the batch button is gone and each row names its decision.
   await expect(sidebar.getByRole('button', { name: /^Record for all/ })).toHaveCount(0);
   await expect(sidebar.getByRole('button', { name: /^Fix decision fine-for-now/ })).toHaveCount(2);
+
+});
+
+test('a requirement shows its critical gaps; one button opens the existing editor, and filling it removes the row', async () => {
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'pages/FARE-1.md'), '---\nid: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n---\n# Filter fares\n\nA clerk can use it.\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const card = page.locator('#sbBody [data-gaps="FARE-1"]');
+  // The PO / tester lens: what is missing from the requirement, each with the existing button for it.
+  await expect(card).toContainText('Critical gaps');
+  await expect(card.locator('[data-gap="acceptance"] button')).toHaveText('Draft acceptance criteria');
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText('Draft test scenarios');
+  await expect(card.locator('[data-gap="quality"]')).toContainText('Quality not answered');
+  await expect(card.locator('[data-gap="landing"]')).toBeVisible();
+  // The builder lens waits for the dry run of the real handover build, then names what it would leave the builder guessing.
+  await expect(card.locator('[data-gaps-pending]')).toHaveCount(0, { timeout: 30000 });
+  await expect(card).toContainText('What the builder would guess');
+  // The flow line is still there, and the card wrote nothing.
+  await expect(page.locator('#sbBody .reqflow:has([data-req="FARE-1"])')).toContainText('1 of 9');
+  expect(fs.existsSync(path.join(reg, 'handovers'))).toBe(false);
+  // Fill one gap: No records `quality: none` behind the same approval card the flow line uses, and the row goes.
+  await card.locator('[data-gap="quality"] [data-flow="qualityno"]').click();
+  await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
+  await expect(card.locator('[data-gap="quality"]')).toHaveCount(0);
+  await expect(card.locator('[data-gap="acceptance"]')).toBeVisible();
 });

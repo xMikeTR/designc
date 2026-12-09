@@ -1541,13 +1541,15 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 // skipped and nothing is toasted. The plan is the same one the freeze writes.
 // change (C5): {id, units: [{id, kind, order, jira, requirements, elements, in_scope, touches}]}: the whole change as one handover. It is cut like an
 // item whose scope is the union of its units; the plan names each unit. The caller (Send off) has already had every blocker cleared.
-async function freezePrepare(item, { preview = false, change = null } = {}) {
+// dry (renderer/gapsview.js): only the plan is wanted, to find what it would leave the builder guessing, so a gate that is not ready and a
+// design already frozen do not stop it. Nothing is written either way.
+async function freezePrepare(item, { preview = false, change = null, dry = false } = {}) {
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
-  if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
+  if (item && scoped && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
   if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }, { label: 'Open Work', run: () => showActivity('work') }]);
   let st = { repo: false };
   if (!preview) {
@@ -1638,7 +1640,7 @@ async function freezePrepare(item, { preview = false, change = null } = {}) {
     });
   } catch (e) { return say(String(e.message || e), 'error'); }
   const already = Core.frozenAs(plan.id, A.handovers);
-  if (already) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
+  if (already && !dry) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
