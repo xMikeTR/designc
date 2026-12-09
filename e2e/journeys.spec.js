@@ -723,6 +723,17 @@ test('user can mint a structured test scenario and see it blocked from binding b
   const commitClause = page.locator('.clause').filter({ hasText: 'committing "Apply"' });
   await expect(commitClause.getByRole('button', { name: 'Draft test scenarios' })).toBeVisible();
   await expect(page.locator('#sbBody .brcov')).toContainText(/BR coverage: \d+\/\d+ sentences/);
+  // Redraft guard: the requirement row now shows the count, and clicking it offers a choice instead of minting again.
+  const reqRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-draftts="ORD-1"]') });
+  await expect(reqRow.locator('[data-draftts="ORD-1"]')).toHaveText('Test scenarios (1)');
+  await reqRow.locator('[data-draftts="ORD-1"]').click();
+  const choice = page.locator('.askcard');
+  await expect(choice).toContainText('ORD-1 already has 1 test scenario (runs: untagged: 1 minted). What now?');
+  await expect(choice.getByRole('button', { name: 'Show them' })).toBeVisible();
+  await expect(choice.getByRole('button', { name: 'Check variance' })).toBeVisible();
+  await expect(choice.getByRole('button', { name: 'Draft anyway' })).toBeVisible();
+  await choice.getByRole('button', { name: 'Cancel' }).click();
+  expect(fs.readdirSync(path.join(reg, 'test-scenarios')).filter(f => f.startsWith('ORD-1-ts')).length).toBe(1);
   // Answering the question (editing the file) unblocks it; only the person's Bind button binds, and it rewrites the one status line.
   delete rec.questions;
   fs.writeFileSync(file, yaml.dump(rec, { lineWidth: -1 }));

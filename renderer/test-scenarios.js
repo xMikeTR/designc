@@ -411,6 +411,36 @@ ${tests.join('\n')}});
     if (tags.length > 1) return { error: `${requirement} has minted scenarios from more than one earlier run (${tags.join(', ')}): variance compares two runs; bind or delete one set first` };
     return { tag: tags[0] };
   }
+  // What a requirement already has: every test scenario record (flat or structured), by run tag. Pure.
+  // recs: parsed records (any requirement). A record with no run tag is counted under run null; runs sort by tag, null last.
+  function existingFor(recs, requirement) {
+    const by = new Map();
+    for (const r of recs || []) {
+      if (!isObj(r) || r.requirement !== requirement) continue;
+      const tag = typeof r.run === 'string' && r.run ? r.run : null;
+      const e = by.get(tag) || { tag, count: 0, bound: 0, minted: 0 };
+      e.count++; if (r.status === 'bound') e.bound++; else e.minted++;
+      by.set(tag, e);
+    }
+    const runs = [...by.values()].sort((x, y) => x.tag === y.tag ? 0 : x.tag === null ? 1 : y.tag === null ? -1 : x.tag < y.tag ? -1 : 1);
+    return { total: runs.reduce((n, e) => n + e.count, 0), bound: runs.reduce((n, e) => n + e.bound, 0), minted: runs.reduce((n, e) => n + e.minted, 0), runs };
+  }
+  // "a: 5 minted, b: 4 bound" (a run with both: "a: 3 minted, 2 bound"; no tag: "untagged").
+  const describeRuns = ex => ex.runs.map(e => `${e.tag === null ? 'untagged' : e.tag}: ${[e.minted ? `${e.minted} minted` : '', e.bound ? `${e.bound} bound` : ''].filter(Boolean).join(', ')}`).join(', ');
+  // The first run tag (b, c, ... z) no scenario of the requirement uses; 'a' when none does.
+  function nextRun(recs, requirement) {
+    const used = new Set(existingFor(recs, requirement).runs.map(e => e.tag));
+    for (let i = 0; i < 26; i++) { const t = String.fromCharCode(97 + i); if (!used.has(t)) return t; }
+    for (let i = 2; ; i++) if (!used.has(`a${i}`)) return `a${i}`;
+  }
+  // The mint tool's own guard: minted (unbound) scenarios under the same run tag block a second mint; bound ones never do.
+  // run may be missing: the untagged minted ones are then the same run. Returns an error text or null.
+  function mintRunConflict(recs, requirement, run) {
+    const tag = typeof run === 'string' && run ? run : null;
+    const e = existingFor(recs, requirement).runs.find(x => x.tag === tag);
+    if (!e || !e.minted) return null;
+    return `${tag === null ? 'The untagged run' : `Run ${tag}`} already has ${e.minted} minted (unbound) scenario${e.minted === 1 ? '' : 's'} for ${requirement}: use another run tag, or ask the person whether to draft again`;
+  }
   const covers = (src, sentence) => src.includes(sentence) || sentence.includes(src);
 
   // The comparable form of one structured scenario. Placeholders are renamed {1}, {2}, ... by first appearance.
@@ -541,6 +571,6 @@ ${tests.join('\n')}});
     });
     return { updates, mint };
   }
-  return { clauses, coverage, diffRuns, imageKey, earlierRun, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
+  return { clauses, coverage, diffRuns, imageKey, earlierRun, existingFor, describeRuns, nextRun, mintRunConflict, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
 })();
 if (typeof module === 'object' && module.exports) module.exports = TestScenarios;

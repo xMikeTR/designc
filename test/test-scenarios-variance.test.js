@@ -199,3 +199,27 @@ test('diffRuns: runs that differ only in request raise no different outcome; sam
   assert.equal(d.length, 1); assert.ok(d[0].question.includes('a different outcome for the same input'));
   assert.deepEqual(diff(A, { run: 'b', scenarios: clone(A.scenarios) }), []);
 });
+
+// Redraft guard: what a requirement already has, the next unused run tag, and the mint tool's same-run refusal.
+const mkr = (id, run, extra = {}) => ({ id, requirement: 'ORD-1', title: 't', source: 's', given: ['a'], when: ['b'], then: ['c'], by: 'grill', status: 'minted', ...(run === undefined ? {} : { run }), ...extra });
+test('existingFor: counts by run, bound vs minted, untagged under null, other requirements ignored', () => {
+  assert.deepEqual(TS.existingFor([], 'ORD-1'), { total: 0, bound: 0, minted: 0, runs: [] });
+  const recs = [mkr('1', 'b', { status: 'bound' }), mkr('2', 'a'), mkr('3', 'a'), mkr('4'), mkr('5', 'a', { requirement: 'X' })];
+  assert.deepEqual(TS.existingFor(recs, 'ORD-1'), { total: 4, bound: 1, minted: 3, runs: [
+    { tag: 'a', count: 2, bound: 0, minted: 2 }, { tag: 'b', count: 1, bound: 1, minted: 0 }, { tag: null, count: 1, bound: 0, minted: 1 }] });
+  assert.equal(TS.describeRuns(TS.existingFor(recs, 'ORD-1')), 'a: 2 minted, b: 1 bound, untagged: 1 minted');
+});
+test('nextRun: first unused tag, bound runs count as used', () => {
+  assert.equal(TS.nextRun([], 'ORD-1'), 'a');
+  assert.equal(TS.nextRun([mkr('1', 'a')], 'ORD-1'), 'b');
+  assert.equal(TS.nextRun([mkr('1', 'a'), mkr('2', 'b', { status: 'bound' })], 'ORD-1'), 'c');
+  assert.equal(TS.nextRun([mkr('1'), mkr('2', 'a', { requirement: 'X' })], 'ORD-1'), 'a');
+});
+test('mintRunConflict: minted under the same tag (or untagged) refuses; bound and other tags never do', () => {
+  assert.equal(TS.mintRunConflict([], 'ORD-1', 'a'), null);
+  assert.match(TS.mintRunConflict([mkr('1', 'a')], 'ORD-1', 'a'), /^Run a already has 1 minted \(unbound\) scenario for ORD-1: use another run tag, or ask the person/);
+  assert.match(TS.mintRunConflict([mkr('1'), mkr('2')], 'ORD-1', undefined), /^The untagged run already has 2 minted/);
+  assert.equal(TS.mintRunConflict([mkr('1', 'a', { status: 'bound' })], 'ORD-1', 'a'), null);
+  assert.equal(TS.mintRunConflict([mkr('1', 'a')], 'ORD-1', 'b'), null);
+  assert.equal(TS.mintRunConflict([mkr('1', 'a')], 'OTHER', 'a'), null);
+});
