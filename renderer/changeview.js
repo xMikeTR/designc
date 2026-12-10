@@ -508,7 +508,8 @@ function premergeHtml() {
   const row = (key, label, status, detail) => `<div class="item" data-pm="${key}"><div class="l1"><b>${esc(label)}</b> ${status}</div>${detail ? `<div class="l2" style="white-space:normal">${detail}</div>` : ''}</div>`;
   // gate
   const gt = r.gate, cl = x => `<li>${esc(x.text)}</li>`;
-  const gateDetail = gt.ready ? '' : `<ul>${gt.perUnit.filter(p => p.clauses.length).map(p => `<li><b>${esc(p.id)}</b><ul>${p.clauses.map(cl).join('')}</ul></li>`).join('')}${gt.shared.length ? `<li><b>the whole model</b><ul>${gt.shared.map(cl).join('')}</ul></li>` : ''}</ul>`;
+  const gateDetail = (gt.ready ? '' : `<ul>${gt.perUnit.filter(p => p.clauses.length).map(p => `<li><b>${esc(p.id)}</b><ul>${p.clauses.map(cl).join('')}</ul></li>`).join('')}${gt.shared.length ? `<li><b>the whole model</b><ul>${gt.shared.map(cl).join('')}</ul></li>` : ''}</ul>`)
+    + ((gt.projectWide || []).length ? `<details class="note"><summary><b>Project-wide (${gt.projectWide.length})</b>: not about these units, but a freeze still stops on ${gt.projectWide.length === 1 ? 'it' : 'them'}.</summary><ul>${gt.projectWide.map(cl).join('')}</ul></details>` : '');
   // review
   const rs = r.review, fs = r.findings;
   const revDetail = `${fs.length ? `<ul data-pm-findings>${fs.map(f => `<li data-finding="${esc(f.id)}"><span class="tag">${esc(f.source)}</span> ${esc(f.title)}</li>`).join('')}</ul>` : '<div>The model shows nothing to ask about this change.</div>'}${r.diffError ? `<div style="color:var(--warn)">${esc(r.diffError)}</div>` : ''}`

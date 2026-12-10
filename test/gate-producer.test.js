@@ -60,3 +60,23 @@ test('scopedGate keeps the clause by about, drops it otherwise', () => {
   assert.equal(n(['Mail']), 1);
   assert.equal(n(['Elsewhere']), 0);
 });
+
+test('scopedGate: clauses that concern no item go to projectWide, parse stays in clauses', () => {
+  const model = Core.parse(dsl('"d.owns" "Cart"'));
+  const g = {
+    clauses: [
+      { kind: 'tokens', text: 'design-tokens/tokens.json: bad' },
+      { kind: 'eval', text: 'eval with no about' },
+      { kind: 'parse', text: 'parse error' },
+      { kind: 'finding', text: 'on Mail', about: ['Mail'] },
+    ],
+  };
+  const s = Core.scopedGate(g, { model, elements: ['Mail'], requirement: null, decisions: [] });
+  assert.deepEqual(s.clauses.map(c => c.kind).sort(), ['finding', 'parse']);
+  assert.deepEqual(s.projectWide.map(c => c.kind).sort(), ['eval', 'tokens']);
+  const other = Core.scopedGate(g, { model, elements: ['Elsewhere'], requirement: null, decisions: [] });
+  assert.deepEqual(other.clauses.map(c => c.kind), ['parse']);
+  const clean = Core.scopedGate({ clauses: [g.clauses[0], g.clauses[1]] }, { model, elements: ['Mail'], requirement: null, decisions: [] });
+  assert.equal(clean.ready, true);
+  assert.equal(clean.projectWide.length, 2);
+});

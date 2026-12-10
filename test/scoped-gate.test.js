@@ -37,8 +37,9 @@ test('scopedGate keeps model-wide clauses and clauses that touch an item element
     { kind: 'scenario', text: 'S-1 malformed' },
   ] };
   const r = Core.scopedGate(g, { model, elements: ['Bookings API', 'Bookings DB'], requirement: 'R-1', decisions: [decision('D-1', ['Bookings DB']), decision('D-2', ['Mail'])] });
-  assert.deepEqual(r.clauses.map(c => c.text), ['p', 'D-1 is minted, not bound', 'DC002 on Bookings DB', 'R-1 untraced', 'open ask', 'S-1 malformed']);
-  assert.equal(r.outside, 3);
+  assert.deepEqual(r.clauses.map(c => c.text), ['p', 'D-1 is minted, not bound', 'DC002 on Bookings DB', 'R-1 untraced', 'open ask']);
+  assert.deepEqual(r.projectWide.map(c => c.text), ['S-1 malformed']);
+  assert.equal(r.outside, 4);
   assert.equal(r.ready, false);
 });
 

@@ -14,7 +14,7 @@ const Premerge = (() => {
   // units: [{key, id, elements: [names], requirements: [ids]}]; g: Core.gate's result; scoped defaults to Core.scopedGate.
   // Returns {ready, clauses (the union's), perUnit: [{key, id, clauses}], shared: clauses that name no unit's own element or requirement}.
   // A clause belongs to every unit whose own scoped gate keeps it; model-wide clauses (parse, registry, duplicate ids) belong to none, so they
-  // are `shared`, listed once, and still block.
+  // are `shared`, listed once, and still block. Clauses that concern no unit at all (tokens, evals, contract gaps...) come back as `projectWide`: advice here, stopped at freeze.
   function gate(units, { g, model, decisions = [], scoped = CORE.scopedGate } = {}) {
     if (!g || !model) return { ready: false, clauses: [], perUnit: [], shared: [], missing: true };
     const us = list(units), key = c => `${c.kind}|${c.text}`;
@@ -26,7 +26,7 @@ const Premerge = (() => {
       return { key: u.key, id: u.id, clauses: union.clauses.filter(c => keep.has(key(c))) };
     });
     const owned = new Set(perUnit.flatMap(p => p.clauses.map(key)));
-    return { ready: union.ready, clauses: union.clauses, perUnit, shared: union.clauses.filter(c => !owned.has(key(c))) };
+    return { ready: union.ready, clauses: union.clauses, projectWide: union.projectWide || [], perUnit, shared: union.clauses.filter(c => !owned.has(key(c))) };
   }
 
   // Does a unit have something to build from? Touches (a placed landing change) or a design diff on one of its elements.

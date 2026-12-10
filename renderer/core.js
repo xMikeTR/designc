@@ -1238,7 +1238,7 @@ const Core = (() => {
   // The gate as one work item sees it : a clause counts when it touches an in-scope element.
   // Model-wide clauses (parse, registry, duplicate ids) always count. A decision clause counts when the decision
   // binds an in-scope element; a requirement clause when it is one of the item's requirements (one id or a list); any other clause when its
-  // `about` names one. A clause that names nothing counts: it is never hidden because it cannot be placed.
+  // `about` names one. A clause that names nothing is project-wide: returned apart as `projectWide`, not the item's blocker.
   // `elements` are element names; the hierarchical label of each also matches (a needs-decision names either).
   // A warning on an in-scope element does not block an item: it often only says a property is undeclared. It comes back
   // as `warnings` for the person to check. The whole gate does the same (g.warnings), so errors alone block.
@@ -1253,14 +1253,18 @@ const Core = (() => {
       if (c.kind === 'scenario' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.kind === 'acceptance' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.decision != null) { const d = decisions.find(x => x.id === c.decision); return !d || touches(d.binds || []); }
-      return c.about ? touches(c.about) : true;
+      return Array.isArray(c.about) && c.about.length ? touches(c.about) : false;
     };
+    // A clause that names no element, requirement or decision concerns no particular item (tokens, evals, contract gaps, evidence...).
+    // It is not the item's blocker: it comes back as `projectWide`, still blocking the whole gate, and `ready` ignores it.
+    const placeable = c => ['parse', 'registry', 'duplicate', 'requirement'].includes(c.kind) || c.requirement != null || c.decision != null || (Array.isArray(c.about) && c.about.length > 0);
     // The gate keeps warnings apart (g.warnings); a gate built before that may still carry one among its clauses, so split those too. The two lists never overlap.
     const isWarning = c => c.kind === 'finding' && c.finding && c.finding.sev === 'warning';
     const own = g.clauses.filter(c => !isWarning(c)), keptOwn = own.filter(inItem);
     const warnings = [...g.clauses.filter(isWarning), ...(g.warnings || [])].filter((c, i, all) => all.indexOf(c) === i).filter(inItem);
     const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => wanted.includes(c.requirement))];
-    return { ready: clauses.length === 0, clauses, warnings, scoped: true, outside: own.length - keptOwn.length };
+    const projectWide = own.filter(c => !placeable(c));
+    return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
   // Bound by one of designc.json businessOwners, the bind itself is the record, so no link is needed.
