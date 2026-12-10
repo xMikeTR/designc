@@ -1097,8 +1097,11 @@ test('a gate clause on a check offers the next step, and the TODO is replaced on
   session = await launch(reg);
   const { page } = session;
   await page.getByRole('button', { name: 'Design' }).click();
+  // red until built: a check with no green result is a warning (folded under Worth a look), not a blocker
+  const warn = page.locator('[data-a="togglewarn"][aria-expanded="false"]');
+  if (await warn.count()) await warn.click();
   const rows = page.locator('#sbBody .clause');
-  const todo = rows.filter({ hasText: 'D-0003: no check result recorded yet' });
+  const todo = rows.filter({ hasText: 'D-0003: check not green yet' });
   await expect(todo.getByRole('button', { name: 'Write the check' })).toBeVisible();
   await expect(todo.getByRole('button', { name: 'Run check' })).toHaveCount(0);
   await expect(rows.filter({ hasText: 'D-0002 has no check' }).getByRole('button', { name: 'Draft a check' })).toBeVisible();

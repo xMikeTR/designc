@@ -65,7 +65,7 @@ test('a technical accept needs no check; a TODO placeholder is not a check; list
   assert.deepEqual(texts(gate([biz(), tech({ checks: [] })], noLedger)), []);
   assert.deepEqual(texts(gate([biz(), tech({ checks: undefined })], noLedger)), []);
   assert.deepEqual(texts(gate([biz(), tech({ checks: ['TODO command that proves it'] })], noLedger)), []);
-  assert.deepEqual(texts(gate([biz(), tech({ checks: ['x'] })], noLedger)), ['t1: no check result recorded yet']);
+  assert.deepEqual(texts(gate([biz(), tech({ checks: ['x'] })], noLedger)), []); // red until built: a warning, not a blocker
   // a technical fix is a receipt, not a gate rule: no check needed
   assert.deepEqual(texts(gate([biz(), tech({ effect: 'fix', relies_on: [], checks: [] })], noLedger)), []);
 });
@@ -75,5 +75,5 @@ test('a minted, unchecked technical fix decision does not block; an accept decis
   assert.deepEqual(texts(gate([fix], { ledger: [] })), []);
   assert.deepEqual(texts(gate([{ ...fix, status: 'bound' }], { ledger: [] })), []);
   assert.deepEqual(texts(gate([{ ...fix, id: 'a1', effect: 'accept' }], { ledger: [] })), ['a1 is minted, not bound']);
-  assert.ok(texts(gate([biz(), tech({ checks: ['x'] })], { ledger: [] })).includes('t1: no check result recorded yet'));
+  assert.ok(texts(gate([biz(), tech({ checks: ['x'] })], { ledger: [], phase: 'merge' })).includes('t1: no check result recorded yet'));
 });

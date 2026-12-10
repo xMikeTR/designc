@@ -871,7 +871,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now() }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design' }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -914,8 +914,13 @@ const Core = (() => {
       if (!business && !((dec.effect === 'accept' || dec.effect === 'build') && !RC.runs(dec).some(c => c && !/^TODO/.test(c)))) {
         if (!RC.runs(dec).length) { clauses.push({ kind: 'decision', text: `${dec.id} has no check`, decision: dec.id }); continue; }
         const last = latestCheck(ledger, dec.id);
-        if (!last) clauses.push({ kind: 'check', text: `${dec.id}: no check result recorded yet`, decision: dec.id });
-        else if (last.outcome !== 'pass') clauses.push({ kind: 'check', text: `${dec.id}: last check failed`, decision: dec.id });
+        // Red/green: a check written before the thing is built is expected to be red. At design it is a warning (tagged deferred: 'merge',
+        // which premerge turns back into a blocker); at merge it blocks as before.
+        if (!last || last.outcome !== 'pass') {
+          const regress = last && checkRegressed(ledger, dec.id);
+          if (phase === 'merge') clauses.push({ kind: 'check', text: last ? `${dec.id}: last check failed` : `${dec.id}: no check result recorded yet`, decision: dec.id });
+          else warnings.push({ kind: 'check', deferred: 'merge', text: regress ? `${dec.id}: was passing, now failing: regression?` : last ? `${dec.id}: check not green yet (expected until built)` : `${dec.id}: check not green yet, no result recorded (expected until built)`, decision: dec.id, ...(regress ? { regression: true } : {}) });
+        }
       }
       if (!Array.isArray(dec.promoted_against)) clauses.push({ kind: 'promotion', text: `${dec.id} is bound without a fingerprint`, decision: dec.id });
       else for (const pa of dec.promoted_against) {
@@ -984,7 +989,8 @@ const Core = (() => {
     for (const r of Core.scenarioReport({ model, scenarios: scenarios.filter(s => s && s.id && s.artifact && s.attribute && s.measure), ledger })) {
       if (r.status === 'unresolved') clauses.push({ kind: 'scenario', text: `${r.id}: artifact "${r.artifact}" is not in the model`, about: [r.artifact] });
       else if (r.analytic.status === 'not-met') clauses.push({ kind: 'scenario', text: `${r.id} is not met: availability ≈ ${r.analytic.value.toFixed(2)}% against ${r.measure.op === '<=' ? '≤' : '≥'} ${r.measure.value}%`, about: [r.artifact] });
-      if (r.fitness.status === 'failing') clauses.push({ kind: 'scenario', text: `${r.id}: fitness function failing`, about: [r.artifact] });
+      if (r.fitness.status === 'failing') (phase === 'merge' ? clauses : warnings).push(phase === 'merge' ? { kind: 'scenario', text: `${r.id}: fitness function failing`, about: [r.artifact] }
+        : { kind: 'scenario', deferred: 'merge', text: `${r.id}: fitness function not green yet (expected until built)`, about: [r.artifact] });
     }
     clauses.push(...Core.evalClauses({ model, evals, ledger, now }));
     clauses.push(...acceptanceClauses({ model, acceptance, requirements, decisions }));
@@ -1282,6 +1288,12 @@ const Core = (() => {
     return ledger.filter(e => e.kind === 'check' && e.decision === decId).sort((a, b) => (b._ts || 0) - (a._ts || 0))[0] || null;
   }
 
+  // True when the latest result failed but an earlier one for the same decision passed.
+  function checkRegressed(ledger, decId) {
+    const rows = ledger.filter(e => e.kind === 'check' && e.decision === decId).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+    return !!rows.length && rows[0].outcome !== 'pass' && rows.slice(1).some(e => e.outcome === 'pass');
+  }
+
   const SURCHARGES = ['high', 'medium', 'low'];
 
   // ---------- fingerprint ----------
@@ -1419,7 +1431,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, checkRegressed, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

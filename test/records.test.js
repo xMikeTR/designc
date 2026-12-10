@@ -154,7 +154,9 @@ test('gate: object checks count by their command; retired is skipped', () => {
   assert.ok(!texts.some(t => /^obj/.test(t)), texts.join('\n'));
   assert.ok(!texts.some(t => /todo-accept.*check/.test(t)), 'a TODO run needs no check for an accept');
   assert.ok(!texts.some(t => /^old/.test(t)), 'retired is not a gate input');
-  assert.ok(texts.includes('none: no check result recorded yet'), texts.join('\n'));
+  assert.ok(!texts.includes('none: no check result recorded yet'), 'red until built: not a blocker at design');
+  assert.ok(Core.gate({ model: Core.parse('workspace { model { } }'), diags: [], decisions: gateDecs(), requirements: [], ledger }).warnings.some(w => w.text.startsWith('none:') && w.deferred === 'merge'));
+  assert.ok(Core.gate({ model: Core.parse('workspace { model { } }'), diags: [], decisions: gateDecs(), requirements: [], ledger, phase: 'merge' }).clauses.some(c => c.text === 'none: no check result recorded yet'));
   assert.equal(Ledger.verify([], { handovers: [], decisions: [{ id: 'todo-accept', effect: 'accept', checks: [{ run: 'TODO' }] }] }).errors.length, 0);
 });
 

@@ -54,7 +54,13 @@ test('gate: unresolved, not-met and failing fitness block; unknown and unchecked
   assert.equal(g(model(0.999, null, 1), [sc({ fitness: ['x'] })]).ready, true);
   assert.match(text(g(model(1, 1, 1), [sc({ artifact: 'Nope' })])), /QAS-1: artifact "Nope" is not in the model/);
   assert.match(text(g(model(0.99, 0.99, 1), [sc()])), /QAS-1 is not met: availability ≈ 98\.01% against ≥ 99\.5%/);
-  assert.match(text(g(model(1, 1, 1), [sc({ fitness: ['x'] })], [{ kind: 'fitness', scenario: 'QAS-1', outcome: 'fail', _ts: 1 }])), /QAS-1: fitness function failing/);
+  // red until built: at design a failing fitness function is a warning; at merge it blocks
+  const fail = [{ kind: 'fitness', scenario: 'QAS-1', outcome: 'fail', _ts: 1 }], sf = [sc({ fitness: ['x'] })];
+  const d = g(model(1, 1, 1), sf, fail);
+  assert.equal(d.ready, true);
+  assert.match(d.warnings.map(w => w.text).join('\n'), /QAS-1: fitness function not green yet \(expected until built\)/);
+  const m = Core.gate({ model: model(1, 1, 1), diags: [], decisions: [], requirements: [], ledger: fail, scenarios: sf, phase: 'merge' });
+  assert.match(text(m), /QAS-1: fitness function failing/);
 });
 
 test('gate: a scenario that is not a mapping or lacks an id, artifact or measure is a clause', () => {
