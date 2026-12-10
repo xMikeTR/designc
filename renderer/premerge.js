@@ -15,8 +15,11 @@ const Premerge = (() => {
   // Returns {ready, clauses (the union's), perUnit: [{key, id, clauses}], shared: clauses that name no unit's own element or requirement}.
   // A clause belongs to every unit whose own scoped gate keeps it; model-wide clauses (parse, registry, duplicate ids) belong to none, so they
   // are `shared`, listed once, and still block. Clauses that concern no unit at all (tokens, evals, contract gaps...) come back as `projectWide`: advice here, stopped at freeze.
-  function gate(units, { g, model, decisions = [], scoped = CORE.scopedGate } = {}) {
+  // Design-time warnings tagged deferred: 'merge' (a check or fitness function not green yet) are promoted to blockers here: after the build they must be green.
+  // Same effect as Core.gate({phase: 'merge'}) without a second gate run over inputs this module does not hold.
+  function gate(units, { g, model, decisions = [], scoped: sc = CORE.scopedGate } = {}) {
     if (!g || !model) return { ready: false, clauses: [], perUnit: [], shared: [], missing: true };
+    const scoped = (...a) => { const r = sc(...a), up = list(r.warnings).filter(w => w && w.deferred === 'merge'); return up.length ? { ...r, clauses: [...r.clauses, ...up], ready: false, warnings: list(r.warnings).filter(w => !up.includes(w)) } : r; };
     const us = list(units), key = c => `${c.kind}|${c.text}`;
     const union = scoped(g, { model, elements: uniq(us.flatMap(u => list(u.elements))), requirement: uniq(us.flatMap(u => list(u.requirements))), decisions });
     const wide = new Set(['parse', 'registry', 'duplicate']);
@@ -26,7 +29,7 @@ const Premerge = (() => {
       return { key: u.key, id: u.id, clauses: union.clauses.filter(c => keep.has(key(c))) };
     });
     const owned = new Set(perUnit.flatMap(p => p.clauses.map(key)));
-    return { ready: union.ready, clauses: union.clauses, projectWide: union.projectWide || [], perUnit, shared: union.clauses.filter(c => !owned.has(key(c))) };
+    return { ready: union.clauses.length === 0, clauses: union.clauses, projectWide: union.projectWide || [], perUnit, shared: union.clauses.filter(c => !owned.has(key(c))) };
   }
 
   // Does a unit have something to build from? Touches (a placed landing change) or a design diff on one of its elements.
