@@ -104,7 +104,7 @@ test('user can suggest code areas from the code map and approve them @critical',
   expect(before).not.toContain('d.code');
   // The Design sidebar offers it now there is a code map; the card lists areas, nothing is written until Approve.
   await page.getByRole('button', { name: 'Design' }).click();
-  await page.locator('#sbBody').getByRole('button', { name: 'Suggest code areas' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Suggest code areas' }).first().click();
   const card = page.locator('.askcard');
   await expect(card).toContainText('Suggested code areas, from the code map');
   await expect(card.locator('[data-tick]').first()).toBeChecked();
@@ -456,7 +456,7 @@ test('a pipeline needs-decision in the gate is answered once, or marked resolved
   const { page } = session;
   await page.getByRole('button', { name: 'Design' }).click();
   const sidebar = page.locator('#sbBody');
-  await expect(sidebar.getByText('open needs-decision ND-0001: Which retry policy?')).toBeVisible();
+  await expect(sidebar.locator('.clause').getByText('open needs-decision ND-0001: Which retry policy?')).toBeVisible();
   // Work counts it on its icon and answers it in place, like the gate.
   await expect(page.locator('#badge-work')).toHaveText('1');
   await page.getByRole('button', { name: 'Work', exact: true }).click();
@@ -466,11 +466,11 @@ test('a pipeline needs-decision in the gate is answered once, or marked resolved
   await expect(digest.getByRole('button', { name: 'Mark resolved' })).toBeVisible();
   await page.getByRole('button', { name: 'Design' }).click();
   // Answering asks first, so a stray click or Cancel writes nothing.
-  await sidebar.getByRole('button', { name: 'Answer with a decision' }).click();
+  await sidebar.getByRole('button', { name: 'Answer with a decision' }).first().click();
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect(fs.existsSync(path.join(reg, 'decisions')) ? fs.readdirSync(path.join(reg, 'decisions')) : []).toEqual([]);
   // The draft binds the element by its name, not the pipeline's elements.json id.
-  await sidebar.getByRole('button', { name: 'Answer with a decision' }).click();
+  await sidebar.getByRole('button', { name: 'Answer with a decision' }).first().click();
   await page.locator('.askbox').getByRole('textbox').fill('Retry twice with jitter');
   await page.locator('.askbox').getByRole('button', { name: 'OK' }).click();
   // Then the command that proves it, so the decision can pass its check once bound; a description is asked again.
@@ -490,8 +490,8 @@ test('a pipeline needs-decision in the gate is answered once, or marked resolved
   // A question that needs no decision is closed from the gate itself.
   fs.appendFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'nd2', ts: 2, kind: 'needs_decision',
     by: 'pipeline', id: 'ND-0002', question: 'Which log level?', status: 'open' }) + '\n');
-  await expect(sidebar.getByText('open needs-decision ND-0002: Which log level?', { exact: true })).toBeVisible();
-  await sidebar.getByRole('button', { name: 'Mark resolved' }).click();
+  await expect(sidebar.locator('.clause').getByText('open needs-decision ND-0002: Which log level?', { exact: true })).toBeVisible();
+  await sidebar.getByRole('button', { name: 'Mark resolved' }).first().click();
   await page.locator('.askbox').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'needs_decision_resolved').map(e => e.id)).toEqual(['ND-0001', 'ND-0002']);
   await expect(sidebar.getByRole('button', { name: 'Mark resolved' })).toHaveCount(0);
@@ -657,8 +657,8 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   // A new render, even of the same bytes, takes the approval away; the button now says Approve previews.
   fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), rendered(Date.now() + 60000));
-  await expect(sidebar.getByText(/^ui\/specs\/bordereaux\.json: approval is stale: rendered again since/)).toBeVisible();
-  await expect(sidebar.getByRole('button', { name: 'Approve previews' })).toBeVisible();
+  await expect(sidebar.locator('.clause').getByText(/^ui\/specs\/bordereaux\.json: approval is stale: rendered again since/)).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Approve previews' }).first()).toBeVisible();
 });
 
 test('the Compose stage mints a spec behind a card, and a spec that fails its checks is refused @critical', async () => {
@@ -1691,9 +1691,10 @@ test('freezing a work item with parity and Jira evidence puts it in the handover
 // S1c: binding a technical fix decision with no runnable check starts the checker draft; one card, one approval.
 // The agent is e2e/mock-checker-agent.js (no model); the real presets are switched off or refused by the shim.
 const NO_PRESETS = { claude: { enabled: false }, codex: { enabled: false }, gemini: { enabled: false }, copilot: { enabled: false } };
+// effect irreversible: a technical fix/build decision is a receipt that never needs a check, so the check journeys use an exception that does.
 function checkerRegistry({ agent, body, summary = 'Passes when: the decision file names its id.\nFails when: the model text is missing.' }) {
   const { reg } = copyRegistry('sample-registry');
-  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: minted\nkind: technical\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks: []\nrationale: "why"\n');
+  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: minted\nkind: technical\neffect: irreversible\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks: []\nrationale: "why"\n');
   const cfgFile = path.join(reg, 'designc.json');
   const mock = agent ? { mock: { label: 'Mock checker', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_DECISION: 'D-0002', MOCK_SCRIPT_BODY: body, MOCK_SUMMARY: summary } } } : {};
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, ...mock } }, null, 2));
@@ -1701,7 +1702,7 @@ function checkerRegistry({ agent, body, summary = 'Passes when: the decision fil
 }
 async function bindD2(page) {
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Bind', exact: true }).click();
+  await page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Bind', exact: true }).first().click();
 }
 const PASSING = '#!/usr/bin/env bash\ngrep -q "id: D-0002" decisions/D-0002.yaml || { echo "decision file lost its id"; exit 1; }\nexit 0\n';
 const FAILING = '#!/usr/bin/env bash\ngrep -q "no-such-text" model/workspace.dsl || { echo "model text is missing"; exit 1; }\nexit 0\n';
@@ -1744,7 +1745,10 @@ test('a drafted check that fails is shown as failed and is never auto-fixed', as
   expect(fs.readFileSync(path.join(reg, 'checks/D-0002.sh'), 'utf8')).toBe(FAILING);
   await page.waitForTimeout(1500);
   expect(readLedger(reg, 'checks.jsonl').filter(e => e.decision === 'D-0002').length).toBe(1);
-  await expect(page.locator('#sbBody .clause', { hasText: 'D-0002: last check failed' })).toBeVisible();
+  // Red until built: at design a failing check is a warning (folded under Worth a look); it blocks at merge.
+  const warn = page.locator('[data-a="togglewarn"][aria-expanded="false"]');
+  if (await warn.count()) await warn.click();
+  await expect(page.locator('#sbBody .clause', { hasText: 'D-0002: check not green yet (expected until built)' })).toBeVisible();
 });
 
 test('with no agent, bind still succeeds, says why, and the Draft a check button stays', async () => {
@@ -1755,7 +1759,7 @@ test('with no agent, bind still succeeds, says why, and the Draft a check button
   await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^status: bound/m);
   await expect(page.locator('#toasts .toast').filter({ hasText: 'No agent is set up to draft the check for D-0002' })).toBeVisible();
   await expect(page.locator('#sbBody .clause', { hasText: 'D-0002 has no check' }).getByRole('button', { name: 'Draft a check' })).toBeVisible();
-  await expect(page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Draft a check' })).toBeVisible();
+  await expect(page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Draft a check' }).first()).toBeVisible();
 });
 
 test('a decision card says how many options were considered, and says nothing when there are none', async () => {
@@ -2132,14 +2136,9 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(findings.filter({ hasText: 'misbehaves' })).toHaveCount(1);
   await expect(item.getByRole('button', { name: 'Record the review' })).toBeDisabled();
 
-  // One click converts Spoofing into a decision: the same approval card as an agent's proposal, and nothing is written until Approve.
-  await findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Make it a decision' }).click();
-  const card = page.locator('#agent .agcard');
-  await expect(card).toContainText('authenticates its callers');
-  expect(fs.existsSync(path.join(reg, 'decisions')) ? fs.readdirSync(path.join(reg, 'decisions')) : []).toEqual([]);
-  await card.getByRole('button', { name: 'Approve' }).click();
-  await expect.poll(() => (fs.existsSync(path.join(reg, 'decisions')) ? fs.readdirSync(path.join(reg, 'decisions')) : []).length).toBe(1);
-  await expect(findings.filter({ hasText: 'Spoofing' }).locator('[data-dr-verdict="converted"]')).toBeVisible();
+  // A boundary finding is no longer made into a decision (decisions are exceptions): it offers Grill-me, which proposes a model edit. Not clicked here, so no agent starts.
+  await expect(findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Ask Grill-me' })).toBeVisible();
+  await expect(findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Make it a decision' })).toHaveCount(0);
 
   // Dismissing needs a reason; the last finding is accepted with one. Nothing here starts an agent.
   await findings.filter({ hasText: 'Tampering' }).getByRole('button', { name: 'Dismiss' }).click();
@@ -2153,9 +2152,12 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await findings.filter({ hasText: 'misbehaves' }).getByRole('button', { name: 'Accept' }).click();
   await page.locator('.askcard input').fill('Reseller retries');
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Accept' }).click();
+  await page.locator('.askcard input').fill('Authenticated at the gateway');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await item.getByRole('button', { name: 'Record the review' }).click();
 
-  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'design_reviewed').map(e => [e.item, e.outcome, e.structural, e.findings.map(f => f.verdict).sort()])).toEqual([['W-rev', 'reviewed', true, ['accepted', 'converted', 'dismissed']]]);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'design_reviewed').map(e => [e.item, e.outcome, e.structural, e.findings.map(f => f.verdict).sort()])).toEqual([['W-rev', 'reviewed', true, ['accepted', 'accepted', 'dismissed']]]);
   await expect(item.locator('[data-dr="recorded"]')).toContainText('recorded, 3 findings judged');
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
   await item.getByRole('button', { name: 'Freeze item' }).click();

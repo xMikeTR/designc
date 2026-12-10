@@ -210,7 +210,7 @@ function projectWideHtml(sg) {
 }
 function itemWarningsHtml(sg) {
   if (!sg.warnings.length) return '';
-  return `<div class="note"><b>${plural(sg.warnings.length, 'warning')} to check, not blocking.</b><ul>${sg.warnings.slice(0, 6).map(c => `<li>${esc(`${c.finding.code} on ${c.finding.loc.label}: ${c.finding.msg}`)}</li>`).join('')}</ul>${sg.warnings.length > 6 ? `and ${sg.warnings.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`;
+  return `<div class="note"><b>${plural(sg.warnings.length, 'warning')} to check, not blocking.</b><ul>${sg.warnings.slice(0, 6).map(c => `<li>${esc(c.finding ? `${c.finding.code} on ${c.finding.loc.label}: ${c.finding.msg}` : c.text)}</li>`).join('')}</ul>${sg.warnings.length > 6 ? `and ${sg.warnings.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`;
 }
 
 // What the item's kind adds to freezing (Work.kindGate): the parsed registry it reads.
