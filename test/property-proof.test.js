@@ -224,3 +224,17 @@ test('git.changedSince maps patterns to glob pathspecs and answers true, false o
   assert.equal(await git.changedSince(path.join(dir, 'nope'), c1, ['api/**']), null);
   assert.equal(await git.changedSince(os.tmpdir(), c1, ['api/**']), null, 'not a repo');
 });
+
+test('d.why: free text on elements and relationships, never an error, not in the fingerprint, carried by the handover', () => {
+  const src = w => `workspace { model { s = softwareSystem "S" { a = container "A" { properties { "d.why" "${w}" } } b = container "B"
+    a -> b "calls" { properties { "d.why" "kept sync for the audit trail" } } } } }`;
+  const m = Core.parse(src('Chosen by the user.'));
+  assert.deepEqual(Core.check(m).filter(d => d.code === 'DC000'), []);
+  const a = [...m.elements.values()].find(e => e.name === 'A');
+  const m2 = Core.parse(src('a different reason'));
+  const a2 = [...m2.elements.values()].find(e => e.name === 'A');
+  assert.equal(Core.fingerprint(m, a.id).hash, Core.fingerprint(m2, a2.id).hash);
+  const out = Core.handoverElements(src('Chosen by the user.'));
+  assert.equal(out.elements.find(e => e.name === 'A').why, 'Chosen by the user.');
+  assert.equal(out.elements.find(e => e.name === 'B').why, undefined);
+});

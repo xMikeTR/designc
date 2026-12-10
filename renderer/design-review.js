@@ -172,7 +172,7 @@ const DesignReview = (() => {
         if (!gap) continue;
         const p = P.strideFor(cat);
         out.push({ id: `stride:${cat.toLowerCase()}:${slug(flow)}`, source: 'stride', title: `${cat}: ${flow} crosses ${zs} to ${zd} and d.${prop} is not yes`, principle: p.principle, ask: p.ask, evidence: `d.${prop} on ${flow}`,
-          convert: { tool: 'mint_decision', args: { statement: `${claim} across the ${zs} to ${zd} boundary`, effect: 'fix', binds: [dst], ...(requirement ? { requirement } : {}), checks: [`TODO prove that ${claim}`], rationale: `Design review of ${who}: ${p.principle} ${p.ask}` } } });
+          convert: { grill: `${p.principle} ${p.ask} On ${flow} (${zs} to ${zd}), d.${prop} is not yes. Is it meant to be? If so, propose a model edit that sets d.${prop} on that relationship with d.why; if the risk is deliberately accepted, say so and mint an accept decision. ${requirement ? `Requirement ${requirement}. ` : ''}Design review of ${who}.` } });
       }
     }
     // 4. A performance item: the capacity estimate (with its assumptions stated) and the open performance questions on its elements.

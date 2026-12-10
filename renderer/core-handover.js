@@ -29,6 +29,7 @@
       });
       if (e.props['d.risk'] != null) out.risk = e.props['d.risk'];
       for (let c = e; c && !out.repo; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) out.repo = String(c.props['d.repo']).trim();
+      if (e.props['d.why'] != null && String(e.props['d.why']).trim()) out.why = String(e.props['d.why']).trim(); // the rationale rides along; it is prose, never a rule
       if (inScope) out.in_scope = inScope.includes(e.name);
       // A design property the element declares and the Factory proves (only elements that declare one carry it; every other entry is unchanged).
       if (get(e, 'd.idempotent') === 'yes') {
