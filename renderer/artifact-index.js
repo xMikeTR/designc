@@ -36,11 +36,12 @@ const ArtifactIndex = (() => {
     const late = list(d.assumptions).find(a => isMap(a) && isoDay(a.review_by) && isoDay(a.review_by) < ctx.today);
     if (late) return { ...f, ...needs(`assumption due for review on ${isoDay(late.review_by)}`) };
     const runs = recs().runs(d), real = runs.some(c => c && !/^TODO/.test(c));
-    if (!business && !((d.effect === 'accept' || d.effect === 'build') && !real)) {
+    // fix/build are receipts: the gate gives them no check clauses, so neither does the index.
+    if (!business && d.effect !== 'fix' && d.effect !== 'build' && !(d.effect === 'accept' && !real)) {
       if (!runs.length) return { ...f, ...needs('no check') };
       const last = core().latestCheck(ctx.ledger, d.id);
-      if (!last) return { ...f, ...needs('no check result yet') };
-      if (last.outcome !== 'pass') return { ...f, ...needs('last check failed') };
+      // As in the gate at design time: an unmet check is expected until built, so a label but not "Needs you".
+      if (!last || last.outcome !== 'pass') return { ...f, why: last && core().checkRegressed(ctx.ledger, d.id) ? 'regression?' : 'not green yet' };
     }
     return f;
   }
