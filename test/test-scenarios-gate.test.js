@@ -43,7 +43,8 @@ test('Core.gate: scenario clauses come with the gate, appear and disappear', () 
 test('an item scoped to another requirement does not see them', () => {
   const clauses = [{ kind: 'scenario', text: 'a', requirement: 'ORD-1' }, { kind: 'scenario', text: 'b', requirement: 'X-2' }, { kind: 'scenario', text: 'c' }];
   const r = Core.scopedGate({ clauses }, { model: Core.parse(''), requirement: 'ORD-1' });
-  assert.deepEqual(r.clauses.map(c => c.text), ['a', 'c']);
+  assert.deepEqual(r.clauses.map(c => c.text), ['a']);
+  assert.deepEqual(r.projectWide.map(c => c.text), ['c']);
 });
 
 // The done-when test: the B3 in-memory setup, as a registry on disk, checked by the headless core.
