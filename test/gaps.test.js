@@ -1,0 +1,180 @@
+// The critical gaps card (renderer/gaps.js): the PO / tester lens from flow state, the builder lens from a real handover dry run.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const yaml = require('js-yaml');
+const Core = require('../renderer/core.js');
+const Flow = require('../renderer/flow.js');
+const Gaps = require('../renderer/gaps.js');
+const { fixture, inputs, BOUND, MINTED } = require('./helpers/scenario-handover.js');
+
+const TAGGED = { tagged: ['OrdersList'], likely: [], images: false, none: false };
+const FULL = { req: 'ORD-1', elements: 2, codeMap: true, landing: 'approved', scenarios: 1, ui: TAGGED, acceptance: 1, items: [{ id: 'W-1', frozen: false, state: 'backlog' }],
+  quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
+const SCREEN = { screen: 'orders', component: 'OrdersList', path: 'ui/specs/orders.json', approved: true, rendered: true, approvable: false };
+const ctxOf = (over = {}, state = {}) => {
+  const s = { ...FULL, ...state };
+  return { requirement: { id: 'ORD-1', elements: ['OrdersList', 'Orders Api'] }, state: s, flow: Flow.of(s), scenarioRecs: [{ id: 'ORD-1-ts-01', requirement: 'ORD-1', status: 'bound', _path: 'test-scenarios/ORD-1-ts-01.yaml' }],
+    scoped: { clauses: [] }, screens: [SCREEN], legacy: [], ...over };
+};
+const keys = (ctx, lens) => Gaps.forRequirement(ctx, 'ORD-1').filter(r => !lens || r.lens === lens).map(r => r.key);
+
+test('everything present: no rows, so the card says nothing is missing', () => {
+  assert.deepEqual(Gaps.forRequirement(ctxOf(), 'ORD-1'), []);
+});
+
+test('po lens: a requirement missing each kind of thing gets one row for it, with the existing action', () => {
+  const rows = Gaps.forRequirement(ctxOf({ screens: [], scenarioRecs: [] }, { elements: 0, acceptance: 0, scenarios: 0, landing: 'none', quality: { concern: null, none: false, scenarios: 0 }, items: [], review: undefined }), 'ORD-1');
+  const k = rows.map(r => r.key);
+  for (const want of ['mapped', 'acceptance', 'scenarios', 'screen:OrdersList', 'quality', 'landing']) assert.ok(k.includes(want), `${want} in ${k}`);
+  const by = key => rows.find(r => r.key === key);
+  assert.equal(by('mapped').action.action, 'map');
+  // Write is the primary action (opens an editor, no agent); the agent draft is the secondary alt.
+  assert.deepEqual([by('acceptance').action.label, by('acceptance').action.attr, by('acceptance').action.value], ['Write', 'data-gapwrite', 'acceptance|ORD-1']);
+  assert.deepEqual([by('acceptance').alt.action, by('acceptance').alt.label, by('acceptance').alt.secondary], ['acceptance', 'Draft with Grill-me', true]);
+  assert.deepEqual([by('scenarios').action.label, by('scenarios').action.value], ['Write', 'scenarios|ORD-1']);
+  assert.deepEqual([by('scenarios').alt.action, by('scenarios').alt.label], ['scenarios', 'Draft with Grill-me']);
+  assert.equal(by('quality').action.action, 'qualityno');
+  assert.equal(by('quality').alt.action, 'quality');
+  assert.equal(by('landing').action.action, 'land');
+  assert.equal(by('screen:OrdersList').action, null, 'no editor creates a screen spec: shown with no button');
+  assert.ok(rows.every(r => r.lens === 'po'));
+});
+
+test('po lens: scenarios are counted by TestScenarios.existingFor (a minted one counts as existing)', () => {
+  assert.ok(!keys(ctxOf({ scenarioRecs: [{ id: 'x', requirement: 'ORD-1', status: 'minted' }] })).includes('scenarios'));
+  assert.ok(keys(ctxOf({ scenarioRecs: [{ id: 'x', requirement: 'OTHER' }] })).includes('scenarios'));
+});
+
+test('po lens: `ui: none` has no screen gap, and a recorded `quality: none` has no quality gap', () => {
+  const noui = ctxOf({ screens: [] }, { ui: { tagged: [], likely: [], images: false, none: true } });
+  assert.deepEqual(keys(noui), []);
+  const q = (quality) => keys(ctxOf({}, { quality }));
+  assert.ok(!q({ concern: null, none: true, scenarios: 0 }).includes('quality'));
+  assert.ok(!q({ concern: 'within 2 seconds', none: false, scenarios: 1 }).includes('quality'));
+  assert.ok(q({ concern: null, none: false, scenarios: 0 }).includes('quality'));
+});
+
+test('po lens: a screen with no approved preview offers Approve when it can, else Render; an unclear UI asks', () => {
+  const a = Gaps.forRequirement(ctxOf({ screens: [{ ...SCREEN, approved: false, approvable: true }] }), 'ORD-1')[0];
+  assert.deepEqual([a.key, a.action.attr, a.action.value], ['screen:OrdersList', 'data-uiapprove', 'orders']);
+  const b = Gaps.forRequirement(ctxOf({ screens: [{ ...SCREEN, approved: false, rendered: false }] }), 'ORD-1')[0];
+  assert.equal(b.action.attr, 'data-uirender');
+  const c = Gaps.forRequirement(ctxOf({}, { ui: { tagged: [], likely: ['Shop.Web'], images: false, none: false } }), 'ORD-1').find(r => r.key === 'ui');
+  assert.equal(c.action.action, 'tagui'); assert.equal(c.alt.action, 'noui');
+  const d = Gaps.forRequirement(ctxOf({ screens: [], legacy: [{ screen: 'orders', component: 'OrdersList' }] }), 'ORD-1')[0];
+  assert.equal(d.action.attr, 'data-uicopy');
+});
+
+test('po lens: error clauses in scope are listed (the first three, then a count); the gate keeps warnings out', () => {
+  const clauses = [1, 2, 3, 4, 5].map(i => ({ kind: 'check', text: `error ${i}`, decision: `D-${i}` }));
+  const rows = Gaps.forRequirement(ctxOf({ scoped: { clauses } }), 'ORD-1');
+  assert.equal(rows.filter(r => r.action && r.action.type === 'clause').length, 3);
+  assert.match(rows.at(-1).label, /^2 more blocking errors/);
+  assert.equal(rows.at(-1).action, null);
+});
+
+test('po lens: a drawn but unapproved landing and a missing one read differently', () => {
+  const r = state => Gaps.forRequirement(ctxOf({}, state), 'ORD-1').find(x => x.key === 'landing');
+  assert.match(r({ landing: 'proposed' }).label, /not approved/);
+  assert.equal(r({ landing: 'proposed' }).action.action, 'reviewland');
+  assert.match(r({ landing: 'none' }).label, /Not placed/);
+  assert.equal(r({ landing: 'none', codeMap: false }).action.action, 'extract');
+});
+
+// ---- the builder lens, from a real Core.handoverPlan over the scenario fixture
+const planOf = (f, o = {}) => Core.handoverPlan(inputs(f, { item: { id: 'ORD-1', requirement: ['ORD-1'], elements: ['OrdersList', 'Orders API'], ...(o.item || {}) }, ...o }));
+const sc = s => ({ path: `test-scenarios/${s.id}.yaml`, text: yaml.dump(s, { lineWidth: -1 }) });
+const recs = f => f.testScenarios.map(t => ({ ...yaml.load(t.text), _path: t.path }));
+const builder = (f, over = {}, o = {}) => {
+  const plan = planOf(f, o), model = Core.parse(f.modelText);
+  const ctx = ctxOf({ plan, model, scenarioRecs: recs(f), requirement: { id: 'ORD-1', elements: ['OrdersList', 'Orders API'] }, ...over });
+  return Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.lens === 'builder');
+};
+
+test('builder lens: a minted scenario is reported as not bound, with Bind', () => {
+  const rows = builder(fixture());
+  const r = rows.find(x => x.key === 'scn:ORD-1-ts-02');
+  assert.ok(r, JSON.stringify(rows));
+  assert.deepEqual([r.action.attr, r.action.value], ['data-tsbind', 'test-scenarios/ORD-1-ts-02.yaml']);
+});
+
+test('builder lens: a bound scenario with no operation or no examples gives the builder no test, and opens its file', () => {
+  const f = fixture();
+  f.testScenarios = [sc({ ...BOUND, examples: [] }), sc({ ...BOUND, id: 'ORD-1-ts-03', effect: undefined })];
+  const rows = builder(f).filter(r => r.key.startsWith('scn:'));
+  assert.deepEqual(rows.map(r => r.key), ['scn:ORD-1-ts-01', 'scn:ORD-1-ts-03']);
+  assert.match(rows[0].detail, /no examples/); assert.match(rows[1].detail, /no operation/);
+  assert.equal(rows[0].action.attr, 'data-file');
+});
+
+test('builder lens: scenarios of another requirement are not this requirement\'s holes', () => {
+  const f = fixture(); f.testScenarios = [sc({ ...MINTED, requirement: 'OTHER' })];
+  const plan = planOf(f, { requirements: [...f.requirements, { path: 'requirements/OTHER.yaml', text: 'id: OTHER\ntitle: x\nversion: 1\nelements: []\n' }] });
+  const ctx = ctxOf({ plan, model: Core.parse(f.modelText), scenarioRecs: recs(f) });
+  assert.deepEqual(Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.key.startsWith('scn:')), []);
+});
+
+test('builder lens: a touched container or component with no code area, and a cross-container relationship with no contract', () => {
+  const f = fixture();
+  f.modelText = `workspace "S" { model {
+    u = person "User"
+    s = softwareSystem "Shop" {
+      web = container "Web" "" "React" "UI"
+      api = container "Api" { properties { "d.code" "src/Api/**" } }
+      worker = container "Worker"
+    }
+    ext = softwareSystem "Bank" "" "External"
+    u -> web "uses"
+    web -> api "calls"
+    api -> worker "queues"
+    api -> ext "pays"
+  } views { container s "C" { include * autoLayout } } }`;
+  const plan = Core.handoverPlan({ date: '2026-11-20', now: '2026-11-20T10:00:00Z', by: 'm', model: { path: 'model/workspace.dsl', text: f.modelText }, requirements: f.requirements, item: { id: 'W', requirement: ['ORD-1'], elements: ['Web', 'Api', 'Worker'] } });
+  const ctx = ctxOf({ plan, model: Core.parse(f.modelText), requirement: { id: 'ORD-1', elements: ['Web', 'Api', 'Worker'] } }, { ui: { tagged: [], likely: [], images: false, none: true } });
+  const rows = Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.lens === 'builder');
+  assert.deepEqual(rows.filter(r => r.key.startsWith('code:')).map(r => r.key).sort(), ['code:Shop/Web', 'code:Shop/Worker']);
+  assert.equal(rows.find(r => r.key.startsWith('code:')).action.value, 'suggestcode');
+  const rels = rows.filter(r => r.key.startsWith('rel:')).map(r => r.key).sort();
+  assert.deepEqual(rels, ['rel:Shop/Api->Shop/Worker', 'rel:Shop/Web->Shop/Api'], 'external Bank is not ours to pin; the person -> Web call is not a container contract');
+  assert.ok(rows.filter(r => r.key.startsWith('rel:')).every(r => r.action === null));
+});
+
+test('builder lens: the fixture relationship carries no operation (a hole); naming a pinned one closes it', () => {
+  const f = fixture();
+  assert.deepEqual(builder(f).filter(r => r.key.startsWith('rel:')).map(r => r.key), ['rel:Orders app/OrdersList->Orders app/Orders API']);
+  f.modelText = f.modelText.replace('d.interaction "sync"', 'd.interaction "sync"\n        d.operation "tagOrders"');
+  assert.deepEqual(builder(f).filter(r => r.key.startsWith('rel:')), []);
+});
+
+test('builder lens: a refusal (screen with no approved preview) becomes a row on the screen, shown once', () => {
+  const f = fixture(); f.ui = { ...f.ui, previews: [] };
+  assert.throws(() => planOf(f), /no approved previews/);
+  const refused = (() => { try { planOf(f); } catch (e) { return e.message; } })();
+  const rows = Gaps.forRequirement(ctxOf({ refused, screens: [{ ...SCREEN, approved: false, approvable: true }] }), 'ORD-1');
+  assert.deepEqual(rows.map(r => r.key), ['screen:OrdersList'], 'the PO row and the builder row are the same hole');
+  const other = Gaps.forRequirement(ctxOf({ refused: 'handover refused: scenario ORD-1-ts-01: operation tagOrders is not in a pinned OpenAPI file' }), 'ORD-1');
+  assert.equal(other[0].key, 'scn:ORD-1-ts-01'); assert.equal(other[0].action.attr, 'data-file');
+  const gen = Gaps.forRequirement(ctxOf({ refused: 'handover refused: something odd' }), 'ORD-1');
+  assert.deepEqual([gen[0].key, gen[0].action], ['refused', null]);
+});
+
+test('builder lens: an ambiguous approved landing node is a hole; a mapped or new one is not', () => {
+  const plan = { files: [{ path: 'handovers/h/landing.json', text: JSON.stringify({ landings: [{ entry: { node: 'Shop.Ui' }, path: [{ node: 'Shop.Api/Orders' }], changes: [{ node: 'Shop.Api/Dup', requirement: null }, { node: 'Shop.Other', requirement: 'ORD-9' }] }] }) }] };
+  const resolve = n => ({ status: n === 'Shop.Api/Dup' ? 'ambiguous' : n === 'Shop.Api/Orders' ? 'new' : n === 'Shop.Other' ? 'ambiguous' : 'mapped', candidates: ['a', 'b'] });
+  const rows = Gaps.forRequirement(ctxOf({ plan, resolve, item: 'W-1' }, { landing: 'none' }), 'ORD-1').filter(r => r.key.startsWith('land:'));
+  assert.deepEqual(rows.map(r => r.key), ['land:Shop.Api/Dup'], 'another requirement\'s change is not this one\'s');
+  assert.deepEqual([rows[0].action.action, rows[0].action.item], ['reviewland', 'W-1']);
+});
+
+test('builder lens waits for the dry run (neither plan nor refusal) and is left out for a finished requirement', () => {
+  assert.deepEqual(keys(ctxOf(), 'builder'), []);
+  const f = fixture(), plan = planOf(f);
+  const done = { ...FULL, items: [{ id: 'W-1', frozen: true, state: 'done' }] };
+  assert.deepEqual(keys(ctxOf({ plan, model: Core.parse(f.modelText), scenarioRecs: recs(f) }, done), 'builder'), []);
+});
+
+test('po lens: the gate\'s own "no acceptance criteria" and "not mapped" clauses are not listed twice', () => {
+  const clauses = [{ kind: 'acceptance', text: 'ORD-1 has no acceptance criteria' }, { kind: 'requirement', requirement: 'ORD-1', text: 'ORD-1 lists no elements' }];
+  const k = keys(ctxOf({ scoped: { clauses } }, { acceptance: 0, elements: 0 }));
+  assert.deepEqual(k.filter(x => x.startsWith('gate:')), []);
+});

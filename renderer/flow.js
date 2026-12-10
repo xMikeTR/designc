@@ -61,7 +61,8 @@ const Flow = (() => {
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
   // Returns {steps: [{key, label, state, reason?, done (not open: counts toward progress)}], stage (the last step passed in order, or
-  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}} | null}.
+  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}} | null, nextBy: the same `next` for every step key,
+// open or not (the card of critical gaps, renderer/gaps.js, offers the action of the step a gap belongs to)}.
   function of(s) {
     const items = Array.isArray(s.items) ? s.items : [];
     const u = typeof s.ui === 'object' && s.ui ? s.ui : { tagged: s.ui === false ? [] : s.ui ? ['UI'] : [], likely: [], images: false, none: false };
@@ -118,7 +119,7 @@ const Flow = (() => {
       frozen: { action: 'freeze', label: `Freeze ${open ? open.id : 'the item'}`, item: open ? open.id : null },
       done: { action: 'work', label: `Build ${open ? open.id : 'the item'} and mark it done`, item: open ? open.id : null },
     };
-    return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null };
+    return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }
   return { STEPS, of, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();

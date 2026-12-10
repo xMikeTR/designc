@@ -1,0 +1,89 @@
+/* designc desktop: the "Critical gaps" card of a requirement (renderer/gaps.js decides, this draws). Classic script, shares the renderer's
+   global scope with app.js and workview.js. Every button is one that already exists (a flow.js next action, a gate clause's button, an
+   Approve or Bind button): the card shows the gap and opens the editor, and the person fills it. Nothing here writes or drafts.
+   The builder lens needs a dry run of the real handover build (freezePrepare with dry: true: the same plan a freeze writes, nothing written).
+   It is slow next to drawing, so it runs one requirement at a time in the background, is cached until the registry reloads, and the card
+   says it is still checking until the answer is in. */
+const GV = { cache: {}, queue: [], running: false, idx: null };
+
+function gapsInvalidate() { GV.cache = {}; GV.queue = []; }
+function gapsLandingIndex() {
+  if (!A.model) return null;
+  if (!GV.idx || GV.idx.model !== A.model || GV.idx.facts !== A.facts) GV.idx = { model: A.model, facts: A.facts, index: Landing.buildIndex(A.model, A.facts) };
+  return GV.idx.index;
+}
+// The work item whose handover carries the requirement (the open one), else a stand-in for the requirement alone.
+function gapsScopeItem(req) {
+  const id = String(req.id), st = workStates(), frozen = Work.frozenBy(A.ledger || []);
+  const mine = (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(id));
+  return mine.find(i => !frozen[i.id] && st[i.id] !== 'done') || mine.find(i => st[i.id] !== 'done') || { id, requirement: [id], elements: Array.isArray(req.elements) ? req.elements : [] };
+}
+function gapsScreens() {
+  const ui = A.ui; if (!ui) return { screens: [], legacy: [] };
+  const read = f => { try { return JSON.parse(textOf(f.path) ?? f.text); } catch { return null; } };
+  const clauses = ((A.gate && A.gate.clauses) || []).filter(c => c.kind === 'ui');
+  const latest = (kind, screen) => (A.ledger || []).filter(e => e.kind === kind && e.screen === screen).length > 0;
+  const screens = (ui.specs || []).map(f => {
+    const sp = read(f); if (!sp || !sp.screen) return null;
+    const ap = Ui.approveState({ spec: sp, path: f.path, ledger: A.ledger || [], clauses, previews: ui.previews || {}, specHashes: ui.specHashes || {} });
+    return { screen: sp.screen, component: sp.component, path: f.path, approved: sp.status === 'bound' && latest('ui_preview_approved', sp.screen) && !clauses.some(c => c.screen === sp.screen), rendered: latest('ui_preview_rendered', sp.screen), approvable: !!(ap && ap.enabled) };
+  }).filter(Boolean);
+  const have = new Set((ui.specs || []).map(f => f.path.split('/').pop()));
+  const legacy = (ui.legacy || []).filter(f => !have.has(f.path.split('/').pop())).map(f => { const sp = read(f); return sp ? { screen: f.path.split('/').pop().replace(/\.json$/, ''), component: sp.component } : null; }).filter(Boolean);
+  return { screens, legacy };
+}
+function gapsCtx(req, dry) {
+  const id = String(req.id), state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
+  return {
+    requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
+    scenarioRecs: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })),
+    scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions }) : null,
+    screens, legacy, model: A.model, resolve: n => { const idx = gapsLandingIndex(); return idx ? Landing.resolve(idx, n) : null; },
+    ...(dry || {}),
+  };
+}
+// The dry run: the plan a freeze of this requirement's item would write, or the text of why it would refuse. Never writes.
+async function gapsDryRun(req) {
+  try {
+    const p = await freezePrepare(gapsScopeItem(req), { preview: true, dry: true });
+    return p.plan ? { plan: p.plan } : { refused: p.refused || 'the handover could not be built' };
+  } catch (e) { return { refused: String(e.message || e) }; }
+}
+async function gapsPump() {
+  if (GV.running) return;
+  GV.running = true;
+  try {
+    while (GV.queue.length) {
+      const id = GV.queue.shift(), gen = GV.cache, req = (A.requirements || []).find(r => String(r.id) === id);
+      if (!req || gen[id]) continue;
+      const res = await gapsDryRun(req);
+      if (gen !== GV.cache) continue; // the registry reloaded while it ran: that answer is about the old files
+      gen[id] = res;
+      const rows = Gaps.forRequirement(gapsCtx(req, res), id);
+      if (rows.some(r => r.lens === 'builder')) renderAll({ keepEditor: true });
+      else if (document.querySelector(`[data-gaps="${CSS.escape(id)}"] [data-gaps-pending]`)) renderAll({ keepEditor: true });
+    }
+  } finally { GV.running = false; }
+}
+function gapActionHtml(a, reqId) {
+  if (!a) return '';
+  const cls = a.secondary ? 'lnk gapalt' : 'lnk';
+  if (a.type === 'flow') return `<button class="${cls}" data-flow="${esc(a.action)}" data-req="${esc(reqId)}"${a.item ? ` data-item="${esc(a.item)}"` : ''}${a.element ? ` data-el="${esc(a.element)}"` : ''}>${esc(a.label)}</button>`;
+  if (a.type === 'data') return `<button class="${cls}" ${a.attr}="${esc(a.value)}"${a.title ? ` title="${esc(a.title)}"` : ''}>${esc(a.label)}</button>`;
+  if (a.type === 'clause') return clauseActions(a.clause);
+  return '';
+}
+function gapsHtml(reqId) {
+  const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return '';
+  const id = String(req.id), done = GV.cache[id];
+  const wants = (req.elements || []).length > 0 && A.model && !done;
+  if (wants && !GV.queue.includes(id)) { GV.queue.push(id); setTimeout(gapsPump, 0); }
+  const rows = Gaps.forRequirement(gapsCtx(req, done), id), pending = !!wants;
+  const lens = l => {
+    const rs = rows.filter(r => r.lens === l.key);
+    if (!rs.length) return '';
+    return `<div class="gapslens desc">${esc(l.title)}</div>` + rs.map(r => `<div class="gaprow" data-gap="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="desc">${esc(r.detail)}</span> ${gapActionHtml(r.action, id)}${r.alt ? ` ${gapActionHtml(r.alt, id)}` : ''}</div>`).join('');
+  };
+  const body = Gaps.LENSES.map(lens).join('') + (pending ? '<div class="desc" data-gaps-pending>Checking what the builder would guess…</div>' : '') + (!rows.length && !pending ? '<div class="gapsnone">Nothing critical missing</div>' : '');
+  return `<div class="gapscard" data-gaps="${esc(id)}"><div class="gapshead"><b>Critical gaps</b>${rows.length ? ` (${rows.length})` : ''}</div>${body}</div>`;
+}

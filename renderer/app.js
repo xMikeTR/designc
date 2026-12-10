@@ -1343,17 +1343,24 @@ async function installTestDeps() {
     }
   } finally { A.running = false; renderStatus(); renderSidebar(); }
 }
-async function newAcceptance() {
+async function newAcceptance(reqId) {
   const ui = [...A.model.elements.values()].filter(e => e.tags.has('UI'));
   const pick = ui.length ? await askChoice('Which UI element does this criterion cover?', ui.map(e => ({ label: A.model.label(e.id), value: e.id }))) : null;
   if (ui.length && !pick) return;
   const el = pick ? A.model.elements.get(pick) : null;
   const elPath = e => { const parts = []; for (let c = e; c; c = c.parent ? A.model.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
-  const req = A.requirements.find(r => el && (r.elements || []).includes(el.name));
+  const req = reqId ? A.requirements.find(r => String(r.id) === String(reqId)) : A.requirements.find(r => el && (r.elements || []).includes(el.name));
   const id = (await askText('Acceptance criterion id', 'AC-')) || ''; if (!id.trim() || id.trim() === 'AC-') return;
   const cases = ['ready', 'loading', 'empty', 'error'].map(st => `  - state: ${st}\n    given: TODO\n    then: TODO\n`).join('');
   const text = `id: ${id.trim()}\nrequirement: ${req ? req.id : 'TODO'}\nelement: ${el ? yamlStr(elPath(el)) : 'TODO'}   # elements.json id, e.g. System/Container/Component\nstates: [ready, loading, empty, error]   # add forbidden behind a sign-in\nlocators:\n  heading: { role: heading, name: TODO }\n# ux:                       # optional: keyboard, focus and breakpoint checks in the generated spec\n#   keyboard: true\n#   focus_order: [heading]   # locator names in tab order\n#   breakpoints: [375, 768]\ncases:\n${cases}`;
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
+}
+// The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with Grill-me is the other way.
+async function writeTestScenario(reqId) {
+  const used = new Set((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
+  let n = 1; while (used.has(`${reqId}-ts-${String(n).padStart(2, '0')}`)) n++;
+  const id = `${reqId}-ts-${String(n).padStart(2, '0')}`;
+  await createAndOpen(`test-scenarios/${id}.yaml`, `id: ${id}\nrequirement: ${reqId}\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n`, 3);
 }
 async function runFitness() {
   if (A.running) { toast('Checks are already running.'); return; }
@@ -1541,13 +1548,15 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 // skipped and nothing is toasted. The plan is the same one the freeze writes.
 // change (C5): {id, units: [{id, kind, order, jira, requirements, elements, in_scope, touches}]}: the whole change as one handover. It is cut like an
 // item whose scope is the union of its units; the plan names each unit. The caller (Send off) has already had every blocker cleared.
-async function freezePrepare(item, { preview = false, change = null } = {}) {
+// dry (renderer/gapsview.js): only the plan is wanted, to find what it would leave the builder guessing, so a gate that is not ready and a
+// design already frozen do not stop it. Nothing is written either way.
+async function freezePrepare(item, { preview = false, change = null, dry = false } = {}) {
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
-  if (item && scoped && !scoped.ready) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
+  if (item && scoped && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
   if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }, { label: 'Open Work', run: () => showActivity('work') }]);
   let st = { repo: false };
   if (!preview) {
@@ -1638,7 +1647,7 @@ async function freezePrepare(item, { preview = false, change = null } = {}) {
     });
   } catch (e) { return say(String(e.message || e), 'error'); }
   const already = Core.frozenAs(plan.id, A.handovers);
-  if (already) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
+  if (already && !dry) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
@@ -3040,6 +3049,7 @@ document.addEventListener('click', async e => {
   }
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
   if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
+  if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
   if (d.uiapprove) { e.stopPropagation(); return approveUiPreviews(d.uiapprove); }
   if (d.pinui) { e.stopPropagation(); return pinUi(d.pinui === '*' ? null : d.pinui); }
