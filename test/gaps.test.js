@@ -28,8 +28,11 @@ test('po lens: a requirement missing each kind of thing gets one row for it, wit
   for (const want of ['mapped', 'acceptance', 'scenarios', 'screen:OrdersList', 'quality', 'landing']) assert.ok(k.includes(want), `${want} in ${k}`);
   const by = key => rows.find(r => r.key === key);
   assert.equal(by('mapped').action.action, 'map');
-  assert.equal(by('acceptance').action.action, 'acceptance');
-  assert.equal(by('scenarios').action.action, 'scenarios');
+  // Write is the primary action (opens an editor, no agent); the agent draft is the secondary alt.
+  assert.deepEqual([by('acceptance').action.label, by('acceptance').action.attr, by('acceptance').action.value], ['Write', 'data-gapwrite', 'acceptance|ORD-1']);
+  assert.deepEqual([by('acceptance').alt.action, by('acceptance').alt.label, by('acceptance').alt.secondary], ['acceptance', 'Draft with Grill-me', true]);
+  assert.deepEqual([by('scenarios').action.label, by('scenarios').action.value], ['Write', 'scenarios|ORD-1']);
+  assert.deepEqual([by('scenarios').alt.action, by('scenarios').alt.label], ['scenarios', 'Draft with Grill-me']);
   assert.equal(by('quality').action.action, 'qualityno');
   assert.equal(by('quality').alt.action, 'quality');
   assert.equal(by('landing').action.action, 'land');

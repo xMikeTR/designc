@@ -1343,17 +1343,24 @@ async function installTestDeps() {
     }
   } finally { A.running = false; renderStatus(); renderSidebar(); }
 }
-async function newAcceptance() {
+async function newAcceptance(reqId) {
   const ui = [...A.model.elements.values()].filter(e => e.tags.has('UI'));
   const pick = ui.length ? await askChoice('Which UI element does this criterion cover?', ui.map(e => ({ label: A.model.label(e.id), value: e.id }))) : null;
   if (ui.length && !pick) return;
   const el = pick ? A.model.elements.get(pick) : null;
   const elPath = e => { const parts = []; for (let c = e; c; c = c.parent ? A.model.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
-  const req = A.requirements.find(r => el && (r.elements || []).includes(el.name));
+  const req = reqId ? A.requirements.find(r => String(r.id) === String(reqId)) : A.requirements.find(r => el && (r.elements || []).includes(el.name));
   const id = (await askText('Acceptance criterion id', 'AC-')) || ''; if (!id.trim() || id.trim() === 'AC-') return;
   const cases = ['ready', 'loading', 'empty', 'error'].map(st => `  - state: ${st}\n    given: TODO\n    then: TODO\n`).join('');
   const text = `id: ${id.trim()}\nrequirement: ${req ? req.id : 'TODO'}\nelement: ${el ? yamlStr(elPath(el)) : 'TODO'}   # elements.json id, e.g. System/Container/Component\nstates: [ready, loading, empty, error]   # add forbidden behind a sign-in\nlocators:\n  heading: { role: heading, name: TODO }\n# ux:                       # optional: keyboard, focus and breakpoint checks in the generated spec\n#   keyboard: true\n#   focus_order: [heading]   # locator names in tab order\n#   breakpoints: [375, 768]\ncases:\n${cases}`;
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
+}
+// The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with Grill-me is the other way.
+async function writeTestScenario(reqId) {
+  const used = new Set((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
+  let n = 1; while (used.has(`${reqId}-ts-${String(n).padStart(2, '0')}`)) n++;
+  const id = `${reqId}-ts-${String(n).padStart(2, '0')}`;
+  await createAndOpen(`test-scenarios/${id}.yaml`, `id: ${id}\nrequirement: ${reqId}\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n`, 3);
 }
 async function runFitness() {
   if (A.running) { toast('Checks are already running.'); return; }
@@ -3042,6 +3049,7 @@ document.addEventListener('click', async e => {
   }
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
   if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
+  if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
   if (d.uiapprove) { e.stopPropagation(); return approveUiPreviews(d.uiapprove); }
   if (d.pinui) { e.stopPropagation(); return pinUi(d.pinui === '*' ? null : d.pinui); }

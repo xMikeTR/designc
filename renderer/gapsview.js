@@ -67,8 +67,9 @@ async function gapsPump() {
 }
 function gapActionHtml(a, reqId) {
   if (!a) return '';
-  if (a.type === 'flow') return `<button class="lnk" data-flow="${esc(a.action)}" data-req="${esc(reqId)}"${a.item ? ` data-item="${esc(a.item)}"` : ''}${a.element ? ` data-el="${esc(a.element)}"` : ''}>${esc(a.label)}</button>`;
-  if (a.type === 'data') return `<button class="lnk" ${a.attr}="${esc(a.value)}"${a.title ? ` title="${esc(a.title)}"` : ''}>${esc(a.label)}</button>`;
+  const cls = a.secondary ? 'lnk gapalt' : 'lnk';
+  if (a.type === 'flow') return `<button class="${cls}" data-flow="${esc(a.action)}" data-req="${esc(reqId)}"${a.item ? ` data-item="${esc(a.item)}"` : ''}${a.element ? ` data-el="${esc(a.element)}"` : ''}>${esc(a.label)}</button>`;
+  if (a.type === 'data') return `<button class="${cls}" ${a.attr}="${esc(a.value)}"${a.title ? ` title="${esc(a.title)}"` : ''}>${esc(a.label)}</button>`;
   if (a.type === 'clause') return clauseActions(a.clause);
   return '';
 }

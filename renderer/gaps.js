@@ -1,6 +1,6 @@
 /* designc desktop: the critical gaps of one requirement, in two lenses. Pure, no I/O, dual-loaded like flow.js: <script src="gaps.js"> in
    the renderer, require('./renderer/gaps.js') from tests. Display and navigation only: never a gate input, never a record. It shows the
-   gap and names the existing editor or action for it; the person fills it. Nothing here drafts or writes.
+   gap and names the existing editor or action for it; the person fills it. Nothing here drafts or writes: Write opens an editor; Draft with Grill-me (an alt, shown less prominently) is the optional agent draft.
 
    Lens "po" (For the PO / tester) reads what flow.js already worked out (ctx.flow, from Flow.of) plus the registry facts it was given.
    Lens "builder" (What the builder would guess) reads the output of a DRY RUN of the real handover build (Core.handoverPlan, the call
@@ -31,9 +31,9 @@ const Gaps = (() => {
     const out = [], s = ctx.state || {}, flow = ctx.flow, by = (flow && flow.nextBy) || {};
     const step = k => (flow && flow.steps ? flow.steps.find(x => x.key === k) : null);
     if (!(s.elements > 0)) out.push(row('po', 'mapped', 'Not mapped to any element', `${reqId} names no design element, so nothing says what it changes.`, flowAct(by.mapped)));
-    if (!(s.acceptance > 0)) out.push(row('po', 'acceptance', 'No acceptance criteria', 'Nothing says what "done" looks like, so there is nothing to check the build against.', { type: 'flow', action: 'acceptance', label: 'Draft acceptance criteria' }));
+    if (!(s.acceptance > 0)) out.push(row('po', 'acceptance', 'No acceptance criteria', 'Nothing says what "done" looks like, so there is nothing to check the build against.', { type: 'data', attr: 'data-gapwrite', value: `acceptance|${reqId}`, label: 'Write', title: 'Opens the acceptance editor for this requirement' }, { type: 'flow', action: 'acceptance', label: 'Draft with Grill-me', secondary: true }));
     const ex = TS.existingFor(ctx.scenarioRecs || [], reqId);
-    if (ex.total === 0) out.push(row('po', 'scenarios', 'No test scenarios', 'No example of the behaviour is written down for the tester or the builder.', flowAct(by.described)));
+    if (ex.total === 0) out.push(row('po', 'scenarios', 'No test scenarios', 'No example of the behaviour is written down for the tester or the builder.', { type: 'data', attr: 'data-gapwrite', value: `scenarios|${reqId}`, label: 'Write', title: 'Opens a new test scenario file for this requirement' }, { type: 'flow', action: 'scenarios', label: 'Draft with Grill-me', secondary: true }));
     // Screens: only when there is a UI. `ui: none` is the person's answer; an element that merely looks like UI is asked, not assumed.
     const u = s.ui && typeof s.ui === 'object' ? s.ui : null;
     if (u && u.none) { /* recorded: no UI here, so no screen is missing */ }

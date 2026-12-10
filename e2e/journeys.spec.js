@@ -3458,7 +3458,6 @@ test('user records one decision for two elements that share a finding code', asy
   // Those findings now have a decision: the batch button is gone and each row names its decision.
   await expect(sidebar.getByRole('button', { name: /^Record for all/ })).toHaveCount(0);
   await expect(sidebar.getByRole('button', { name: /^Fix decision fine-for-now/ })).toHaveCount(2);
-
 });
 
 test('a requirement shows its critical gaps; one button opens the existing editor, and filling it removes the row', async () => {
@@ -3473,8 +3472,9 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   const card = page.locator('#sbBody [data-gaps="FARE-1"]');
   // The PO / tester lens: what is missing from the requirement, each with the existing button for it.
   await expect(card).toContainText('Critical gaps');
-  await expect(card.locator('[data-gap="acceptance"] button')).toHaveText('Draft acceptance criteria');
-  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText('Draft test scenarios');
+  await expect(card.locator('[data-gap="acceptance"] button')).toHaveText(['Write', 'Draft with Grill-me']);
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Write', 'Draft with Grill-me']);
+  await expect(card.locator('[data-gap="acceptance"] button.gapalt')).toHaveText('Draft with Grill-me');
   await expect(card.locator('[data-gap="quality"]')).toContainText('Quality not answered');
   await expect(card.locator('[data-gap="landing"]')).toBeVisible();
   // The builder lens waits for the dry run of the real handover build, then names what it would leave the builder guessing.
@@ -3489,4 +3489,9 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
   await expect(card.locator('[data-gap="quality"]')).toHaveCount(0);
   await expect(card.locator('[data-gap="acceptance"]')).toBeVisible();
+  // Write on test scenarios opens a template for the person to fill: no agent runs, and the row goes once the file exists.
+  await card.locator('[data-gap="scenarios"]').getByRole('button', { name: 'Write', exact: true }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'))).toBe(true);
+  expect(fs.readFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'utf8')).toContain('requirement: FARE-1');
+  await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0);
 });
