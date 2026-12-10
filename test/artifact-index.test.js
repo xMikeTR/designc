@@ -13,7 +13,7 @@ const att = (kind, rec, extra) => { const r = one(kind, rec, extra); return [r.a
 const pass = (id, o = {}) => ({ kind: 'check', decision: id, outcome: 'pass', _ts: 10, ...o });
 
 // ---------- decisions ----------
-const dec = (o = {}) => ({ id: 'D-1', status: 'bound', effect: 'fix', requirement: 'R-1', binds: ['Bookings DB'], resolves: ['DC002'], statement: 'Use rowversion', checks: ['p check'], ...o });
+const dec = (o = {}) => ({ id: 'D-1', status: 'bound', effect: 'mitigate', requirement: 'R-1', binds: ['Bookings DB'], resolves: ['DC002'], statement: 'Use rowversion', checks: ['p check'], ...o });
 
 test('decision: the row carries the registry fields', () => {
   const r = one('decisions', dec({ supersedes: ['D-0'], relies_on: ['D-9'], _path: 'decisions/D-1.yaml' }), { ledger: [pass('D-1')] });
@@ -31,19 +31,19 @@ test('decision: minted and checked need you (checked waits for a person to bind 
 
 test('decision: bound needs a check, and a passing latest result to be settled', () => {
   assert.deepEqual(att('decisions', dec({ checks: [] })), ['needs', 'no check']);
-  assert.deepEqual(att('decisions', dec(), { ledger: [] }), ['needs', 'no check result yet']);
-  assert.deepEqual(att('decisions', dec(), { ledger: [pass('D-1', { outcome: 'fail' })] }), ['needs', 'last check failed']);
+  assert.deepEqual(att('decisions', dec(), { ledger: [] }), ['settled', 'not green yet']);
+  assert.deepEqual(att('decisions', dec(), { ledger: [pass('D-1', { outcome: 'fail' })] }), ['settled', 'not green yet']);
   assert.deepEqual(att('decisions', dec(), { ledger: [pass('D-1')] }), ['settled', '']);
   // the latest one counts (Core.latestCheck), not any
-  assert.equal(att('decisions', dec(), { ledger: [pass('D-1', { _ts: 1 }), pass('D-1', { outcome: 'fail', _ts: 2 })] })[0], 'needs');
+  assert.deepEqual(att('decisions', dec(), { ledger: [pass('D-1', { _ts: 1 }), pass('D-1', { outcome: 'fail', _ts: 2 })] }), ['settled', 'regression?']);
   assert.equal(att('decisions', dec(), { ledger: [pass('D-1', { outcome: 'fail', _ts: 1 }), pass('D-1', { _ts: 2 })] })[0], 'settled');
-  assert.equal(att('decisions', dec(), { ledger: [pass('D-other')] })[0], 'needs');
+  assert.equal(att('decisions', dec(), { ledger: [pass('D-other')] })[1], 'not green yet');
 });
 
 test('decision: an accepted risk or a business decision needs no check, as in the gate', () => {
   assert.equal(att('decisions', dec({ effect: 'accept', checks: [] }))[0], 'settled');
   assert.equal(att('decisions', dec({ effect: 'build', checks: ['TODO prove it'] }))[0], 'settled');
-  assert.equal(att('decisions', dec({ effect: 'accept', checks: ['run it'] }))[0], 'needs');
+  assert.deepEqual(att('decisions', dec({ effect: 'accept', checks: ['run it'] })), ['settled', 'not green yet']);
   const b = one('decisions', dec({ kind: 'business', binds: ['R-7'], requirement: undefined, checks: [] }));
   assert.deepEqual([b.attention, b.elements, b.requirement], ['settled', [], 'R-7']);
 });
@@ -214,8 +214,8 @@ test('100 decisions: build and search stay fast and correct', () => {
   const by = a => ix.rows.filter(r => r.attention === a).length;
   assert.equal(by('archived'), 20);
   assert.equal(by('needs') + by('settled') + by('archived'), 100);
-  // minted (i%5==0) and checked (i%5==1) = 40 needs; of the 40 bound, those with no result (i%10==3) or a failure (i%10==4) need you
-  assert.equal(by('needs'), 40 + decisions.filter((d, k) => d.status === 'bound' && [3, 4].includes((k + 1) % 10)).length);
+  // minted (i%5==0) and checked (i%5==1) = 40 needs; a bound one with no result or a failure is only "not green yet", still settled
+  assert.equal(by('needs'), 40);
   assert.equal(ix.byKind('decision').length, 100);
   assert.equal(ix.byElement('Element 3').length, 10);
   assert.equal(ix.byRequirement('R-0').length, decisions.filter(d => d.requirement === 'R-0').length);
@@ -297,4 +297,15 @@ test('headerText: names what needs you, and says nothing about archived', () => 
 
 test('settledFolded: every kind folds Settled except requirements, which carry a next step', () => {
   assert.deepEqual(['decision', 'acceptance', 'scenario', 'eval', 'proposal', 'requirement'].map(AI.settledFolded), [true, true, true, true, true, false]);
+});
+
+test('decision: fix/build receipts show no check label and never need you for a check', () => {
+  for (const effect of ['fix', 'build']) assert.deepEqual(att('decisions', dec({ effect }), { ledger: [pass('D-1', { outcome: 'fail' })] }), ['settled', '']);
+  assert.deepEqual(att('decisions', dec({ effect: 'fix' }), { ledger: [] }), ['settled', '']);
+});
+
+test('decision: another effect with a failing or missing check is "not green yet", or "regression?" after a pass, and settled', () => {
+  assert.deepEqual(att('decisions', dec({ effect: 'mitigate' }), { ledger: [pass('D-1', { outcome: 'fail' })] }), ['settled', 'not green yet']);
+  assert.deepEqual(att('decisions', dec({ effect: 'mitigate' }), { ledger: [] }), ['settled', 'not green yet']);
+  assert.deepEqual(att('decisions', dec({ effect: 'mitigate' }), { ledger: [pass('D-1', { _ts: 1 }), pass('D-1', { outcome: 'fail', _ts: 2 })] }), ['settled', 'regression?']);
 });
