@@ -42,6 +42,27 @@ const Decisions = (() => {
     return out;
   }
 
-  return { batchFor, draft, buildBatch };
+  // The model covers it: the live technical decisions with effect fix or build. Accept, business, superseded and retired are never offered.
+  const coverable = decisions => (decisions || []).filter(d => d && (d.effect === 'fix' || d.effect === 'build') && d.kind !== 'business' && d.status !== 'superseded' && d.status !== 'retired');
+  // The d.why text for one decision: its statement and rationale on one line, cut at a word boundary.
+  function whyText(d, max = 240) {
+    const t = [d.statement, d.rationale].map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+    if (t.length <= max) return t;
+    const cut = t.slice(0, max - 1), sp = cut.lastIndexOf(' ');
+    return (sp > max / 2 ? cut.slice(0, sp) : cut).replace(/[\s,;:.]+$/, '') + '…';
+  }
+  // What ticking `picked` writes: {writes: [{element, text, decision}], kept: [{element, decision}]}. d.why is only written where the element has none
+  // (hasWhy(name)); the first decision to reach an element wins, a later one for the same element is kept out.
+  function planWhy(picked, hasWhy) {
+    const writes = [], kept = [], seen = new Set();
+    for (const d of picked) for (const name of (d.binds || []).map(String)) {
+      if (seen.has(name)) { kept.push({ element: name, decision: d.id }); continue; }
+      seen.add(name);
+      if (hasWhy(name)) kept.push({ element: name, decision: d.id }); else writes.push({ element: name, text: whyText(d), decision: d.id });
+    }
+    return { writes, kept };
+  }
+
+  return { batchFor, draft, buildBatch, coverable, whyText, planWhy };
 })();
 if (typeof module !== 'undefined') module.exports = Decisions;
