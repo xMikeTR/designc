@@ -3433,3 +3433,29 @@ test('a registry of 30 decisions shows what needs you first, folds the settled, 
   await sec.getByRole('button', { name: 'show archived (6)' }).click();
   await expect(sec.locator('.archived .item', { hasText: 'DS-01' })).toBeVisible();
 });
+
+test('user records one decision for two elements that share a finding code', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  // DC005 fires on Surcharge Engine, and on Weather Feed Adapter once its suppression is lifted: one code on 2 elements.
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').split('\n').filter(l => !l.includes('"d.suppress" "DC005')).join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design' }).click();
+  const sidebar = page.locator('#sbBody');
+  await sidebar.getByText(/Worth a look/).click();
+  const before = fs.readdirSync(path.join(reg, 'decisions')).length;
+  await sidebar.getByRole('button', { name: 'Record for all 2' }).first().click();
+  const box = page.locator('.askbox[data-batch]');
+  await box.locator('[data-btitle]').fill('Fine for now');
+  await box.locator('[data-bshared]').fill('Agreed in review');
+  await expect(box.locator('[data-bbecause]').first()).toHaveValue('Agreed in review');
+  await box.getByRole('button', { name: 'Record 2 decisions' }).click();
+  await expect.poll(() => fs.readdirSync(path.join(reg, 'decisions')).length).toBe(before + 2);
+  const texts = ['fine-for-now', 'fine-for-now-2'].map(id => fs.readFileSync(path.join(reg, `decisions/${id}.yaml`), 'utf8'));
+  expect(texts.map(t => /^binds: \[(.*)\]$/m.exec(t)[1]).sort()).toEqual(['Surcharge Engine', 'Weather Feed Adapter']);
+  for (const t of texts) { expect(t).toMatch(/^resolves: \[DC005\]$/m); expect(t).toMatch(/^rationale: "Agreed in review"$/m); }
+  // Those findings now have a decision: the batch button is gone and each row names its decision.
+  await expect(sidebar.getByRole('button', { name: /^Record for all/ })).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: /^Fix decision fine-for-now/ })).toHaveCount(2);
+});
