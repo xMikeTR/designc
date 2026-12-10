@@ -111,7 +111,7 @@ test('inside a git repository the event names the commit and whether gate inputs
   assert.equal(ev.dirty, false, 'the ledger file this run just wrote is not a gate input');
   assert.deepEqual(Ledger.validate(ev), []);
 
-  put(root, 'decisions/D-1.yaml', 'id: D-1\nstatus: minted\nbinds: [B]\nstatement: s\n');
+  put(root, 'decisions/D-1.yaml', 'id: D-1\nstatus: minted\neffect: accept\nbinds: [B]\nstatement: s\n');
   put(top, 'other/y.txt', 'unrelated\n');
   check(root);
   ev = gates(root).slice(-1)[0];

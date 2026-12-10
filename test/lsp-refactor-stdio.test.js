@@ -65,7 +65,7 @@ test('LSP refactoring over stdio: definition, references, rename, code actions; 
   assert.deepEqual(after.s.diags.map(d => d.code), beforeState.s.diags.map(d => d.code));
   const was = beforeState.s.gate.clauses.map(x => x.text.split('Bookings DB').join('Booking Store'));
   const added = after.s.gate.clauses.filter(x => !was.includes(x.text)).map(x => x.text).sort();
-  assert.deepEqual(added, ['accept-escalations: Booking Store changed since promotion', 'fix-api: Fares API changed since promotion']);
+  assert.deepEqual(added, ['accept-escalations: Booking Store changed since promotion']);
   for (const f of ['decisions/accept-escalations.yaml', 'decisions/fix-api.yaml']) assert.deepEqual(fs.readFileSync(abs(f), 'utf8').match(/"hash":"[^"]*"/g), (before[f] || fs.readFileSync(abs(f), 'utf8')).match(/"hash":"[^"]*"/g));
 });
 

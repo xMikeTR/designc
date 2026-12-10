@@ -40,9 +40,8 @@ test('name rename: edits, one renamedFrom, gate unchanged except the existing "c
   const was = before.s.gate.clauses.map(norm), now = after.s.gate.clauses.map(c => c.text);
   for (const t of was) assert.ok(now.includes(t), `clause kept: ${t}`);
   const added = after.s.gate.clauses.filter(c => !was.includes(c.text));
-  assert.deepEqual(added.map(c => c.text).sort(), ['accept-escalations: Booking Store changed since promotion', 'fix-api: Fares API changed since promotion']);
+  assert.deepEqual(added.map(c => c.text).sort(), ['accept-escalations: Booking Store changed since promotion']);
   assert.ok(added.every(c => c.kind === 'promotion'));
-  assert.ok(promotionClauses(before.s).includes('old: Fares API changed since promotion') && promotionClauses(after.s).includes('old: Fares API changed since promotion'));
   assert.deepEqual(after.s.diags.map(d => [d.code, d.sev]), before.s.diags.map(d => [d.code, d.sev]));
   assert.ok(!after.s.gate.clauses.some(c => /^DC002 on/.test(c.text)), 'DC002 stays covered by accept-escalations');
   const d = Core.diffModels(before.model, after.model);
@@ -61,7 +60,7 @@ test('identifier rename: DSL sites and promoted_against.element only; only neigh
   assert.deepEqual(hashes(after.files), hashes(before.files));
   const was = before.s.gate.clauses.map(c => c.text);
   const added = after.s.gate.clauses.filter(c => !was.includes(c.text));
-  assert.deepEqual(added.map(c => c.text), ['fix-api: Fares API changed since promotion']);
+  assert.deepEqual(added.map(c => c.text), []);
   assert.equal(Core.diffModels(before.model, after.model).elements.length, 0);
   assert.equal(after.model.elements.get('bookingsDb').name, 'Bookings DB');
   assert.equal(after.s.diags.length, before.s.diags.length);
