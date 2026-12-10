@@ -1015,6 +1015,44 @@ async function decisionsForFindings(f, gate) {
   if (ids && ids.length) toast(`Recorded ${plural(ids.length, 'decision')} for ${f.code}.`);
   return ids;
 }
+// The model covers these: retire the technical fix/build decisions and keep each rationale as d.why on its bound elements that have none.
+// Nothing is written until the person confirms; the dialog shows exactly what will be.
+function askCovers(list) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox'; el.dataset.covers = '';
+    const rows = list.map((d, i) => `<div class="batchrow" style="margin:6px 0"><label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" data-cchk="${i}" checked aria-label="Retire ${esc(d.id)}"><span><b>${esc(d.id)}</b> ${esc(d.statement || 'No statement')}<br><span class="note">${(d.binds || []).length ? 'binds ' + esc((d.binds || []).join(', ')) : 'binds nothing'}</span></span></label></div>`).join('');
+    el.innerHTML = `<div class="askcard" style="width:680px"><label>These decisions only repeat what the model and its rules already say. Retiring one stops it counting; its file stays as the record. Its reason is kept as d.why on each element it binds, unless that element already has one.</label><div class="checklist" style="max-height:34vh;overflow:auto;margin-top:6px">${rows}</div><label style="margin-top:8px">What will be written</label><div data-cplan class="note" style="max-height:20vh;overflow:auto"></div><div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok"></button></div></div>`;
+    const q = s => el.querySelector(s), checks = [...el.querySelectorAll('[data-cchk]')], ok = q('[data-ask=ok]');
+    const picked = () => list.filter((d, i) => checks[i].checked);
+    const refresh = () => {
+      const p = picked(), pl = planCovers(p);
+      ok.textContent = `Retire ${p.length} decision${p.length === 1 ? '' : 's'}`; ok.disabled = !p.length;
+      q('[data-cplan]').innerHTML = `<div>Retire ${plural(p.length, 'decision')}.</div>` + pl.writes.map(w => `<div data-cwrite>d.why on <b>${esc(w.element)}</b>: ${esc(w.text)}</div>`).join('') + pl.kept.map(k => `<div data-ckept>${esc(k.element)} already has d.why: kept (${esc(k.decision)})</div>`).join('');
+    };
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('change', refresh);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation(); done(b.dataset.ask === 'no' ? null : picked()); });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); refresh(); ok.focus();
+  });
+}
+const elementByName = name => A.model && [...A.model.elements.values()].find(x => x.name === name);
+const planCovers = picked => Decisions.planWhy(picked, name => { const e = elementByName(name); return !e || (e.props['d.why'] != null && String(e.props['d.why']).trim() !== ''); });
+async function modelCovers() {
+  const list = Decisions.coverable(A.decisions);
+  if (!list.length) return toast('No technical fix or build decisions are left to retire.', 'info');
+  const picked = await askCovers(list); if (!picked || !picked.length) return;
+  const pl = planCovers(picked), dsl = DesigncCanvas.dsl;
+  // Model first, in one write: the elements with the latest line first so earlier edits do not move later ones.
+  let text = A.modelText, wrote = 0;
+  const targets = pl.writes.map(w => ({ w, el: elementByName(w.element) })).filter(x => x.el).sort((a, b) => b.el.line - a.el.line);
+  for (const { w, el } of targets) {
+    try { text = dsl.setProperty(text, { kind: 'element', ref: el.ident || { line: el.line, name: el.name } }, 'd.why', w.text).text; wrote++; } catch { /* element not editable here: the decision still retires, the model is left as it was */ }
+  }
+  if (wrote) { mmWrite(text, 'Keep decision reasons as d.why'); await save(A.cfg.model); }
+  for (const d of picked) { const cur = A.decisions.find(x => x.id === d.id) || d; await editYaml(cur._path, t => setField(t, 'status', 'retired')); }
+  toast(`Retired ${plural(picked.length, 'decision')}; wrote d.why on ${plural(wrote, 'element')}${pl.kept.length ? `, kept ${pl.kept.length} that already had one` : ''}.`);
+}
 // What the decision answering a finding is waiting for, in Problems.
 function decisionNote(d) {
   if (d.effect === 'accept') return d.status === 'bound' ? `Accepted by ${d.id}` : `Accept decision ${d.id} is ${d.status || 'minted'}: bind it`;
@@ -1831,7 +1869,7 @@ WAITING ON A DECISION:
 ${needs.join('\n') || 'none'}
 
 Reply with JSON only:
-{"questions":[{"question":"...","why":"one sentence tying it to a finding, requirement or pipeline item","code":"DC00n or null","element":"exact element name or null","business":false,"suggested_decision":"...","suggested_effect":"fix or accept","suggested_check":"command that proves it"}]}`;
+{"questions":[{"question":"...","why":"one sentence tying it to a finding, requirement or pipeline item","code":"DC00n or null","element":"exact element name or null","business":false,"suggested_decision":"...","suggested_edit":"the d.* properties and a d.why rationale to set on the element in the model"}]}`;
   if (!Setup.llmReady(A.cfg.llm) && grillInPanel(`Grill me on this design. Ask the 3 to 5 questions I most need to answer before it is handed to the coding pipeline, one at a time, waiting for my answer before the next. Prioritise error findings, undeclared properties on critical paths, open needs-decision items and untraced requirements; say for each why it matters and whether a product owner rather than an engineer must answer. Read the model, findings, gate and decisions with your designc tools. When an answer settles something, offer to mint a decision; never bind one.`)) {
     A.grill.busy = false; renderSidebar(); return;
   }
@@ -2370,7 +2408,8 @@ function designSidebar() {
       <div class="l1"><span class="dot ${checkState(d.id)}" title="${checkState(d.id) === 'pass' ? 'Last check passed' : checkState(d.id) === 'fail' ? 'Last check failed' : 'No check result yet'}"></span><span class="id">${esc(d.id)}</span><span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.effect === 'accept' ? '<span class="tag">accepted risk</span>' : ''}</div>
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`;
-  const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.');
+  const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.',
+    (() => { const n = Decisions.coverable(A.decisions).length; return n ? `<button class="btn block" data-a="modelcovers" title="Retire the technical fix and build decisions the model and its rules already cover; you see what is written first">The model covers these (${n})</button>` : ''; })());
   const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${draftLabel(r.id)}</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
   const reqs = artifactBody('requirement', rowsOf('requirement'), r => reqItem(recOf(A.requirements, r)), 'No requirements yet. Add the Jira keys this design answers.');
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
@@ -2407,7 +2446,7 @@ function designSidebar() {
     ${G.error ? `<div class="hint" style="color:var(--warn)">${esc(G.error)}</div>` : ''}
     ${G.questions.map((q, i) => `<div class="q"><div class="qq">${esc(q.question)}</div><div class="why">${q.code ? `<span class="code">${esc(q.code)}</span> ` : ''}${q.element ? `<b>${esc(q.element)}</b>. ` : ''}${esc(q.why || '')}</div>
       ${q.business ? '<div class="biz">For the business: post it on the Jira issue.</div>' : ''}
-      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="lnk" data-qdraft="${i}">Draft decision from answer</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
+      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="lnk" data-qdraft="${i}">Propose model edit from answer</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
   const look = hasModel ? lookHtml() : null;
   return (typeof changeSection === 'function' ? changeSection() : '') + (look ? section('look', `Since last look${look.count ? ` (${look.count})` : ''}`, look.body,
       look.count ? '<button title="Mark as seen: changes start again from now" data-a="lookseen">✓</button>' : '') : '')
@@ -3037,7 +3076,7 @@ document.addEventListener('click', async e => {
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
   if (d.proveidem) { e.stopPropagation(); return runChecks([], [], [d.proveidem]); }
-  if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; return recordDecision({ statement: q.suggested_decision || '', effect: q.suggested_effect === 'accept' ? 'accept' : 'fix', binds: q.element ? [q.element] : [], resolves: /^DC\d{3}$/.test(q.code || '') ? [q.code] : [], checks: q.suggested_check ? [q.suggested_check] : [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
+  if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; const text = `The user answered a Grill-me question${q.element ? ` about ${q.element}` : ''}${/^DC\d{3}$/.test(q.code || '') ? ` (${q.code})` : ''}.\nQuestion: ${q.question || ''}\nAnswer: ${q.answer || ''}\n${q.suggested_edit ? `Suggested edit: ${q.suggested_edit}\n` : ''}Put the answer into the model: call propose_model_edit to set the right d.* properties and d.why (the rationale) on ${q.element || 'the element it concerns'}. Do not mint a decision unless the answer deliberately overrides a rule finding or is a business call.`; if (!grillInPanel(text)) toast('Grill-me needs a model. Use Set up this folder to choose a provider.', 'warning'); return; }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
   if (d.ndans) return answerNeedsDecision(A.ledger.find(x => x.kind === 'needs_decision' && x.id === d.ndans));
@@ -3134,6 +3173,7 @@ document.addEventListener('click', async e => {
   if (a === 'togglewarn') { A.warnOpen = !A.warnOpen; return renderSidebar(); }
   if (a === 'rebindall') return rebindAll();
   if (a === 'newdec') return newDecision();
+  if (a === 'modelcovers') return modelCovers();
   if (a === 'checkrecords') return checkRecords();
   if (a === 'newdecstudy') return newDecisionFromStudy();
   if (a === 'newreq') return newRequirement();
