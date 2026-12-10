@@ -68,4 +68,5 @@ test('mint_decision is for exceptions: effect accept only, checks optional; Gril
   assert.match(grill, /ask: \['propose_model_edit', 'mint_decision'/);
   assert.match(ins, /propose_model_edit/); assert.match(ins, /d\.why/); assert.match(ins, /model gap/);
   assert.doesNotMatch(ins, /offer to mint a decision that records it/);
+  assert.doesNotThrow(() => new Function(LINES.join('\n')), 'agent.js still parses');
 });
