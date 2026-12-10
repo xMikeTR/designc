@@ -19,7 +19,7 @@ if (typeof Ledger !== 'undefined') {
   const caughtBy = Ledger.CAUGHT_BY.slice().sort().join(',');
   if (stageKeys !== caughtBy) throw new Error(`STAGES keys must equal Ledger.CAUGHT_BY: [${stageKeys}] vs [${caughtBy}]`);
 }
-const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenarios', 'evals', 'acceptance'];
+const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenarios', 'evals', 'acceptance', 'gaps'];
 // Files whose change reloads the registry: the gate's inputs plus work items (which never reach the gate).
 const isRegPath = p => REG_DIRS.some(d => p.startsWith(d + '/')) || p.startsWith('work/') || p.startsWith('inbox/') || p.startsWith('verdicts/') || p.startsWith('procedures/') || p.startsWith('study/') || p.startsWith('domain/') || p.startsWith('ui/');
 
@@ -31,10 +31,10 @@ const A = {
   tabs: [], active: null,    // tab ids: file paths or 'special:build' / 'special:improve'
   activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: true,
   modelText: '', model: null, diags: [], gate: null,
-  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
+  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
   ledgerRaw: [], ledger: [], ledgerErrors: [], ledgerFiles: [],
-  output: '', running: false, collapsed: new Set(), fold: new Map(), suiteOpen: new Set(), index: null,
+  output: '', running: false, collapsed: new Set(['gaps']), fold: new Map(), suiteOpen: new Set(), index: null,
   grill: { busy: false, questions: [], error: null }, drafting: false,
   selected: null, zoom: 'fit', cursor: null,
   asbuilt: null, facts: null, drift: null, extracting: false, cmSel: null, cmZoom: 'fit', showGhost: true,
@@ -210,7 +210,7 @@ async function loadYamlDir(dir, keepText = false) {
 }
 async function loadRegistry() {
   A.yamlErrors = [];
-  [A.decisions, A.requirements, A.proposals, A.handovers, A.scenarios, A.evals, A.acceptance] = await Promise.all(REG_DIRS.map(d => loadYamlDir(d, d === 'evals' || d === 'acceptance')));
+  [A.decisions, A.requirements, A.proposals, A.handovers, A.scenarios, A.evals, A.acceptance, A.gaps] = await Promise.all(REG_DIRS.map(d => loadYamlDir(d, d === 'evals' || d === 'acceptance')));
   A.apiContractFiles = (await host.list('contracts/openapi', ['.yaml', '.yml'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   A.apiContractPaths = A.apiContractFiles.map(f => f.path);
   A.tokens = await host.exists(TOKENS) ? await host.read(TOKENS) : null;
@@ -1665,7 +1665,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     plan = Core.handoverPlan({
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
-      landings: lr.items, ui: uiIn, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, yamlDump: o => jsyaml.dump(o),
+      landings: lr.items, ui: uiIn, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
@@ -2455,6 +2455,7 @@ function designSidebar() {
     + section('reqs', ArtifactIndex.headerText('Requirements', rowsOf('requirement')), reqs, `<button title="Import requirements from exported pages" data-a="importreq">⇩</button><button title="Import test scenarios from a .feature file" data-a="importfeature">⇧</button><button title="New requirement" data-a="newreq">+</button>`)
     + section('scenarios', ArtifactIndex.headerText('Scenarios', rowsOf('scenario')), scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
     + section('acceptance', ArtifactIndex.headerText('Acceptance', rowsOf('acceptance')), acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
+    + gapsSection()
     + propertiesHtml()
     + section('tokens', 'Design tokens', `<div class="item" ${A.tokens != null ? `data-open="${TOKENS}"` : ''}><div class="l1"><span class="id">${TOKENS}</span></div><div class="l2">${A.tokens != null ? 'W3C design tokens, copied into every handover. Text sizes below the minimum block the gate.' : 'None yet. A tokens file gives the build one set of sizes and colours, and the gate a minimum text size.'}</div></div>`, A.tokens == null ? `<button title="New design tokens file" data-a="newtokens">+</button>` : '')
     + section('evals', ArtifactIndex.headerText('Evals', rowsOf('eval')), evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
@@ -2462,6 +2463,20 @@ function designSidebar() {
     + (domainsInput() || A.kind === 'domain' ? section('domain', 'Domain', domainBody()) : '')
     + (A.ui || (A.uiRegistries || []).length ? section('ui', 'UI', uiBody()) : '')
     + section('grill', 'Grill-me', grillBody);
+}
+// Model gaps: intent the grammar cannot say. A list for the grammar to-do, never a gate input; folded by default, never under Needs you.
+function gapsSection() {
+  const all = A.gaps || [], open = all.filter(g => g.status !== 'modelled');
+  if (!all.length) return '';
+  const row = g => `<div class="item" data-open="${esc(g._path)}"><div class="l1"><span class="id">${esc(g.id)}</span><span class="tag ${g.status === 'modelled' ? 'bound' : 'open'}">${esc(g.status || 'open')}</span>${g.requirement ? `<span class="tag">${esc(g.requirement)}</span>` : ''}</div><div class="l2"><b>${esc(g.element || '')}</b>: ${esc(g.intent || '')}</div><div class="l2">Missing: ${esc(g.missing || '')}</div>${g.status === 'modelled' ? '' : `<div class="acts"><button class="lnk" data-gapmodelled="${esc(g._path)}" title="The grammar can now say it: set status modelled. The gap stops reaching handovers.">Mark modelled</button></div>`}</div>`;
+  return section('gaps', `Model gaps (${open.length})`, `<div class="hint">Intent the design grammar cannot express yet. Never blocks the gate; open ones ride along in the handover.</div>` + all.map(row).join(''));
+}
+async function markGapModelled(path) {
+  const t = await readText(path);
+  if (t == null || !/^status:\s*open\s*$/m.test(t)) { toast('That gap is not open.', 'warning'); return; }
+  await host.write(path, t.replace(/^status:\s*open\s*$/m, 'status: modelled'));
+  A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll();
+  toast('Marked modelled.');
 }
 // Domain: the packs this project pins, the aggregates its elements own (those the work touches first), and what a
 // person may want to do next. Guides never reach the gate.
@@ -3059,6 +3074,7 @@ document.addEventListener('click', async e => {
   if (d.toggle && !e.target.closest('.acts')) { A.collapsed.has(d.toggle) ? A.collapsed.delete(d.toggle) : A.collapsed.add(d.toggle); renderSidebar(); return; }
   if (d.dir) { A.expanded.has(d.dir) ? A.expanded.delete(d.dir) : A.expanded.add(d.dir); renderSidebar(); return; }
   if (d.delfile) { e.stopPropagation(); return deleteFile(d.delfile); }
+  if (d.gapmodelled) { e.stopPropagation(); return markGapModelled(d.gapmodelled); }
   if (d.rmrec) { e.stopPropagation(); const [k, ...id] = d.rmrec.split(':'); return removeRecord(k, id.join(':')); }
   if (d.delreq) { e.stopPropagation(); return deleteRequirement(A.requirements.find(r => r.id === d.delreq)); }
   if (d.gtoggle) { e.stopPropagation(); A.fold.set(d.gtoggle, d.gopen !== '1'); return renderSidebar(); }
