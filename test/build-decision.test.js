@@ -49,13 +49,14 @@ test('a done item stops covering it, and the decision says why', () => {
   const out = gate(dec(), { 'W-1': 'done' });
   assert.ok(out.some(finding));
   assert.ok(out.includes('build-dc003 says DC003 is built, but the model still raises it'));
+  assert.ok(!gate(dec(), { 'W-1': 'done' }, true).includes('build-dc003 says DC003 is built, but the model still raises it'), 'a warning, not a blocker');
 });
 
-test('a build decision needs a work item that exists', () => {
-  assert.ok(gate(dec({ work: undefined }), {}).includes('build-dc003 builds a fix but names no work item'));
-  const out = gate(dec(), {});
-  assert.ok(out.includes('build-dc003: work item W-1 does not exist'));
+test('a build decision is a receipt: no work-item, bind, check or fingerprint clauses; only the finding blocks', () => {
+  const out = gate(dec({ work: undefined, status: 'minted', promoted_against: undefined }), {});
+  assert.deepEqual(out.filter(t => !finding(t)), []);
   assert.ok(out.some(finding));
+  assert.deepEqual(gate(dec({ work: 'W-9' }), {}).filter(t => !finding(t)), []);
 });
 
 test('an unbound build decision does not cover the finding', () => {

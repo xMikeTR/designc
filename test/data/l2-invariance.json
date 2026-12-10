@@ -308,7 +308,7 @@
     "0c5d1f9a3686cb0e"
    ]
   ],
-  "verdict": "06e42b37b7c7f263",
+  "verdict": "70a78952b420929e",
   "errors": []
  },
  "split-registry": {
@@ -660,7 +660,7 @@
     "0c5d1f9a3686cb0e"
    ]
   ],
-  "verdict": "06e42b37b7c7f263",
+  "verdict": "70a78952b420929e",
   "errors": []
  },
  "core-registry": {
@@ -683,7 +683,7 @@
     "e424da2fcec5f393"
    ]
   ],
-  "verdict": "588ceef035dae9d4",
+  "verdict": "a78af11b7fb52c27",
   "errors": []
  }
 }

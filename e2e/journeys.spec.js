@@ -1091,7 +1091,7 @@ test('user can accept or dismiss a swept Jira issue @critical', async () => {
 
 test('a gate clause on a check offers the next step, and the TODO is replaced once the card is approved', async () => {
   const { reg } = copyRegistry('sample-registry');
-  const dec = (id, checks) => `id: ${id}\nstatus: bound\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${checks}\n`;
+  const dec = (id, checks) => `id: ${id}\nstatus: bound\neffect: irreversible\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${checks}\n`;
   fs.writeFileSync(path.join(reg, 'decisions/D-0003.yaml'), dec('D-0003', 'checks:\n  - "TODO ./checks/occ.sh: writers use rowversion"'));
   fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), dec('D-0002', 'checks: []'));
   session = await launch(reg);

@@ -895,6 +895,14 @@ const Core = (() => {
       const kind = dec.kind == null ? 'technical' : dec.kind;
       if (kind !== 'business' && kind !== 'technical') clauses.push({ kind: 'decision', text: `${dec.id} has kind ${kind}, expected business or technical`, decision: dec.id });
       if (dec.status === 'superseded' || dec.status === 'retired') continue;
+      // A technical fix/build decision is a receipt: the model and the finding clause above are the evidence, so it never blocks.
+      const receipt = !(kind === 'business') && (dec.effect === 'fix' || dec.effect === 'build');
+      if (receipt) {
+        const done = dec.effect === 'fix' || (dec.work != null && workStates[dec.work] === 'done');
+        const still = done ? diags.filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b))) : [];
+        if (still.length) warnings.push({ kind: 'decision', text: `${dec.id} says ${(dec.resolves || []).join(', ')} is ${dec.effect === 'build' ? 'built' : 'fixed'}, but the model still raises it`, decision: dec.id, line: still[0].loc.line, file: still[0].loc.file ?? null });
+        continue;
+      }
       if (dec.status !== 'bound') { clauses.push({ kind: 'decision', text: `${dec.id} is ${dec.status || 'minted'}, not bound`, decision: dec.id }); continue; }
       const business = kind === 'business';
       assumptionClauses(dec, today, clauses);
@@ -919,14 +927,6 @@ const Core = (() => {
         const el = resolveBinding(model, pa);
         if (!el) clauses.push({ kind: 'promotion', text: `${dec.id}: binding ${pa.name} does not resolve`, decision: dec.id });
         else if (fingerprint(model, el.id).hash !== pa.hash) clauses.push({ kind: 'promotion', text: `${dec.id}: ${el.name} changed since promotion`, decision: dec.id, element: el.name });
-      }
-      if (dec.effect === 'build') {
-        if (dec.work == null || dec.work === '') clauses.push({ kind: 'decision', text: `${dec.id} builds a fix but names no work item`, decision: dec.id });
-        else if (workStates[dec.work] == null) clauses.push({ kind: 'decision', text: `${dec.id}: work item ${dec.work} does not exist`, decision: dec.id });
-      }
-      if (dec.effect === 'fix' || (dec.effect === 'build' && dec.work != null && workStates[dec.work] === 'done')) {
-        const still = diags.filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-        if (still.length) clauses.push({ kind: 'decision', text: `${dec.id} says ${(dec.resolves || []).join(', ')} is ${dec.effect === 'build' ? 'built' : 'fixed'}, but the model still raises it`, decision: dec.id, line: still[0].loc.line, file: still[0].loc.file ?? null });
       }
     }
     for (const req of requirements) {

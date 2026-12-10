@@ -38,7 +38,7 @@ test('records load the way loadYamlDir does: id from the file name, lists wrappe
 });
 
 test('run: the gate follows the records, and an empty model is not checked', () => {
-  const r = GateInputs.run(base({ 'decisions/D.yaml': 'binds: A\n' }));
+  const r = GateInputs.run(base({ 'decisions/D.yaml': 'binds: A\neffect: accept\n' }));
   assert.equal(r.gate.ready, false);
   assert.ok(r.gate.clauses.some(c => /D is minted, not bound/.test(c.text)));
   const empty = GateInputs.run(GateInputs.assemble({ files: { 'model/workspace.dsl': '' } }));
