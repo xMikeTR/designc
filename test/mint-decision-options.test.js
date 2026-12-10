@@ -58,3 +58,15 @@ test('mint_decision tool definition: an optional options array of strings', () =
   assert.deepEqual(t.p.properties.options, { type: 'array', items: { type: 'string' }, description: 'the options considered before deciding, each a short phrase' });
   assert.equal(t.p.required.includes('options'), false);
 });
+
+test('mint_decision is for exceptions: effect accept only, checks optional; Grill-me edits the model first', () => {
+  const line = LINES.find(l => l.startsWith('  mint_decision: { d:'));
+  const t = new Function('obj', `return {${line}}`)(obj).mint_decision;
+  assert.deepEqual(t.p.properties.effect.enum, ['accept']);
+  assert.equal(t.p.required.includes('checks'), false);
+  const grill = LINES.find(l => l.includes("grill: { label: 'Grill-me'")), ins = LINES[LINES.indexOf(grill) + 1];
+  assert.match(grill, /ask: \['propose_model_edit', 'mint_decision'/);
+  assert.match(ins, /propose_model_edit/); assert.match(ins, /d\.why/); assert.match(ins, /model gap/);
+  assert.doesNotMatch(ins, /offer to mint a decision that records it/);
+  assert.doesNotThrow(() => new Function(LINES.join('\n')), 'agent.js still parses');
+});

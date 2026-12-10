@@ -328,13 +328,14 @@ const Core = (() => {
       'd.retry.max': { k: 'int' }, 'd.encrypted': { k: 'enum', v: YN }, 'd.authenticated': { k: 'enum', v: YN },
       'd.writes': { k: 'list' }, 'd.concurrency': { k: 'enum', v: ['none', 'optimistic', 'pessimistic'] },
       'd.timeout': { k: 'int' }, 'd.suppress': { k: 'suppress' },
+      'd.why': { k: 'str' }, // free text: why it is this way; never checked, never blocks
       'd.operation': { k: 'str' }, 'd.message': { k: 'str' }, // R4: the OpenAPI operationId (sync) or pack event (async) this rel carries
     },
     element: {
       'd.instances': { k: 'int' }, 'd.critical': { k: 'enum', v: YN }, 'd.zone': { k: 'str' },
       'd.availability': { k: 'float' }, 'd.owns': { k: 'list' }, 'd.store': { k: 'enum', v: YN },
       'd.latency.max': { k: 'int' }, 'd.fanout': { k: 'enum', v: ['sequential', 'parallel'] }, 'd.retry.budget': { k: 'int' },
-      'd.aka': { k: 'list' }, 'd.suppress': { k: 'suppress' },
+      'd.aka': { k: 'list' }, 'd.suppress': { k: 'suppress' }, 'd.why': { k: 'str' }, // d.why: free text rationale; never checked, never blocks
       'd.code': { k: 'list' }, 'd.repo': { k: 'str' }, 'd.risk': { k: 'enum', v: ['low', 'medium', 'high'] },
       'd.style': { k: 'enum', v: ['event-driven', 'request-response'] }, 'd.api': { k: 'enum', v: ['api-first', 'none'] }, 'd.ui': { k: 'enum', v: ['thin', 'none'] }, // N5 principles, inherited
       'd.idempotent': { k: 'enum', v: YN }, 'd.cached': { k: 'str' },
@@ -1299,7 +1300,7 @@ const Core = (() => {
     const el = model.elements.get(elementId);
     if (!el) return null;
     const who = e => (e ? `${e.ident || ''}|${e.name}` : '');
-    const dprops = p => Object.keys(p || {}).filter(k => k.startsWith('d.')).sort().map(k => `${k}=${p[k]}`).join(';');
+    const dprops = p => Object.keys(p || {}).filter(k => k.startsWith('d.') && k !== 'd.why').sort().map(k => `${k}=${p[k]}`).join(';');
     const rels = model.rels.filter(r => r.src === elementId || r.dst === elementId).map(r => {
       const out = r.src === elementId;
       return `rel ${out ? 'out' : 'in'} ${who(model.elements.get(out ? r.dst : r.src))} [${r.technology || ''}] {${dprops(r.props)}}`;

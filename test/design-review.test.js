@@ -83,15 +83,15 @@ test('structure: a relationship across a trust boundary and an agent are named a
   assert.ok(DR.structure({ before: BEFORE, after: ag }).reasons.some(x => x.kind === 'agent'));
 });
 
-test('findings: a boundary crossing without authentication or encryption gives Spoofing and Tampering, each convertible to a decision', () => {
+test('findings: a boundary crossing without authentication or encryption gives Spoofing and Tampering, each handed to Grill-me as a model edit', () => {
   const zoned = parse(dsl({ rels: 'api -> pay "Charges" "HTTPS"' }).replace('api = container "Bookings API" "Prices a booking" "ASP.NET Core" {', 'api = container "Bookings API" "Prices a booking" "ASP.NET Core" { properties { "d.zone" "internal" }'));
   const st = DR.structure({ before: BEFORE, after: zoned });
   const fs = DR.findings(zoned, { id: 'W-1', elements: ['Bookings API'] }, { structure: st, requirement: 'QT-1' });
   const stride = fs.filter(f => f.source === 'stride');
   assert.deepEqual(stride.map(f => f.id.split(':')[1]).sort(), ['spoofing', 'tampering']);
-  assert.equal(stride[0].convert.tool, 'mint_decision');
-  assert.deepEqual(stride[0].convert.args.binds, ['Payments']);
-  assert.equal(stride[0].convert.args.requirement, 'QT-1');
+  assert.equal(stride[0].convert.tool, undefined);
+  assert.match(stride[0].convert.grill, /d\.(authenticated|encrypted).*model edit.*d\.why.*accept decision/);
+  assert.match(stride[0].convert.grill, /Requirement QT-1/);
   assert.ok(stride.every(f => f.principle && f.ask));
   // With authentication and encryption declared there is no evidence of a gap, so no finding.
   const safe = parse(dsl({ rels: 'api -> pay "Charges" "HTTPS" { properties { "d.authenticated" "yes" "d.encrypted" "yes" } }' }).replace('api = container "Bookings API" "Prices a booking" "ASP.NET Core" {', 'api = container "Bookings API" "Prices a booking" "ASP.NET Core" { properties { "d.zone" "internal" }'));
