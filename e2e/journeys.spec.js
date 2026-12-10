@@ -3520,3 +3520,22 @@ test('the model covers these: retire technical fix decisions and keep the reason
   expect(fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^status: bound/m);
   await expect(page.locator('#sbBody').getByRole('button', { name: /The model covers these/ })).toHaveCount(0);
 });
+
+test('a model gap is listed folded under Design, never blocks, and Mark modelled sets its status', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  fs.mkdirSync(path.join(reg, 'gaps'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'gaps/GAP-1.yaml'), 'id: GAP-1\nelement: Fares API\nintent: A failed booking rolls back in the UI\nmissing: no property for optimistic UI rollback\nstatus: open\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const side = page.locator('#sbBody');
+  const head = side.locator('.sec-h', { hasText: 'Model gaps (1)' });
+  await expect(head).toBeVisible();
+  await expect(side.locator('.sec[data-sec="gaps"]')).toHaveClass(/closed/);
+  await head.click();
+  await expect(side.getByText('A failed booking rolls back in the UI')).toBeVisible();
+  await side.getByRole('button', { name: 'Mark modelled' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'gaps/GAP-1.yaml'), 'utf8')).toMatch(/^status: modelled/m);
+  await expect(side.locator('.sec-h', { hasText: 'Model gaps (0)' })).toBeVisible();
+  await expect(side.getByRole('button', { name: 'Mark modelled' })).toHaveCount(0);
+});

@@ -17,7 +17,9 @@
     const e = m.errors[0], root = m.sources[0].path;
     return new Error(`handover refused: the model does not parse (${e.file && e.file !== root ? `${e.file} ` : ''}line ${e.line}: ${e.msg})`);
   };
-  function handoverElements(modelText, behaviour = [], inScope = null, boundary = null) {
+  // gaps: model gap records ({element, intent, missing, status}); an element carries its open ones (never a rule, only for the builder).
+  function handoverElements(modelText, behaviour = [], inScope = null, boundary = null, gaps = []) {
+    const openGaps = (gaps || []).filter(g => g && g.status !== 'modelled' && g.element && g.intent);
     const m = parseSrc(modelText);
     if (m.errors.length) throw refuseParse(m);
     const elements = [...m.elements.values()].map(e => {
@@ -31,6 +33,10 @@
       for (let c = e; c && !out.repo; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) out.repo = String(c.props['d.repo']).trim();
       if (e.props['d.why'] != null && String(e.props['d.why']).trim()) out.why = String(e.props['d.why']).trim(); // the rationale rides along; it is prose, never a rule
       if (inScope) out.in_scope = inScope.includes(e.name);
+      if (!inScope || inScope.includes(e.name)) {
+        const mine = openGaps.filter(g => [e.name, out.id].includes(String(g.element).split('->')[0].trim())).map(g => ({ intent: String(g.intent), missing: String(g.missing || '') }));
+        if (mine.length) out.gaps = mine;
+      }
       // A design property the element declares and the Factory proves (only elements that declare one carry it; every other entry is unchanged).
       if (get(e, 'd.idempotent') === 'yes') {
         const val = k => (e.props[k] != null && String(e.props[k]).trim() ? String(e.props[k]).trim() : null);
@@ -647,7 +653,7 @@ export { expect };
     return `change: ${q(changeId)}\nunits:\n${units.map(u => `  - id: ${q(u.id)}\n    kind: ${u.kind}\n    order: ${u.order}\n${u.jira ? `    jira: ${q(u.jira)}\n` : ''}    requirements: ${q(u.requirements)}\n    elements: ${q(u.elements)}\n    in_scope: ${q(u.in_scope)}\n    touches: ${q(u.touches)}\n`).join('')}`;
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [] }) {
+  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [], gaps = [] }) {
     // A change (C5): N units as one handover. The whole is cut like an item whose scope is the union of the units' (so the model, requirements,
     // evals... are filtered once), and the manifest names each unit. `work_item` stays for one-item freezes only; a one-item freeze never passes `change`.
     const changeId = change ? String(change && change.id != null ? change.id : change) : null;
@@ -675,7 +681,7 @@ export { expect };
     const src = { text: model.text, path: model.path, resolve: p => (model.files || {})[p] ?? null };
     const parsedModel = parseSrc(src);
     const includes = parsedModel.sources.slice(1);
-    const elementsDoc = handoverElements(src, behaviour, item ? item.elements : null, { apiContracts: apiIn || [], packs: domain || [] });
+    const elementsDoc = handoverElements(src, behaviour, item ? item.elements : null, { apiContracts: apiIn || [], packs: domain || [] }, gaps);
     // Holdout cases leave the acceptance copies here, so no caller can ship one by mistake (D5).
     const acc = acceptanceCopies(acceptance, criteria, yamlDump);
     acceptance = acc.files;
