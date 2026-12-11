@@ -900,7 +900,7 @@ const Core = (() => {
       const receipt = !(kind === 'business') && (dec.effect === 'fix' || dec.effect === 'build');
       if (receipt) {
         const done = dec.effect === 'fix' || (dec.work != null && workStates[dec.work] === 'done');
-        const still = done ? diags.filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b))) : [];
+        const still = done ? stillRaised(diags, dec) : [];
         if (still.length) warnings.push({ kind: 'decision', text: `${dec.id} says ${(dec.resolves || []).join(', ')} is ${dec.effect === 'build' ? 'built' : 'fixed'}, but the model still raises it`, decision: dec.id, line: still[0].loc.line, file: still[0].loc.file ?? null });
         continue;
       }
@@ -1440,7 +1440,9 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
   }
   const specsFor = target => ({ ...SPECS[target] });
 
-  return { tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
+  const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

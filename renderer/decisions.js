@@ -8,6 +8,7 @@
    buildBatch({entries, statement, taken}) -> [{id, path, text}]  one per entry {finding, because}, ids kept apart */
 const Decisions = (() => {
   const Core_ = typeof Core !== 'undefined' ? Core : require('./core.js');
+  const RC_ = typeof Records !== 'undefined' ? Records : require('./records.js');
   const Refactor_ = typeof Refactor !== 'undefined' ? Refactor : require('./refactor.js');
 
   // The same code on 2 or more elements is a batch. A finding that already has a live decision is not offered again.
@@ -44,6 +45,20 @@ const Decisions = (() => {
 
   // The model covers it: the live technical decisions with effect fix or build. Accept, business, superseded and retired are never offered.
   const coverable = decisions => (decisions || []).filter(d => d && (d.effect === 'fix' || d.effect === 'build') && d.kind !== 'business' && d.status !== 'superseded' && d.status !== 'retired');
+  // Is this fix/build decision really covered by the model? {covered, reason, detail}. First reason that applies wins:
+  // still_raised (the gate's own test: a resolved code still raised on a bound element), work_open (build, work item not done),
+  // todo_check (an old TODO check would be lost: move it to the model first), unverifiable (nothing to resolve or bind, so nothing to check), covered.
+  function coverStatus(d, { diags = [], workStates = {} } = {}) {
+    const still = Core_.stillRaised(diags, d);
+    if (still.length) {
+      const codes = [...new Set(still.map(f => f.code))], els = [...new Set(still.flatMap(f => (d.binds || []).filter(b => f.loc.names.includes(b))))];
+      return { covered: false, reason: 'still_raised', detail: `model still raises ${codes.join(', ')} on ${els.join(', ')}` };
+    }
+    if (d.effect === 'build' && workStates[d.work] !== 'done') return { covered: false, reason: 'work_open', detail: `work in progress${d.work ? ` (${d.work})` : ''}` };
+    if (RC_.runs(d).some(c => /^TODO/.test(c || ''))) return { covered: false, reason: 'todo_check', detail: 'move its TODO to the model first' };
+    if (!(d.resolves || []).length || !(d.binds || []).length) return { covered: false, reason: 'unverifiable', detail: 'nothing to check against: read it before retiring' };
+    return { covered: true, reason: 'covered', detail: `model no longer raises ${d.resolves.join(', ')}` };
+  }
   // The d.why text for one decision: its statement and rationale on one line, cut at a word boundary.
   function whyText(d, max = 240) {
     const t = [d.statement, d.rationale].map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
@@ -63,6 +78,6 @@ const Decisions = (() => {
     return { writes, kept };
   }
 
-  return { batchFor, draft, buildBatch, coverable, whyText, planWhy };
+  return { batchFor, draft, buildBatch, coverable, coverStatus, whyText, planWhy };
 })();
 if (typeof module !== 'undefined') module.exports = Decisions;
