@@ -2841,6 +2841,31 @@ test('user can choose the requirements of a work item from a checklist and freez
   expect(fs.readdirSync(path.join(reg, 'handovers'))).toHaveLength(1);
 });
 
+test('freezing with an uncommitted design input offers Commit and freeze, which commits just the inputs and freezes', async () => {
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work/W-cf.yaml'), ['id: W-cf', 'title: Book', 'requirement: QT-1', 'elements: [Bookings API]', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  const reqPath = path.join(reg, 'requirements/QT-1.yaml');
+  fs.appendFileSync(reqPath, '# edited\n');
+  fs.writeFileSync(path.join(reg, 'notes.txt'), 'unrelated\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.locator('[data-workitem="W-cf"]').getByRole('button', { name: 'Freeze item' }).click();
+  await expect(page.getByText(/Commit before freezing: requirements\/QT-1.yaml/)).toBeVisible();
+  await page.locator('#toasts').getByRole('button', { name: 'Commit and freeze' }).click();
+  await expect(page.getByText(/^Handover \S+ frozen at r-/)).toBeVisible();
+  expect(fs.readdirSync(path.join(reg, 'handovers'))).toHaveLength(1);
+  expect(git('log', '--format=%s', '--grep=^Design for W-cf')).toMatch(/^Design for W-cf: QT-1/);
+  expect(git('show', '--name-only', '--format=', 'HEAD~0')).not.toContain('notes.txt');
+  expect(git('status', '--porcelain', '--', 'notes.txt')).toBe('?? notes.txt');
+});
+
 test('import offers the images kept in requirements/<Module>/, copies the ticked ones beside the page, and Add images links more', async () => {
   const yaml = require('js-yaml');
   const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5d6b8f40000000049454e44ae426082', 'hex');

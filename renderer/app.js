@@ -1586,7 +1586,7 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 // item whose scope is the union of its units; the plan names each unit. The caller (Send off) has already had every blocker cleared.
 // dry (renderer/gapsview.js): only the plan is wanted, to find what it would leave the builder guessing, so a gate that is not ready and a
 // design already frozen do not stop it. Nothing is written either way.
-async function freezePrepare(item, { preview = false, change = null, dry = false } = {}) {
+async function freezePrepare(item, { preview = false, change = null, dry = false, retry = null } = {}) {
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
@@ -1606,7 +1606,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     }
     if (st.repo && st.error) return say(`Cannot read git status: ${st.error}`, 'error');
     const dirty = st.repo ? Core.dirtyInputs(st.files || [], A.cfg) : [];
-    if (dirty.length) return say(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [{ label: 'Open source control', run: () => showActivity('scm') }]);
+    if (dirty.length) return say(`Commit before freezing: ${dirty.slice(0, 3).join(', ')}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ''} ${dirty.length === 1 ? 'has' : 'have'} uncommitted changes. A handover must name a commit.`, 'warning', [...(retry ? [{ label: 'Commit and freeze', primary: true, run: () => commitAndFreeze(item, change, dirty, retry) }] : []), { label: 'Open source control', run: () => showActivity('scm') }]);
   }
   const inScope = new Set(item ? item.elements || [] : []);
   const touches = names => !item || (names || []).some(n => inScope.has(n));
@@ -1712,8 +1712,19 @@ function changeLandings(change) {
   const by = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   return { items: items.sort(by), skipped: skipped.sort(by) };
 }
+// Stage exactly the dirty design inputs, commit them with a generated message, then run the same freeze again. A git error stops it.
+async function commitAndFreeze(item, change, dirty, retry) {
+  const titles = Object.fromEntries((A.requirements || []).map(r => [r.id, r.title]));
+  const msg = Core.designCommitMessage({ item, change, titles });
+  const s = await host.gitStage(dirty);
+  if (s && s.error) return toast(`Stage: ${s.error}`, 'warning');
+  const c = await host.gitCommit(msg);
+  if (c && c.error) return toast(`Commit: ${c.error}`, 'warning');
+  Fresh.expire(); ensureFreshness();
+  await retry();
+}
 async function freezeOnce(item, { confirmed = false } = {}) {
-  const p = await freezePrepare(item);
+  const p = await freezePrepare(item, { retry: () => freezeHandover(item, { confirmed }) });
   if (p.refused) return;
   const { plan, st, frozen } = p;
   if (!confirmed && !confirm(p.confirmText)) return;

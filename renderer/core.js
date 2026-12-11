@@ -1358,6 +1358,15 @@ function dirtyInputs(files, cfg) {
   // evals/ holds the definitions (.yaml) the gate reads and the results files it does not, so only the definitions count.
   return files.map(f => f.path).filter(p => p === model || modelFiles([p], model).length || GATE_INPUTS.some(i => p === i || p.startsWith(i + '/')) && !(p.startsWith('evals/') && !/\.ya?ml$/.test(p)));
 }
+// The commit message "Commit and freeze" writes: `Design for <item id>: <requirement ids and short titles>`, or `Design for change <id>`.
+// titles: {requirementId: title}. Long lists are cut to three requirements and a count.
+function designCommitMessage({ item, change, titles = {} }) {
+  if (change) return `Design for change ${change.id}`;
+  const ids = [].concat(item.requirement || []).filter(Boolean);
+  const one = id => { const t = String(titles[id] || '').replace(/\s+/g, ' ').trim(); return t ? `${id} ${t.length > 40 ? t.slice(0, 39) + '…' : t}` : id; };
+  const list = ids.slice(0, 3).map(one).join(', ') + (ids.length > 3 ? ` and ${ids.length - 3} more` : '');
+  return list ? `Design for ${item.id}: ${list}` : `Design for ${item.id}`;
+}
 function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git }) {
     const clauses = byCanonical(gate.clauses.map(c => ({ kind: c.kind, text: c.text })));
     const findings = byCanonical(diags.map(d => ({ code: d.code, sev: d.sev, on: d.loc.label, loc: d.loc.kind, unknown: !!d.unknown, suppressed: !!d.suppressed })));
@@ -1444,7 +1453,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 
   // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
   const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;
