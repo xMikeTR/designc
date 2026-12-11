@@ -253,3 +253,23 @@ test('writeVerdict: no role writes test-scenarios/ through the file API; only th
   }
   assert.ok(Policy.WRITE_TOOLS.includes('mint_test_scenarios'), 'the card is a write tool, so it asks the person');
 });
+
+test('L4: an approved edit permission names the files it approves; other kinds approve nothing', () => {
+  const root = 'C:\\reg\\proj';
+  assert.deepEqual(Policy.permissionPaths({ kind: 'edit', locations: [{ path: '/r/p/model/a.dsl' }], rawInput: { file_path: '/r/p/model/a.dsl' } }, '/r/p'), ['model/a.dsl']);
+  assert.deepEqual(Policy.permissionPaths({ kind: 'edit', rawInput: { file_path: 'C:\\REG\\proj\\decisions\\d.yaml' } }, root), ['decisions/d.yaml']);
+  assert.deepEqual(Policy.permissionPaths({ kind: 'edit', rawInput: { path: 'work/x.yaml' } }, '/r/p'), ['work/x.yaml']);
+  assert.deepEqual(Policy.permissionPaths({ kind: 'edit', rawInput: { file_path: '/elsewhere/x.yaml' } }, '/r/p'), []);
+  assert.deepEqual(Policy.permissionPaths({ kind: 'execute', rawInput: { path: 'a.yaml' } }, '/r/p'), []);
+});
+test('L4: approved edit -> no flag; declined (never stamped) -> flag; duplicate path -> one line; .designc ignored', () => {
+  const now = 100000, root = '/r/p';
+  const approved = new Map();
+  for (const p of Policy.permissionPaths({ kind: 'edit', locations: [{ path: '/r/p/model/a.dsl' }] }, root)) approved.set(p, now - 20000 + Policy.APPROVAL_LEAD_MS);
+  const un = paths => Policy.unapprovedChanges(paths, { approved, ownAppends: new Map(), now });
+  assert.deepEqual(un(['model/a.dsl']), []);
+  assert.deepEqual(un(['model/b.dsl', '.designc/cache.json']), ['model/b.dsl']);
+  const seen = new Set();
+  assert.deepEqual(Policy.newlyFlagged(un(['model/b.dsl']), seen), ['model/b.dsl']);
+  assert.deepEqual(Policy.newlyFlagged(un(['model/b.dsl']), seen), []);
+});

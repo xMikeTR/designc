@@ -1114,6 +1114,7 @@ async function onAcpPermission(key, p) {
   const optionId = await waitFor(chip);
   const opt = chip.options.find(o => o.optionId === optionId);
   chip.status = opt ? (/^allow/.test(opt.kind) ? 'approved' : 'declined') : 'declined'; chip.chosen = opt ? opt.name : 'Cancelled';
+  if (chip.status === 'approved' && A.root) for (const rel of Policy.permissionPaths(tc, A.root)) AG.approved.set(rel, Date.now() + Policy.APPROVAL_LEAD_MS);
   ledger('agent_permission', { tool: chip.title, tool_kind: chip.toolKind, outcome: opt ? opt.kind : 'cancelled', via: 'acp' });
   renderAgent();
   return { optionId: optionId || null };
@@ -1181,7 +1182,8 @@ function agentSawChange(paths) {
   const t = AG.turn; if (!t || AG.agent === 'builtin') return;
   const now = Date.now(); let flagged = false;
   if (isAgui() && now < AG.graceUntil) return;
-  for (const p of Policy.unapprovedChanges(paths, { approved: AG.approved, ownAppends: OWN_APPENDS, now })) {
+  t.flaggedPaths = t.flaggedPaths || new Set();
+  for (const p of Policy.newlyFlagged(Policy.unapprovedChanges(paths, { approved: AG.approved, ownAppends: OWN_APPENDS, now }), t.flaggedPaths)) {
     t.c.items.push({ kind: 'error', text: `${agentLabel()} changed ${p} without going through designc's approval. Review it before relying on it.` });
     ledger('unapproved_change', { path: p, via: isAgui() ? 'agui' : 'acp' }); flagged = true;
   }

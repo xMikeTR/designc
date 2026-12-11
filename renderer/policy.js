@@ -109,11 +109,39 @@ const Policy = (() => {
   function unapprovedChanges(paths, { approved, ownAppends, now }) {
     const recent = t => t != null && now - t < WINDOW_MS;
     return paths.filter(p => {
-      if (!/\.[a-z0-9]+$/i.test(p) || /^(asbuilt|telemetry)\//.test(p)) return false;
+      if (!/\.[a-z0-9]+$/i.test(p) || /^(asbuilt|telemetry|\.designc)\//.test(p)) return false;
       return !recent((/^ledger\//.test(p) ? ownAppends : approved).get(p));
     });
   }
 
-  return { WRITE_PATHS, WRITE_TOOLS, HOLDOUT_DENIED, verdict, readVerdict, isHidden, writeVerdict, checkProblem, checkFailHint, unapprovedChanges };
+  // An approved ACP permission for an edit-kind tool call (Claude Code's own Edit/Write tools) is an approval of
+  // the file(s) it names. Returns registry-relative paths (forward slashes), or [] for other tool kinds.
+  // The agent edits the file after the approval, so the caller stamps the paths with APPROVAL_LEAD_MS ahead.
+  const APPROVAL_LEAD_MS = 52000;
+  function permissionPaths(toolCall, root) {
+    const tc = toolCall || {};
+    if (!['edit', 'delete', 'move'].includes(tc.kind)) return [];
+    const raw = tc.rawInput || {};
+    const cands = [...(Array.isArray(tc.locations) ? tc.locations.map(l => l && l.path) : []), raw.file_path, raw.path, raw.filePath, raw.notebook_path, raw.new_path, raw.old_path]
+      .filter(x => typeof x === 'string' && x);
+    const r = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    const out = new Set();
+    for (const c of cands) {
+      let f = c.replace(/\\/g, '/');
+      if (r && f.toLowerCase().startsWith(r.toLowerCase() + '/')) f = f.slice(r.length + 1);
+      else if (/^([a-z]:)?\//i.test(f)) continue;
+      f = f.replace(/^\.\//, '');
+      if (f && !f.split('/').includes('..')) out.add(f);
+    }
+    return [...out];
+  }
+  // Report each path at most once per turn: `seen` is the turn's set of already-reported paths.
+  function newlyFlagged(flagged, seen) {
+    const out = [];
+    for (const p of flagged) if (!seen.has(p)) { seen.add(p); out.push(p); }
+    return out;
+  }
+
+  return { permissionPaths, newlyFlagged, APPROVAL_LEAD_MS, WRITE_PATHS, WRITE_TOOLS, HOLDOUT_DENIED, verdict, readVerdict, isHidden, writeVerdict, checkProblem, checkFailHint, unapprovedChanges };
 })();
 if (typeof module !== 'undefined') module.exports = Policy;
