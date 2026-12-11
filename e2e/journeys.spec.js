@@ -1759,6 +1759,12 @@ test('a drafted check that fails is shown as failed and is never auto-fixed', as
   const warn = page.locator('[data-a="togglewarn"][aria-expanded="false"]');
   if (await warn.count()) await warn.click();
   await expect(page.locator('#sbBody .clause', { hasText: 'D-0002: check not green yet (expected until built)' })).toBeVisible();
+  // K4: the Design card says so too: amber "to build", not a red "failing" (it never passed).
+  await openSettled(page);
+  const tag = page.locator('#sbBody .item', { hasText: 'D-0002' }).locator('.tag.warning', { hasText: 'to build' });
+  await expect(tag).toBeVisible();
+  await expect(tag).toHaveAttribute('title', "Red until it's built. Blocks only at merge");
+  await expect(page.locator('#sbBody .item', { hasText: 'D-0002' }).locator('.tag.fail')).toHaveCount(0);
 });
 
 test('with no agent, Draft a check says why and the button stays', async () => {
@@ -1797,6 +1803,7 @@ test('a decision card says how many options were considered, and says nothing wh
   session = await launch(reg);
   const { page } = session;
   await page.getByRole('button', { name: 'Design' }).click();
+  await openSettled(page);
   await expect(page.locator('#sbBody .item', { hasText: 'D-0005' }).first()).toContainText('2 options considered');
   await expect(page.locator('#sbBody .item', { hasText: 'D-0006' }).first()).not.toContainText('option');
 });

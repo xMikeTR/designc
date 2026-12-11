@@ -2016,7 +2016,16 @@ function treeHTML(nodes, depth) {
 const pLast = id => (A.ledger || []).filter(e => e.kind === 'check' && e.criterion === id).sort((a, b) => (b._ts || 0) - (a._ts || 0))[0] || null;
 const pRunState = id => { const l = pLast(id); return l ? (l.outcome === 'pass' ? 'pass' : 'fail') : ''; };
 const pRunTitle = id => { const l = pLast(id); return !l ? 'The P test case has not been run' : l.outcome === 'pass' ? 'The P test case passed on its last run' : l.reason ? `The P test case could not run: ${String(l.reason).replace(PRun.TOOLCHAIN, '')}` : 'The P test case failed on its last run'; };
-function checkState(id) { const l = Core.latestCheck(A.ledger, id); return l ? (l.outcome === 'pass' ? 'pass' : 'fail') : ''; }
+// The Design card's check marker: a dot for pass / no result; amber 'to build' for a red check; red 'failing' only for a regression; nothing for a receipt.
+function checkDot(d) {
+  const v = Core.checkVerdict(A.ledger, d);
+  return v === 'pass' ? '<span class="dot pass" title="Last check passed"></span>' : v === 'none' ? '<span class="dot" title="No check result yet"></span>' : '';
+}
+function checkTag(d) {
+  const v = Core.checkVerdict(A.ledger, d);
+  if (v === 'build') return '<span class="tag warning" title="Red until it\'s built. Blocks only at merge">to build</span>';
+  return v === 'regressed' ? '<span class="tag fail" title="Was passing, now failing">failing</span>' : '';
+}
 const CLAUSE_LABEL = { parse: 'model', registry: 'file', duplicate: 'duplicate', finding: 'finding', decision: 'decision', evidence: 'evidence', check: 'check', promotion: 'promotion', assumption: 'assumption', requirement: 'requirement', scenario: 'scenario', acceptance: 'acceptance', domain: 'domain', ui: 'UI', tokens: 'tokens', contracts: 'contract', unpinned_contract: 'API contract', eval: 'eval', needs: 'pipeline' };
 const CLAUSE_ORDER = Object.keys(CLAUSE_LABEL);
 // Blocking items in the order they are best worked through; i stays the index into the gate's clauses.
@@ -2401,7 +2410,7 @@ function designSidebar() {
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
     codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze the whole design</button>' + wholeFreezeHint() : '') + dispatchButton();
   const decItem = d => `<div class="item" data-open="${esc(d._path)}">
-      <div class="l1"><span class="dot ${checkState(d.id)}" title="${checkState(d.id) === 'pass' ? 'Last check passed' : checkState(d.id) === 'fail' ? 'Last check failed' : 'No check result yet'}"></span><span class="id">${esc(d.id)}</span><span class="tag ${esc(d.status)}">${esc(d.status)}</span>${d.effect === 'accept' ? '<span class="tag">accepted risk</span>' : ''}</div>
+      <div class="l1">${checkDot(d)}<span class="id">${esc(d.id)}</span><span class="tag ${esc(d.status)}">${esc(d.status)}</span>${checkTag(d)}${d.effect === 'accept' ? '<span class="tag">accepted risk</span>' : ''}</div>
       <div class="l2">${esc(d.statement || 'No statement yet')}${Records.optionsCount(d) ? ` · ${plural(Records.optionsCount(d), 'option')} considered` : ''}${Array.isArray(d.assumptions) && d.assumptions.length ? ` · ${plural(d.assumptions.length, 'assumption')}${overdueAssumptions(d).length ? `, ${overdueAssumptions(d).length} overdue` : ''}` : ''}${Array.isArray(d.informed_by) && d.informed_by.length ? ` · informed by ${esc(d.informed_by.map(x => `${x.registry}/${x.topic}`).join(', '))}` : ''}</div>
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`;
   const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.',
@@ -2874,7 +2883,13 @@ function croppedDiff(a, b, ctx = 3) {
   const from = Math.max(0, pre - ctx), tailX = Math.min(x.length, x.length - suf + ctx), tailY = Math.min(y.length, y.length - suf + ctx);
   return [x.slice(from, tailX).join('\n'), y.slice(from, tailY).join('\n')];
 }
-function latestTag(id) { const l = Core.latestCheck(A.ledger, id); return l ? `<span class="tag ${l.outcome === 'pass' ? 'pass' : 'fail'}">${l.outcome === 'pass' ? 'passing' : 'failing'} · ${when(l.ts)} · ${esc(l.source || '')}</span>` : '<span class="tag">no result</span>'; }
+function latestTag(d) {
+  const l = Core.latestCheck(A.ledger, d.id), v = Core.checkVerdict(A.ledger, d);
+  if (v === 'receipt') return '<span class="tag">receipt</span>';
+  if (!l) return '<span class="tag">no result</span>';
+  const t = v === 'pass' ? ['pass', 'passing'] : v === 'regressed' ? ['fail', 'failing'] : ['warning', 'to build'];
+  return `<span class="tag ${t[0]}">${t[1]} · ${when(l.ts)} · ${esc(l.source || '')}</span>`;
+}
 function telemetryBlock() {
   const T = A.tel;
   if (T.error || !T.meta) {
@@ -2956,7 +2971,7 @@ function buildDash() {
   h += `<div class="stats"><div class="stat"><div class="v">${passed.length ? fmtN(tokens / passed.length) : 'n/a'}</div><div class="l">Tokens per passing task</div></div><div class="stat"><div class="v">${passed.length} of ${tasks.length}</div><div class="l">Tasks passed</div></div><div class="stat"><div class="v">${tasks.length ? (reruns / tasks.length).toFixed(1) : '0'}</div><div class="l">Reruns per task</div></div><div class="stat"><div class="v">${needs.filter(n => n.status === 'open').length}</div><div class="l">Waiting on a decision</div></div>${totalCost != null ? `<div class="stat"><div class="v">${money(totalCost)}</div><div class="l">Total task cost</div></div>` : ''}</div>`;
   h += handoversBlock();
   const decs = A.decisions.filter(d => d.status === 'bound' || Core.latestCheck(L, d.id));
-  h += `<div class="grid2"><div class="block"><h3>Decision checks</h3>${decs.length ? `<div class="tw2"><table class="t"><tr><th>Decision</th><th>Check</th><th>Latest</th></tr>${decs.map(d => `<tr><td><span class="id">${esc(d.id)}</span> ${esc(trunc(d.statement || '', 56))}</td><td><span class="code">${esc(Records.runs(d)[0] || '')}</span></td><td>${latestTag(d.id)}</td></tr>`).join('')}</table></div>` : '<div class="note">No bound decisions have results yet.</div>'}</div>`;
+  h += `<div class="grid2"><div class="block"><h3>Decision checks</h3>${decs.length ? `<div class="tw2"><table class="t"><tr><th>Decision</th><th>Check</th><th>Latest</th></tr>${decs.map(d => `<tr><td><span class="id">${esc(d.id)}</span> ${esc(trunc(d.statement || '', 56))}</td><td><span class="code">${esc(Records.runs(d)[0] || '')}</span></td><td>${latestTag(d)}</td></tr>`).join('')}</table></div>` : '<div class="note">No bound decisions have results yet.</div>'}</div>`;
   h += `<div class="block"><h3>Waiting on a decision</h3>${needs.length ? `<div class="tw2"><table class="t"><tr><th>Item</th><th>Question</th><th>Status</th></tr>${needs.map(n => `<tr><td><span class="id">${esc(n.id)}</span><div style="color:var(--fg3)">${esc(n.task || '')} · ${esc(elementLabel(n.element))}</div></td><td>${esc(n.question)}${n.status === 'open' ? ndOptionsHtml(n.id) : ''}</td><td><span class="tag ${n.status === 'open' ? 'open' : 'pass'}">${esc(n.status)}</span>${n.resolution ? `<div style="color:var(--fg3)">${esc(ndAnswerText(n.resolution))}</div>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is blocked.</div>'}</div></div>`;
   const acFail = [...L.filter(e => e.kind === 'ui_acceptance_failed').reduce((m, e) => m.set(`${e.task}\0${e.ac}`, e), new Map()).values()];
   if (acFail.length) h += `<div class="block"><h3>UI acceptance failures</h3><div class="tw2"><table class="t"><tr><th>Criterion</th><th>Element</th><th>Task</th><th>Commit</th></tr>${acFail.map(f => `<tr><td><span class="id">${esc(f.ac)}</span></td><td>${esc(elementLabel(f.element))}</td><td>${esc(f.task)}</td><td><span class="code">${esc(String(f.commit).slice(0, 7))}</span>${f.trace_id ? ` · trace ${esc(f.trace_id)}` : ''}</td></tr>`).join('')}</table></div><div class="note">Reported by the pipeline. The spec is generated from the criterion, so fix the code, not the spec.</div></div>`;
