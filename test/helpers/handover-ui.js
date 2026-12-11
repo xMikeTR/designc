@@ -13,8 +13,9 @@ const DSL = `workspace "Q" {
     s = softwareSystem "Bordereaux app" {
       list = container "BordereauxList" {
         tags "UI"
+        properties { "d.code" "src/pages/**" "d.risk" "low" }
       }
-      api = container "Bordereaux API"
+      api = container "Bordereaux API" { properties { "d.code" "src/api/**" "d.risk" "low" } }
     }
     list -> api "calls" {
       properties {

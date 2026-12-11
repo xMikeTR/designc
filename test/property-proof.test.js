@@ -12,7 +12,7 @@ const read = p => fs.readFileSync(__dirname + '/../sample-registry/' + p, 'utf8'
 const behaviour = [{ path: 'behaviour/Bookings.pproj', text: read('behaviour/Bookings.pproj') }, { path: 'behaviour/bookings-writes.p', text: read('behaviour/bookings-writes.p') }, { path: 'behaviour/idempotent-consumer.p', text: read('behaviour/idempotent-consumer.p') }];
 const dsl = (props = '"d.idempotent" "yes" "d.idempotent.p" "tcIdempotent"') => `workspace { model {
   s = softwareSystem "Shop" {
-    web = container "Web"
+    web = container "Web" { properties { "d.code" "web/**" "d.risk" "low" } }
     api = container "Api" { properties { "d.code" "api/**" "d.risk" "low" ${props} } }
     other = container "Other" { properties { "d.code" "other/**" "d.risk" "low" } }
   }
