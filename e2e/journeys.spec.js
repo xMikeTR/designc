@@ -1795,6 +1795,37 @@ test('binding a fix decision with no check starts no draft and offers no check b
   expect(fs.existsSync(path.join(reg, 'checks/D-0002.sh'))).toBe(false);
 });
 
+// K3: an old TODO check on a decision moves into the model: the agent proposes an acceptance case, the person approves one card,
+// and only then is the artifact written and that one TODO removed.
+test('Move to the model: a decision with a TODO shows the button; approving the card writes the acceptance case and removes the TODO', async () => {
+  test.setTimeout(90000);
+  const { reg } = copyRegistry('sample-registry');
+  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: bound\nkind: technical\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks:\n  - "TODO writers use rowversion"\n  - "bash ./checks/keep.sh"\nrationale: "why"\n');
+  const call = { name: 'move_check_to_model', arguments: { decision: 'D-0002', todo: 'TODO writers use rowversion', target: 'acceptance', summary: 'A user sees the conflict.', proposal: { requirement: 'DEMO-1234', verified_by: ['api'], cases: [{ given: 'two writers update one booking', when: 'the second saves a stale copy', then: 'the API answers 409' }] } } };
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, mock: { label: 'Mock checker', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_CALL: JSON.stringify(call) } } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await openSettled(page);
+  await expect(page.getByRole('button', { name: 'Move TODO checks to the model (1)' })).toBeVisible();
+  await page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Move to the model', exact: true }).first().click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Removes');
+  await expect(card).toContainText('TODO writers use rowversion');
+  const before = fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8');
+  expect(before).toContain('TODO writers use rowversion');
+  await card.getByRole('button', { name: /Approve/ }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).not.toContain('TODO writers use rowversion');
+  const after = fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8');
+  expect(after).toContain('bash ./checks/keep.sh');
+  const made = fs.readdirSync(path.join(reg, 'acceptance')).filter(f => fs.readFileSync(path.join(reg, 'acceptance', f), 'utf8').includes('the API answers 409'));
+  expect(made.length).toBe(1);
+  await expect(page.getByRole('button', { name: /Move TODO checks to the model/ })).toHaveCount(0);
+});
+
 test('a decision card says how many options were considered, and says nothing when there are none', async () => {
   const { reg } = copyRegistry('sample-registry');
   const dec = (id, extra) => `id: ${id}\nstatus: bound\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${extra}checks: []\n`;
