@@ -99,3 +99,12 @@ test('behaviour and vocabulary are gate inputs, because a handover copies them',
   const Core = require('../renderer/core.js');
   assert.deepEqual(Core.dirtyInputs([{ path: 'behaviour/m.p' }, { path: 'vocabulary/v.yaml' }], {}), ['behaviour/m.p', 'vocabulary/v.yaml']);
 });
+
+test('designCommitMessage names the item and its requirements, or the change', () => {
+  const titles = { 'QT-1': 'A reseller can book', 'QT-2': 'x'.repeat(60) };
+  assert.equal(Core.designCommitMessage({ item: { id: 'W-a', requirement: 'QT-1' }, titles }), 'Design for W-a: QT-1 A reseller can book');
+  assert.equal(Core.designCommitMessage({ item: { id: 'W-a', requirement: ['QT-1', 'QT-9'] }, titles }), 'Design for W-a: QT-1 A reseller can book, QT-9');
+  assert.match(Core.designCommitMessage({ item: { id: 'W-a', requirement: 'QT-2' }, titles }), /^Design for W-a: QT-2 x{39}…$/);
+  assert.equal(Core.designCommitMessage({ item: { id: 'W-a', requirement: ['A', 'B', 'C', 'D', 'E'] } }), 'Design for W-a: A, B, C and 2 more');
+  assert.equal(Core.designCommitMessage({ change: { id: 'orders' } }), 'Design for change orders');
+});
