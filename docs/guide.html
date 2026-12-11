@@ -129,10 +129,18 @@ npm start</pre>
 <h3>4.4 Look at the gate</h3>
 <ol class="steps">
   <li>Click the <strong>Design</strong> icon (second from the top).</li>
-  <li>Under <strong>Ready gate</strong> is the list of everything still blocking (the status bar shows the count). The first line is marked <code>next</code>: start there.</li>
+  <li>Under <strong>Design gate (whole model)</strong> is the list of everything still blocking (the status bar shows the count). The first line is marked <code>next</code>: start there.</li>
   <li>Each line has its own buttons. For a finding: <strong>Record decision</strong>, <strong>Accept risk</strong>, and <strong>Ask the tutor</strong> (needs an agent, section 7).</li>
 </ol>
 <figure><img src="guide/gate.png" alt="The Design sidebar: Since last look, then Ready gate with 9 blocking items, the first marked next, each finding with Record decision, Accept risk and Ask the tutor links"><figcaption>The gate in the Design sidebar. Work it from the top; each line carries its next step.</figcaption></figure>
+
+<p>Three gates, three questions. They are not the same gate:</p>
+<table>
+<tr><th>Gate</th><th>Where</th><th>What it asks</th></tr>
+<tr><td>Start work</td><td>On each work item: <strong>Ready to start</strong> or <strong>N things first</strong></td><td>Only what touches this item's elements, plus project-wide problems (a handover ships the whole model). Each has the button that clears it.</td></tr>
+<tr><td>Design gate</td><td>Design, <strong>Design gate (whole model)</strong></td><td>Is the whole design clear? Errors block; red checks and business sign-off are warnings here. You can start a work item before this is clear.</td></tr>
+<tr><td>Merge code</td><td>Premerge, after the build</td><td>The deferred items come back as blockers: red checks, business sign-off, fitness functions.</td></tr>
+</table>
 
 <h3>4.5 Record a decision</h3>
 <p>Not every finding is fixed by editing the model. Sometimes the answer is a rule the code must follow, such as "the worker ignores a message it has already processed". You record that as a <strong>decision</strong>.</p>

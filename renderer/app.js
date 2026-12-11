@@ -1592,9 +1592,11 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
   const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
-  if (item && scoped && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'blocking item')} touch its elements. See the gate in Design.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: 'Show gate', run: () => showActivity('design') }]);
+  const start = item && scoped ? Work.startState(scoped) : null;
+  const showFirst = () => { openSpecial('special:work'); setTimeout(() => { const el = document.querySelector(`[data-workitem="${CSS.escape(item.id)}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 50); };
+  if (start && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'thing')} first. See what's first on ${item.id}.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: `See what's first on ${item.id}`, run: showFirst }]);
   // Project-wide errors (tokens, evals, contract gaps...) are not any item's blockers, but a handover ships the whole model and tokens, so a freeze still stops on them.
-  if (item && scoped && scoped.projectWide && scoped.projectWide.length && !dry) return say(`Cannot freeze ${item.id} yet: ${plural(scoped.projectWide.length, 'project-wide problem')} not about this item still ${scoped.projectWide.length === 1 ? 'blocks' : 'block'} a handover (${scoped.projectWide[0].text}). See the gate in Design.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }]);
+  if (start && start.wide.length && !dry) return say(`Cannot freeze ${item.id} yet: ${plural(scoped.projectWide.length, 'project-wide problem')} not about this item still ${scoped.projectWide.length === 1 ? 'blocks' : 'block'} a handover (${scoped.projectWide[0].text}). See what's first on ${item.id}.`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
   if (!item && (!A.gate || !A.gate.ready)) return say(`Not ready: ${plural(A.gate ? A.gate.clauses.length : 0, 'blocking item')}. See the gate in Design, or freeze a work item, which is checked only against its own elements.`, 'warning', [{ label: 'Show gate', run: () => showActivity('design') }, { label: 'Open Work', run: () => showActivity('work') }]);
   let st = { repo: false };
   if (!preview) {
@@ -2437,7 +2439,7 @@ function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
   let gate;
   if (!hasModel) gate = `<div class="hint">No model at <b>${esc(A.cfg.model)}</b>.</div><button class="btn block" data-a="newmodel">Create ${esc(A.cfg.model)}</button>`;
-  else gate = `<div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
+  else gate = `<div class="hint" data-gatenote>You can start a work item before this is clear: its own blockers are on the work item.</div><div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
     gateOrder(g.clauses).map(({ c, i }, n) => `<div class="clause" data-clause="${i}"><span class="k">${n === 0 ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') +
     scopedOnlyHtml(g) + worthALookHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
@@ -2488,7 +2490,7 @@ function designSidebar() {
   const look = hasModel ? lookHtml() : null;
   return (typeof changeSection === 'function' ? changeSection() : '') + (look ? section('look', `Since last look${look.count ? ` (${look.count})` : ''}`, look.body,
       look.count ? '<button title="Mark as seen: changes start again from now" data-a="lookseen">✓</button>' : '') : '')
-    + section('gate', 'Ready gate', gate)
+    + section('gate', 'Design gate (whole model)', gate)
     + section('decisions', ArtifactIndex.headerText('Decisions', rowsOf('decision')), decs, `<button title="New decision" data-a="newdec">+</button>${Object.keys(A.cfg.registries || {}).length ? '<button title="New decision from a study" data-a="newdecstudy">◇</button>' : ''}<button title="Run all checks" data-a="runall">▶</button><button title="Check records: what converting these decisions to the record format would flag. A dry run: nothing is written." data-a="checkrecords">≡</button>`)
     + section('reqs', ArtifactIndex.headerText('Requirements', rowsOf('requirement')), reqs, `<button title="Import requirements from exported pages" data-a="importreq">⇩</button><button title="Import test scenarios from a .feature file" data-a="importfeature">⇧</button><button title="New requirement" data-a="newreq">+</button>`)
     + section('scenarios', ArtifactIndex.headerText('Scenarios', rowsOf('scenario')), scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
