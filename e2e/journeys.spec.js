@@ -3261,7 +3261,7 @@ test('user sends off a two-unit change as one handover and sees its new element 
   // Both units land on a node that is not on the map yet: a new element.
   fs.writeFileSync(path.join(reg, 'landings/W-parity.yaml'), yaml.dump({ item: 'W-parity', author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node: 'Bookings API/TagsFilter', what: 'filter tags', requirement: 'QT-1' }], principle: null, proposed: {}, correction: {}, approved: {} }));
   const dsl = path.join(reg, 'model/workspace.dsl');
-  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        properties {\n          "d.risk" "medium"\n        }\n      }\n'));
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
   git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
 
   session = await launch(reg);
