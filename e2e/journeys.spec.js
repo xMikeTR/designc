@@ -3957,8 +3957,8 @@ test('Improve shows the lead time per requirement, from seeded ledger events (R3
   const row = lt.locator('[data-lt-row="QT-1"]');
   await expect(row).toBeVisible();
   await expect(row.locator('[data-lt-stage="frozen"]')).toHaveText('—');   // the first stage with a time has nothing before it
-  await expect(row.locator('[data-lt-stage="ended"]')).toHaveText('1d');   // frozen at 24 h, run ended at 48 h
-  await expect(row.locator('[data-lt-stage="built"]')).toHaveText('1d');
+  await expect(row.locator('[data-lt-stage="ended"]')).toHaveText('24h');   // frozen at 24 h, run ended at 48 h
+  await expect(row.locator('[data-lt-stage="built"]')).toHaveText('24h');
   await expect(row.locator('[data-lt-total]')).toHaveText('2d');
   await expect(row.locator('[data-lt-loops]')).toHaveText('1');
   await expect(lt.locator('[data-lt-summary]')).toContainText('Median 2d');
