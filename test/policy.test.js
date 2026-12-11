@@ -102,7 +102,7 @@ test('writeVerdict: an agent decision whose check is a description is refused, n
   const v = wv('grill', 'decisions/x.yaml', doc);
   assert.equal(v.ok, false);
   assert.match(v.error, /Model: agent is read-only/);
-  assert.match(v.error, /TODO/);
+  assert.match(v.error, /leave checks out/);
   assert.equal(wv('grill', 'decisions/x.yaml', 'id: x\nstatus: minted\nchecks:\n  - "./ok.sh"\n  - "TODO write the playtest script"\n').ok, true);
 });
 
