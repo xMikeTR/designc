@@ -25,8 +25,9 @@ test('error findings still block; warnings beside them stay out of the clauses',
 });
 
 test('notes and suppressed findings are neither clauses nor warnings; an accepting decision covers a warning', () => {
-  const dec = { id: 'D-1', status: 'bound', kind: 'technical', effect: 'accept', resolves: ['DC005'], binds: ['A'], relies_on: [], checks: [] };
-  const g = gate([find('DC001', 'note'), { ...find('DC003', 'warning'), suppressed: 'why' }, find('DC005', 'warning')], { decisions: [dec] });
+  const dec = { id: 'D-1', status: 'bound', kind: 'technical', effect: 'accept', resolves: ['DC005'], binds: ['A'], relies_on: ['B-1'], checks: [] };
+  const biz = { id: 'B-1', status: 'bound', kind: 'business', evidence: 'https://w.example/p', checks: [], binds: [], promoted_against: [] };
+  const g = gate([find('DC001', 'note'), { ...find('DC003', 'warning'), suppressed: 'why' }, find('DC005', 'warning')], { decisions: [biz, dec], evidenceHosts: ['w.example'] });
   assert.deepEqual(g.warnings, []);
   assert.ok(!g.clauses.some(c => c.kind === 'finding'));
 });
