@@ -1086,9 +1086,9 @@ test('user can see the parity scorecard and draft a scenario for a missing item'
   await expect(special.getByText('parity: 4/13 matched · 0 dropped · 9 missing · 0 beyond')).toBeVisible();
   // The screen expands to its items, each with its bucket and why.
   await special.locator('[data-ps-screen="tags"] summary').click();
-  const row = special.locator('[data-ps-item="tags/button \"Import\""]');
+  const row = special.locator('[data-ps-item]').filter({ hasText: 'button "Import"' });
   await expect(row).toContainText('missing');
-  await expect(special.locator('[data-ps-item="tags/button \"Export\""]')).toContainText('matched');
+  await expect(special.locator('[data-ps-item]').filter({ hasText: 'button "Export"' })).toContainText('matched');
   // Draft a scenario writes only on the click, and opens the file for review.
   const file = path.join(reg, 'parity/scenarios/tags-import.yaml');
   expect(fs.existsSync(file)).toBe(false);
