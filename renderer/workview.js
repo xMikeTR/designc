@@ -235,6 +235,15 @@ function itemGate(it) {
   return withKind(it, Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions }));
 }
 
+// S2: what the design merge defers to the build, for one item's Done: its own deferred warnings (red-until-built checks, business sign-off,
+// fitness) and the failing parity scenarios of its requirements. Work.doneProblems words them.
+function itemBuildBlockers(it) {
+  if (!Work.isRepo(it)) return {};
+  const sg = A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions }) : null;
+  const par = typeof parityLast === 'function' ? Premerge.parityRows(Work.reqs(it).map(String), { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast, divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') }) : [];
+  return { deferred: sg ? sg.warnings.filter(w => w && w.deferred === 'merge') : [], parityRows: par };
+}
+
 // Open repo items whose scoped gate is ready: they can be frozen while the whole gate still says no.
 function itemsReadyToFreeze() {
   const st = workStates();
@@ -794,7 +803,7 @@ async function workDone(id) {
     if (k === 'review' && Work.landed(it, e, landings)) continue;
     if (confirm(`${id}\n\n${k === 'review' ? `Has ${e[k]} reviewed this?` : `Is this true: ${e[k]}?`}\n\nOK records that you checked it.`)) ticks.push(Work.entryKey(e));
   }
-  const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy, journeys: typeof itemGateJourneys === 'function' ? itemGateJourneys(it) : [] })];
+  const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy, journeys: typeof itemGateJourneys === 'function' ? itemGateJourneys(it) : [], ...itemBuildBlockers(it) })];
   WK.refused[id] = problems;
   if (problems.length) {
     toast(`${id} is not done: ${problems.length} thing${problems.length === 1 ? '' : 's'} missing. See the Work view.`, 'warning');

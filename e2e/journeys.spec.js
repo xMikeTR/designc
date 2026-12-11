@@ -3170,7 +3170,7 @@ test('user can see a change with two units on the code map, focus one and add a 
 
 // C4: the pre-merge section of a change. Send off is blocked, each reason is listed; each one is fixed from the section (Rebase, Approve,
 // Diverges by) or by committing the design, and the blockers clear. Send off itself is C5: the button stays disabled.
-test('user sees what blocks a change before send off, fixes each reason and the blockers clear', async () => {
+test('user sees what blocks a change before it merges (design checks only), fixes each reason and the blockers clear', async () => {
   test.setTimeout(180000);
   const { execFileSync } = require('child_process');
   const { reg } = copyRegistry('fixtures/parity-registry');
@@ -3191,11 +3191,14 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   const pm = page.locator('#sbBody [data-pm-body]');
   const blockers = () => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker));
   await expect(pm).toBeVisible();
-  // Blocked, with each reason named. Send off is there, and disabled.
-  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
-  await expect.poll(blockers).toEqual(expect.arrayContaining(['review', 'parity:tags-list', 'rebase', 'unit:requirement:QT-1', 'unit:item:W-parity']));
+  // Blocked, with each reason named. Merge design is there, and disabled. Parity and "unit has work" are code facts: listed, never blocking.
+  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled();
+  await expect.poll(blockers).toEqual(['review', 'rebase']);
+  await expect(pm.locator('[data-pm-checked]')).toContainText('every gap this change creates owned');
+  await expect(pm.locator('[data-pm-after]')).toContainText("After merge, these block the work items' Done");
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
   await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail');
+  await expect(pm.locator('[data-blocker^="parity:"], [data-blocker^="unit:"]')).toHaveCount(0);
 
   // Rebase from the button: the branch goes on top of main.
   await pm.getByRole('button', { name: 'Rebase onto main' }).click();
@@ -3209,7 +3212,6 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   git('add', '-A'); git('commit', '-q', '-m', 'the design change');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await expect(pm.locator('[data-blocker^="unit:"]')).toHaveCount(0);
 
   // The review lists what the model asks about; Approve records change_reviewed at this commit.
   await expect(pm.locator('[data-pm-findings]')).toBeVisible();
@@ -3233,7 +3235,7 @@ test('user sees what blocks a change before send off, fixes each reason and the 
   const left = await blockers();
   expect(left.filter(k => k !== 'gate')).toEqual([]);
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
-  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
+  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeEnabled();
   // A commit after the approval makes it stale again.
   fs.writeFileSync(path.join(reg, 'NOTES.md'), 'more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
@@ -3304,12 +3306,8 @@ test('user sends off a two-unit change as one handover and sees its new element 
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const pm = page.locator('#sbBody [data-pm-body]');
   await expect(pm).toBeVisible();
-  const send = pm.getByRole('button', { name: 'Send off' });
+  const send = pm.getByRole('button', { name: 'Merge design' });
   await expect(send).toBeDisabled();
-  await pm.getByRole('button', { name: 'Diverges by QT-1' }).click();
-  await page.locator('.askcard input').fill('the new tags page shows dates as dd.mm.yyyy');
-  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
-  await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('intended difference');
   await pm.getByRole('button', { name: 'Approve the design' }).click();
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
   await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
@@ -3347,6 +3345,78 @@ test('user sends off a two-unit change as one handover and sees its new element 
   await expect(page.locator('[data-rl-count]')).toHaveText(/^QT-1: 1 will change/);
   await page.locator('.cm-seg button[data-level="component"]').click();
   await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
+});
+
+// S2: the design merges before the code is built. A red-until-built check and a failing parity scenario do not stop Merge design; they
+// block the work item's Done instead, until the check is green and the divergence is recorded.
+test('the design merges while the code is not built; then the item\'s Done is blocked by a red check until it is green', async () => {
+  test.setTimeout(240000);
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const { reg, dir } = copyRegistry('fixtures/parity-registry');
+  for (const d of ['changes', 'landings', 'decisions']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  const repo = path.join(dir, 'repo'), rgit = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo); rgit('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n'); rgit('add', '-A'); rgit('commit', '-q', '-m', 'the code');
+  const commit = rgit('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(reg, 'work/W-parity.yaml'), 'id: W-parity\nrequirement: QT-1\nelements: [Bookings API]\nrepo: ../repo\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  // A bound business decision with evidence, and a technical one resting on it with a check nobody has run: red until built.
+  const dj = path.join(reg, 'designc.json');
+  fs.writeFileSync(dj, JSON.stringify({ ...JSON.parse(fs.readFileSync(dj, 'utf8')), evidenceHosts: ['wiki.example.com'] }));
+  fs.writeFileSync(path.join(reg, 'decisions/D-0001.yaml'), 'id: D-0001\nstatus: bound\nkind: business\nrequirement: QT-1\nbinds: []\nstatement: Tags are shown newest first.\nevidence: https://wiki.example.com/tags\npromoted_against: []\n');
+  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: bound\neffect: accept\nrequirement: QT-1\nrelies_on: [D-0001]\nbinds: [Bookings API]\nstatement: Tags load in under a second.\nchecks:\n  - ./checks/tags.sh\npromoted_against: []\n');
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  fs.cpSync(path.join(__dirname, 'fixtures/ready-registry/acceptance'), path.join(reg, 'acceptance'), { recursive: true });
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\n  - item: W-parity\nstatus: open\n');
+  fs.writeFileSync(path.join(reg, 'landings/W-parity.yaml'), yaml.dump({ item: 'W-parity', author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node: 'Bookings API/TagsFilter', what: 'filter tags', requirement: 'QT-1' }], principle: null, proposed: {}, correction: {}, approved: {} }));
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
+  git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
+
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  await expect(pm).toBeVisible();
+  await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail'); // code fact, listed
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
+  await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
+  const send = pm.getByRole('button', { name: 'Merge design' });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(page.getByText(/^Sent orders as handover \d{8}-[0-9a-f]{8}, merged into main/)).toBeVisible({ timeout: 60000 });
+  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+
+  // The code is not built: the item's Done says what is still red.
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-parity"]');
+  await item.getByRole('button', { name: 'Start' }).click();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_pulled').map(e => e.item)).toEqual(['W-parity']);
+  await item.getByRole('button', { name: 'Run gates' }).click();
+  await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
+  const done = async () => {
+    await item.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.locator('.askcard input').fill(commit);
+    await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  };
+  await done();
+  await expect(item).toContainText('D-0002: check not green yet');
+  await expect(item).toContainText('Parity scenario tags-list fails with no divergence');
+  expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done')).toHaveLength(0);
+
+  // The check goes green and the parity difference is recorded as intended: Done is recorded.
+  await page.evaluate(async () => {
+    await recordEvent('check', { check: './checks/tags.sh', outcome: 'pass', source: 'local', decision: 'D-0002' });
+    await recordEvent('parity_divergence', { scenario: 'tags-list', requirement: 'QT-1', reason: 'the new tags page shows dates as dd.mm.yyyy' });
+    await onFolder(A.root);
+  });
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await done();
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.commit])).toEqual([['W-parity', commit]]);
 });
 
 // C3: the merged map. The Canvas view opens the code map with the design on it; a box added on it is written to the DSL
@@ -3426,18 +3496,16 @@ test('user touches a screen in a change, sees its journey gate the pre-merge, an
   expect(fs.readFileSync(path.join(reg, 'landings/W-a.yaml'), 'utf8')).toMatch(/node: ui:tags\n\s+what: search by name/);
   await expect(page.locator('[data-chg-journey="tags-search/find"]')).toHaveAttribute('data-mode', 'gate');
 
-  // The journey is a gate of the change: pre-merge lists it and is blocked by it.
+  // The journey gates the item's Done, not the design merge: pre-merge lists it and does not block on it.
   await expect(pm.locator('[data-pm-journey="tags-search/find"]')).toHaveAttribute('data-mode', 'gate');
-  await expect(pm.locator('[data-blocker="journey:tags-search/find"]')).toContainText('has no result yet');
-  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
+  await expect(pm.locator('[data-blocker^="journey:"]')).toHaveCount(0);
 
-  // The Factory runs it and records the result: the blocker clears.
+  // The Factory runs it and records the result: the row shows it passing.
   fs.appendFileSync(path.join(reg, 'ledger/pipeline.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'fr1', ts: 5, kind: 'feature_result', by: 'factory',
     feature: 'tags-search', commit: 'a'.repeat(40), outcome: 'pass', journeys: [{ journey: 'find', entry: null, outcome: 'pass' }] }) + '\n');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-pm-journey="tags-search/find"]')).toContainText('pass through tags');
-  await expect(pm.locator('[data-blocker="journey:tags-search/find"]')).toHaveCount(0);
 });
 
 // C7b: the data level on the code map. A data model (dbt) is read beside an API that calls one of its procedures; a unit touches a

@@ -36,12 +36,34 @@ test('scopedGate keeps the design warning and does not block', () => {
   assert.equal(s.ready, true);
   assert.equal(mine(s.warnings).length, 1);
 });
-test('premerge promotes the deferred warnings to blockers', () => {
+const Work = require('../renderer/work.js');
+test('design merge keeps deferred warnings as warnings: the gate over the units stays green', () => {
   const g = run([chk('fail', 1)]);
   const p = Premerge.gate([{ key: 'u', id: 'u', elements: ['A'], requirements: [] }], { g, model, decisions: [biz, tech] });
-  assert.equal(p.ready, false);
-  assert.deepEqual(mine(p.clauses), ['t1: check not green yet (expected until built)']);
-  assert.equal(p.perUnit[0].clauses.length, 1);
-  const ok = Premerge.gate([{ key: 'u', id: 'u', elements: ['A'], requirements: [] }], { g: run([chk('pass', 1)]), model, decisions: [biz, tech] });
-  assert.equal(ok.ready, true);
+  assert.equal(p.ready, true);
+  assert.deepEqual(mine(p.clauses), []);
+});
+test('the work item\'s Done carries the deferred warnings: red check, sign-off and fitness block until green', () => {
+  const item = { id: 'W-1', elements: ['A'], requirement: 'QT-1', done_when: [{ gate: 'true' }] };
+  const ctx = { events: [{ kind: 'item_gate', item: 'W-1', gate: 'true', outcome: 'pass', commit: 'abc1234', _ts: 1 }], commit: 'abc1234', onMain: true };
+  const deferredOf = g => Core.scopedGate(g, { model, elements: ['A'], decisions: [biz, tech] }).warnings.filter(w => w.deferred === 'merge');
+  const red = Work.doneProblems(item, { ...ctx, deferred: deferredOf(run([chk('fail', 1)])) });
+  assert.deepEqual(red, ['Not green yet: t1: check not green yet (expected until built).']);
+  assert.deepEqual(Work.doneProblems(item, { ...ctx, deferred: deferredOf(run([chk('fail', 1), chk('pass', 2)])) }), []);
+  // business sign-off: a business decision with no evidence host is deferred too, and blocks Done.
+  const bizA = { ...biz, binds: ['A'] };
+  const signoff = Core.scopedGate(run([chk('pass', 1)], { evidenceHosts: [], decisions: [bizA, tech] }), { model, elements: ['A'], decisions: [bizA, tech] }).warnings.filter(w => w.deferred === 'merge');
+  assert.ok(signoff.length > 0);
+  assert.ok(Work.doneProblems(item, { ...ctx, deferred: signoff }).some(m => /^Not green yet: .*evidence/.test(m)));
+  // fitness function
+  const fit = [{ kind: 'scenario', deferred: 'merge', text: 'QS-1: fitness function not green yet (expected until built)' }];
+  assert.match(Work.doneProblems(item, { ...ctx, deferred: fit })[0], /fitness function not green yet/);
+});
+test('the work item\'s Done carries a failing parity scenario of its requirements until it passes or diverges', () => {
+  const item = { id: 'W-1', elements: ['A'], requirement: 'QT-1', done_when: [{ gate: 'true' }] };
+  const ctx = { events: [{ kind: 'item_gate', item: 'W-1', gate: 'true', outcome: 'pass', commit: 'abc1234', _ts: 1 }], commit: 'abc1234', onMain: true };
+  const rows = st => Premerge.parityRows(['QT-1'], { testScenarios: [{ id: 'ts1', requirement: 'QT-1' }], scenarios: [{ id: 'tags-list', test_scenarios: ['ts1'] }], last: () => ({ outcome: st, failures: [{ msg: 'x' }] }), divergences: [] });
+  const bad = Work.doneProblems(item, { ...ctx, parityRows: rows('fail') });
+  assert.equal(bad.length, 1); assert.match(bad[0], /Parity scenario tags-list fails with no divergence \(QT-1\)/);
+  assert.deepEqual(Work.doneProblems(item, { ...ctx, parityRows: rows('pass') }), []);
 });

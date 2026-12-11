@@ -472,10 +472,10 @@ Only add rules from an observed incident or post-mortem, and record it in `sourc
 | Gate | Where | Asks |
 |---|---|---|
 | Start work | each work item: "Ready to start" / "N things first" (`Work.startState`, shared with `freezePrepare`) | the item's own blockers (`Core.scopedGate` plus kind clauses) and project-wide problems; git-dirty is handled by Commit and freeze |
-| Design gate | Design, "Design gate (whole model)" (`A.gate`, design phase) | the whole model; errors block, `deferred: 'merge'` things are warnings |
-| Merge code | `renderer/premerge.js` | the deferred warnings come back as blockers: red checks, business sign-off, fitness |
+| Merge design | the change's Merge design (`renderer/premerge.js` `evaluate`) | design facts only: the scoped gate at design phase (errors; `deferred: 'merge'` stays a warning), a current design review, the base not moved, and every gap the change creates owned by an open work item (`Core.gapStatus`; "X will differ from the code with no work item owning it", with Add a unit for X). The whole-model design gate (`A.gate`) shows the same errors; warnings are advice |
+| Done | the work item's Done (`Work.doneProblems`) | code facts, judged where the code is: the commit on main, the `done_when` entries, plus what the design merge deferred: red-until-built checks, business sign-off, fitness functions (the item's own `deferred: 'merge'` scoped warnings, option `deferred`), a failing parity scenario of its requirements with no divergence (option `parityRows`), and journeys through the screens it touches |
 
-There is no override of the Start work gate.
+Design merged is not built: a change can merge its design while the code is not there, and the gap is a work item's (planned), never drift. "A unit has no work" is advice on the Merge design screen: after the merge the design diff is empty, so Done cannot judge it. There is no override of the Start work gate.
 
 ## Code map extraction (`extract/`)
 

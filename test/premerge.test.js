@@ -77,16 +77,14 @@ test('a commit that only adds ledger lines after the approval does not make it s
   assert.equal(two.commit, 'new');
 });
 
-test('blocker: a failing parity scenario with no divergence; a pass, an unrelated scenario and no result do not block', () => {
+test('parity is a code fact: a failing scenario with no divergence is listed, never blocks the design merge', () => {
   const b = base(); b.parity.divergences = [];
   const r = Premerge.evaluate(b);
-  assert.deepEqual(keys(r), ['parity:orders-list']);
-  assert.match(r.blockers[0].text, /orders-list fails with no divergence \(R-1\)/);
+  assert.deepEqual(r.blockers, [], 'moved to the work item\'s Done');
   assert.deepEqual(r.parity.map(x => [x.scenario, x.state]), [['orders-list', 'fail'], ['orders-new', 'pass']]);
   assert.equal(r.parity[0].failure, 'column Date is dd/mm, legacy dd.mm');
   b.parity.last = () => null;
   assert.deepEqual(Premerge.evaluate(b).parity.map(x => x.state), ['none', 'none']);
-  assert.deepEqual(Premerge.evaluate(b).blockers, []);
 });
 
 test('a divergence is honoured: the scenario is an intended difference, only for a requirement of this change, only while it fails', () => {
@@ -96,7 +94,7 @@ test('a divergence is honoured: the scenario is an intended difference, only for
   assert.equal(row.state, 'diverges'); assert.equal(row.divergence.reason, 'new format');
   // A divergence tied to a requirement this change does not carry is not honoured.
   const b = base(); b.parity.divergences = [{ scenario: 'orders-list', requirement: 'R-7', reason: 'x', by: 'm' }];
-  assert.deepEqual(keys(Premerge.evaluate(b)), ['parity:orders-list']);
+  assert.equal(Premerge.evaluate(b).parity.find(x => x.scenario === 'orders-list').state, 'fail');
   // The scenario passing again is a pass, not an intended difference.
   const p = base(); p.parity.last = () => ({ outcome: 'pass', failures: [] });
   assert.ok(Premerge.evaluate(p).parity.every(x => x.state === 'pass'));
@@ -109,25 +107,64 @@ test('blocker: the base moved, a rebase stopped on a conflict, or git could not 
   assert.match(Premerge.evaluate({ ...base(), git: { error: 'no branch', base: 'main' } }).blockers[0].text, /could not say/);
 });
 
-test('blocker: a unit with no touches and no design diff; touches or a design diff on its element clears it; renamed counts', () => {
+test('a unit with no touches and no design diff is advice, not a blocker: after the merge the diff is gone, so Done cannot judge it', () => {
   const r = Premerge.evaluate({ ...base(), diff: diffOn(['Bookings API']) });
-  assert.deepEqual(keys(r), ['unit:item:wi-2']); assert.match(r.blockers[0].text, /wi-2 has no touches and no design diff/);
-  assert.deepEqual(keys(Premerge.evaluate({ ...base(), diff: null })), ['unit:item:wi-2'], 'no base model: no design diff');
+  assert.deepEqual(r.blockers, []);
+  assert.deepEqual(r.units.map(u => [u.id, u.touches || u.design]), [['R-1', true], ['wi-2', false]]);
   const placed = base(); placed.units = [units[0], { ...units[1], placed: 2 }]; placed.diff = null;
-  assert.deepEqual(Premerge.evaluate(placed).blockers, []);
+  assert.ok(Premerge.evaluate(placed).units.every(u => u.touches || u.design));
   const renamed = base(); renamed.diff = { elements: [{ name: 'Postal', renamedFrom: 'Mail', change: 'changed' }], rels: [] };
-  assert.deepEqual(Premerge.evaluate(renamed).blockers, []);
+  assert.ok(Premerge.evaluate(renamed).units.every(u => u.touches || u.design));
   const rel = base(); rel.diff = { elements: [], rels: [{ ends: ['Mail', 'Bookings DB'], change: 'added', label: 'x' }] };
-  assert.deepEqual(Premerge.evaluate(rel).blockers, []);
-  // While the diff is still being read nobody is called empty.
-  assert.deepEqual(Premerge.evaluate({ ...base(), diff: null, diffKnown: false }).blockers, []);
+  assert.ok(Premerge.evaluate(rel).units.every(u => u.touches || u.design));
+});
+
+// S2: the gap ownership rule. built: the as-built model; the design (`model`) has Bookings API, Bookings DB and Mail.
+const builtModel = Core.parse(`workspace "W" { model { s = softwareSystem "Bookings" { api = container "Bookings API" "" "C#"
+  db = container "Bookings DB" } api -> db "writes" } }`);
+const gapsFor = workItems => Core.gapStatus({ model, codeMap: { built: builtModel, facts: null }, workItems, states: {} });
+const withGaps = (workItems, extra = {}) => ({ ...base(), gate: greenGate, gaps: gapsFor(workItems), ...extra });
+
+test('gap ownership: an element the change touches that will differ from the code, with no open item owning it, blocks with an action', () => {
+  const r = Premerge.evaluate(withGaps([]));
+  assert.deepEqual(keys(r), ['gap:Mail']);
+  assert.equal(r.blockers[0].text, 'Mail will differ from the code with no work item owning it.');
+  assert.deepEqual(r.blockers[0].action, { kind: 'add-unit', label: 'Add a unit for Mail', element: 'Mail' });
+  assert.deepEqual(r.unowned.map(g => g.name), ['Mail']);
+  assert.equal(r.ready, false);
+});
+
+test('gap ownership: an open item owning the element clears it; a done item, a target item or an item for another element does not', () => {
+  assert.deepEqual(Premerge.evaluate(withGaps([{ id: 'wi-2', elements: ['Mail'] }])).blockers, []);
+  assert.deepEqual(keys(Premerge.evaluate(withGaps([{ id: 'wi-9', elements: ['Mail'], target: { jira: 'X-1' } }]))), ['gap:Mail']);
+  assert.deepEqual(keys(Premerge.evaluate(withGaps([{ id: 'wi-3', elements: ['Bookings API'] }]))), ['gap:Mail']);
+  const done = Core.gapStatus({ model, codeMap: { built: builtModel, facts: null }, workItems: [{ id: 'wi-2', elements: ['Mail'] }], states: { 'wi-2': 'done' } });
+  assert.deepEqual(keys(Premerge.evaluate({ ...base(), gaps: done })), ['gap:Mail']);
+});
+
+test('gap ownership: only elements the change touches count; no code map, or a diff still being read, means no verdict', () => {
+  // Bookings DB differs from nothing here; Mail is the only gap, and it is not in this change's units or diff.
+  const other = withGaps([], { units: [units[0]], diff: diffOn(['Bookings API']) });
+  assert.deepEqual(Premerge.evaluate(other).blockers, []);
+  // A diff element counts even when no unit names it.
+  assert.deepEqual(keys(Premerge.evaluate({ ...other, diff: diffOn(['Mail']) })), ['gap:Mail']);
+  assert.deepEqual(Premerge.evaluate({ ...base(), gaps: { hasMap: false, elements: {} } }).blockers, []);
+  assert.deepEqual(Premerge.evaluate({ ...base(), gaps: null }).blockers, []);
+  assert.deepEqual(Premerge.evaluate({ ...withGaps([]), diffKnown: false }).blockers, []);
+});
+
+test('design merge blocks on design facts only: deferred warnings (red check, sign-off, fitness) stay warnings', () => {
+  const w = { kind: 'check', deferred: 'merge', text: 't1: check not green yet (expected until built)', decision: 't1' };
+  const g = { ready: true, clauses: [], warnings: [w] };
+  const r = Premerge.evaluate({ ...base(), gate: { ...greenGate, g } });
+  assert.deepEqual(r.blockers, []); assert.equal(r.ready, true); assert.equal(r.gate.ready, true);
 });
 
 test('every blocker at once, in a fixed order, each with its own key', () => {
   const b = base(); b.units = [{ ...units[0], placed: 0 }, units[1]]; b.diff = null;
   b.gate = { ...greenGate, g: { ready: false, clauses: [{ kind: 'finding', text: 'DC002', about: ['Mail'] }] } };
-  b.review.events = []; b.parity.divergences = []; b.git = { moved: true, base: 'main' };
-  assert.deepEqual(keys(Premerge.evaluate(b)), ['gate', 'review', 'parity:orders-list', 'rebase', 'unit:requirement:R-1', 'unit:item:wi-2']);
+  b.review.events = []; b.parity.divergences = []; b.git = { moved: true, base: 'main' }; b.gaps = gapsFor([]); b.diff = diffOn(['Mail']);
+  assert.deepEqual(keys(Premerge.evaluate(b)), ['gate', 'review', 'rebase', 'gap:Mail']);
   assert.deepEqual(keys(Premerge.evaluate({ ...base(), units: [] })), ['units']);
 });
 
@@ -141,10 +178,10 @@ test('change_reviewed and parity_divergence are valid designc.jsonl events and n
   for (const f of ['scenario', 'requirement', 'reason']) assert.ok(Ledger.validate({ ...div, [f]: undefined }).length > 0, f);
 });
 
-test('an approved review never lets an unplaced unit through: the design-review blocker is the approval, and the unit blocks on its own', () => {
+test('an approved review with unplaced units merges: "unit has work" is advice, the approval is the design review', () => {
   const b = base(); b.units = [{ ...units[0], placed: 0 }, { ...units[1], placed: 0 }]; b.diff = null;
   const r = Premerge.evaluate(b);
   assert.equal(r.review.approved, true, 'the approval is current');
-  assert.deepEqual(keys(r), ['unit:requirement:R-1', 'unit:item:wi-2'], 'nothing is waved through as "no structural change"');
-  assert.equal(r.ready, false);
+  assert.deepEqual(keys(r), []);
+  assert.deepEqual(r.units.map(u => u.touches || u.design), [false, false], 'still reported, for the screen');
 });
