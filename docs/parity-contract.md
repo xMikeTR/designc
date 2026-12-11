@@ -55,6 +55,23 @@ A step has exactly one action: `goto {path}`, `click`, `fill` or `select` `{role
 
 `test_scenarios` is a list of `test-scenarios/` ids this parity scenario proves; one scenario may prove several cases. An unknown id is a registry problem shown in Problems, never a parity failure, and a test scenario with no parity scenario is shown as "not automated yet". Neither reaches the gate.
 
+## Parity scorecard
+
+"Are we at least at parity, or beyond?" for screens and flows (`renderer/parityscore.js`, shown at the top of the Parity activity). Advisory: never a gate input, a ledger row or a Problems row; it writes nothing until a button is pressed. Values and the API are out of scope.
+
+**Inventory.** Read from the extracted legacy UI graph (`asbuilt/ui-<key>.json`, the one `references` entry of kind `legacy`): each screen, then each control that has a literal name. A control with no literal name (a `t()` key, an expression) is counted as `unnamed` and not bucketed. Legacy journeys are not extracted, so they are not inventoried; feature journeys count only as proof. Reference code maps (`asbuilt/facts-<key>.json`) hold containers and endpoints, so they are not read.
+
+**Keys.** A screen is its name (`tags`). A control is `<screen>/<role> "<name>"`, with the role the source shows or, when it shows none, `<tag>` (`tags/<KitButton> "Add tag"`), so a key does not change when a recording later supplies the role.
+
+| Bucket | When |
+| --- | --- |
+| `matched` | the latest `parity_result` of a scenario with that `screen` is `pass` and its baseline recorded the control (the `fromCode` join, by role and name, or by name alone when exactly one recorded control has it); or the latest `feature_result` of a feature listing the screen has the journey passing and a journey step (`click`, `fill`, `select`) or `proves.ui.contains` names the control. A screen is matched by any such scenario or journey on it |
+| `dropped` | a decision with `kind: business` and status `minted`, `checked` (a proposal) or `bound` has `drops: [<key>, ...]`, or `removes: [{role, name, screen?}]` naming the control. Dropping a screen drops its controls. A proposed decision shows as proposed |
+| `missing` | none of the above; the reason says whether a scenario covers it but does not pass |
+| `beyond` | a screen of the new UI graph with no legacy screen of that name, or a named control on a shared screen with no legacy control of that name |
+
+A proven item is `matched` even if a decision drops it. `drops` is read from the decision's own file; it is not a gate field and is checked nowhere else. The line reads `parity: 41/52 matched · 3 dropped · 8 missing · 6 beyond` (52 = legacy items). On a missing item, "Draft a scenario" writes a prefilled `parity/scenarios/<id>.yaml` (a `goto` with a TODO path, plus a click for a button or link) and opens it; "Drop it (business decision)" asks for the requirement and writes a minted business decision with `drops`, for the business to evidence and a person to bind. With no legacy reference or graph the block says how to set it up.
+
 ## The recorder CLI
 
 ```

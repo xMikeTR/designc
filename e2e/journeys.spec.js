@@ -1067,6 +1067,40 @@ test('user can see legacy parity and what it holds a work item to @critical', as
   expect(fs.readFileSync(report, 'utf8')).toBe(before);
 });
 
+test('user can see the parity scorecard and draft a scenario for a missing item', async () => {
+  const { reg } = copyRegistry('fixtures/parity-registry');
+  // The legacy app's UI graph as Extract would have written it (the reference itself is not needed to read it).
+  const cfgPath = path.join(reg, 'designc.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.references = { legacy: { kind: 'legacy', path: '../designc-legacy', label: 'Legacy app' } };
+  cfg.ui = { screens: { tags: { legacy: ['src/tags/**'] }, reports: { legacy: ['src/reports/**'] }, settings: { legacy: ['src/settings/**'] }, audit: { legacy: ['src/audit/**'] } } };
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  fs.mkdirSync(path.join(reg, 'asbuilt'), { recursive: true });
+  fs.copyFileSync(path.join(__dirname, '..', 'fixtures/parity-legacy/ui-graph.json'), path.join(reg, 'asbuilt/ui-legacy.json'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Parity', exact: true }).click();
+  const special = page.locator('#special');
+  // One line: the passing tags-apply proves the tags screen, its search box and its two buttons; the rest nothing proves yet.
+  await expect(special.getByRole('heading', { name: 'Parity scorecard' })).toBeVisible();
+  await expect(special.getByText('parity: 4/13 matched · 0 dropped · 9 missing · 0 beyond')).toBeVisible();
+  // The screen expands to its items, each with its bucket and why.
+  await special.locator('[data-ps-screen="tags"] summary').click();
+  const row = special.locator('[data-ps-item]').filter({ hasText: 'button "Import"' });
+  await expect(row).toContainText('missing');
+  await expect(special.locator('[data-ps-item]').filter({ hasText: 'button "Export"' })).toContainText('matched');
+  // Draft a scenario writes only on the click, and opens the file for review.
+  const file = path.join(reg, 'parity/scenarios/tags-import.yaml');
+  expect(fs.existsSync(file)).toBe(false);
+  await row.getByRole('button', { name: 'Draft a scenario' }).click();
+  await expect.poll(() => fs.existsSync(file)).toBe(true);
+  const text = fs.readFileSync(file, 'utf8');
+  expect(text).toContain('screen: tags');
+  expect(text).toContain('click: { role: button, name: "Import" }');
+  // Nothing else was written: no decision, no recording.
+  expect(fs.existsSync(path.join(reg, 'decisions'))).toBe(false);
+});
+
 test('user can record the QA bugs as escapes, once', async () => {
   const { reg } = copyRegistry('fixtures/system3-registry');
   session = await launch(reg);
