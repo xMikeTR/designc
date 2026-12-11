@@ -195,3 +195,43 @@ test('property: areas never overlap each other and cover every file owned by a m
     if (res.areas.length) { const w = Core.applyAreas(text, res.areas); assert.ok(!w.error, `seed ${seed}: ${w.error}`); }
   }
 });
+
+// ---- K7: new code (designed, no match in the code map)
+test('new code: an element the map lacks gets a folder beside its siblings', () => {
+  const m = dn(`${API} {\n o = component "Orders"\n r = component "Refund Policy"\n}`);
+  const res = Core.suggestAreasFromFacts(m, dotnet);
+  const n = Core.suggestNewAreas(m, dotnet, res);
+  assert.deepEqual(n.map(a => a.name), ['Refund Policy']);
+  assert.equal(n[0].pattern, 'src/Shop.Api/refund-policy/**');
+  assert.equal(n[0].isNew, true);
+  assert.equal(n[0].container, 'Shop.Api');
+  assert.equal(n[0].risk, 'medium');
+});
+
+test('new code: a container with no sibling known falls back to src/<kebab>/**; matched, blocked and external elements are not offered', () => {
+  const m = dn(`${API}\nbill = container "BillingService"\nx = container "Ext" { tags "External" }\nd = container "Done" { properties { "d.code" "src/done/**" "d.risk" "low" } }`);
+  const n = Core.suggestNewAreas(m, dotnet, Core.suggestAreasFromFacts(m, dotnet));
+  assert.deepEqual(n.map(a => a.name), ['BillingService']);
+  // siblings with a d.code ("src/done/**") give the base folder
+  assert.equal(n[0].pattern, 'src/billing-service/**');
+  const bare = Core.suggestNewAreas(dn('b = container "Billing"'), { files: [] }, Core.suggestAreasFromFacts(dn('b = container "Billing"'), { files: [] }));
+  assert.equal(bare[0].pattern, 'src/billing/**');
+});
+
+test('new code: a component of a matched container goes under that container\'s project folder', () => {
+  const m = dn(`${API} {\n x = component "Loyalty"\n}`);
+  const f = { ...dotnet, components: [] };
+  const n = Core.suggestNewAreas(m, f, Core.suggestAreasFromFacts(m, f));
+  assert.equal(n.find(a => a.name === 'Loyalty').pattern, 'src/Shop.Api/loyalty/**');
+});
+
+test('applyAreas writes new rows with the edited folder, and refuses a leading slash, .. or empty pattern', () => {
+  const text = model('b = container "Billing"');
+  const m = Core.parse(text);
+  const [row] = Core.suggestNewAreas(m, { files: [] }, Core.suggestAreasFromFacts(m, { files: [] }));
+  const w = Core.applyAreas(text, [{ ...row, patterns: ['services/billing/**'], risk: 'high' }]);
+  assert.ok(!w.error, w.error);
+  assert.match(w.text, /"d\.code" "services\/billing\/\*\*"/);
+  assert.match(w.text, /"d\.risk" "high"/);
+  for (const p of ['/abs/**', '../x/**', 'a/../b/**', '', '  ']) assert.ok(Core.applyAreas(text, [{ ...row, patterns: [p] }]).error, p);
+});
