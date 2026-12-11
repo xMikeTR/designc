@@ -142,6 +142,34 @@ const Policy = (() => {
     return out;
   }
 
-  return { permissionPaths, newlyFlagged, APPROVAL_LEAD_MS, WRITE_PATHS, WRITE_TOOLS, HOLDOUT_DENIED, verdict, readVerdict, isHidden, writeVerdict, checkProblem, checkFailHint, unapprovedChanges };
+  // propose_model_edit's find: exact first. If nothing matches, retry with the leading and trailing whitespace of find
+  // dropped (read_model prints "<line number>  " before each line, so a copied indent is easy to get wrong); that is
+  // accepted only when the trimmed text is then unique. replace loses the same edge whitespace so the file's own
+  // indentation is kept. Returns {find, replace, tolerant} or {error: 'empty'|'none'|'many', count}.
+  function resolveFind(text, find, replace) {
+    find = String(find == null ? '' : find); replace = String(replace == null ? '' : replace); text = String(text == null ? '' : text);
+    if (!find) return { error: 'empty', count: 0 };
+    const count = s => text.split(s).length - 1;
+    const n = count(find);
+    if (n === 1) return { find, replace, tolerant: false };
+    if (n > 1) return { error: 'many', count: n };
+    const t = find.trim();
+    if (!t || t === find) return { error: 'none', count: 0 };
+    const m = count(t);
+    if (m > 1) return { error: 'many', count: m };
+    if (m === 0) return { error: 'none', count: 0 };
+    const lead = /^\s/.test(find), trail = /\s$/.test(find);
+    return { find: t, replace: replace.replace(lead ? /^\s+/ : /^(?!)/, '').replace(trail ? /\s+$/ : /(?!)$/, ''), tolerant: true };
+  }
+  // Errors in `after` that `before` did not have (a finding is code + element label + message). Both are arrays of
+  // {code, sev, msg, loc:{label}, suppressed}; returns short sentences.
+  function newErrors(before, after) {
+    const key = f => `${f.code}|${f.loc && f.loc.label}|${f.msg}`;
+    const live = l => (l || []).filter(f => f && !f.suppressed && f.sev === 'error');
+    const seen = new Set(live(before).map(key));
+    return live(after).filter(f => !seen.has(key(f))).map(f => `${f.code} on ${(f.loc && f.loc.label) || 'the model'}: ${f.msg}`);
+  }
+
+  return { resolveFind, newErrors, permissionPaths, newlyFlagged, APPROVAL_LEAD_MS, WRITE_PATHS, WRITE_TOOLS, HOLDOUT_DENIED, verdict, readVerdict, isHidden, writeVerdict, checkProblem, checkFailHint, unapprovedChanges };
 })();
 if (typeof module !== 'undefined') module.exports = Policy;

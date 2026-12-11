@@ -1850,7 +1850,7 @@ test('Move to the model: a decision with a TODO shows the button; approving the 
   test.setTimeout(90000);
   const { reg } = copyRegistry('sample-registry');
   fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: bound\nkind: technical\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks:\n  - "TODO writers use rowversion"\n  - "bash ./checks/keep.sh"\nrationale: "why"\n');
-  const call = { name: 'move_check_to_model', arguments: { decision: 'D-0002', todo: 'TODO writers use rowversion', target: 'acceptance', summary: 'A user sees the conflict.', proposal: { requirement: 'DEMO-1234', verified_by: ['api'], cases: [{ given: 'two writers update one booking', when: 'the second saves a stale copy', then: 'the API answers 409' }] } } };
+  const call = { name: 'move_check_to_model', arguments: { decision: 'D-0002', todo: 'TODO writers use rowversion', target: 'acceptance', summary: 'A user sees the conflict.', proposal: { requirement: 'DEMO-1234', element: 'Bookings DB', verified_by: ['api'], cases: [{ given: 'two writers update one booking', when: 'the second saves a stale copy', then: 'the API answers 409' }] } } };
   const cfgFile = path.join(reg, 'designc.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, mock: { label: 'Mock checker', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_CALL: JSON.stringify(call) } } } }, null, 2));
   session = await launch(reg);
