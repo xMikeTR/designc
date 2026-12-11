@@ -15,11 +15,11 @@ const Premerge = (() => {
   // Returns {ready, clauses (the union's), perUnit: [{key, id, clauses}], shared: clauses that name no unit's own element or requirement}.
   // A clause belongs to every unit whose own scoped gate keeps it; model-wide clauses (parse, registry, duplicate ids) belong to none, so they
   // are `shared`, listed once, and still block. Clauses that concern no unit at all (tokens, evals, contract gaps...) come back as `projectWide`: advice here, stopped at freeze.
-  // Design-time warnings tagged deferred: 'merge' (a check or fitness function not green yet) are promoted to blockers here: after the build they must be green.
-  // Same effect as Core.gate({phase: 'merge'}) without a second gate run over inputs this module does not hold.
+  // S2: errors only. Design-time warnings tagged deferred: 'merge' (a check or fitness function not green yet, a business sign-off) stay warnings
+  // here: the design merges before the code exists. They block the work item's Done instead (Work.doneProblems, `deferred`).
   function gate(units, { g, model, decisions = [], scoped: sc = CORE.scopedGate } = {}) {
     if (!g || !model) return { ready: false, clauses: [], perUnit: [], shared: [], missing: true };
-    const scoped = (...a) => { const r = sc(...a), up = list(r.warnings).filter(w => w && w.deferred === 'merge'); return up.length ? { ...r, clauses: [...r.clauses, ...up], ready: false, warnings: list(r.warnings).filter(w => !up.includes(w)) } : r; };
+    const scoped = sc;
     const us = list(units), key = c => `${c.kind}|${c.text}`;
     const union = scoped(g, { model, elements: uniq(us.flatMap(u => list(u.elements))), requirement: uniq(us.flatMap(u => list(u.requirements))), decisions });
     const wide = new Set(['parse', 'registry', 'duplicate']);
@@ -79,9 +79,24 @@ const Premerge = (() => {
     return moved.length ? { approved: false, review, why: `The branch has ${plural(moved.length, 'changed file')} since the approval (${moved.slice(0, 3).map(f => f.path).join(', ')}${moved.length > 3 ? ', ...' : ''}).` } : { approved: true, review };
   }
 
+  // S2: every gap this change makes is owned. The elements the change touches (its units' elements and the design diff's), each judged by
+  // Core.gapStatus (gaps: its result, with the change's open items among the owners): `drift` means it will differ from the code and no
+  // open work item owns it. Returns [{name, id, reasons}] sorted by name; [] when there is no code map to compare with.
+  function unownedGaps(units, diff, gaps, model) {
+    if (!gaps || !gaps.hasMap || !model) return [];
+    const names = uniq([...list(units).flatMap(u => list(u.elements)), ...list(diff && diff.elements).map(e => e && e.name), ...list(diff && diff.rels).flatMap(r => list(r.ends))].filter(Boolean));
+    const seen = new Set(), out = [];
+    for (const n of names) {
+      const el = CORE.resolveElement(model, n), g = el && gaps.elements[el.id];
+      if (!g || g.status !== 'drift' || seen.has(el.id)) continue;
+      seen.add(el.id); out.push({ name: el.name, id: el.id, reasons: g.reasons });
+    }
+    return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
   // ---------- journeys through screens (C6) ----------
-  // A feature journey that passes a screen the change touches is a GATE: it blocks Send off until its latest result passes, and the unit's
-  // done needs it. One that passes only an affected screen (the blast radius of the touches) is ADVICE: listed, never blocking.
+  // A feature journey that passes a screen the change touches is a GATE for the work item's Done (Work.doneProblems), not for the design merge.
+  // It is listed here as information. One that passes only an affected screen (the blast radius of the touches) is ADVICE: listed, never blocking.
   const norm = x => String(x == null ? '' : x).toLowerCase().replace(/[^a-z0-9]/g, '');
   const FM = () => (typeof FeatureMap !== 'undefined' ? FeatureMap : require('./featuremap.js'));
   // The latest feature_result that ran the journey, as one state: fail if any entry failed, could_not_run if any could not run, else pass;
@@ -114,12 +129,14 @@ const Premerge = (() => {
   // The gate rows that are not passing, as the sentence a person acts on. who: 'this change' / 'this item'.
   const journeyText = (r, who = 'this change') => `Journey ${r.key} goes through ${r.screens.join(', ')}, which ${who} touches, and ${journeyWhy(r.state)}.`;
 
-  // Everything, in one call. Returns {ready, blockers: [{key, text}], gate, parity, journeys, review, units}.
+  // Everything, in one call. Returns {ready, blockers: [{key, text, action?}], gate, parity, journeys, review, units, unowned}.
+  // Merge design blocks on design facts only: the gate (errors), the review, the rebase, the units, and gap ownership. Parity, red checks,
+  // sign-off, fitness, journeys and a unit's work are code facts: they are listed (parity, journeys) and block the work item's Done.
   //   units: [{key, kind, id, elements, requirements, placed}]
   //   gate: {g, model, decisions}; diff: the design diff or null; diffKnown: false while it is still being read (then no unit is called empty)
   //   journeys: journeyRows' input (features, touched, affected, events), or null; its gate rows that do not pass block
-  //   parity: parityRows' input minus requirements; review: {events, change, tip, changed}; git: {moved, inProgress, base, error}
-  function evaluate({ units = [], gate: gin = {}, diff = null, diffKnown = true, parity = {}, review = {}, git = {}, journeys = null } = {}) {
+  //   gaps: Core.gapStatus' result (null: no check); parity: parityRows' input minus requirements; review: {events, change, tip, changed}; git: {moved, inProgress, base, error}
+  function evaluate({ units = [], gate: gin = {}, diff = null, diffKnown = true, parity = {}, review = {}, git = {}, journeys = null, gaps = null } = {}) {
     const blockers = [], us = list(units);
     const gt = gate(us, gin);
     if (gt.missing) blockers.push({ key: 'gate', text: 'The gate has not been computed: open a model first.' });
@@ -127,17 +144,16 @@ const Premerge = (() => {
     const rs = reviewState(latestReview(review.events, review.change), review.tip, review.changed);
     if (!rs.approved) blockers.push({ key: 'review', text: `No review approval at or after the last commit. ${rs.why}` });
     const rows = parityRows(uniq(us.flatMap(u => list(u.requirements))), parity);
-    for (const r of rows.filter(x => x.state === 'fail')) blockers.push({ key: `parity:${r.scenario}`, text: `Parity scenario ${r.scenario} fails with no divergence (${r.requirements.join(', ')}).` });
     const jrows = journeys ? journeyRows(journeys) : [];
-    for (const r of jrows.filter(x => x.mode === 'gate' && x.state !== 'pass')) blockers.push({ key: `journey:${r.key}`, text: journeyText(r) });
     if (git.inProgress) blockers.push({ key: 'rebase', text: 'A rebase is stopped on a conflict. Resolve it or abort it.' });
     else if (git.moved) blockers.push({ key: 'rebase', text: `${git.base || 'The base'} moved: rebase this change onto it.` });
     else if (git.error) blockers.push({ key: 'rebase', text: `Git could not say whether ${git.base || 'the base'} moved: ${git.error}` });
-    if (diffKnown) for (const u of us) { const w = unitHasWork(u, diff); if (!w.touches && !w.design) blockers.push({ key: `unit:${u.key}`, text: `${u.id} has no touches and no design diff.` }); }
+    const unowned = diffKnown ? unownedGaps(us, diff, gaps, gin.model) : [];
+    for (const g of unowned) blockers.push({ key: `gap:${g.name}`, text: `${g.name} will differ from the code with no work item owning it.`, action: { kind: 'add-unit', label: `Add a unit for ${g.name}`, element: g.name } });
     if (!us.length) blockers.push({ key: 'units', text: 'The change has no units.' });
-    return { ready: blockers.length === 0, blockers, gate: gt, parity: rows, journeys: jrows, review: rs, units: us.map(u => ({ ...u, ...unitHasWork(u, diff) })) };
+    return { ready: blockers.length === 0, blockers, gate: gt, parity: rows, journeys: jrows, review: rs, units: us.map(u => ({ ...u, ...unitHasWork(u, diff) })), unowned };
   }
 
-  return { gate, unitHasWork, parityRows, journeyRows, journeyResult, journeyText, latestReview, reviewState, evaluate };
+  return { gate, unitHasWork, unownedGaps, parityRows, journeyRows, journeyResult, journeyText, latestReview, reviewState, evaluate };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Premerge;

@@ -209,7 +209,7 @@ document.addEventListener('click', async e => {
   if (k === 'start') return changeStart(unit);
   if (k === 'add') return changeAdd(unit);
   if (k === 'addreq') return changePickUnit('requirement');
-  if (k === 'additem') return changePickUnit('item');
+  if (k === 'additem' || k === 'addunit') return changePickUnit('item');
   if (k === 'select') { CH.sel = t.dataset.key; renderSidebar(); return chgFocus(t.dataset.key); }
   if (k === 'hide' || k === 'show') { CH.hide = k === 'hide'; return renderCodemap(); }
   if (k === 'unfocus') { CH.focus = null; return renderCodemap(); }
@@ -494,6 +494,7 @@ function premergeCheck() {
       divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
     review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
     git: { moved: CH.pm.moved, inProgress: CH.pm.inProgress, base: c.base, error: CH.pm.error },
+    gaps: A.model ? Core.gapStatus({ model: A.model, codeMap: { built: A.asbuiltFull, facts: A.facts }, workItems: A.work || [], states: typeof workStates === 'function' ? workStates() : {} }) : null,
     journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
   });
   const findings = A.model ? DesignReview.findings(A.model, units.map(u => ({ id: u.id, elements: u.elements })), { structure: { diff: dd && dd.diff }, review: typeof DesigncCanvas !== 'undefined' ? DesigncCanvas.review : null }) : [];
@@ -503,7 +504,7 @@ function premergeCheck() {
 function premergeHtml() {
   const c = changeNow(); if (!c) return '';
   const r = premergeCheck();
-  if (!r) return `<h4 class="hint" data-pm-head>Pre-merge</h4><div class="hint">Checking git…</div>`;
+  if (!r) return `<h4 class="hint" data-pm-head>Merge design</h4><div class="hint">Checking git…</div>`;
   const tag = (cls, t) => `<span class="tag ${cls}">${esc(t)}</span>`;
   const row = (key, label, status, detail) => `<div class="item" data-pm="${key}"><div class="l1"><b>${esc(label)}</b> ${status}</div>${detail ? `<div class="l2" style="white-space:normal">${detail}</div>` : ''}</div>`;
   // gate
@@ -523,7 +524,7 @@ function premergeHtml() {
   // journeys (C6)
   const jr = r.journeys || [], jg = jr.filter(x => x.mode === 'gate'), ja = jr.filter(x => x.mode === 'advice');
   const jrow = x => `<div data-pm-journey="${esc(x.key)}" data-mode="${x.mode}"><b>${esc(x.key)}</b> ${journeyTag(x.state)} <span class="desc">through ${esc(x.screens.join(', '))}${x.units.length ? `, touched by ${esc(x.units.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}` : ''}</span></div>`;
-  const jDetail = `${jg.length ? `<div>Gate: needed before Send off and for the unit's done.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
+  const jDetail = `${jg.length ? `<div>Needed for the unit's Done, not for the design merge.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
   // rebase
   const pm = CH.pm;
   const rebaseStatus = pm.inProgress ? tag('fail', 'conflict') : pm.moved ? tag('fail', `${c.base} moved`) : pm.error ? tag('open', 'unknown') : tag('pass', 'up to date');
@@ -533,16 +534,19 @@ function premergeHtml() {
   const sc = CH.sendConflict && CH.sendConflict.change === c.id ? CH.sendConflict : null;
   const sendDetail = sc ? `<div data-pm-merge-conflict style="color:var(--warn)">Merging into ${esc(sc.base)} stopped on a conflict. Nothing was merged or deleted; the handover stays frozen. Conflicting files:</div><ul data-pm-conflicts>${sc.files.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><div class="desc">Rebase onto ${esc(sc.base)} (above), settle each file, then Send off again.</div>` : '';
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
-  return `<h4 class="hint" data-pm-head>Pre-merge</h4><div data-pm-body>
+  return `<h4 class="hint" data-pm-head>Merge design</h4><div data-pm-body>
+    <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
-    ${row('parity', 'Parity', pr.some(p => p.state === 'fail') ? tag('fail', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
-    ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('fail', 'gate not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
+    ${row('parity', 'Parity (blocks Done, not the merge)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
+    ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
-    ${units ? row('units', 'Units with no work', tag('fail', 'none placed'), `<ul>${units}</ul>`) : ''}
-    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, merge it into ' + esc(c.base) + ' and delete the branch.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Send off</button>
-      ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Send off freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}</div></div>`;
+    ${r.unowned.length || A.asbuiltFull ? row('gaps', 'Gaps owned', r.unowned.length ? tag('fail', `${r.unowned.length} with no owner`) : tag('pass', 'all owned'), r.unowned.length ? `<ul>${r.unowned.map(g => `<li data-pm-gap="${esc(g.name)}"><b>${esc(g.name)}</b> <span class="desc">${esc(g.reasons.map(x => x.text).join(' '))}</span></li>`).join('')}</ul>` : '<div>Every element this change touches either matches the code or has an open work item owning the difference.</div>') : ''}
+    ${units ? row('units', 'Units with no work', tag('open', 'none placed'), `<ul>${units}</ul><div class="desc">Advice. Done needs a commit on main and passing gates.</div>`) : ''}
+    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, merge it into ' + esc(c.base) + ' and delete the branch.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Merge design</button>
+      ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}${b.action ? ` <button class="lnk" data-chg="addunit" data-el="${esc(b.action.element)}">${esc(b.action.label)}</button>` : ''}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Merge design freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}
+      <div class="desc" data-pm-after>After merge, these block the work items' Done: failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
 }
 
 // Commit the ledger line a record just made, so the tree stays clean and switching away works. A ledger that git ignores stays out.
@@ -621,10 +625,10 @@ function sendoffChange(c) {
 async function changeSendoff() {
   const c = changeNow(); if (!c || !CH.pm || !CH.current || A.freezing) return;
   const r = premergeCheck();
-  if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
+  if (!r || !r.ready) return toast(`Merge design is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');
   await changeCommitLedger();
-  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Send off merges a clean branch.`, 'warning');
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Merge design merges a clean branch.`, 'warning');
   const branch = CH.current.branch, ch = sendoffChange(c);
   A.freezing = true;
   try {

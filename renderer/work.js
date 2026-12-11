@@ -369,7 +369,7 @@ const Work = (() => {
   // Everything still missing before this item may be recorded done. [] means it may.
   // events: ledger events; commit: the commit being declared done (repo items); onMain: true, false or
   // null (could not be checked); ticks: entryKey strings a person ticked; scenarios: ids in parity/scenarios/.
-  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {}, decisions = null, journeys = [] } = {}) {
+  function doneProblems(item, { events = [], commit = null, onMain = null, ticks = [], scenarios = [], landings = null, landingWhy = {}, decisions = null, journeys = [], deferred = [], parityRows = [] } = {}) {
     const out = [];
     // A spike is done when it has a recorded finding (a decision naming it). `decisions` is passed where they are known.
     if (item.kind === 'spike' && Array.isArray(decisions) && !findingsOf(item, decisions).length) out.push(`${item.id || 'This spike'} has no recorded finding. Record the finding: a decision with item: ${item.id}.`);
@@ -401,6 +401,11 @@ const Work = (() => {
         out.push(...featureProblems(item, e, { events, commit }));
       }
     }
+    // S2: what the design merge left for the build. deferred: the item's own scoped design warnings tagged deferred: 'merge' (a red-until-built
+    // check, a business sign-off, a fitness function not green yet). parityRows: Premerge.parityRows for the item's requirements; a failing one
+    // with no recorded divergence blocks. Same rules the design send-off used to apply, now where the code is judged.
+    for (const w of list(deferred)) if (w && w.text) out.push(`Not green yet: ${w.text}.`.replace(/\.\.$/, '.'));
+    for (const r of list(parityRows)) if (r && r.state === 'fail') out.push(`Parity scenario ${r.scenario} fails with no divergence (${list(r.requirements).join(', ')}). Fix it, or record where it diverges on purpose.`);
     // C6: a journey through a screen this item touches is a gate (Premerge.journeyRows gives the rows; only the gate ones are passed here).
     for (const r of list(journeys)) if (r && r.mode === 'gate' && r.state !== 'pass') out.push(`Journey ${r.key} goes through ${list(r.screens).join(', ')}, which ${item.id} touches, and ${r.state === 'none' ? 'has no result yet' : r.state === 'fail' ? 'failed' : 'could not run'}. Run it (the Factory's features runner) and record feature_result.`);
     return out;

@@ -100,17 +100,15 @@ const evalWith = (touched, affected, events) => Premerge.evaluate({
   journeys: { features: FEATURES, touched, affected, events },
 });
 
-test('pre-merge: a gate journey that is not passing blocks, with the sentence to act on; passing clears it', () => {
+test('pre-merge: a gate journey is listed but no longer blocks the design merge (it blocks the item\'s Done)', () => {
   const T = new Map([['Orders', ['item:W-a']]]);
   const none = evalWith(T, new Set(), []);
-  assert.equal(none.ready, false);
-  assert.deepEqual(none.blockers.map(b => b.key), ['journey:orders-browse/list-loads']);
-  assert.match(none.blockers[0].text, /Journey orders-browse\/list-loads goes through Orders, which this change touches, and has no result yet\./);
-  const failed = evalWith(T, new Set(), [result('orders-browse', [{ journey: 'list-loads', entry: null, outcome: 'fail', failures: [{ step: 1, kind: 'step', msg: 'x' }] }], 1)]);
-  assert.match(failed.blockers[0].text, /failed\.$/);
+  assert.equal(none.ready, true);
+  assert.deepEqual(none.blockers, []);
+  assert.deepEqual(none.journeys.map(j => [j.key, j.mode, j.state]), [['orders-browse/list-loads', 'gate', 'none']]);
   const pass = evalWith(T, new Set(), [result('orders-browse', [{ journey: 'list-loads', entry: null, outcome: 'pass' }], 1)]);
-  assert.equal(pass.ready, true);
   assert.equal(pass.journeys[0].state, 'pass');
+  assert.match(Premerge.journeyText(none.journeys[0]), /Journey orders-browse\/list-loads goes through Orders, which this change touches, and has no result yet\./);
 });
 
 test('pre-merge: a journey through an affected screen is advice and never blocks, even when it fails', () => {
