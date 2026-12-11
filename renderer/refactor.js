@@ -409,8 +409,8 @@ ${work ? `work: ${work}\n` : ''}${relies_on.length ? `relies_on: ${yamlList(reli
 binds: ${yamlList(binds || [])}
 resolves: ${yamlList(resolves || [])}
 statement: ${statement ? yamlStr(statement) : 'TODO what was decided'}
-${options.length ? `options:\n${options.map(o => `  - ${yamlStr(o)}`).join('\n')}\n` : ''}${!checks.length && (business || effect === 'accept' || effect === 'build') ? `checks: []          # optional: ${business ? 'a business decision needs evidence, not a check' : effect === 'build' ? 'a build decision is cleared by its work item' : 'an accepted risk rests on its business decision'}` : `checks:
-${(checks.length ? checks : ['TODO command that proves it, e.g. p check -tc tcOptimistic']).map(c => `  - ${yamlStr(c)}`).join('\n')}`}
+${options.length ? `options:\n${options.map(o => `  - ${yamlStr(o)}`).join('\n')}\n` : ''}${!checks.length ? `checks: []          # optional: ${business ? 'a business decision needs evidence, not a check' : effect === 'build' ? 'a build decision is cleared by its work item' : effect === 'accept' ? 'an accepted risk rests on its business decision' : 'a fix is a receipt; proof about built code goes in the model (acceptance case or scenario)'}` : `checks:
+${checks.map(c => `  - ${yamlStr(c)}`).join('\n')}`}
 rationale: ${rationale ? yamlStr(rationale) : '""'}
 ${informed_by.length ? `informed_by: ${JSON.stringify(informed_by)}          # study topics behind this decision; shown, never a gate input\n` : ''}assumptions: []          # [{"text": "what must stay true", "review_by": "YYYY-MM-DD"}]; past the date the gate blocks until you review it
 `;

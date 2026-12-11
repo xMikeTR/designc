@@ -1089,9 +1089,10 @@ test('user can accept or dismiss a swept Jira issue @critical', async () => {
   await expect(page.locator('[data-inbox]')).toHaveCount(0);
 });
 
-test('a gate clause on a check offers the next step, and the TODO is replaced once the card is approved', async () => {
+test('a decision card on an accept decision offers the next step, and the TODO is replaced once the card is approved', async () => {
   const { reg } = copyRegistry('sample-registry');
-  const dec = (id, checks) => `id: ${id}\nstatus: bound\neffect: irreversible\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${checks}\n`;
+  // accept decisions only: a fix/build decision is a receipt and is never offered a checker.
+  const dec = (id, checks) => `id: ${id}\nstatus: bound\neffect: accept\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${checks}\n`;
   fs.writeFileSync(path.join(reg, 'decisions/D-0003.yaml'), dec('D-0003', 'checks:\n  - "TODO ./checks/occ.sh: writers use rowversion"'));
   fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), dec('D-0002', 'checks: []'));
   session = await launch(reg);
@@ -1100,11 +1101,11 @@ test('a gate clause on a check offers the next step, and the TODO is replaced on
   // red until built: a check with no green result is a warning (folded under Worth a look), not a blocker
   const warn = page.locator('[data-a="togglewarn"][aria-expanded="false"]');
   if (await warn.count()) await warn.click();
-  const rows = page.locator('#sbBody .clause');
-  const todo = rows.filter({ hasText: 'D-0003: check not green yet' });
+  await openSettled(page);
+  const todo = page.locator('#sbBody .item', { hasText: 'D-0003' }).first();
   await expect(todo.getByRole('button', { name: 'Write the check' })).toBeVisible();
   await expect(todo.getByRole('button', { name: 'Run check' })).toHaveCount(0);
-  await expect(rows.filter({ hasText: 'D-0002 has no check' }).getByRole('button', { name: 'Draft a check' })).toBeVisible();
+  await expect(page.locator('#sbBody .item', { hasText: 'D-0002' }).first().getByRole('button', { name: 'Draft a check' })).toBeVisible();
   // Approving the card (its apply is what the Approve button runs) replaces the TODO; then the check can run.
   await page.evaluate(async () => {
     const card = WRITERS.write_check({ decision: 'D-0003', script: '#!/usr/bin/env bash\n[ -f decisions/D-0003.yaml ] || { echo "missing"; exit 1; }\nexit 0\n', summary: 'x' });
@@ -1688,13 +1689,21 @@ test('freezing a work item with parity and Jira evidence puts it in the handover
   fs.writeFileSync(path.join(__dirname, '..', 'test-results', 's7-evidence.json'), raw);
 });
 
-// S1c: binding a technical fix decision with no runnable check starts the checker draft; one card, one approval.
+// S1c/K2: an accept or business decision with no runnable check can be offered a draft (on request, never on bind); one card, one approval.
 // The agent is e2e/mock-checker-agent.js (no model); the real presets are switched off or refused by the shim.
+// Bound decisions with nothing open sit under a folded Settled group; open every folded group so the cards show.
+async function openSettled(page) {
+  for (let i = 0; i < 6; i++) {
+    const t = page.locator('#sbBody [data-gtoggle][data-gopen="0"]');
+    if (!(await t.count())) break;
+    await t.first().click();
+  }
+}
 const NO_PRESETS = { claude: { enabled: false }, codex: { enabled: false }, gemini: { enabled: false }, copilot: { enabled: false } };
-// effect irreversible: a technical fix/build decision is a receipt that never needs a check, so the check journeys use an exception that does.
+// effect accept: a fix/build decision is a receipt that never gets a checker, so the check journeys use an accept decision.
 function checkerRegistry({ agent, body, summary = 'Passes when: the decision file names its id.\nFails when: the model text is missing.' }) {
   const { reg } = copyRegistry('sample-registry');
-  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: minted\nkind: technical\neffect: irreversible\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks: []\nrationale: "why"\n');
+  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: bound\nkind: technical\neffect: accept\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks: []\nrationale: "why"\n');
   const cfgFile = path.join(reg, 'designc.json');
   const mock = agent ? { mock: { label: 'Mock checker', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_DECISION: 'D-0002', MOCK_SCRIPT_BODY: body, MOCK_SUMMARY: summary } } } : {};
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, ...mock } }, null, 2));
@@ -1702,12 +1711,13 @@ function checkerRegistry({ agent, body, summary = 'Passes when: the decision fil
 }
 async function bindD2(page) {
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Bind', exact: true }).first().click();
+  await openSettled(page);
+  await page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Draft a check', exact: true }).first().click();
 }
 const PASSING = '#!/usr/bin/env bash\ngrep -q "id: D-0002" decisions/D-0002.yaml || { echo "decision file lost its id"; exit 1; }\nexit 0\n';
 const FAILING = '#!/usr/bin/env bash\ngrep -q "no-such-text" model/workspace.dsl || { echo "model text is missing"; exit 1; }\nexit 0\n';
 
-test('binding a decision with no check drafts it; Approve and run saves, replaces and records a pass', async () => {
+test('Draft a check on an accept decision drafts it; Approve and run saves, replaces and records a pass', async () => {
   test.setTimeout(90000);
   const reg = checkerRegistry({ agent: true, body: PASSING });
   session = await launch(reg);
@@ -1751,15 +1761,32 @@ test('a drafted check that fails is shown as failed and is never auto-fixed', as
   await expect(page.locator('#sbBody .clause', { hasText: 'D-0002: check not green yet (expected until built)' })).toBeVisible();
 });
 
-test('with no agent, bind still succeeds, says why, and the Draft a check button stays', async () => {
+test('with no agent, Draft a check says why and the button stays', async () => {
   const reg = checkerRegistry({ agent: false });
   session = await launch(reg);
   const { page } = session;
   await bindD2(page);
-  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^status: bound/m);
   await expect(page.locator('#toasts .toast').filter({ hasText: 'No agent is set up to draft the check for D-0002' })).toBeVisible();
-  await expect(page.locator('#sbBody .clause', { hasText: 'D-0002 has no check' }).getByRole('button', { name: 'Draft a check' })).toBeVisible();
   await expect(page.locator('#sbBody .item', { hasText: 'D-0002' }).getByRole('button', { name: 'Draft a check' }).first()).toBeVisible();
+});
+
+test('binding a fix decision with no check starts no draft and offers no check button', async () => {
+  const reg = checkerRegistry({ agent: true, body: PASSING });
+  fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: minted\nkind: technical\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "Writers use rowversion"\nchecks: ["TODO leftover"]\nrationale: "why"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await openSettled(page);
+  const item = page.locator('#sbBody .item', { hasText: 'D-0002' });
+  await expect(item.getByRole('button', { name: /Draft a check|Write the check/ })).toHaveCount(0);
+  await item.getByRole('button', { name: 'Bind', exact: true }).first().click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^status: bound/m);
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#agent .agcard')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Draft a check|Write the check/ })).toHaveCount(0);
+  expect(fs.existsSync(path.join(reg, 'checks/D-0002.sh'))).toBe(false);
 });
 
 test('a decision card says how many options were considered, and says nothing when there are none', async () => {

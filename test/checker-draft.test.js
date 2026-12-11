@@ -50,7 +50,7 @@ function world({ decisions, files = {}, agent = 'builtin', acp = {}, llm = false
     grillInPanel(t) { if (AG.busy) { w.toasts.push('busy'); return true; } if (AG.agent === 'builtin') { const k = Object.keys(AG.acpAgents)[0]; if (!k) return false; AG.agent = k; } w.sent.push(t); return true; },
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${block()}\nreturn { needsChecker, offerChecker, scriptProblem, writeCheck, startChecker, draftCheck, approveCard, replaceCheck, whenLines };`)(...names.map(n => env[n]));
+  const api = new Function(...names, `${block()}\nreturn { offerChecker, scriptProblem, writeCheck, startChecker, draftCheck, approveCard, replaceCheck, whenLines };`)(...names.map(n => env[n]));
   return { w, A, AG, api };
 }
 const dec = (id, checks, extra = {}) => ({ id, status: 'bound', kind: 'technical', effect: 'fix', statement: `${id} holds`, _path: `decisions/${id}.yaml`, checks, ...extra });
@@ -65,8 +65,7 @@ const args = (id, script = GOOD, summary = 'Passes when: the model names rowvers
 const SHAPES = [
   ['template TODO', ['TODO command that proves it, or leave it'], 'checks:\n  - "TODO command that proves it, or leave it"\n', 'checks/D-1.sh'],
   ['domain invariant TODO', ['TODO'], 'checks:\n  - "TODO"\n', 'checks/D-1.sh'],
-  ['agent mint default', ['TODO command that proves it'], 'checks:\n  - "TODO command that proves it"\n', 'checks/D-1.sh'],
-  ['agent prompt wording', ['TODO <what it must prove>'], 'checks:\n  - "TODO <what it must prove>"\n', 'checks/D-1.sh'],
+    ['agent prompt wording', ['TODO <what it must prove>'], 'checks:\n  - "TODO <what it must prove>"\n', 'checks/D-1.sh'],
   ['empty list', [], 'checks: []\n', 'checks/D-1.sh'],
   ['TODO with a script path', ['TODO ./checks/occ.sh: writers use rowversion'], 'checks:\n  - "TODO ./checks/occ.sh: writers use rowversion"\n', 'checks/occ.sh'],
 ];
@@ -212,20 +211,6 @@ test('write_check refuses a decision that already has a runnable check, or is su
   assert.match((await gone.api.writeCheck(args('D-9'))).error, /not in the registry/);
 });
 
-test('needsChecker: technical fix decisions with no runnable check only', () => {
-  const { api } = world({ decisions: [] });
-  assert.equal(api.needsChecker(dec('a', [])), true);
-  assert.equal(api.needsChecker(dec('a', ['TODO'])), true);
-  assert.equal(api.needsChecker(dec('a', ['TODO', 'p check'])), false);
-  assert.equal(api.needsChecker(dec('a', [], { kind: 'business' })), false);
-  assert.equal(api.needsChecker(dec('a', [], { effect: 'accept' })), false);
-  assert.equal(api.needsChecker(dec('a', [], { effect: 'build' })), false);
-  assert.equal(api.needsChecker(dec('a', [], { status: 'superseded' })), false);
-  assert.equal(api.needsChecker(dec('a', [], { kind: undefined })), true);
-  assert.equal(api.needsChecker(dec('a', [{ id: 'x', run: 'TODO y' }])), true);
-  assert.equal(api.needsChecker(dec('a', [{ id: 'x', run: 'bash ./c.sh' }])), false);
-});
-
 // ---- approve, run, record
 test('approving saves, replaces the TODO, runs the check and reports a pass', async () => {
   const { api, w } = setup('D-1', ['TODO x'], file('D-1', 'checks:\n  - "TODO x"\n'));
@@ -277,11 +262,10 @@ test('the prompt asks for write_check, Passes when and Fails when, and never tel
 
 // ---- the bind hook and the buttons (source-level: app.js needs the DOM; e2e proves the behaviour)
 const APP = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-test('bindDecision starts the draft after the promotion, never for a bulk re-bind', () => {
+test('bindDecision never starts a checker (no auto-draft on bind)', () => {
   const body = APP.slice(APP.indexOf('async function bindDecision'), APP.indexOf('async function rebindAll'));
-  const at = body.indexOf('startChecker(d.id)'), promoted = body.indexOf("recordEvent('decision_promoted'");
-  assert.ok(at > promoted && promoted > 0, 'after the promotion is recorded');
-  assert.match(body, /!confirmed\s*&&\s*needsChecker\(/, 'rebindAll passes confirmed:true and starts none');
+  assert.doesNotMatch(body, /startChecker|needsChecker/);
+  assert.doesNotMatch(APP, /needsChecker/);
 });
 
 test('the gate row and the decision card offer the button for every decision that needs a checker', () => {
@@ -373,16 +357,19 @@ test('a TODO beside a runnable check is drafted, replaces only the TODO, and rep
   assert.deepEqual(Records.runs(A.decisions[0]), ['p check -tc a', 'bash ./checks/occ.sh']);
   assert.match(out, /FAILED/, 'the new check, not the other one that passed');
 });
-test('offerChecker: needsChecker, or any TODO on a live decision', () => {
+test('offerChecker: only live accept or business decisions with no runnable check; never fix or build', () => {
   const { api } = world({ decisions: [] });
-  assert.equal(api.offerChecker(dec('a', ['TODO', 'p check'])), true);
-  assert.equal(api.offerChecker(dec('a', ['TODO x'], { kind: 'business' })), true);
-  assert.equal(api.offerChecker(dec('a', ['TODO x'], { effect: 'accept' })), true);
-  assert.equal(api.offerChecker(dec('a', ['TODO x'], { status: 'superseded' })), false);
-  assert.equal(api.offerChecker(dec('a', ['p check'])), false);
-  assert.equal(api.offerChecker(dec('a', [], { kind: 'business' })), false);
-  assert.equal(api.offerChecker(dec('a', [])), true);
-  assert.equal(api.needsChecker(dec('a', ['TODO', 'p check'])), false, 'auto-start on bind stays needsChecker only');
+  for (const effect of ['fix', 'build', undefined, 'irreversible']) {
+    for (const checks of [[], ['TODO x'], ['TODO', 'p check'], [{ id: 'x', run: 'TODO y' }]]) assert.equal(api.offerChecker(dec('a', checks, { effect })), false, `${effect} ${JSON.stringify(checks)}`);
+  }
+  for (const extra of [{ effect: 'accept' }, { kind: 'business' }]) {
+    assert.equal(api.offerChecker(dec('a', [], extra)), true);
+    assert.equal(api.offerChecker(dec('a', ['TODO x'], extra)), true);
+    assert.equal(api.offerChecker(dec('a', [{ id: 'x', run: 'TODO y' }], extra)), true);
+    assert.equal(api.offerChecker(dec('a', ['TODO x', 'p check'], extra)), false, 'a runnable check beside it');
+    assert.equal(api.offerChecker(dec('a', ['p check'], extra)), false);
+    assert.equal(api.offerChecker(dec('a', ['TODO x'], { ...extra, status: 'superseded' })), false);
+  }
 });
 
 // ---- 4. replaceCheck never corrupts
@@ -445,24 +432,22 @@ test('whenLines: both orders on one line, neither swallowed into the other', () 
   w = api.whenLines('Passes when: a\nFails when: b'); assert.deepEqual([w.passes, w.fails], ['a', 'b']);
 });
 
-// ---- 8. bind decides from the fresh decision
+// ---- 8. bind starts no checker
 function bindWith(pre, fresh) {
   const a = APP.indexOf('async function bindDecision'), b = APP.indexOf('async function rebindAll');
   const started = [], decisions = [pre];
   const env = { Core: { bindProblems: () => [] }, A: { decisions, model: { elements: new Map() }, user: 'u', requirements: [] }, confirm: () => true, toast() {},
     editYaml: async () => { decisions[0] = fresh; }, setField: t => t, recordEvent: async () => {}, supersedeDecision: async () => {}, loadRegistry: async () => {},
-    chooseRequirement: async () => null, startChecker: id => started.push(id), needsChecker: d => needsOf(d) };
-  const { api } = world({ decisions: [] }); const needsOf = api.needsChecker;
+    chooseRequirement: async () => null, startChecker: id => started.push(id) };
   const names = Object.keys(env);
   const bind = new Function(...names, `${APP.slice(a, b)}\nreturn bindDecision;`)(...names.map(n => env[n]));
   return { bind, started };
 }
-test('bindDecision decides from the fresh decision, not the pre-bind object', async () => {
-  const pre = dec('D-1', []), fresh = dec('D-1', ['p check -tc a']);
-  const x = bindWith(pre, fresh); await x.bind(pre); assert.deepEqual(x.started, []);
-  const pre2 = dec('D-2', ['p check']), fresh2 = dec('D-2', []);
-  const y = bindWith(pre2, fresh2); await y.bind(pre2); assert.deepEqual(y.started, ['D-2']);
-  const z = bindWith(pre2, fresh2); await z.bind(pre2, { confirmed: true }); assert.deepEqual(z.started, [], 'rebindAll starts none');
+test('binding a fix, build, accept or business decision with no check starts no checker', async () => {
+  for (const extra of [{}, { effect: 'build' }, { effect: 'accept' }, { kind: 'business' }]) {
+    const pre = dec('D-1', [], extra), x = bindWith(pre, dec('D-1', ['TODO x'], extra));
+    await x.bind(pre); assert.deepEqual(x.started, [], JSON.stringify(extra));
+  }
 });
 
 // ---- 9. the decision write fails after the script write
@@ -477,13 +462,19 @@ test('when the decision write fails after the script was saved, the error says s
 });
 
 // ---- 3 (buttons): the gate row shows the button for a TODO beside a runnable check, and for a business decision with a TODO
-test('the gate row offers Write the check for needsChecker or any TODO on a live decision', () => {
+test('the gate row offers Write the check for accept or business decisions, never fix or build', () => {
   const a = APP.indexOf('function clauseActions'), b = APP.indexOf('\n}\n', a);
   const { api } = world({ decisions: [] });
   const mk = ds => new Function('A', 'Records', 'offerChecker', 'esc', 'decisionNote', 'evidenceHost', 'Core', `${APP.slice(a, b + 2)}\nreturn clauseActions;`)({ decisions: ds, diags: [] }, Records, api.offerChecker, x => x, () => '', () => null, {});
   const row = d => mk([d])({ kind: 'check', decision: d.id, text: `${d.id} has no result` });
-  assert.match(row(dec('a', ['TODO ./checks/x.sh: y', 'p check'])), /data-wcheck/);
+  const none = d => mk([d])({ kind: 'decision', decision: d.id, text: `${d.id} has no check` });
   assert.match(row(dec('a', ['TODO y'], { kind: 'business' })), /data-wcheck/);
   assert.match(row(dec('a', ['TODO y'], { effect: 'accept' })), /data-wcheck/);
+  assert.match(none(dec('a', [], { effect: 'accept' })), /data-draftcheck/);
   assert.doesNotMatch(row(dec('a', ['p check'])), /data-wcheck/);
+  for (const effect of ['fix', 'build']) {
+    assert.doesNotMatch(row(dec('a', ['TODO y'], { effect })), /data-wcheck/);
+    assert.match(row(dec('a', ['TODO y'], { effect })), /data-file/, 'falls back to Open decision');
+    assert.doesNotMatch(none(dec('a', [], { effect })), /data-draftcheck/);
+  }
 });
