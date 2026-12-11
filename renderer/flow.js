@@ -117,7 +117,7 @@ const Flow = (() => {
       reviewed: unplaced ? { action: s.landing === 'proposed' ? 'reviewland' : 'land', label: 'Place this change on the code map first', item: open ? open.id : null }
         : { action: 'review', label: `Review the design of ${open ? open.id : 'the item'}`, item: open ? open.id : null, ...(rv.structural ? {} : { alt: { action: 'noreview', label: 'Not needed', item: open ? open.id : null } }) },
       frozen: { action: 'freeze', label: `Freeze ${open ? open.id : 'the item'}`, item: open ? open.id : null },
-      done: { action: 'work', label: `Build ${open ? open.id : 'the item'} and mark it done`, item: open ? open.id : null },
+      done: { action: 'work', label: `Build ${open ? open.id : 'the item'} and mark it built`, item: open ? open.id : null },
     };
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }

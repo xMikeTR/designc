@@ -318,7 +318,7 @@ const Work = (() => {
     for (const id of ids) {
       const last = list(events).filter(x => x.kind === 'parity_result' && x.scenario === id && x.commit === commit && PARITY_OUTCOMES.includes(x.outcome) && (x._ts || 0) <= cutoff)
         .sort((a, b) => (a._ts || 0) - (b._ts || 0)).pop();
-      if (!last) out.push(`Parity ${id} has no result at ${short(commit)}. Press Record result for Done in Parity and give it ${commit}.`);
+      if (!last) out.push(`Parity ${id} has no result at ${short(commit)}. Press Record result for Built in Parity and give it ${commit}.`);
       else if (last.outcome === 'fail') out.push(`Parity ${id} failed at ${short(commit)} (${list(last.failures).length} difference${list(last.failures).length === 1 ? '' : 's'}). Fix the new app, or cover the difference with a requirement.`);
       else if (last.outcome === 'could_not_run') out.push(`Parity ${id} could not run at ${short(commit)}. Fix the scenario or its params and record it again.`);
     }
@@ -494,7 +494,7 @@ const Work = (() => {
     const waiting = [];
     for (const it of backlog) {
       for (const c of conflicts(it, active)) waiting.push({ item: it.id, kind: 'conflict', text: `${it.id} conflicts with ${c.with}: ${c.detail}` });
-      for (const d of list(it.depends_on).filter(x => states[x] !== 'done')) waiting.push({ item: it.id, kind: 'dependency', text: `${it.id} depends on ${d}, which is not done` });
+      for (const d of list(it.depends_on).filter(x => states[x] !== 'done')) waiting.push({ item: it.id, kind: 'dependency', text: `${it.id} depends on ${d}, which is not built` });
       const def = ev.filter(e => e.kind === 'item_conflict_deferred' && e.item === it.id).pop();
       if (def && !after(['item_pulled'], it.id, def._ts || 0)) waiting.push({ item: it.id, kind: 'deferred', text: `${it.id} was deferred${def.reason ? `: ${def.reason}` : ''}` });
     }

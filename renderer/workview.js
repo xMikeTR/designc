@@ -120,7 +120,7 @@ const workFrozen = () => Work.frozenBy(A.ledger || []);
 const workWip = () => { const n = Number((A.cfg.work || {}).wip); return Number.isInteger(n) && n >= 0 ? n : 3; };
 function horizonNote() {
   const h = Work.horizon(A.work || [], workStates(), workFrozen(), workWip());
-  return `<div class="hint"${h.over ? ' style="color:var(--warn)"' : ''}>${h.frozen} frozen and not done. The freeze horizon is the WIP limit plus two (${h.limit}). ${h.over ? 'You are past it: finish or re-plan before freezing more, because frozen designs go stale.' : 'Freeze small; the rest of the design can wait.'}</div>`;
+  return `<div class="hint"${h.over ? ' style="color:var(--warn)"' : ''}>${h.frozen} frozen and not built. The freeze horizon is the WIP limit plus two (${h.limit}). ${h.over ? 'You are past it: finish or re-plan before freezing more, because frozen designs go stale.' : 'Freeze small; the rest of the design can wait.'}</div>`;
 }
 
 // ---------------------------------------------------------------- digest 
@@ -163,10 +163,10 @@ function digestHtml() {
   const done = d.done.map(x => row(`${esc(x.item)}${x.commit ? ` <span class="desc">at ${esc(String(x.commit).slice(0, 7))}</span>` : ''}${open(x.item)}`)).join('');
   const waiting = d.waiting.map(w => row(`${esc(w.text)}${open(w.item)}`)).join('');
   const sec = (title, body, hint) => `<div class="note"><b>${esc(title)}</b>${body ? `<ul>${body}</ul>` : `<div class="desc">${esc(hint)}</div>`}</div>`;
-  return `<div class="block"><h3>Digest<span class="spacer"></span><button class="btn" data-work="seen" title="Clears Done since last look. What needs you stays until it is answered or closed">Mark as seen</button></h3>
+  return `<div class="block"><h3>Digest<span class="spacer"></span><button class="btn" data-work="seen" title="Clears Built since last look. What needs you stays until it is answered or closed">Mark as seen</button></h3>
     ${sec(`Needs a decision (${d.needs.length})`, needs, 'Nothing waits for you.')}
-    ${sec(`Failed a gate (${d.failed.length})`, failed, 'No gate is failing and no claimed done is unproven.')}
-    ${sec(`Done since last look (${d.done.length})`, done, 'Nothing finished since you last looked.')}
+    ${sec(`Failed a gate (${d.failed.length})`, failed, 'No gate is failing and no claimed built is unproven.')}
+    ${sec(`Built since last look (${d.done.length})`, done, 'Nothing finished since you last looked.')}
     ${sec(`Waiting (${d.waiting.length})`, waiting, `Nothing is held back. ${d.wip.active} active, WIP limit ${d.wip.limit}.`)}</div>`;
 }
 
@@ -207,7 +207,7 @@ async function refreshRecheck() {
 // Project-wide problems are listed too: a handover ships the whole model, so a freeze still stops on them. Deferred ones come back at merge.
 function startLineHtml(sg) {
   const st = Work.startState(sg), fcNote = fcNotesHtml(sg.itemId);
-  const deferred = st.deferred ? `<div class="hint" data-startdeferred>Deferred to merge: ${st.deferred} (red checks, business sign-off). They don't stop you starting.</div>` : '';
+  const deferred = st.deferred ? `<div class="hint" data-startdeferred>Deferred to Built: ${st.deferred} (red checks, business sign-off). They don't stop you starting.</div>` : '';
   if (st.ready) return `<div class="note" data-startline="ready"><span class="tag pass">Ready to start</span>${sg.outside ? ` <span class="hint">${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.</span>` : ''}${deferred}</div>${fcNote}`;
   const row = (c, wide) => c.kind === 'factory'
     ? `<div class="clause" data-factoryrow="${esc(c.code)}"><span class="k">first</span><span>Factory would refuse: ${esc(c.text)}${c.fix ? `<span class="help">${esc(c.fix)}</span>` : ''}</span><span class="acts">${fcActions(c)}</span></div>`
@@ -235,7 +235,7 @@ function itemGate(it) {
   return withKind(it, Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions }));
 }
 
-// S2: what the design merge defers to the build, for one item's Done: its own deferred warnings (red-until-built checks, business sign-off,
+// S2: what the design merge defers to the build, for one item's Built gate: its own deferred warnings (red-until-built checks, business sign-off,
 // fitness) and the failing parity scenarios of its requirements. Work.doneProblems words them.
 function itemBuildBlockers(it) {
   if (!Work.isRepo(it)) return {};
@@ -266,7 +266,7 @@ function workSidebar() {
   return section('work', `Work items (${A.work.length})`, rows || '<div class="hint">No work items yet. New item writes work/&lt;id&gt;.yaml.</div>',
     '<button title="New work item" data-work="new">+</button>') +
     horizonNote() +
-    `<div class="hint">${n('backlog')} backlog · ${n('active')} active · ${n('done')} done. Done is accepted only when the commit is on main and every gate passed at it.</div>`;
+    `<div class="hint">${n('backlog')} backlog · ${n('active')} active · ${n('done')} built. An item is Built only when the commit is on main and every gate passed at it.</div>`;
 }
 
 // The requirement files an item names that exist.
@@ -565,7 +565,7 @@ function workItemHtml(it, st, active) {
   if (state !== 'done' && Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) btn.push(it.cause ? `<span class="tag pass" title="${esc(`${it.cause.origin || ''}: ${it.cause.why || ''}`)}">cause: ${esc(it.cause.origin || 'recorded')}</span>` : `<button class="btn" data-work="why" data-id="${esc(it.id)}" title="Grill-me reads the bug against the design and proposes how it got through and the check that would have stopped it; you approve">Why did this happen?</button>`);
   if (state !== 'done' && Work.isRepo(it)) btn.push(`<button class="btn" data-work="jira" data-id="${esc(it.id)}" title="The Jira ticket for this item; leave blank for none">${it.jira ? 'Change Jira key' : 'Jira key'}</button>`);
   if (state !== 'done' && Work.isRepo(it) && typeof changeButton === 'function') btn.push(changeButton('item', it.id, 'btn'));
-  if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}">Done</button>`);
+  if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}" title="Built: the design is already merged; this checks the code. The commit must be on main and every gate must have passed at it.">Mark built</button>`);
   const kind = Work.kindOf(it), kg = state !== 'done' ? Work.kindGate(it, kindCtx()) : null;
   const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]) : null;
   return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span>${it.jira ? `<span class="tag" data-jira="${esc(it.jira)}" title="The Jira ticket for this item">${esc(it.jira)}</span> ` : ''}${kind ? `<span class="tag" data-kind="${esc(kind)}" title="What kind of work this is. It decides what done means for freezing">${esc(kind)}</span> ` : ''}<span class="tag">${esc(state)}</span></h3>
@@ -586,9 +586,10 @@ function workItemHtml(it, st, active) {
     ${designReviewHtml(it, state)}
     ${next ? `<div class="note" data-kindnext><b>Next:</b> <button class="lnk" data-work="kindnext" data-id="${esc(it.id)}">${esc(next.label)}</button></div>` : ''}
     ${clashes.map(c => `<div class="note" style="color:var(--warn)">Conflicts with ${esc(c.with)}: ${esc(c.detail)}</div>`).join('')}
-    ${deps.map(d => `<div class="note" style="color:var(--warn)">Depends on ${esc(d)}, which is not done.</div>`).join('')}
-    ${refused.length ? `<div class="note" style="color:var(--err)"><b>Not done yet:</b><ul>${refused.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
-    ${done ? `<div class="note">Done by ${esc(done.by || '')}${done.commit ? ` at commit ${esc(String(done.commit).slice(0, 7))}` : ''}.</div>` : ''}
+    ${deps.map(d => `<div class="note" style="color:var(--warn)">Depends on ${esc(d)}, which is not built.</div>`).join('')}
+    ${refused.length ? `<div class="note" style="color:var(--err)"><b>Not built yet:</b><ul>${refused.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
+    ${state === 'active' ? '<div class="hint" data-builtline>Built: the design is already merged; this checks the code.</div>' : ''}
+    ${done ? `<div class="note"><span class="tag pass" data-built="1">built</span> by ${esc(done.by || '')}${done.commit ? ` at commit ${esc(String(done.commit).slice(0, 7))}` : ''}.</div>` : ''}
     <div class="ta">${btn.join('')}</div></div>`;
 }
 
@@ -604,8 +605,8 @@ function renderWork() {
   };
   el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn primary" data-work="new">New item</button></h3>
     <div class="note" data-workhint><b>One work item = one handover.</b> List every requirement you want built together; Factory breaks it into tasks.</div>
-    <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Done is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
-    ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Done')}</div>`;
+    <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Three gates, three questions: <b>Start work</b> (Ready to start / N things first) asks whether the design is ready for this item; <b>Merge design</b> (on the change) lands the design, no code needed; <b>Built</b> asks whether the code is done: it is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
+    ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Built')}</div>`;
   refreshRecheck();
   refreshDigest();
 }
@@ -729,7 +730,7 @@ async function workAddToRequirement(id, el) {
 async function workAddToItem(req, el) {
   const st = workStates();
   const open = (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).includes(req) && st[i.id] !== 'done');
-  if (!open.length) return toast(`Every item of ${req} is done. Make a new item for ${el}.`, 'warning');
+  if (!open.length) return toast(`Every item of ${req} is built. Make a new item for ${el}.`, 'warning');
   const id = open.length === 1 ? open[0].id : await askChoice(`Which item should change ${el}?`, open.map(i => ({ label: `${i.id}${i.title ? `: ${trunc(i.title, 50)}` : ''}`, value: i.id })));
   const it = open.find(i => i.id === id); if (!it) return;
   const done = await editYaml(it._path, t => Work.addToList(t, 'elements', el));
@@ -743,7 +744,7 @@ async function workStart(id) {
   const clashes = Work.conflicts(it, A.work.filter(i => st[i.id] === 'active'), { nodes: Landing.changeNodes(A.landings || [], A.work || []) });
   const deps = (it.depends_on || []).filter(d => st[d] !== 'done');
   if (clashes.length || deps.length) {
-    const lines = [...clashes.map(c => `Conflicts with ${c.with}: ${c.detail}`), ...deps.map(d => `Depends on ${d}, which is not done`)];
+    const lines = [...clashes.map(c => `Conflicts with ${c.with}: ${c.detail}`), ...deps.map(d => `Depends on ${d}, which is not built`)];
     if (!confirm(`${id} may clash with work in progress:\n\n${lines.join('\n')}\n\nStart it anyway?`)) return;
   }
   await recordEvent('item_pulled', { item: id });
@@ -786,7 +787,7 @@ async function workDone(id) {
   let commit = null, onMain = null; const notes = [];
   if (repo) {
     const h = await workHead(it); if (!h) return;
-    const c = await askText(`Which commit finished ${id}? Full or short hash. It must be on ${(A.cfg.work || {}).mainBranch || 'main'}.`, h.commit || '');
+    const c = await askText(`Which commit built ${id}? Full or short hash. It must be on ${(A.cfg.work || {}).mainBranch || 'main'}.`, h.commit || '');
     if (c == null) return;
     commit = c.trim();
     const r = commit ? await host.workOnMain(workRel(it), commit) : { error: null };
@@ -806,7 +807,7 @@ async function workDone(id) {
   const problems = [...notes, ...Work.doneProblems(it, { decisions: A.decisions, events: A.ledger, commit, onMain, ticks, scenarios: A.parityIds || [], landings, landingWhy, journeys: typeof itemGateJourneys === 'function' ? itemGateJourneys(it) : [], ...itemBuildBlockers(it) })];
   WK.refused[id] = problems;
   if (problems.length) {
-    toast(`${id} is not done: ${problems.length} thing${problems.length === 1 ? '' : 's'} missing. See the Work view.`, 'warning');
+    toast(`${id} is not built: ${problems.length} thing${problems.length === 1 ? '' : 's'} missing. See the Work view.`, 'warning');
     if (A.active !== 'special:work') openSpecial('special:work');
     return renderAll({ keepEditor: true });
   }
@@ -814,7 +815,7 @@ async function workDone(id) {
     ...(it.done_when || []).filter(e => e && e.parity !== undefined).flatMap(e => Work.parityIds(e, A.parityIds || [])).map(sc => `parity:${sc}${commit ? `@${commit.slice(0, 7)}` : ''}`), ...ticks,
     ...((it.done_when || []).some(e => Work.landed(it, e, landings) && !ticks.includes(Work.entryKey(e))) ? Work.landingEvidence(it, landings) : [])];
   await recordEvent('item_done', { item: id, commit: repo ? commit : null, evidence });
-  toast(`${id} is done.`, 'info');
+  toast(`${id} is built.`, 'info');
   if (Work.isRepo(it) && (Work.jiraKey(it) || Work.bugOf(it))) await workRecordEscape(it);
 }
 
