@@ -18,7 +18,7 @@ const yamlStr = s => JSON.stringify(String(s || ''));
 const GOOD = '#!/usr/bin/env bash\nset -e\ngrep -q rowversion model/workspace.dsl || { echo "no rowversion"; exit 1; }\n';
 
 // A fake registry: files by path, a decision list, an agent state, and recorders for every effect.
-function world({ decisions, files = {}, agent = 'builtin', acp = {}, llm = false, busy = false, runOutcome = 'pass', noRun = false, runThrows = null, ledger = [] } = {}) {
+function world({ decisions, files = {}, agent = 'builtin', acp = {}, llm = false, busy = false, runOutcome = 'pass', noRun = false, runThrows = null, ledger = [], writers = {} } = {}) {
   const w = { files: { ...files }, writes: [], toasts: [], sent: [], ran: [], role: 'architect', panel: false };
   const A = { decisions, ledger: ledger.map(r => ({ ...r })), cfg: {} };
   Object.defineProperty(w, 'ledger', { get: () => A.ledger });
@@ -44,13 +44,13 @@ function world({ decisions, files = {}, agent = 'builtin', acp = {}, llm = false
   const env = {
     A, AG, host, Records, Core, yamlStr, treePaths: ns => (ns || []).flatMap(n => (n.dir ? [] : [n.path])), esc: s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]),
     loadRegistry: reload, loadLedger: async () => { A.ledger = A.ledger.map(r => ({ ...r })); },  // like the real one: fresh objects every time
-    jsyaml: require('js-yaml'), recompile() {}, renderAll() {}, runChecks,
+    WRITERS: writers, jsyaml: require('js-yaml'), recompile() {}, renderAll() {}, runChecks,
     toast: (m, k) => w.toasts.push(m), Setup: { llmReady: () => llm },
     setRole: r => { AG.role = r; w.role = r; }, toggleAgent: () => { w.panel = true; }, send: t => { w.sent.push(t); },
     grillInPanel(t) { if (AG.busy) { w.toasts.push('busy'); return true; } if (AG.agent === 'builtin') { const k = Object.keys(AG.acpAgents)[0]; if (!k) return false; AG.agent = k; } w.sent.push(t); return true; },
   };
   const names = Object.keys(env);
-  const api = new Function(...names, `${block()}\nreturn { offerChecker, scriptProblem, writeCheck, startChecker, draftCheck, approveCard, replaceCheck, whenLines };`)(...names.map(n => env[n]));
+  const api = new Function(...names, `${block()}\nreturn { offerChecker, scriptProblem, writeCheck, startChecker, draftCheck, approveCard, replaceCheck, removeCheck, moveCheckToModel, whenLines };`)(...names.map(n => env[n]));
   return { w, A, AG, api };
 }
 const dec = (id, checks, extra = {}) => ({ id, status: 'bound', kind: 'technical', effect: 'fix', statement: `${id} holds`, _path: `decisions/${id}.yaml`, checks, ...extra });
@@ -477,4 +477,80 @@ test('the gate row offers Write the check for accept or business decisions, neve
     assert.match(row(dec('a', ['TODO y'], { effect })), /data-file/, 'falls back to Open decision');
     assert.doesNotMatch(none(dec('a', [], { effect })), /data-draftcheck/);
   }
+});
+
+// ---- K3: removeCheck and move_check_to_model
+const rm = (t, todo) => { const { api } = world({ decisions: [] }); return api.removeCheck(t, todo); };
+test('removeCheck: removes one TODO in every list item form and keeps the rest', () => {
+  assert.equal(rm('id: D\nchecks:\n  - "p"\n  - "TODO x"  # why\n  - q\nrationale: y\n', 'TODO x'), 'id: D\nchecks:\n  - "p"\n  - q\nrationale: y\n');
+  assert.deepEqual(yl.load(rm('checks:\n  - TODO x\n  - p\n', 'TODO x')).checks, ['p']);
+  assert.deepEqual(yl.load(rm("checks:\n  - 'TODO it''s'\n  - p\n", "TODO it's")).checks, ['p']);
+  assert.deepEqual(yl.load(rm('checks:\n  - {run: "TODO x", id: a}\n  - p\n', 'TODO x')).checks, ['p']);
+  assert.deepEqual(yl.load(rm('checks:\n  - id: a\n    run: TODO x\n  - p\n', 'TODO x')).checks, ['p']);
+  assert.deepEqual(yl.load(rm('checks:\n- TODO x\n- p\nrationale: y\n', 'TODO x')).checks, ['p']);
+  assert.deepEqual(yl.load(rm('checks: [a, "TODO x", b]\n', 'TODO x')).checks, ['a', 'b']);
+  assert.deepEqual(yl.load(rm('checks: [a, TODO x]\n', 'TODO x')).checks, ['a']);
+  assert.deepEqual(yl.load(rm('checks: [TODO x, a]\n', 'TODO x')).checks, ['a']);
+});
+test('removeCheck: the last item leaves checks: [] and keeps comments and CRLF', () => {
+  assert.equal(rm('id: D\nchecks:\n  - "TODO x"\nrationale: y\n', 'TODO x'), 'id: D\nchecks: []\nrationale: y\n');
+  assert.equal(rm('checks:   # why\n  - "TODO x"\n', 'TODO x'), 'checks: []   # why\n');
+  assert.equal(rm('checks: [TODO x]\n', 'TODO x'), 'checks: []\n');
+  assert.equal(rm('id: D\r\nchecks:\r\n  - "p"\r\n  - "TODO x"\r\nrationale: y\r\n', 'TODO x'), 'id: D\r\nchecks:\r\n  - "p"\r\nrationale: y\r\n');
+  assert.equal(rm('checks:\n  # keep me\n  - "TODO x"\n  - p\n', 'TODO x'), 'checks:\n  # keep me\n  - p\n');
+});
+test('removeCheck: refuses when the TODO is missing, a prefix of another, or more would change', () => {
+  assert.throws(() => rm('checks:\n  - p\n', 'TODO x'), /Nothing was written/);
+  assert.throws(() => rm('statement: "TODO x"\nchecks:\n  - p\n', 'TODO x'), /Nothing was written/);
+  assert.throws(() => rm('checks:\n  - "TODO xy"\n', 'TODO x'), /Nothing was written/);
+  assert.throws(() => rm('id: [oops\n', 'TODO x'), /does not parse/);
+  const two = rm('checks:\n  - "TODO x"\n  - "TODO x y"\n', 'TODO x');
+  assert.deepEqual(yl.load(two).checks, ['TODO x y']);
+});
+
+const mintCard = (over = {}) => ({ title: 'Mint acceptance criterion AC-1', detail: 'd', ok: undefined, preview: '<pre>acc</pre>', apply: async function () { this.applied = (this.applied || 0) + 1; return 'Created acceptance/AC-1.yaml.'; }, ...over });
+function moveWorld(opts = {}) {
+  const writers = { mint_acceptance: async () => opts.card || mintCard(), mint_quality_scenario: async () => ({ error: 'artifact is not in the model' }), mint_test_scenarios: async () => mintCard({ title: 'Mint test scenarios' }) };
+  const text = 'id: D-1\nstatus: bound\nkind: technical\neffect: fix\nstatement: "s"\nchecks:\n  - "TODO writers use rowversion"\n  - "bash ./p.sh"\nrationale: "why"\n';
+  const d = dec('D-1', ['TODO writers use rowversion', 'bash ./p.sh']);
+  const x = world({ decisions: [d], files: { [d._path]: text }, writers });
+  return { ...x, d, text };
+}
+const mv = (o = {}) => ({ decision: 'D-1', todo: 'TODO writers use rowversion', target: 'acceptance', proposal: { requirement: 'R' }, summary: 'a user sees it', ...o });
+test('move_check_to_model refuses an unknown decision, a todo not on the decision, a bad target, a bad proposal', async () => {
+  const { api } = moveWorld();
+  assert.match((await api.moveCheckToModel(mv({ decision: 'D-9' }))).error, /not in the registry/);
+  assert.match((await api.moveCheckToModel(mv({ todo: 'TODO other' }))).error, /no TODO check/);
+  assert.match((await api.moveCheckToModel(mv({ todo: 'bash ./p.sh' }))).error, /no TODO check/);
+  assert.match((await api.moveCheckToModel(mv({ target: 'nope' }))).error, /target must be/);
+  assert.match((await api.moveCheckToModel(mv({ proposal: null }))).error, /proposal must be/);
+});
+test('move_check_to_model passes on the mint writer\'s validation error', async () => {
+  const { api, w } = moveWorld();
+  assert.match((await api.moveCheckToModel(mv({ target: 'quality_scenario' }))).error, /mint_quality_scenario: artifact is not in the model/);
+  assert.deepEqual(w.writes, []);
+});
+test('move_check_to_model: one card shows the artifact and the removal; apply writes the artifact then removes only that TODO', async () => {
+  const { api, w, text } = moveWorld();
+  const card = await api.moveCheckToModel(mv());
+  assert.match(card.preview, /<pre>acc<\/pre>/); assert.match(card.preview, /Removes <code>TODO writers use rowversion<\/code> from decisions\/D-1\.yaml/);
+  assert.deepEqual(w.writes, []); assert.equal(w.files['decisions/D-1.yaml'], text);
+  const out = await card.apply();
+  assert.match(out, /Created acceptance\/AC-1\.yaml\. Removed the TODO/);
+  assert.deepEqual(yl.load(w.files['decisions/D-1.yaml']).checks, ['bash ./p.sh']);
+  assert.deepEqual(w.writes, ['decisions/D-1.yaml']);
+});
+test('move_check_to_model: a failed removal says what was saved and what to do', async () => {
+  const w0 = moveWorld(); w0.w.failOn = 'decisions/D-1.yaml';
+  const card = await w0.api.moveCheckToModel(mv());
+  await assert.rejects(card.apply(), /artifact was saved \(Created acceptance\/AC-1\.yaml\.\).*could not be removed.*Remove that line yourself/);
+  const w1 = moveWorld(); const bad = await w1.api.moveCheckToModel(mv());
+  w1.w.files['decisions/D-1.yaml'] = 'id: D-1\nchecks:\n  - p\n';
+  await assert.rejects(bad.apply(), /artifact was saved/);
+});
+test('move_check_to_model: a failed mint writes nothing and removes nothing', async () => {
+  const { api, w, text } = moveWorld({ card: mintCard({ apply: async () => { throw new Error('disk full'); } }) });
+  const card = await api.moveCheckToModel(mv());
+  await assert.rejects(card.apply(), /disk full/);
+  assert.equal(w.files['decisions/D-1.yaml'], text);
 });

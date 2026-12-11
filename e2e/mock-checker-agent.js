@@ -15,8 +15,10 @@ function startMcp(spec) {
 }
 async function turn() {
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Drafting the check. ' } });
-  update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'designc: write_check', kind: 'other', status: 'pending' });
-  const r = await mcp.call('tools/call', { name: 'write_check', arguments: { decision: process.env.MOCK_DECISION, script: process.env.MOCK_SCRIPT_BODY, summary: process.env.MOCK_SUMMARY } });
+  update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'designc: tool', kind: 'other', status: 'pending' });
+  // MOCK_CALL ({name, arguments} as JSON) makes it call another tool instead (K3: move_check_to_model).
+  const call = process.env.MOCK_CALL ? JSON.parse(process.env.MOCK_CALL) : { name: 'write_check', arguments: { decision: process.env.MOCK_DECISION, script: process.env.MOCK_SCRIPT_BODY, summary: process.env.MOCK_SUMMARY } };
+  const r = await mcp.call('tools/call', call);
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: r.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: r.content[0].text } }] });
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
   return 'end_turn';
