@@ -1466,6 +1466,7 @@ if (typeof module !== 'undefined') {
   require('./core-levels.js');
   require('./core-areas.js');
   require('./core-operations.js');
+  require('./core-gap.js');
   // One rule set in every host: loading core in Node always means the full set (canvas properties + AG rules), as in the IDE.
   // The flag stops app.js and canvas.js registering them a second time.
   if (!Object.prototype.hasOwnProperty.call(Core, '__dcvRegistered')) {
