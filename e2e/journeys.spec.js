@@ -3765,6 +3765,7 @@ test('user sees each element as built, planned or drift, and drift turns planned
   await page.locator('#sheetscroll .node', { hasText: 'Audit Log' }).click();
   await expect(page.locator('#sheetscroll .node', { hasText: 'Audit Log' })).toContainText('planned (');
   await expect(block.locator('[data-gap-status="planned"]')).toHaveCount(1);
+});
 
 test('a work item shows what Factory would refuse, live, and clears it when fixed (R2)', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
