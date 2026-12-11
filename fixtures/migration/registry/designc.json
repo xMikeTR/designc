@@ -5,7 +5,7 @@
   "dispatch": {
     "s2": {
       "label": "Build with S2",
-      "command": "factory-s2 run --handover {handover} --repo {repo} --registry {registry} --base {base} --reference wpf={legacy}"
+      "command": "factory-s2 run --handover {handover} --repo {repo} --registry {registry} --base {base}"
     }
   },
   "work": { "wip": 2 }
