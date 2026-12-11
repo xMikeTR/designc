@@ -69,6 +69,19 @@
       : { schema: 'designc.handover.elements/1', elements, relationships: [...pairs.values()], events };
   }
 
+  // L6b: the in-scope containers and components with no code area, own or inherited from an ancestor (the freeze refuses them, handoverPlan).
+  // model: Core.parse's result; names: the item's element names (a hierarchical label matches too). Returns [{id, name}] in model order.
+  function uncodedElements(model, names) {
+    const want = new Set(names || []), out = [];
+    for (const e of model.elements.values()) {
+      if (!(e.kind === 'container' || e.kind === 'component') || !(want.has(e.name) || want.has(model.label(e.id)))) continue;
+      let coded = false;
+      for (let c = e; c && !coded; c = c.parent ? model.elements.get(c.parent) : null) coded = c.props['d.code'] != null && String(c.props['d.code']).split(',').some(x => x.trim());
+      if (!coded) out.push({ id: model.label(e.id), name: e.name });
+    }
+    return out;
+  }
+
   // Interfaces (R4b): each typed relationship's resolved operation or event, attached to BOTH ends' entries so the two sides
   // read the same schema and the same version. Unresolved names are skipped (the gate blocks them). Returns true when any was attached.
   // The operation schema is the operation object with local '#/...' refs inlined; a ref already on the current path stays a $ref.
@@ -865,5 +878,5 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
   }
 
 
-  Object.assign(Core, { holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
+  Object.assign(Core, { holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

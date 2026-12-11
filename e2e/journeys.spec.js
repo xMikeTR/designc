@@ -427,7 +427,7 @@ test('a work item says what is first, with the action, then Ready to start (L2)'
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   const dslPath = path.join(reg, 'model/workspace.dsl'), good = fs.readFileSync(dslPath, 'utf8');
   // An unknown design property on Bookings API, the item's own element: an error that touches it.
-  fs.writeFileSync(dslPath, good.replace('"ASP.NET Core"', '"ASP.NET Core" {\n        properties {\n          "d.bogus" "x"\n        }\n      }'));
+  fs.writeFileSync(dslPath, good.replace('"d.risk" "low"', '"d.risk" "low"\n          "d.bogus" "x"'));
   fs.mkdirSync(path.join(reg, 'work'));
   fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
     'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
@@ -623,7 +623,7 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
   // D2: a criterion on the screen's component asks for a state the spec does not have (forbidden).
   const dsl = path.join(reg, 'model/workspace.dsl');
-  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('app = softwareSystem "Bordereaux app"', 'app = softwareSystem "Bordereaux app" {\n      list = container "BordereauxList" "" "" "UI"\n    }'));
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('app = softwareSystem "Bordereaux app"', 'app = softwareSystem "Bordereaux app" {\n      list = container "BordereauxList" "" "" "UI" {\n      properties {\n        "d.code" "src/**"\n        "d.risk" "low"\n      }\n    }\n    }'));
   fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'acceptance/AC-1.yaml'), 'id: AC-1\nrequirement: R-1\nelement: BordereauxList\nstates: [ready, forbidden]\ncases:\n  - { state: ready, given: g, then: t }\n  - { state: forbidden, given: g, then: t }\n');
   session = await launch(reg);
@@ -2193,7 +2193,7 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   model {
     reseller = person "Reseller" { properties { "d.zone" "internal" } }
     bookings = softwareSystem "Bookings" {
-      api = container "Bookings API" "Prices a booking" "ASP.NET Core" { properties { "d.zone" "internal" } }
+      api = container "Bookings API" "Prices a booking" "ASP.NET Core" { properties { "d.zone" "internal" "d.code" "src/**" "d.risk" "low" } }
     }
     pay = softwareSystem "Payments" "Takes the money" "External" { properties { "d.zone" "partner" } }
     reseller -> api "Requests a booking" "HTTPS" { properties { "d.interaction" "sync" } }
@@ -3253,7 +3253,7 @@ test('user sends off a two-unit change as one handover and sees its new element 
   const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
-  fs.mkdirSync(path.join(reg, 'asbuilt')); fs.writeFileSync(path.join(reg, 'asbuilt/workspace.dsl'), fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        ctl = component "BookingsController" "Takes the request" "C#"\n      }\n')); // what is built: the model before the change, with one component
+  fs.mkdirSync(path.join(reg, 'asbuilt')); fs.writeFileSync(path.join(reg, 'asbuilt/workspace.dsl'), fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8').replace('"ASP.NET Core" {\n', '"ASP.NET Core" {\n        ctl = component "BookingsController" "Takes the request" "C#"\n')); // what is built: the model before the change, with one component
   fs.cpSync(path.join(__dirname, 'fixtures/ready-registry/acceptance'), path.join(reg, 'acceptance'), { recursive: true });
   git('add', '-A'); git('commit', '-q', '-m', 'the registry');
   git('checkout', '-q', '-b', 'change/orders');

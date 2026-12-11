@@ -117,3 +117,10 @@ test('L7: freezing an item is refused when an in-scope container or component ha
   const doc = JSON.parse(plan(['Pages']).files.find(f => f.path.endsWith('/elements.json')).text);
   assert.equal(doc.elements.find(e => e.name === 'Pages').in_scope, true);
 });
+
+test('L6b: uncodedElements names the in-scope containers and components with no code area, own or inherited', () => {
+  const m = Core.parse(inherit);
+  assert.deepEqual(Core.uncodedElements(m, ['Pages', 'Endpoints', 'Inner', 'API']), []);
+  assert.deepEqual(Core.uncodedElements(m, ['Pages', 'UI', 'Clerk']), [{ id: 'Loss/UI', name: 'UI' }], 'a person is never asked for code');
+  assert.deepEqual(Core.uncodedElements(m, ['Loss/UI']).map(e => e.id), ['Loss/UI'], 'a hierarchical label matches too');
+});

@@ -221,7 +221,9 @@ function itemWarningsHtml(sg) {
 const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), scenarios: A.scenarios || [], decisions: A.decisions || [], ledger: A.ledger || [] });
 // The scoped gate plus the clauses of the item's kind. `freezable` is false for a spike: it is never frozen.
 function withKind(it, sg) {
-  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
+  // L6b: an in-scope container or component with no code area (own or inherited) stops the freeze; the clause carries Suggest code areas.
+  const noCode = Core.uncodedElements(A.model, it.elements || []).map(e => ({ kind: 'code', severity: 'error', text: `${e.id} has no code area, own or inherited from its container`, about: [e.name], el: e.id }));
+  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...noCode, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
   return { ...sg, clauses, ready: clauses.length === 0, freezable: kg.freezable, kindNotes: kg.notes };
 }
 function itemGate(it) {
