@@ -3171,7 +3171,7 @@ test('user sees what blocks a change before send off, fixes each reason and the 
 
   // Each unit gets a design change on its element, committed on the branch.
   const dsl = path.join(reg, 'model/workspace.dsl');
-  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"ASP.NET Core"\n', '"ASP.NET Core" {\n        properties {\n          "d.risk" "medium"\n        }\n      }\n'));
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
   git('add', '-A'); git('commit', '-q', '-m', 'the design change');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
   await page.getByRole('button', { name: 'Design', exact: true }).click();
