@@ -3566,23 +3566,37 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0);
 });
 
-test('the model covers these: retire technical fix decisions and keep the reason as d.why, once', async () => {
+test('the model covers these: ticks only what the model verifies; retire keeps the reason as d.why, once', async () => {
   const { reg } = copyRegistry('sample-registry');
   const dsl = path.join(reg, 'model/workspace.dsl');
   fs.writeFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'id: D-0002\nstatus: bound\neffect: accept\nkind: technical\nbinds: [Fares API]\nresolves: [DC005]\nstatement: Keep it\nrationale: Agreed\n');
+  // D-0003 fixes a finding the model does not raise, so it is verified; D-0001 fixes DC002, which the sample model still raises.
+  fs.writeFileSync(path.join(reg, 'decisions/D-0003.yaml'), 'id: D-0003\nstatus: bound\neffect: fix\nkind: technical\nbinds: [Fares API]\nresolves: [DC999]\nstatement: Already modelled\nrationale: Agreed\n');
   session = await launch(reg);
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.locator('#sbBody').getByRole('button', { name: 'The model covers these (1)' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'The model covers these (1 verified of 2)' }).click();
   const box = page.locator('.askbox[data-covers]');
-  await expect(box).toContainText('D-0001');
   await expect(box).not.toContainText('D-0002');
-  await expect(box.locator('[data-cwrite]')).toContainText('d.why on Bookings DB');
+  const still = box.locator('[data-crow="D-0001"]'), ok = box.locator('[data-crow="D-0003"]');
+  await expect(still).toHaveAttribute('data-creason', 'still_raised');
+  await expect(still.locator('[data-cwhy]')).toContainText('model still raises DC002 on Bookings DB');
+  await expect(still.locator('input')).not.toBeChecked();
+  await expect(ok).toHaveAttribute('data-creason', 'covered');
+  await expect(ok.locator('[data-cwhy]')).toContainText('model no longer raises DC999');
+  await expect(ok.locator('input')).toBeChecked();
   await box.getByRole('button', { name: 'Retire 1 decision' }).click();
-  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0001.yaml'), 'utf8')).toMatch(/^status: retired/m);
-  await expect.poll(() => fs.readFileSync(dsl, 'utf8')).toContain('"d.why"');
-  expect(fs.readFileSync(dsl, 'utf8')).toMatch(/Booking writes use optimistic concurrency/);
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0003.yaml'), 'utf8')).toMatch(/^status: retired/m);
+  expect(fs.readFileSync(path.join(reg, 'decisions/D-0001.yaml'), 'utf8')).toMatch(/^status: minted/m);
   expect(fs.readFileSync(path.join(reg, 'decisions/D-0002.yaml'), 'utf8')).toMatch(/^status: bound/m);
+  expect(fs.readFileSync(dsl, 'utf8')).toMatch(/Already modelled/);
+  // The still-raised one stays live and offered; ticking it deliberately is what retires it.
+  await page.locator('#sbBody').getByRole('button', { name: 'The model covers these (0 verified of 1)' }).click();
+  const box2 = page.locator('.askbox[data-covers]');
+  await expect(box2.getByRole('button', { name: 'Retire 0 decisions' })).toBeDisabled();
+  await box2.locator('[data-cchk]').check();
+  await box2.getByRole('button', { name: 'Retire 1 decision' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'decisions/D-0001.yaml'), 'utf8')).toMatch(/^status: retired/m);
   await expect(page.locator('#sbBody').getByRole('button', { name: /The model covers these/ })).toHaveCount(0);
 });
 
