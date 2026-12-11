@@ -3766,3 +3766,66 @@ test('user sees each element as built, planned or drift, and drift turns planned
   await expect(page.locator('#sheetscroll .node', { hasText: 'Audit Log' })).toContainText('planned (');
   await expect(block.locator('[data-gap-status="planned"]')).toHaveCount(1);
 });
+
+test('a work item shows what Factory would refuse, live, and clears it when fixed (R2)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-check.js');
+  const answer = o => fs.writeFileSync(path.join(reg, '.fake-check.json'), JSON.stringify(o));
+  answer({ ok: false, errors: [{ code: 'REFERENCE_UNBOUND', element: 'wpf', message: "Reference 'wpf' has no folder on this machine.", fix: 'Add wpf under references in designc.json.' }], warnings: [{ code: 'NO_AGENT_CONTRACT', message: 'Agent X has no compiled contract.', fix: '' }] });
+  fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', dispatch: { check: `node "${fake}" check` } }));
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-api"]');
+  await expect(item.locator('[data-startline="first"]')).toContainText('1 thing first');
+  await item.locator('[data-startline] summary').click();
+  const row = item.locator('[data-factoryrow="REFERENCE_UNBOUND"]');
+  await expect(row).toContainText('Factory would refuse:');
+  await expect(row).toContainText('Add wpf under references in designc.json.');
+  await expect(row.getByRole('button', { name: 'Open Settings, references' })).toBeVisible();
+  await expect(item.locator('[data-factorycheck="warning"]')).toContainText('no compiled contract');
+  // A Factory error stops the freeze, like designc's own.
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
+  // Fix it: the design changes (a new draft, so a new answer), Factory now agrees.
+  answer({ ok: true, errors: [], warnings: [] });
+  const dslPath = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dslPath, fs.readFileSync(dslPath, 'utf8') + '\n// touched\n');
+  await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  await expect(item.locator('[data-factoryrow]')).toHaveCount(0);
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});
+
+test('a configured Factory check that fails says so once and never blocks (R2)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-check.js');
+  // No .fake-check.json: the fake exits 2 like a usage error.
+  fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', dispatch: { check: `node "${fake}" check` } }));
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-api"]');
+  await expect(item.locator('[data-factorycheck="unavailable"]')).toContainText('Factory check unavailable: the command was refused');
+  await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});
+
+test('an unconfigured Factory check shows nothing on the work item (R2)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-api"]');
+  await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  await page.waitForTimeout(3500); // longer than the 2 s debounce: nothing may appear later either
+  await expect(item.locator('[data-factorycheck]')).toHaveCount(0);
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});

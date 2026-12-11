@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('host', {
   chat: messages => ipcRenderer.invoke('llm:chat', messages),
   setupEnv: names => ipcRenderer.invoke('setup:env', names),
   setupCommand: cmd => ipcRenderer.invoke('setup:command', cmd),
+  factoryCheck: req => ipcRenderer.invoke('factory:check', req),
   setupAdc: () => ipcRenderer.invoke('setup:adc'),
   llmModels: () => ipcRenderer.invoke('llm:models'),
   setupTest: (kind, draft) => ipcRenderer.invoke('setup:test', kind, draft),

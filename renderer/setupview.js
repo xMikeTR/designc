@@ -26,9 +26,9 @@ const SU_FIELDS = {
 
 // One dispatch target as {label, command, resume}; null when the file names several targets, which this page leaves alone.
 function setupDispatchDraft(d) {
-  if (d && typeof d === 'object' && !Array.isArray(d) && !('command' in d) && !('label' in d) && Object.keys(d).length) return null;
+  if (d && typeof d === 'object' && !Array.isArray(d) && !('command' in d) && !('label' in d) && Object.keys(d).filter(k => !(k === 'check' && typeof d[k] === 'string')).length) return null;
   const o = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
-  return { label: o.label || '', command: o.command || '', resume: o.resume || '' };
+  return { label: o.label || '', command: o.command || '', resume: o.resume || '', check: typeof o.check === 'string' ? o.check : '' };
 }
 
 async function openSetup() {
@@ -126,7 +126,7 @@ function setupReferencesHtml() {
     <input data-su="references.${i}.path" value="${esc(r.path)}" placeholder="../legacy-app" spellcheck="false" aria-label="Reference ${i + 1} folder">
     <button class="btn" data-su-refpick="${i}">Choose folder</button><button class="l" data-su-refdel="${i}">Remove</button>
     <small>${esc(errs.get(`references.${i}.key`) || errs.get(`references.${i}.path`) || '')}</small></div>`).join('');
-  return `<div class="block su-sec"><h3>Read-only references</h3><div class="note">Folders a build may read to learn what correct behaviour is, such as a legacy app being replaced. They are never written, and a handover records only the name and kind, not the path. designc does not check that the folder exists or which commit it is at.</div>
+  return `<div class="block su-sec" id="suSec-references"><h3>Read-only references</h3><div class="note">Folders a build may read to learn what correct behaviour is, such as a legacy app being replaced. They are never written, and a handover records only the name and kind, not the path. designc does not check that the folder exists or which commit it is at.</div>
     <div class="su-body">${rows}<div class="su-act"><button class="btn" data-su-refadd>Add a legacy reference</button></div></div></div>`;
 }
 // Dispatch: the person's own build command, typed into the Terminal for a frozen handover; never run by designc.
@@ -162,6 +162,7 @@ function setupDispatchHtml() {
     <div class="su-body">${row('command', 'Command', '<your build program> --handover {handover} --repo {repo}', 'One line. Leave blank for no Dispatch button.')}
     ${row('label', 'Button label', 'Build it', 'Shown on the button. Blank reads Dispatch.')}
     ${row('resume', 'Resume command', '<your build program> --handover {handover} --run-id {run}', 'Optional: restarts a parked run.')}
+    ${row('check', 'Factory check command', 'factory-s2 check', 'Optional. Runs on each work item\'s draft handover to show what Factory would refuse. Blank: made from the Command above by turning run into check. Ends with check; designc adds the folder and flags.')}
     <div class="su-act"><button class="btn" data-su-s2>Use factory-s2…</button><button class="btn" data-su-cmdcheck >Check command</button><div id="suRes-dispatch">${setupCommandHtml()}</div></div></div></div>`;
 }
 function renderSetup() {
@@ -192,7 +193,7 @@ function setupFieldLabel(field) {
   const [kind, f, g] = field.split('.');
   if (kind === 'model') return 'Model file';
   if (kind === 'data') return `Data scanner ${f === 'adapter' ? 'reader' : f === 'roots' ? 'folders' : 'manifest'}`;
-  if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : 'label'}`;
+  if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : f === 'check' ? 'Factory check command' : 'label'}`;
   if (kind === 'references') return `Reference ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (f === 'provider') return 'Model provider';
   const row = (SU_FIELDS[kind] || []).find(r => r[0] === f);
