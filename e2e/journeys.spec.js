@@ -119,6 +119,30 @@ test('user can suggest code areas from the code map and approve them @critical',
   await expect(page.locator('#sbBody').getByText('matches no file in the codebase')).toHaveCount(0);
 });
 
+test('user can give a new element a code folder from the suggest dialog @critical', async () => {
+  // A new feature: the code map has no match for it, so only the New code section can give it d.code.
+  const { reg } = copyRegistry('sample-registry', { codebase: true });
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('      surcharge = container', '      loyalty = container "Loyalty Rewards" "" "F#"\n      surcharge = container'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
+  await page.getByRole('button', { name: 'Design' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Suggest code areas' }).first().click();
+  const card = page.locator('.askcard');
+  await expect(card).toContainText('New code (no code yet)');
+  const row = card.locator('label.arearow', { hasText: 'Loyalty Rewards' });
+  await expect(row.locator('[data-newpat]')).toHaveValue(/^[\w./-]*loyalty-rewards\/\*\*$/);
+  const before = fs.readFileSync(dsl, 'utf8');
+  await row.locator('[data-newtick]').check();
+  await row.locator('[data-newpat]').fill('services/loyalty/**');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(dsl, 'utf8')).toMatch(/"d\.code" "services\/loyalty\/\*\*"/);
+  expect(before).not.toContain('services/loyalty');
+});
+
 test('user can extract one code map from an API repo and a UI repo @critical', async () => {
   // Two separate repos (each its own git tree in real life) named under repos in designc.json; no `codebase` at all.
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });

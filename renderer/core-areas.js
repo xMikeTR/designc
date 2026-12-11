@@ -249,13 +249,55 @@
     return out;
   }
 
+  // suggestNewAreas(model, facts, res, opts) -> [{ id, name, kind, container, patterns, pattern, risk, isNew, line }]
+  // Designed containers and components that have no d.code and nothing in the code map to match: a NEW feature's code. Each gets a suggested
+  // folder (never written until approved): beside where its siblings already keep code, else the container's project folder, else src/.
+  // `res` is suggestAreasFromFacts(model, facts). Pure; never throws (an internal fault gives []).
+  const kebab = n => String(n).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const folderOfPattern = p => { const segs = String(p).trim().replace(/^\.?\//, '').split('/'), out = []; for (const s of segs) { if (/[*?]/.test(s)) break; out.push(s); } return out.join('/'); };
+  function suggestNewAreas(model, facts, res, opts) {
+    try { return newAreas(model, facts || {}, res || EMPTY(), opts || {}); } catch (e) { return []; }
+  }
+  function newAreas(model, facts, res, opts) {
+    if (!model) return [];
+    const risk = opts.risk || 'medium';
+    const els = [...model.elements.values()], byId = id => model.elements.get(id);
+    const hasD = e => e.props['d.code'] != null;
+    const up = e => { const a = []; for (let c = e.parent ? byId(e.parent) : null; c; c = c.parent ? byId(c.parent) : null) a.push(c); return a; };
+    const taken = new Set([...(res.areas || []).map(a => a.id), ...(res.skipped || []).map(a => a.id)]);
+    const codeNames = new Set([...(facts.elements || []).filter(e => e.kind === 'container').map(e => key(e.name)), ...(facts.components || []).map(c => key(c.name))].filter(Boolean));
+    const compParents = new Set(els.filter(e => e.kind === 'component' && e.parent).map(e => e.parent));
+    const areaOf = new Map(); // element id -> folder it already has (d.code or an area the map suggests)
+    for (const e of els) if (hasD(e)) { const f = folderOfPattern(String(e.props['d.code']).split(',')[0]); if (f) areaOf.set(e.id, f); }
+    for (const a of res.areas || []) { const f = folderOfPattern((a.patterns || [])[0] || ''); if (f && !areaOf.has(a.id)) areaOf.set(a.id, f); }
+    const common = fs => { const n = new Map(); for (const f of fs) n.set(f, (n.get(f) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0])[0]; };
+    const projDirOf = cname => { const c = (facts.elements || []).find(x => x.kind === 'container' && key(x.name) === key(cname)); return c && c.project ? dirOf(c.project) : ''; };
+    const out = [];
+    for (const e of els) {
+      if (e.kind !== 'container' && e.kind !== 'component') continue;
+      if (hasD(e) || taken.has(e.id) || (e.tags && e.tags.has && e.tags.has('External'))) continue;
+      if (up(e).some(hasD) || els.some(x => x.parent && x.id !== e.id && up(x).some(c => c.id === e.id) && hasD(x))) continue;
+      if (e.kind === 'container' && compParents.has(e.id)) continue; // its components take the areas
+      if ([e.name, ...(get(e, 'd.aka') || [])].some(n => codeNames.has(key(n)))) continue;
+      const parent = e.parent ? byId(e.parent) : null;
+      const sibs = els.filter(x => x.id !== e.id && x.parent === e.parent && x.kind === e.kind && areaOf.has(x.id)).map(x => dirOf(areaOf.get(x.id)));
+      let base = common(sibs);
+      if (base === undefined && e.kind === 'component' && parent) base = areaOf.has(parent.id) ? areaOf.get(parent.id) : projDirOf(parent.name) || (parent.props['d.code'] != null ? folderOfPattern(String(parent.props['d.code']).split(',')[0]) : undefined);
+      if (base === undefined) base = 'src';
+      const slug = kebab(e.name) || 'new-code';
+      const pat = (base ? base + '/' : '') + slug + '/**';
+      out.push({ id: e.id, name: e.name, kind: e.kind, container: e.kind === 'component' && parent ? parent.name : e.name, patterns: [pat], pattern: pat, risk, isNew: true, line: e.line });
+    }
+    return out.sort((a, b) => a.line - b.line);
+  }
+
   // Writes the chosen areas into the model text with insertInBlock. `rows` are items of suggestAreasFromFacts().areas, optionally with a
   // different `risk`. { text, count } or { error }, never partial text; the result must parse and raise no DC000 or DC009 the original lacked.
   function applyAreas(designText, rows) {
     if (!rows || !rows.length) return { error: 'No code area is ticked.' };
     const m0 = Core.parse(designText);
     if (m0.errors.length) return { error: 'The model does not parse. Fix it first, then suggest code areas.' };
-    const bad = r => !['low', 'medium', 'high'].includes(r.risk) || !r.patterns || !r.patterns.length || r.patterns.some(p => !PP.create(p).ok || /[",]/.test(p));
+    const bad = r => !['low', 'medium', 'high'].includes(r.risk) || !r.patterns || !r.patterns.length || r.patterns.some(p => typeof p !== 'string' || !p.trim() || /^[\/\\]/.test(p.trim()) || /(^|[\/\\])\.\.([\/\\]|$)/.test(p) || !PP.create(p).ok || /[",]/.test(p));
     if (rows.some(bad)) return { error: 'A row has no valid pattern or risk (low, medium or high).' };
     const before = Core.check(m0, { chainHops: 4 }).filter(d => d.code === 'DC000' || d.code === 'DC009').length;
     let text = designText;
@@ -274,5 +316,5 @@
     return { text, count: rows.length };
   }
 
-  Object.assign(Core, { suggestAreasFromFacts, applyAreas });
+  Object.assign(Core, { suggestAreasFromFacts, suggestNewAreas, applyAreas });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

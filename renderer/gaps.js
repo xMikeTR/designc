@@ -94,7 +94,7 @@ const Gaps = (() => {
     const els = json(plan, 'elements.json');
     for (const e of els ? els.elements || [] : []) {
       if (!e.in_scope || !mine.has(e.name) || !(e.kind === 'container' || e.kind === 'component') || (e.code && e.code.length)) continue;
-      out.push(row('builder', `code:${e.id}`, `${e.id} has no code area`, 'The element declares no d.code, so the builder must guess which folder holds its code.', { type: 'data', attr: 'data-a', value: 'suggestcode', label: 'Suggest code areas', title: 'Matches designed elements to the code map by name; you see every area before anything is written' }));
+      out.push(row('builder', `code:${e.id}`, `${e.id} has no code area`, 'The element declares no d.code, so the builder must guess which folder holds its code.', { type: 'data', attr: 'data-a', value: 'suggestcode', el: e.id, label: 'Suggest code areas', title: 'Matches designed elements to the code map by name; you see every area before anything is written' }));
     }
     // 3. A relationship the requirement crosses, between containers, that names no operation or event: no interface reached either end.
     if (els && ctx.model) {
