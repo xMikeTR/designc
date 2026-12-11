@@ -33,6 +33,11 @@ function copyRegistry(registry, { codebase = false, siblings = [] } = {}) {
   const dir = scratch();
   const reg = path.join(dir, 'registry');
   fs.cpSync(path.join(APP, registry), reg, { recursive: true });
+  // L6b: a frozen item needs a code area on every in-scope container; the parity fixture is shared with unit tests, so it is given one here.
+  if (registry === 'fixtures/parity-registry') {
+    const f = path.join(reg, 'model/workspace.dsl'), t = fs.readFileSync(f, 'utf8');
+    fs.writeFileSync(f, t.replace('api = container "Bookings API" "Prices a booking" "ASP.NET Core"\n', 'api = container "Bookings API" "Prices a booking" "ASP.NET Core" {\n        properties {\n          "d.code" "src/**"\n          "d.risk" "low"\n        }\n      }\n'));
+  }
   for (const s of siblings) fs.cpSync(path.join(APP, s), path.join(dir, `designc-${path.basename(s)}`), { recursive: true });
   if (typeof codebase === 'string') {
     fs.cpSync(path.join(APP, codebase), path.join(dir, `designc-${path.basename(codebase)}`), { recursive: true });

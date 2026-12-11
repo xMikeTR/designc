@@ -76,6 +76,8 @@ const Gaps = (() => {
         out.push(row('builder', `screen:${sp ? sp.component : m[1]}`, `Screen ${m[1]} would stop the handover`, msg, sp ? (sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: m[1], label: 'Approve previews' } : { type: 'data', attr: 'data-uirender', value: m[1], label: 'Render previews' }) : null));
       } else if ((m = /scenario (\S+?):/.exec(msg)) && (ctx.scenarioRecs || []).some(r => String(r.id) === m[1] && r._path)) {
         out.push(row('builder', `scn:${m[1]}`, `Scenario ${m[1]} would stop the handover`, msg, { type: 'data', attr: 'data-file', value: ctx.scenarioRecs.find(r => String(r.id) === m[1]).path || ctx.scenarioRecs.find(r => String(r.id) === m[1])._path, label: 'Open scenario' }));
+      } else if (/no code area, own or inherited/.test(msg)) {
+        for (const [, id] of msg.matchAll(/'([^']+)'/g)) out.push(row('builder', `code:${id}`, `${id} has no code area`, 'Neither the element nor its container declares d.code, so the handover is refused: the build cannot succeed without somewhere to write.', { type: 'data', attr: 'data-a', value: 'suggestcode', el: id, label: 'Suggest code areas', title: 'Matches designed elements to the code map by name; you see every area before anything is written' }));
       } else out.push(row('builder', 'refused', 'The handover cannot be built', msg, null));
       return out;
     }

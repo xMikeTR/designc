@@ -30,6 +30,20 @@
         return r.value;
       });
       if (e.props['d.risk'] != null) out.risk = e.props['d.risk'];
+      // L7: a container or component with no d.code of its own works in the nearest ancestor's code area (DC009 lets d.code sit on the container OR its
+      // components, never both), so it carries that area and risk and `code_from` names the ancestor. A person or software system never inherits.
+      if (out.code === undefined && (e.kind === 'container' || e.kind === 'component')) {
+        for (let c = e.parent ? m.elements.get(e.parent) : null; c; c = c.parent ? m.elements.get(c.parent) : null) {
+          if (c.props['d.code'] == null) continue;
+          const own = String(c.props['d.code']).split(',').map(s => s.trim()).filter(Boolean).map(s => PP.create(s));
+          if (own.length && own.every(r => r.ok)) {
+            out.code = own.map(r => r.value);
+            if (out.risk === undefined && c.props['d.risk'] != null) out.risk = c.props['d.risk'];
+            out.code_from = m.label(c.id);
+          }
+          break;
+        }
+      }
       for (let c = e; c && !out.repo; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) out.repo = String(c.props['d.repo']).trim();
       if (e.props['d.why'] != null && String(e.props['d.why']).trim()) out.why = String(e.props['d.why']).trim(); // the rationale rides along; it is prose, never a rule
       if (inScope) out.in_scope = inScope.includes(e.name);
@@ -53,6 +67,19 @@
     return inScope
       ? { schema: 'designc.handover.elements/2', elements, relationships: [...pairs.values()], events, reserved: [RESERVED_TEST_PATH] }
       : { schema: 'designc.handover.elements/1', elements, relationships: [...pairs.values()], events };
+  }
+
+  // L6b: the in-scope containers and components with no code area, own or inherited from an ancestor (the freeze refuses them, handoverPlan).
+  // model: Core.parse's result; names: the item's element names (a hierarchical label matches too). Returns [{id, name}] in model order.
+  function uncodedElements(model, names) {
+    const want = new Set(names || []), out = [];
+    for (const e of model.elements.values()) {
+      if (!(e.kind === 'container' || e.kind === 'component') || !(want.has(e.name) || want.has(model.label(e.id)))) continue;
+      let coded = false;
+      for (let c = e; c && !coded; c = c.parent ? model.elements.get(c.parent) : null) coded = c.props['d.code'] != null && String(c.props['d.code']).split(',').some(x => x.trim());
+      if (!coded) out.push({ id: model.label(e.id), name: e.name });
+    }
+    return out;
   }
 
   // Interfaces (R4b): each typed relationship's resolved operation or event, attached to BOTH ends' entries so the two sides
@@ -682,6 +709,12 @@ export { expect };
     const parsedModel = parseSrc(src);
     const includes = parsedModel.sources.slice(1);
     const elementsDoc = handoverElements(src, behaviour, item ? item.elements : null, { apiContracts: apiIn || [], packs: domain || [] }, gaps);
+    // L6b: the build cannot succeed where an in-scope container or component has no code area, own or inherited from its container
+    // (elementsDoc carries the inherited one), so an item handover is refused here instead of failing in the Factory after the planner ran.
+    if (item) {
+      const bare = elementsDoc.elements.filter(e => e.in_scope && (e.kind === 'container' || e.kind === 'component') && !(e.code && e.code.length));
+      if (bare.length) throw new Error(`handover refused: ${bare.length === 1 ? 'an in-scope element has' : 'in-scope elements have'} no code area, own or inherited from its container: ${bare.map(e => `'${e.id}'`).join(', ')}. Press Suggest code areas, or give the element or its container d.code and d.risk.`);
+    }
     // Holdout cases leave the acceptance copies here, so no caller can ship one by mistake (D5).
     const acc = acceptanceCopies(acceptance, criteria, yamlDump);
     acceptance = acc.files;
@@ -757,7 +790,9 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
     const coded = elementsDoc.elements.filter(e => e.code && e.code.length);
     if (!coded.length) return null;
     const m = parseSrc(modelText);
-    const byId = new Map(coded.map(e => [e.id, e]));
+    // An element that inherits its container's code area (code_from) is listed with that owner's allow set and never owns a relationship itself,
+    // so the container keeps every relationship its components have.
+    const byId = new Map(coded.filter(e => !e.code_from).map(e => [e.id, e]));
     const owners = id => {
       const own = [];
       if (byId.has(m.label(id))) return [m.label(id)];
@@ -765,14 +800,14 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
       for (const e of m.elements.values()) if (byId.has(m.label(e.id)) && m.isAncestor(id, e.id)) own.push(m.label(e.id));
       return own;
     };
-    const allow = new Map(coded.map(e => [e.id, new Set()]));
+    const allow = new Map([...byId.keys()].map(id => [id, new Set()]));
     for (const r of m.rels) {
       if (structural(m, r) || m.elements.get(r.src).kind === 'person' || m.elements.get(r.dst).kind === 'person') continue;
       const to = owners(r.dst);
       for (const s of owners(r.src)) for (const t of to) if (s !== t) allow.get(s).add(t);
     }
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-    const out = coded.map(e => ({ element: e.id, code: e.code, ...(e.repo ? { repo: e.repo } : {}), allows: [...allow.get(e.id)].sort(cmp) })).sort((a, b) => cmp(a.element, b.element));
+    const out = coded.map(e => ({ element: e.id, code: e.code, ...(e.repo ? { repo: e.repo } : {}), allows: [...allow.get(e.code_from || e.id) || []].sort(cmp) })).sort((a, b) => cmp(a.element, b.element));
     return { schema: 'designc.handover.dependencies/1', elements: out };
   }
 
@@ -843,5 +878,5 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
   }
 
 
-  Object.assign(Core, { holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
+  Object.assign(Core, { holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

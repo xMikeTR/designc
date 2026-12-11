@@ -5,7 +5,14 @@ const yaml = require('js-yaml');
 const Core = require('../renderer/core.js');
 const Flow = require('../renderer/flow.js');
 const Gaps = require('../renderer/gaps.js');
-const { fixture, inputs, BOUND, MINTED } = require('./helpers/scenario-handover.js');
+const H = require('./helpers/scenario-handover.js');
+const { inputs, BOUND, MINTED } = H;
+// L7: an item handover is refused for an in-scope container with no code area, so the shared model gets one each here (the helper's own model is pinned by id elsewhere).
+const fixture = () => {
+  const f = H.fixture();
+  f.modelText = f.modelText.replace('container "OrdersList" {', 'container "OrdersList" {\n        properties { "d.code" "src/pages/**" "d.risk" "low" }').replace('container "Orders API"', 'container "Orders API" { properties { "d.code" "src/api/**" "d.risk" "low" } }');
+  return f;
+};
 
 const TAGGED = { tagged: ['OrdersList'], likely: [], images: false, none: false };
 const FULL = { req: 'ORD-1', elements: 2, codeMap: true, landing: 'approved', scenarios: 1, ui: TAGGED, acceptance: 1, items: [{ id: 'W-1', frozen: false, state: 'backlog' }],
@@ -114,14 +121,31 @@ test('builder lens: scenarios of another requirement are not this requirement\'s
   assert.deepEqual(Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.key.startsWith('scn:')), []);
 });
 
-test('builder lens: a touched container or component with no code area, and a cross-container relationship with no contract', () => {
+test('builder lens: a touched container with no code area, own or inherited, refuses the handover and gets Suggest code areas', () => {
+  const model = `workspace "S" { model {
+    s = softwareSystem "Shop" {
+      web = container "Web" "" "React" "UI"
+      api = container "Api" { properties { "d.code" "src/Api/**" "d.risk" "low" } comp = component "Comp" }
+      worker = container "Worker"
+    }
+  } views { container s "C" { include * autoLayout } } }`;
+  const reqs = [{ path: 'requirements/ORD-1.yaml', text: 'id: ORD-1\ntitle: x\nversion: 1\nelements: []\n' }];
+  let refused = null;
+  try { Core.handoverPlan({ date: '2026-11-20', now: '2026-11-20T10:00:00Z', by: 'm', model: { path: 'model/workspace.dsl', text: model }, requirements: reqs, item: { id: 'W', requirement: ['ORD-1'], elements: ['Web', 'Api', 'Comp', 'Worker'] } }); } catch (e) { refused = e.message; }
+  assert.match(refused, /no code area, own or inherited from its container: 'Shop\/Web', 'Shop\/Worker'\./, 'Comp inherits Api, so only Web and Worker are named');
+  const rows = Gaps.forRequirement(ctxOf({ refused, model: Core.parse(model), requirement: { id: 'ORD-1', elements: ['Web', 'Api', 'Worker'] } }), 'ORD-1').filter(r => r.lens === 'builder');
+  assert.deepEqual(rows.map(r => r.key), ['code:Shop/Web', 'code:Shop/Worker']);
+  assert.deepEqual([rows[0].action.attr, rows[0].action.value, rows[0].action.el, rows[0].action.label], ['data-a', 'suggestcode', 'Shop/Web', 'Suggest code areas']);
+});
+
+test('builder lens: a cross-container relationship with no contract', () => {
   const f = fixture();
   f.modelText = `workspace "S" { model {
     u = person "User"
     s = softwareSystem "Shop" {
-      web = container "Web" "" "React" "UI"
-      api = container "Api" { properties { "d.code" "src/Api/**" } }
-      worker = container "Worker"
+      web = container "Web" "" "React" "UI" { properties { "d.code" "src/Web/**" "d.risk" "low" } }
+      api = container "Api" { properties { "d.code" "src/Api/**" "d.risk" "low" } }
+      worker = container "Worker" { properties { "d.code" "src/Worker/**" "d.risk" "low" } }
     }
     ext = softwareSystem "Bank" "" "External"
     u -> web "uses"
@@ -132,8 +156,7 @@ test('builder lens: a touched container or component with no code area, and a cr
   const plan = Core.handoverPlan({ date: '2026-11-20', now: '2026-11-20T10:00:00Z', by: 'm', model: { path: 'model/workspace.dsl', text: f.modelText }, requirements: f.requirements, item: { id: 'W', requirement: ['ORD-1'], elements: ['Web', 'Api', 'Worker'] } });
   const ctx = ctxOf({ plan, model: Core.parse(f.modelText), requirement: { id: 'ORD-1', elements: ['Web', 'Api', 'Worker'] } }, { ui: { tagged: [], likely: [], images: false, none: true } });
   const rows = Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.lens === 'builder');
-  assert.deepEqual(rows.filter(r => r.key.startsWith('code:')).map(r => r.key).sort(), ['code:Shop/Web', 'code:Shop/Worker']);
-  assert.equal(rows.find(r => r.key.startsWith('code:')).action.value, 'suggestcode');
+  assert.deepEqual(rows.filter(r => r.key.startsWith('code:')), []);
   const rels = rows.filter(r => r.key.startsWith('rel:')).map(r => r.key).sort();
   assert.deepEqual(rels, ['rel:Shop/Api->Shop/Worker', 'rel:Shop/Web->Shop/Api'], 'external Bank is not ours to pin; the person -> Web call is not a container contract');
   assert.ok(rows.filter(r => r.key.startsWith('rel:')).every(r => r.action === null));
