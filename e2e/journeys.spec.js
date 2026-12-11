@@ -3642,3 +3642,31 @@ test('a model gap is listed folded under Design, never blocks, and Mark modelled
   await expect(side.locator('.sec-h', { hasText: 'Model gaps (0)' })).toBeVisible();
   await expect(side.getByRole('button', { name: 'Mark modelled' })).toHaveCount(0);
 });
+
+test('Build shows the stage a running run is at, and keeps the old text when the pipeline reports none', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const ev = (ts, kind, o) => JSON.stringify({ schema_version: 1, event_id: `e${ts}`, ts, kind, by: 'pipeline', ...o });
+  const H = '20261015-65fa159e', now = Date.now();
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), [
+    ev(now - 600000, 'run_started', { run: 'old-run', handover: H }),
+    ev(now - 500000, 'run_ended', { run: 'old-run', handover: H, status: 'failed', reason: 'stopped' }),
+    ev(now - 300000, 'run_started', { run: 'run-a', handover: H }),
+    ev(now - 290000, 'run_stage', { run: 'run-a', handover: H, stage: 'planning' }),
+    ev(now - 120000, 'run_stage', { run: 'run-a', handover: H, stage: 'building', detail: 'building task 3 of 7', index: 3, total: 7 }),
+  ].join('\n') + '\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-act="build"]').click();
+  const runs = page.locator('#buildRuns');
+  const stage = runs.locator('[data-run-stage]');
+  await expect(stage).toContainText('planning');
+  await expect(stage.locator('[data-run-stage-chip="planning"]')).toContainText('\u2713');
+  await expect(stage.locator('[data-current]')).toHaveText('building');
+  await expect(stage).toContainText('building task 3 of 7');
+  await expect(stage).toContainText('in this stage 2 min');
+  await expect(runs.getByText('Current stage: building')).toBeVisible();
+  // The run with no stage rows keeps today's text.
+  await expect(runs.getByText('No task reported yet.')).toHaveCount(1);
+  await expect(runs.locator('[data-run-stage]')).toHaveCount(1);
+});
