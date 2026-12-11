@@ -18,7 +18,7 @@ const FactoryCheck = (() => {
   // 2. Otherwise the dispatch command with `run` replaced by `check` (the word after `--` for `dotnet run ... -- run ...`,
   //    else the first `run` after the program). The arguments after `run` are dropped: designc supplies its own.
   function derive(d) {
-    if (d === undefined || d === null) return { error: `No Dispatch command is set. ${FIRST}` };
+    if (d === undefined || d === null) return { error: `No Dispatch command is set. ${FIRST}`, unconfigured: true };
     if (typeof d !== 'object' || Array.isArray(d)) return { error: `The Dispatch setting is not usable. ${FIRST}` };
     if (typeof d.check === 'string' && d.check.trim()) {
       const w = words(d.check);
@@ -31,7 +31,7 @@ const FactoryCheck = (() => {
     if (!cmd) {
       for (const k of Object.keys(d)) { const t = d[k]; if (t && typeof t === 'object' && !Array.isArray(t) && t.enabled !== false && typeof t.command === 'string' && t.command.trim()) { cmd = t.command; break; } }
     }
-    if (!cmd || !cmd.trim()) return { error: `No Dispatch command is set. ${FIRST}` };
+    if (!cmd || !cmd.trim()) return { error: `No Dispatch command is set. ${FIRST}`, unconfigured: true };
     const w = words(cmd), dd = w.indexOf('--');
     let at = -1;
     if (dd >= 0) at = w[dd + 1] === 'run' ? dd + 1 : -1;

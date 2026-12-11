@@ -21,7 +21,7 @@ function fcSchedule() {
   const todo = (A.work || []).filter(it => fcEligible(it) && (FC.items[it.id] || {}).gen !== FC.gen);
   if (!todo.length) return;
   const gen = FC.gen, cmd = fcCommand();
-  for (const it of todo) FC.items[it.id] = cmd.error ? { gen, state: 'unavailable', reason: cmd.error } : { gen, state: 'pending', last: (FC.items[it.id] || {}).last };
+  for (const it of todo) FC.items[it.id] = cmd.unconfigured ? { gen, state: 'skipped' } : cmd.error ? { gen, state: 'unavailable', reason: cmd.error } : { gen, state: 'pending', last: (FC.items[it.id] || {}).last };
   if (cmd.error) return;
   FC.queue = todo.map(it => it.id);
   clearTimeout(FC.timer);

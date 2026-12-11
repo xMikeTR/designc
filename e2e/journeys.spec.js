@@ -3797,7 +3797,24 @@ test('a work item shows what Factory would refuse, live, and clears it when fixe
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
 });
 
-test('with no Factory check available the work item says so once and never blocks (R2)', async () => {
+test('a configured Factory check that fails says so once and never blocks (R2)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-check.js');
+  // No .fake-check.json: the fake exits 2 like a usage error.
+  fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', dispatch: { check: `node "${fake}" check` } }));
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-api"]');
+  await expect(item.locator('[data-factorycheck="unavailable"]')).toContainText('Factory check unavailable: the command was refused');
+  await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});
+
+test('an unconfigured Factory check shows nothing on the work item (R2)', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.mkdirSync(path.join(reg, 'work'));
   fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
@@ -3806,7 +3823,8 @@ test('with no Factory check available the work item says so once and never block
   const { page } = session;
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const item = page.locator('[data-workitem="W-api"]');
-  await expect(item.locator('[data-factorycheck="unavailable"]')).toContainText('Factory check unavailable: No Dispatch command is set');
   await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  await page.waitForTimeout(3500); // longer than the 2 s debounce: nothing may appear later either
+  await expect(item.locator('[data-factorycheck]')).toHaveCount(0);
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
 });

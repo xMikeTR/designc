@@ -22,6 +22,7 @@ test('derive: dispatch.check wins, and must end with check without placeholders'
 });
 test('derive: no way to derive it is an error naming the fix', () => {
   assert.match(FC.derive(undefined).error, /No Dispatch command/);
+  assert.equal(FC.derive(undefined).unconfigured, true); assert.equal(FC.derive({ label: 'x', command: 'y' }).unconfigured, undefined);
   assert.match(FC.derive({ command: 'my-build --handover {handover}' }).error, /no run to turn into check/);
   assert.match(FC.derive({ command: 'dotnet run --project X' }).error, /no run to turn into check/);
   assert.match(FC.derive({ command: `{tool} ${RUN}` }).error, /placeholder/);

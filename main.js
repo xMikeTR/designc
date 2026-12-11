@@ -887,6 +887,7 @@ handle('factory:check', async req => {
   if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
   const d = FactoryCheck.derive(readSettings().dispatch);
   if (d.error) return { unavailable: d.error };
+  const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
   const id = req && typeof req.id === 'string' && /^[A-Za-z0-9._-]+$/.test(req.id) ? req.id : null;
   if (!id || !Array.isArray(req.files)) return { unavailable: 'the draft handover could not be staged' };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-check-'));
@@ -907,9 +908,9 @@ handle('factory:check', async req => {
     const argv = FactoryCheck.argv(d, { dir, registry: root, repo });
     return await new Promise(resolve => {
       execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, readSettings().inheritEnv || []) }, (err, stdout, stderr) => {
-        if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)` });
+        if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
         if (err && err.killed) return resolve({ unavailable: 'it did not finish in 30 seconds' });
-        if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})` });
+        if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
         resolve(FactoryCheck.parse(stdout, err ? err.code : 0, stderr));
       });
     });
