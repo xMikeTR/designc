@@ -1,0 +1,184 @@
+{
+ "schema": "designc.ui.graph/1",
+ "repo": "legacy",
+ "screens": [
+  {
+   "name": "tags",
+   "roots": [
+    "src/tags/TagsPage.jsx"
+   ],
+   "components": [],
+   "followed": []
+  },
+  {
+   "name": "reports",
+   "roots": [
+    "src/reports/ReportsPage.jsx"
+   ],
+   "components": [],
+   "followed": []
+  },
+  {
+   "name": "settings",
+   "roots": [
+    "src/settings/SettingsPage.jsx"
+   ],
+   "components": [],
+   "followed": []
+  },
+  {
+   "name": "audit",
+   "roots": [
+    "src/audit/AuditPage.jsx"
+   ],
+   "components": [],
+   "followed": []
+  }
+ ],
+ "components": [],
+ "controls": [
+  {
+   "id": "src/tags/TagsPage.jsx#input@9",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 9,
+   "tag": "input",
+   "role": "textbox",
+   "basis": "html",
+   "name": "Program",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@11",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 11,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Bulk apply",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@12",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 12,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Export",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@13",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 13,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Archive",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@14",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 14,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Purge",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@15",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 15,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Import",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/tags/TagsPage.jsx#button@16",
+   "screen": "tags",
+   "file": "src/tags/TagsPage.jsx",
+   "line": 16,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": null,
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/reports/ReportsPage.jsx#button@7",
+   "screen": "reports",
+   "file": "src/reports/ReportsPage.jsx",
+   "line": 7,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Run report",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/settings/SettingsPage.jsx#select@8",
+   "screen": "settings",
+   "file": "src/settings/SettingsPage.jsx",
+   "line": 8,
+   "tag": "select",
+   "role": "combobox",
+   "basis": "html",
+   "name": "Theme",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  },
+  {
+   "id": "src/audit/AuditPage.jsx#button@6",
+   "screen": "audit",
+   "file": "src/audit/AuditPage.jsx",
+   "line": 6,
+   "tag": "button",
+   "role": "button",
+   "basis": "html",
+   "name": "Download audit",
+   "when": [],
+   "props": {},
+   "format": null,
+   "library": null
+  }
+ ],
+ "formats": [],
+ "forms": [],
+ "unresolved": []
+}

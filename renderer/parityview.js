@@ -350,9 +350,10 @@ function renderParity() {
   const s = (A.parity || []).find(x => x.id === PV.sel);
   const head = `<h1>Legacy parity</h1><p class="lede">The new app should look and behave like the legacy one, unless a requirement says otherwise. Each scenario is replayed on both; structure, interface text and the shape of data are compared, never the data. A pass is a work item's done_when entry (parity: &lt;id&gt; or all).</p>`;
   if (!PV.tools) host.parityTools().then(t => { PV.tools = t; if (A.active === 'special:parity') renderSpecial(); }).catch(() => { PV.tools = {}; });
-  if (!s) { el.innerHTML = `<div class="dash">${head}${parityStartHtml()}</div>`; return; }
+  const score = typeof parityScoreHtml === 'function' ? parityScoreHtml() : '';
+  if (!s) { el.innerHTML = `<div class="dash">${head}${score}${parityStartHtml()}</div>`; return; }
   const results = parityResults(s.id).slice(-8).reverse().map(r => `<tr><td>${outcomeTag(r.outcome)}</td><td class="code">${esc(c7(r.commit))}</td><td>${esc(r.item || '')}</td><td>${esc(when(r._ts))}</td><td>${(r.failures || []).slice(0, 3).map(f => esc(`step ${f.step}: ${f.msg}`)).join('<br>')}${(r.failures || []).length > 3 ? `<br><span class="desc">and ${(r.failures.length - 3)} more</span>` : ''}</td></tr>`).join('');
-  el.innerHTML = `<div class="dash">${head}
+  el.innerHTML = `<div class="dash">${head}${score}
     <div class="block"><h3>${esc(s.id)}${s.title ? ` · ${esc(s.title)}` : ''}<span class="spacer"></span><button class="btn" data-file="${esc(s._path)}">Open file</button></h3>
       <div class="note">${s.screen ? `Screen ${esc(s.screen)}. ` : ''}${PV.baselines[s.id] ? 'Baseline recorded.' : 'No baseline yet: record the legacy app first.'}${s.problems.length ? ` <span style="color:var(--err)">${esc(s.problems.join('; '))}</span>` : ''}</div>
       ${(s.test_scenarios || []).length ? `<div class="note">Proves: ${s.test_scenarios.map(t => { const x = (A.testScenarios || []).find(y => y.rec.id === t); return x ? `<a data-open="${esc(x.path)}">${esc(t)}</a> ${esc(x.rec.title || '')} (requirement ${esc(x.rec.requirement)})` : esc(t); }).join('; ')}</div>` : ''}
