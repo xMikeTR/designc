@@ -907,9 +907,11 @@ const Core = (() => {
       if (dec.status !== 'bound') { clauses.push({ kind: 'decision', text: `${dec.id} is ${dec.status || 'minted'}, not bound`, decision: dec.id }); continue; }
       const business = kind === 'business';
       assumptionClauses(dec, today, clauses);
-      if (business) businessEvidence(dec, evidenceHosts, businessOwners, clauses);
+      // Business sign-off follows red until built: a warning (deferred: 'merge') while designing, a blocker at merge.
+      const signoff = (c) => phase === 'merge' ? clauses.push(c) : warnings.push({ ...c, deferred: 'merge' });
+      if (business) businessEvidence(dec, evidenceHosts, businessOwners, signoff);
       else if (dec.effect === 'accept' && !(dec.relies_on || []).some(id => boundBusiness.has(id)))
-        clauses.push({ kind: 'decision', text: `${dec.id} accepts a risk without a bound business decision`, decision: dec.id });
+        signoff({ kind: 'decision', text: `${dec.id} accepts a risk without a bound business decision`, decision: dec.id });
       // An accepted risk rests on its business decision, so it needs no check; a TODO placeholder is not a check.
       if (!business && !((dec.effect === 'accept' || dec.effect === 'build') && !RC.runs(dec).some(c => c && !/^TODO/.test(c)))) {
         if (!RC.runs(dec).length) { clauses.push({ kind: 'decision', text: `${dec.id} has no check`, decision: dec.id }); continue; }
@@ -1275,8 +1277,8 @@ const Core = (() => {
   }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
   // Bound by one of designc.json businessOwners, the bind itself is the record, so no link is needed.
-  function businessEvidence(dec, hosts, owners, clauses) {
-    const say = text => clauses.push({ kind: 'evidence', text, decision: dec.id });
+  function businessEvidence(dec, hosts, owners, push) {
+    const say = text => push({ kind: 'evidence', text, decision: dec.id });
     if (!dec.evidence && owners.includes(dec.promoted_by)) return;
     if (!dec.evidence) return say(`${dec.id} is a business decision without evidence`);
     let u = null;

@@ -11,6 +11,7 @@ const biz = (o = {}) => ({ id: 'b1', status: 'bound', kind: 'business', requirem
   promoted_against: [{ requirement: 'DEMO-1', version: 3 }], ...o });
 const tech = (o = {}) => ({ id: 't1', status: 'bound', kind: 'technical', effect: 'accept', checks: ['x'], binds: [], resolves: [], promoted_against: [], relies_on: ['b1'], ...o });
 const gate = (decisions, o = {}) => Core.gate({ model, diags: [], decisions, requirements: reqs, ledger: [...ledger('t1')], evidenceHosts: ['wiki.example.com'], ...o });
+const gateM = (d, o = {}) => gate(d, { phase: 'merge', ...o }); // sign-off blocks at merge
 const texts = g => g.clauses.map(c => c.text);
 
 test('a sound business decision plus a technical accept relying on it is ready', () => {
@@ -18,34 +19,53 @@ test('a sound business decision plus a technical accept relying on it is ready',
 });
 
 test('business decision: no check needed, but evidence is mandatory and must be https on an allowed host', () => {
-  assert.deepEqual(texts(gate([biz()])), []);
-  assert.deepEqual(texts(gate([biz({ evidence: undefined })])), ['b1 is a business decision without evidence']);
-  assert.match(texts(gate([biz({ evidence: 'http://wiki.example.com/p' })]))[0], /b1: evidence must be an https URL/);
-  assert.match(texts(gate([biz({ evidence: 'https://evil.example.org/p' })]))[0], /b1: evidence host evil\.example\.org is not allowed/);
-  assert.match(texts(gate([biz()], { evidenceHosts: [] }))[0], /not allowed/);
+  assert.deepEqual(texts(gateM([biz()])), []);
+  assert.deepEqual(texts(gateM([biz({ evidence: undefined })])), ['b1 is a business decision without evidence']);
+  assert.match(texts(gateM([biz({ evidence: 'http://wiki.example.com/p' })]))[0], /b1: evidence must be an https URL/);
+  assert.match(texts(gateM([biz({ evidence: 'https://evil.example.org/p' })]))[0], /b1: evidence host evil\.example\.org is not allowed/);
+  assert.match(texts(gateM([biz()], { evidenceHosts: [] }))[0], /not allowed/);
 });
 
 test('a business decision bound by a business owner needs no evidence link; a link it does give is still judged', () => {
   const owners = { businessOwners: ['mike'] };
-  assert.deepEqual(texts(gate([biz({ evidence: undefined, promoted_by: 'mike' })], owners)), []);
-  assert.deepEqual(texts(gate([biz({ evidence: '', promoted_by: 'mike' })], owners)), []);
-  assert.deepEqual(texts(gate([biz({ evidence: undefined, promoted_by: 'sam' })], owners)), ['b1 is a business decision without evidence']);
-  assert.deepEqual(texts(gate([biz({ evidence: undefined, promoted_by: 'mike' })])), ['b1 is a business decision without evidence']);
-  assert.match(texts(gate([biz({ evidence: 'http://x', promoted_by: 'mike' })], owners))[0], /evidence must be an https URL/);
+  assert.deepEqual(texts(gateM([biz({ evidence: undefined, promoted_by: 'mike' })], owners)), []);
+  assert.deepEqual(texts(gateM([biz({ evidence: '', promoted_by: 'mike' })], owners)), []);
+  assert.deepEqual(texts(gateM([biz({ evidence: undefined, promoted_by: 'sam' })], owners)), ['b1 is a business decision without evidence']);
+  assert.deepEqual(texts(gateM([biz({ evidence: undefined, promoted_by: 'mike' })])), ['b1 is a business decision without evidence']);
+  assert.match(texts(gateM([biz({ evidence: 'http://x', promoted_by: 'mike' })], owners))[0], /evidence must be an https URL/);
 });
 
 test('business decision is promoted against its requirement version', () => {
-  assert.match(texts(gate([biz({ promoted_against: [{ requirement: 'DEMO-1', version: 2 }] })]))[0], /b1: DEMO-1 changed since promotion/);
-  assert.match(texts(gate([biz({ promoted_against: [{ requirement: 'DEMO-9', version: 1 }] })]))[0], /b1: binding DEMO-9 does not resolve/);
-  assert.match(texts(gate([biz({ promoted_against: undefined })]))[0], /b1 is bound without a fingerprint/);
+  assert.match(texts(gateM([biz({ promoted_against: [{ requirement: 'DEMO-1', version: 2 }] })]))[0], /b1: DEMO-1 changed since promotion/);
+  assert.match(texts(gateM([biz({ promoted_against: [{ requirement: 'DEMO-9', version: 1 }] })]))[0], /b1: binding DEMO-9 does not resolve/);
+  assert.match(texts(gateM([biz({ promoted_against: undefined })]))[0], /b1 is bound without a fingerprint/);
 });
 
 test('technical accept must rely on a bound business decision', () => {
-  assert.match(texts(gate([biz(), tech({ relies_on: [] })])).join('|'), /t1 accepts a risk without a bound business decision/);
-  assert.match(texts(gate([biz(), tech({ relies_on: ['nope'] })])).join('|'), /t1 accepts a risk without a bound business decision/);
-  assert.match(texts(gate([biz({ status: 'minted' }), tech()])).join('|'), /t1 accepts a risk without a bound business decision/);
-  assert.match(texts(gate([tech({ relies_on: ['t2'] }), tech({ id: 't2' })])).join('|'), /without a bound business decision/);
-  assert.equal(texts(gate([biz(), tech({ effect: 'fix', relies_on: [], resolves: [] })])).filter(t => /business decision/.test(t)).length, 0);
+  assert.match(texts(gateM([biz(), tech({ relies_on: [] })])).join('|'), /t1 accepts a risk without a bound business decision/);
+  assert.match(texts(gateM([biz(), tech({ relies_on: ['nope'] })])).join('|'), /t1 accepts a risk without a bound business decision/);
+  assert.match(texts(gateM([biz({ status: 'minted' }), tech()])).join('|'), /t1 accepts a risk without a bound business decision/);
+  assert.match(texts(gateM([tech({ relies_on: ['t2'] }), tech({ id: 't2' })])).join('|'), /without a bound business decision/);
+  assert.equal(texts(gateM([biz(), tech({ effect: 'fix', relies_on: [], resolves: [] })])).filter(t => /business decision/.test(t)).length, 0);
+});
+
+test('business sign-off at design is a warning deferred to merge; at merge it blocks', () => {
+  const cases = [
+    [[biz({ evidence: undefined })], /b1 is a business decision without evidence/],
+    [[biz({ evidence: 'http://wiki.example.com/p' })], /evidence must be an https URL/],
+    [[biz({ evidence: 'https://evil.example.org/p' })], /evidence host evil\.example\.org is not allowed/],
+    [[biz(), tech({ relies_on: [] })], /t1 accepts a risk without a bound business decision/],
+  ];
+  for (const [decs, re] of cases) for (const phase of ['design', 'freeze']) {
+    const g = gate(decs, { phase });
+    assert.equal(texts(g).filter(t => re.test(t)).length, 0, `${phase}: not a clause`);
+    const w = g.warnings.filter(x => re.test(x.text));
+    assert.equal(w.length, 1);
+    assert.equal(w[0].deferred, 'merge');
+    assert.ok(w[0].decision);
+    assert.ok(g.ready);
+    assert.equal(texts(gate(decs, { phase: 'merge' })).filter(t => re.test(t)).length, 1);
+  }
 });
 
 test('a kind other than business or technical blocks; no kind means technical', () => {
