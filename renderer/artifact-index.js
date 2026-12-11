@@ -41,7 +41,7 @@ const ArtifactIndex = (() => {
       if (!runs.length) return { ...f, ...needs('no check') };
       const last = core().latestCheck(ctx.ledger, d.id);
       // As in the gate at design time: an unmet check is expected until built, so a label but not "Needs you".
-      if (!last || last.outcome !== 'pass') return { ...f, why: last && core().checkRegressed(ctx.ledger, d.id) ? 'regression?' : 'not green yet' };
+      if (!last || last.outcome !== 'pass') return { ...f, why: core().checkVerdict(ctx.ledger, d) === 'regressed' ? 'regression?' : 'not green yet' };
     }
     return f;
   }

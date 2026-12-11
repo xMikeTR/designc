@@ -309,3 +309,16 @@ test('decision: another effect with a failing or missing check is "not green yet
   assert.deepEqual(att('decisions', dec({ effect: 'mitigate' }), { ledger: [] }), ['settled', 'not green yet']);
   assert.deepEqual(att('decisions', dec({ effect: 'mitigate' }), { ledger: [pass('D-1', { _ts: 1 }), pass('D-1', { outcome: 'fail', _ts: 2 })] }), ['settled', 'regression?']);
 });
+
+test('Core.checkVerdict: receipt, none, pass, build (red, never passed), regressed (was passing)', () => {
+  const C = require('../renderer/core.js');
+  const d = o => ({ id: 'D-1', effect: 'mitigate', ...o });
+  const f = (ts, outcome = 'fail') => pass('D-1', { outcome, _ts: ts });
+  assert.equal(C.checkVerdict([f(1)], d({ effect: 'fix' })), 'receipt');
+  assert.equal(C.checkVerdict([f(1)], d({ effect: 'build' })), 'receipt');
+  assert.equal(C.checkVerdict([f(1)], d({ effect: 'fix', kind: 'business' })), 'build');
+  assert.equal(C.checkVerdict([], d()), 'none');
+  assert.equal(C.checkVerdict([f(1)], d()), 'build');
+  assert.equal(C.checkVerdict([f(1, 'pass'), f(2)], d()), 'regressed');
+  assert.equal(C.checkVerdict([f(1), f(2, 'pass')], d()), 'pass');
+});
