@@ -1589,7 +1589,8 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 async function freezePrepare(item, { preview = false, change = null, dry = false, retry = null } = {}) {
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
-  if (item && !change) await drEnsureBefore(); // the design review gate compares the model with the last handover's
+  if (item && !change) await drEnsureBefore();
+  if (item && !change && !dry && !preview) await fcEnsure(item); // R2: Factory's own refusals count like designc's (withKind below) // the design review gate compares the model with the last handover's
   const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
   const start = item && scoped ? Work.startState(scoped) : null;
@@ -2078,6 +2079,7 @@ function batchBtn(f, gate, item) {
   return n >= 2 && fi >= 0 ? `<button class="lnk" data-batchfi="${fi}"${item ? ` data-batchitem="${esc(item)}"` : ''} title="One dialog, one decision per element you tick; you write each reason">Record for all ${n}</button>` : '';
 }
 function clauseActions(c) {
+  if (c.kind === 'factory') return fcActions(c);
   const b = (attr, v, label, title) => `<button class="lnk" ${attr}="${esc(String(v))}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
   if (c.kind === 'finding') { const fi = A.diags.indexOf(c.finding), dec = Core.decisionsFor(c.finding, A.decisions)[0]; if (dec) return b('data-file', dec._path, decisionNote(dec), 'Open the decision'); return fi < 0 ? '' : b('data-fixfi', fi, 'Record decision') + batchBtn(c.finding) + (c.finding.sev !== 'note' && !c.finding.unknown ? b('data-accfi', fi, 'Accept risk') + b('data-bldfi', fi, 'Build it') : '') + b('data-askfi', fi, 'Ask the tutor'); }
   if (c.kind === 'decision' && / has no check$/.test(c.text) && c.decision && offerChecker(A.decisions.find(x => x.id === c.decision))) return b('data-draftcheck', c.decision, 'Draft a check', 'The agent drafts the check script; you read it before it is saved');
@@ -3246,6 +3248,7 @@ document.addEventListener('click', async e => {
   if (a === 'freeze') return freezeHandover();
   if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas(d.el);
+  if (a === 'factoryrefs') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-references'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();
   if (a === 'togglewarn') { A.warnOpen = !A.warnOpen; return renderSidebar(); }

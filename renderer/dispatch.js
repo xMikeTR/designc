@@ -15,6 +15,8 @@ const Dispatch = (() => {
     if (d === undefined || d === null) return null;
     if (typeof d !== 'object' || Array.isArray(d)) return { error: 'designc.json dispatch must be an object with a command, for example {"command": "my-build --handover {handover}"}, or named targets each with a command.' };
     const text = v => typeof v === 'string' && v.trim() ? v.trim() : null;
+    // `check` (a string) is the Factory check command (R2), not a target: a dispatch with only that has no Dispatch button.
+    if (typeof d.check === 'string') { const { check, ...rest } = d; return Object.keys(rest).length ? settings(rest) : null; }
     if ('command' in d || 'label' in d) {
       if (!text(d.command)) return { error: 'designc.json dispatch needs a command.' };
       if ('resume' in d && !text(d.resume)) return { error: 'designc.json dispatch.resume must be a command, for example "my-build --handover {handover} --run-id {run}".' };

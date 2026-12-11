@@ -206,11 +206,13 @@ async function refreshRecheck() {
 // L2: the line every work item carries. "Ready to start" or "N things first", each with the action that clears it (clauseActions, as in Design).
 // Project-wide problems are listed too: a handover ships the whole model, so a freeze still stops on them. Deferred ones come back at merge.
 function startLineHtml(sg) {
-  const st = Work.startState(sg);
+  const st = Work.startState(sg), fcNote = fcNotesHtml(sg.itemId);
   const deferred = st.deferred ? `<div class="hint" data-startdeferred>Deferred to merge: ${st.deferred} (red checks, business sign-off). They don't stop you starting.</div>` : '';
-  if (st.ready) return `<div class="note" data-startline="ready"><span class="tag pass">Ready to start</span>${sg.outside ? ` <span class="hint">${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.</span>` : ''}${deferred}</div>`;
-  const row = (c, wide) => `<div class="clause"><span class="k">${wide ? 'project' : 'first'}</span><span>${esc(c.text)}${wide ? '<span class="help">not about this item, but a handover ships the whole model</span>' : ''}</span><span class="acts">${clauseActions(c)}</span></div>`;
-  return `<details class="note" data-startline="first"><summary><span class="tag warning">${plural(st.count, 'thing')} first</span></summary>${st.own.map(c => row(c, false)).join('')}${st.wide.map(c => row(c, true)).join('')}</details>${deferred}`;
+  if (st.ready) return `<div class="note" data-startline="ready"><span class="tag pass">Ready to start</span>${sg.outside ? ` <span class="hint">${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.</span>` : ''}${deferred}</div>${fcNote}`;
+  const row = (c, wide) => c.kind === 'factory'
+    ? `<div class="clause" data-factoryrow="${esc(c.code)}"><span class="k">first</span><span>Factory would refuse: ${esc(c.text)}${c.fix ? `<span class="help">${esc(c.fix)}</span>` : ''}</span><span class="acts">${fcActions(c)}</span></div>`
+    : `<div class="clause"><span class="k">${wide ? 'project' : 'first'}</span><span>${esc(c.text)}${wide ? '<span class="help">not about this item, but a handover ships the whole model</span>' : ''}</span><span class="acts">${clauseActions(c)}</span></div>`;
+  return `<details class="note" data-startline="first"><summary><span class="tag warning">${plural(st.count, 'thing')} first</span></summary>${st.own.map(c => row(c, false)).join('')}${st.wide.map(c => row(c, true)).join('')}</details>${deferred}${fcNote}`;
 }
 function itemWarningsHtml(sg) {
   if (!sg.warnings.length) return '';
@@ -223,8 +225,10 @@ const kindCtx = () => ({ testScenarios: (A.testScenarios || []).map(t => ({ ...t
 function withKind(it, sg) {
   // L6b: an in-scope container or component with no code area (own or inherited) stops the freeze; the clause carries Suggest code areas.
   const noCode = Core.uncodedElements(A.model, it.elements || []).map(e => ({ kind: 'code', severity: 'error', text: `${e.id} has no code area, own or inherited from its container`, about: [e.name], el: e.id }));
-  const kg = Work.kindGate(it, kindCtx()), clauses = [...sg.clauses, ...noCode, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
-  return { ...sg, clauses, ready: clauses.length === 0, freezable: kg.freezable, kindNotes: kg.notes };
+  // R2: what `factory-s2 check` said about the draft handover, minus what designc states itself (a rule is shown once).
+  const kg = Work.kindGate(it, kindCtx()), own = [...sg.clauses, ...noCode, ...kg.clauses, ...Work.reviewGate(it, reviewCtx(it)).clauses];
+  const clauses = [...own, ...fcClauses(it, own)];
+  return { ...sg, clauses, ready: clauses.length === 0, freezable: kg.freezable, kindNotes: kg.notes, itemId: it.id };
 }
 function itemGate(it) {
   if (!A.gate || !A.model || !Work.isRepo(it)) return null;
@@ -582,6 +586,7 @@ function workItemHtml(it, st, active) {
 function renderWork() {
   const el = $('#special');
   if (!A.work) { el.innerHTML = '<div class="note">Loading work items…</div>'; return; }
+  fcSchedule(); // R2: marks the items it will check as pending before they are drawn
   const st = workStates();
   const group = (s, title) => {
     const items = A.work.filter(i => st[i.id] === s);

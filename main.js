@@ -25,11 +25,12 @@ const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
 const net = require('net');
-const { spawn, fork } = require('child_process');
+const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi } = require('./extract');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
+const FactoryCheck = require('./renderer/factorycheck.js');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
@@ -876,6 +877,45 @@ handle('llm:chat', async (messages) => {
 handle('setup:env', async names => Setup.envStatus(Array.isArray(names) ? names : [], process.env));
 // Whether Application Default Credentials are available through gcloud; the token itself never leaves main.
 handle('setup:command', async cmd => (typeof cmd === 'string' && root ? commandCheck(cmd, { cwd: root }) : { error: 'empty' }));
+// R2: what Factory would refuse. The draft handover (the freeze's own plan files, nothing written to the registry or ledger) goes to a temp
+// folder, `factory-s2 check` runs on it (execFile: fixed arguments, no shell, 30 s), the JSON is parsed and the folder removed.
+// The program comes only from designc.json (dispatch.check, else the dispatch command with run -> check), never from the renderer.
+// Anything but a clean answer is {unavailable: reason}: the check never blocks the app.
+handle('factory:check', async req => {
+  if (!root) return { unavailable: 'no folder is open' };
+  // It runs a program named in the folder's own designc.json, so it waits for the same trust as git and decision checks.
+  if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
+  const d = FactoryCheck.derive(readSettings().dispatch);
+  if (d.error) return { unavailable: d.error };
+  const id = req && typeof req.id === 'string' && /^[A-Za-z0-9._-]+$/.test(req.id) ? req.id : null;
+  if (!id || !Array.isArray(req.files)) return { unavailable: 'the draft handover could not be staged' };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-check-'));
+  try {
+    const dir = path.join(tmp, id), prefix = `handovers/${id}/`;
+    for (const f of req.files) {
+      if (!f || typeof f.path !== 'string' || typeof f.text !== 'string' || !f.path.startsWith(prefix) || f.path.split('/').includes('..')) return { unavailable: 'the draft handover could not be staged' };
+      const to = path.join(dir, f.path.slice(prefix.length));
+      fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, f.text);
+    }
+    for (const c of Array.isArray(req.binaryCopies) ? req.binaryCopies : []) { // approved preview pictures, hash-checked like a freeze
+      if (!c || typeof c.from !== 'string' || typeof c.to !== 'string' || !c.to.startsWith(prefix) || c.to.split('/').includes('..') || !/^ui\/previews\/[a-z0-9-]+\//.test(c.from) || c.from.split('/').includes('..')) return { unavailable: 'the draft handover could not be staged' };
+      const data = fs.readFileSync(confine(root, c.from)), to = path.join(dir, c.to.slice(prefix.length));
+      if (require('crypto').createHash('sha256').update(data).digest('hex') !== c.sha256) return { unavailable: `${c.from} changed since it was approved` };
+      fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data);
+    }
+    const repo = typeof req.repo === 'string' && req.repo && fs.existsSync(req.repo) ? req.repo : null;
+    const argv = FactoryCheck.argv(d, { dir, registry: root, repo });
+    return await new Promise(resolve => {
+      execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, readSettings().inheritEnv || []) }, (err, stdout, stderr) => {
+        if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)` });
+        if (err && err.killed) return resolve({ unavailable: 'it did not finish in 30 seconds' });
+        if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})` });
+        resolve(FactoryCheck.parse(stdout, err ? err.code : 0, stderr));
+      });
+    });
+  } catch (e) { return { unavailable: String(e.message || e) }; }
+  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
 handle('setup:adc', async () => { const t = await LlmNet.token(); return t.error ? { error: t.error, hint: t.hint } : { ok: true }; });
 // The gateway's model list for the agent panel's model picker. The settings are read here, so the renderer sends nothing to fetch from.
 handle('llm:models', async () => {
