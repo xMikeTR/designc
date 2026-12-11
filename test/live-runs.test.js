@@ -125,3 +125,25 @@ test('a reopened run shows its tasks as running again', () => {
   ], { now: 400 });
   assert.deepEqual(r.tasks.map(t => t.status), ['running']);
 });
+
+test('run_stage is a pipeline kind; liveRuns attaches the ordered stages and the latest one of the latest attempt', () => {
+  assert.ok(Ledger.PIPELINE_KINDS.includes('run_stage'));
+  assert.equal(Ledger.KINDS.run_stage.stream, 'pipeline.jsonl');
+  assert.deepEqual(Ledger.validate({ kind: 'run_stage', by: 'p', run: 'r1', handover: H, stage: 'building', detail: 'building task 3 of 7', index: 3, total: 7 }), []);
+  assert.ok(Ledger.validate({ kind: 'run_stage', by: 'p', run: 'r1', handover: H }).some(e => /stage/.test(e)));
+  const runs = Ledger.liveRuns([
+    ev('run_started', 100, { run: 'r1', handover: H }),
+    ev('run_stage', 110, { run: 'r1', handover: H, stage: 'planning' }),
+    ev('run_stage', 200, { run: 'r1', handover: H, stage: 'building', detail: 'building task 1 of 7', index: 1, total: 7 }),
+    ev('run_stage', 300, { run: 'r1', handover: H, stage: 'building', detail: 'building task 3 of 7', index: 3, total: 7 }),
+    ev('run_stage', 50, { run: 'r1', handover: H, stage: 'review' }), // before the attempt began: an earlier attempt's
+  ], { now: 1000 });
+  assert.deepEqual(runs[0].stages.map(s => [s.stage, s.at]), [['planning', 110], ['building', 200]]);
+  assert.deepEqual(runs[0].stage, { stage: 'building', detail: 'building task 3 of 7', index: 3, total: 7, at: 300 });
+});
+
+test('a run with no run_stage rows has no stage', () => {
+  const [r] = Ledger.liveRuns([ev('run_started', 100, { run: 'r1', handover: H })], { now: 200 });
+  assert.equal(r.stage, null);
+  assert.deepEqual(r.stages, []);
+});

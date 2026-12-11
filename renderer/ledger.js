@@ -65,6 +65,7 @@ const Ledger = (() => {
     feature_result: 'pipeline.jsonl',
     stage_verdict: 'pipeline.jsonl',
     run_started: 'pipeline.jsonl',
+    run_stage: 'pipeline.jsonl',
     run_ended: 'pipeline.jsonl',
     trace: 'pipeline.jsonl',
     outcome: 'pipeline.jsonl',
@@ -94,7 +95,7 @@ const Ledger = (() => {
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
-  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_ended', 'parity_result', 'ui_result', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
+  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'parity_result', 'ui_result', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
   const PIPELINE_STREAM = 'pipeline.jsonl';
 
   const KINDS = Object.keys(STREAM).reduce((m, k) => { m[k] = { stream: STREAM[k] }; return m; }, {});
@@ -282,6 +283,14 @@ const Ledger = (() => {
       optional: [],
       enums: {},
       types: { run: 'string', handover: 'string' },
+    },
+    // The stage a run entered (planning, building, review...), written as it enters each: Build's Runs shows the latest.
+    // `detail` is a short sentence ("building task 3 of 7"); `index` of `total` counts the steps inside the stage.
+    run_stage: {
+      required: ['run', 'handover', 'stage'],
+      optional: ['detail', 'index', 'total'],
+      enums: {},
+      types: { run: 'string', handover: 'string', stage: 'string', detail: 'string', index: 'number', total: 'number' },
     },
     run_ended: {
       required: ['run', 'handover', 'status'],
@@ -1216,6 +1225,14 @@ const Ledger = (() => {
       if (e.kind === 'run_ended') { const r = row(e); Object.assign(r, { ended: e._ts, status: e.status, reason: e.reason || null }); }
     }
     return [...runs.values()].map(r => {
+      // Stages of the latest attempt (since its start): each name once in order of first entry; `stage` is the latest row.
+      const stages = [];
+      let stage = null;
+      for (const e of events) {
+        if (e.kind !== 'run_stage' || e.run !== r.run || typeof e.stage !== 'string' || (r.started != null && e._ts < r.started)) continue;
+        stage = { stage: e.stage, detail: e.detail || null, index: e.index == null ? null : e.index, total: e.total == null ? null : e.total, at: e._ts };
+        if (!stages.some(s => s.stage === e.stage)) stages.push({ stage: e.stage, at: e._ts });
+      }
       const tasks = new Map();
       for (const e of events) {
         if (e.kind !== 'task') continue;
@@ -1225,7 +1242,7 @@ const Ledger = (() => {
         tasks.set(e.task, { task: e.task, status, element: e.element || null, title: e.title || null, tier: e.tier || null, tokens: totalTokens(e), usage: Array.isArray(e.usage) ? e.usage : null, by_role: Array.isArray(e.by_role) ? e.by_role : null, at: e._ts });
       }
       const ms = r.started == null ? null : (r.ended != null ? r.ended : now) - r.started;
-      return { ...r, ms, tasks: [...tasks.values()], usage: sumUsage([...tasks.values()]), by_role: sumByRole([...tasks.values()]) };
+      return { ...r, ms, stage, stages, tasks: [...tasks.values()], usage: sumUsage([...tasks.values()]), by_role: sumByRole([...tasks.values()]) };
     }).sort((a, b) => (b.ended != null ? b.ended : b.started) - (a.ended != null ? a.ended : a.started));
   }
 
