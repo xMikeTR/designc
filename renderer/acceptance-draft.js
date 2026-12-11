@@ -55,6 +55,18 @@ const AcceptanceDraft = (() => {
     return s;
   }
 
-  return { problems, locators, locatorsYaml, caseExtras };
+  // The element a drafted criterion is about when the agent did not name one. Candidates are the elements of the work
+  // items (the caller passes the open ones) that cover the requirement; with none, the requirement's own elements. One
+  // candidate is the default; none or several is an error naming the choices (never a guess). Returns {element} or {error}.
+  function pickElement({ requirement, items = [], requirements = [] }) {
+    const list = v => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(String);
+    let c = [...new Set(items.filter(i => i && list(i.requirement).includes(String(requirement))).flatMap(i => list(i.elements)))];
+    if (!c.length) { const r = requirements.find(x => x && x.id === requirement); c = [...new Set(list(r && r.elements))]; }
+    if (c.length === 1) return { element: c[0] };
+    if (!c.length) return { error: `element is required: name the element this criterion is about (its elements.json id). No work item or element is in scope for requirement ${requirement}.` };
+    return { error: `element is required and requirement ${requirement} has more than one in scope. Set element to one of: ${c.join(', ')}.` };
+  }
+
+  return { pickElement, problems, locators, locatorsYaml, caseExtras };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = AcceptanceDraft;
