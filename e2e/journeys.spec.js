@@ -3720,3 +3720,49 @@ test('Build shows the stage a running run is at, and keeps the old text when the
   await expect(runs.getByText('No task reported yet.')).toHaveCount(1);
   await expect(runs.locator('[data-run-stage]')).toHaveCount(1);
 });
+
+test('user sees each element as built, planned or drift, and drift turns planned once a work item owns it @critical', async () => {
+  const { reg } = copyRegistry('sample-registry', { codebase: true });
+  // Two designed containers the code does not have yet; an open work item owns one of them.
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('      surcharge = container', '      loyalty = container "Loyalty Rewards" "" "F#"\n      audit = container "Audit Log" "" "F#"\n      surcharge = container'));
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-loyalty.yaml'), 'id: W-loyalty\ntitle: "Build loyalty"\nreason: "Loyalty is a new container."\nelements: ["Loyalty Rewards"]\nwrites: []\ndepends_on: []\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
+  // On the code map: a matched box is built, a box with an undeclared dependency is drift; the side panel gives the reasons.
+  await page.locator('#special .node', { hasText: 'Fares.Api' }).first().click();
+  await expect(page.locator('#cmside [data-gap-status="built"]')).toBeVisible();
+  await page.locator('#special .node', { hasText: 'Escalation.Worker' }).first().click();
+  await expect(page.locator('#cmside [data-gap-status="drift"]')).toBeVisible();
+  await expect(page.locator('#cmside')).toContainText('not in the design');
+  // On the Design sheet, the selected element: planned (owned by the open item) and drift (no owner).
+  await page.locator('#tabs').getByText('workspace.dsl').click();
+  const block = page.locator('#titleblock');
+  await page.locator('#sheetscroll .node', { hasText: 'Loyalty Rewards' }).click();
+  await expect(block.locator('[data-gap-status="planned"]')).toContainText('W-loyalty'); // the title block hides on a narrow sheet, so the box says it too
+  await expect(page.locator('#sheetscroll .node', { hasText: 'Loyalty Rewards' })).toContainText('planned (W-loyalty)');
+  await page.locator('#sheetscroll .node', { hasText: 'Audit Log' }).click();
+  await expect(block.locator('[data-gap-status="drift"]')).toHaveCount(1);
+  await expect(page.locator('#sheetscroll .node', { hasText: 'Audit Log' })).toContainText('drift');
+  // Problems: drift is a warning with an action; the planned element is not listed.
+  await page.getByRole('button', { name: /^Problems/ }).click();
+  const panel = page.locator('#panelBody');
+  const row = panel.locator('.prow', { hasText: 'Audit Log: drift' });
+  await expect(row.locator('.ic.warning')).toBeVisible();
+  await expect(panel.locator('.prow', { hasText: 'Loyalty Rewards: drift' })).toHaveCount(0);
+  // Create a work item for it: the row goes and the element is planned.
+  await row.hover();
+  await row.getByRole('button', { name: 'Create a work item for this' }).click();
+  await page.locator('.askcard input').fill('Build audit log');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => fs.readdirSync(path.join(reg, 'work')).length).toBe(2);
+  await expect(panel.locator('.prow', { hasText: 'Audit Log: drift' })).toHaveCount(0);
+  await page.locator('#tabs').getByText('workspace.dsl').click();
+  await page.locator('#sheetscroll .node', { hasText: 'Audit Log' }).click();
+  await expect(page.locator('#sheetscroll .node', { hasText: 'Audit Log' })).toContainText('planned (');
+  await expect(block.locator('[data-gap-status="planned"]')).toHaveCount(1);
+});

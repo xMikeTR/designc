@@ -27,6 +27,7 @@ const CRITICAL = [
   'editor markers, hover and completion come from the language server @critical',
   'user can step through a work item wizard and see the design follow @critical',
   'user can rename an element in the editor and every reference follows @critical',
+  'user sees each element as built, planned or drift, and drift turns planned once a work item owns it @critical',
 ];
 const specs = () => fs.readdirSync(DIR).filter(f => f.endsWith('.spec.js'))
   .map(f => ({ f, text: fs.readFileSync(path.join(DIR, f), 'utf8') }));
