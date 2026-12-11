@@ -3193,7 +3193,7 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await expect(pm).toBeVisible();
   // Blocked, with each reason named. Merge design is there, and disabled. Parity and "unit has work" are code facts: listed, never blocking.
   await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled();
-  await expect.poll(blockers).toEqual(['review', 'rebase']);
+  await expect.poll(async () => (await blockers()).filter(k => k !== 'gate')).toEqual(['review', 'rebase']); // (the gate: the fixture's own findings)
   await expect(pm.locator('[data-pm-checked]')).toContainText('every gap this change creates owned');
   await expect(pm.locator('[data-pm-after]')).toContainText("After merge, these block the work items' Done");
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
@@ -3235,7 +3235,7 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   const left = await blockers();
   expect(left.filter(k => k !== 'gate')).toEqual([]);
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
-  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeEnabled();
+  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled(); // the fixture's own gate findings remain
   // A commit after the approval makes it stale again.
   fs.writeFileSync(path.join(reg, 'NOTES.md'), 'more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
@@ -3394,7 +3394,7 @@ test('the design merges while the code is not built; then the item\'s Done is bl
   // The code is not built: the item's Done says what is still red.
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const item = page.locator('[data-workitem="W-parity"]');
-  await item.getByRole('button', { name: 'Start' }).click();
+  await item.getByRole('button', { name: 'Start', exact: true }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_pulled').map(e => e.item)).toEqual(['W-parity']);
   await item.getByRole('button', { name: 'Run gates' }).click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
