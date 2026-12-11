@@ -3931,3 +3931,35 @@ test('an unconfigured Factory check shows nothing on the work item (R2)', async 
   await expect(item.locator('[data-factorycheck]')).toHaveCount(0);
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
 });
+
+test('Improve shows the lead time per requirement, from seeded ledger events (R3)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  const H = 3600000, t0 = Date.parse('2026-12-01T09:00:00Z');
+  const line = (kind, dt, f) => JSON.stringify({ schema_version: 1, event_id: `lt-${kind}-${dt}`, ts: t0 + dt * H, kind, by: 'e2e', ...f });
+  fs.writeFileSync(path.join(reg, 'ledger', 'designc.jsonl'), [
+    line('handover', 24, { handover: 'h-lt', revision: 'r1', item: 'W-api', commit: null, dirty: false }),
+    line('item_done', 72, { item: 'W-api', commit: null, evidence: [] }),
+  ].join('\n') + '\n');
+  fs.writeFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), [
+    line('run_started', 25, { run: 'r-1', handover: 'h-lt' }),
+    line('run_ended', 26, { run: 'r-1', handover: 'h-lt', status: 'failed', reason: 'refused' }),
+    line('run_ended', 48, { run: 'r-2', handover: 'h-lt', status: 'succeeded' }),
+  ].join('\n') + '\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Improve', exact: true }).click();
+  const lt = page.locator('[data-leadtime]');
+  await expect(lt).toBeVisible();
+  const row = lt.locator('[data-lt-row="QT-1"]');
+  await expect(row).toBeVisible();
+  await expect(row.locator('[data-lt-stage="frozen"]')).toHaveText('—');   // the first stage with a time has nothing before it
+  await expect(row.locator('[data-lt-stage="ended"]')).toHaveText('1d');   // frozen at 24 h, run ended at 48 h
+  await expect(row.locator('[data-lt-stage="built"]')).toHaveText('1d');
+  await expect(row.locator('[data-lt-total]')).toHaveText('2d');
+  await expect(row.locator('[data-lt-loops]')).toHaveText('1');
+  await expect(lt.locator('[data-lt-summary]')).toContainText('Median 2d');
+});
