@@ -461,6 +461,16 @@ With a code map (`asbuilt/facts.json` has `files`), the same button routes to `C
 
 Only add rules from an observed incident or post-mortem, and record it in `source`. Add an entry to `RULES` in `core.js` with `code`, `title`, `source`, `doc` and `fn(model, opts)` returning diagnostics built with `D(code, sev, msg, loc, {hint, unknown, related})`. If it needs a new property, add it to `SPECS` in `core.js` and to `PROPS` in `app.js` (completions and hovers). CI and the IDE agree with no second copy; `test/designc-core-check.test.js` fails when they differ, so add a case that fires it. Check it fires on the model that motivated it and that the sample findings above are unchanged unless intended.
 
+### Three gates (L2)
+
+| Gate | Where | Asks |
+|---|---|---|
+| Start work | each work item: "Ready to start" / "N things first" (`Work.startState`, shared with `freezePrepare`) | the item's own blockers (`Core.scopedGate` plus kind clauses) and project-wide problems; git-dirty is handled by Commit and freeze |
+| Design gate | Design, "Design gate (whole model)" (`A.gate`, design phase) | the whole model; errors block, `deferred: 'merge'` things are warnings |
+| Merge code | `renderer/premerge.js` | the deferred warnings come back as blockers: red checks, business sign-off, fitness |
+
+There is no override of the Start work gate.
+
 ## Code map extraction (`extract/`)
 
 Deterministic, pattern-based. `extract/index.js` owns the repo walk (SKIP set, file extension filter) and the scanner seam: it builds a shared `ctx = { repo, files, rel, read, opts }`, runs every registered scanner's `scan(ctx)` (`extract/csharp.js`, real; `extract/js.js`, real for package discovery and inbound HTTP routes, delegating outbound calls to `extract/js-calls.js`, also real), merges their Facts (`projects`, `elements`, `edges`, `consumes`, `provides`, `unresolved`), calls `extract/link.js` (passing `opts` through) to match `consumes` against `provides` into edges across languages — including `designc.json` bindings for env-only consumes — and renders the result via `extract/dsl.js`. `opts` comes from `main.js`'s `codebase:extract` handler as `readSettings().extract || {}`, so a `designc.json` with an `extract.bindings` object supplies bindings. Nothing is guessed: anything a scanner sees but can't resolve goes to `unresolved` with file and line instead of becoming an edge.

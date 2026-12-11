@@ -203,10 +203,14 @@ async function refreshRecheck() {
 // The gate as this item sees it, or null when the item cannot be judged yet (no gate, not a repo item, problems in its file).
 // Warnings on an item's elements: for the person to check, they do not block the freeze.
 // Errors that concern no particular item (tokens, evals, contract gaps...). Folded, plain English: not this item's blockers, but a freeze still stops on them.
-function projectWideHtml(sg) {
-  const pw = (sg && sg.projectWide) || [];
-  if (!pw.length) return '';
-  return `<details class="note"><summary><b>Project-wide (${pw.length})</b>: not about this item, but the whole design must fix ${pw.length === 1 ? 'it' : 'them'} before a freeze.</summary><ul>${pw.slice(0, 10).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${pw.length > 10 ? `and ${pw.length - 10} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></details>`;
+// L2: the line every work item carries. "Ready to start" or "N things first", each with the action that clears it (clauseActions, as in Design).
+// Project-wide problems are listed too: a handover ships the whole model, so a freeze still stops on them. Deferred ones come back at merge.
+function startLineHtml(sg) {
+  const st = Work.startState(sg);
+  const deferred = st.deferred ? `<div class="hint" data-startdeferred>Deferred to merge: ${st.deferred} (red checks, business sign-off). They don't stop you starting.</div>` : '';
+  if (st.ready) return `<div class="note" data-startline="ready"><span class="tag pass">Ready to start</span>${sg.outside ? ` <span class="hint">${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.</span>` : ''}${deferred}</div>`;
+  const row = (c, wide) => `<div class="clause"><span class="k">${wide ? 'project' : 'first'}</span><span>${esc(c.text)}${wide ? '<span class="help">not about this item, but a handover ships the whole model</span>' : ''}</span><span class="acts">${clauseActions(c)}</span></div>`;
+  return `<details class="note" data-startline="first"><summary><span class="tag warning">${plural(st.count, 'thing')} first</span></summary>${st.own.map(c => row(c, false)).join('')}${st.wide.map(c => row(c, true)).join('')}</details>${deferred}`;
 }
 function itemWarningsHtml(sg) {
   if (!sg.warnings.length) return '';
@@ -561,10 +565,7 @@ function workItemHtml(it, st, active) {
     ${verdictsHtml(it)}
     ${memoryHtml(it)}
     ${froze ? `<div class="note">Frozen as <button class="lnk" data-file="handovers/${esc(froze.handover)}/handover.yaml">${esc(froze.handover)}</button> at ${esc(froze.revision)}.</div>` : ''}
-    ${sg && state !== 'done' ? (sg.ready
-      ? `<div class="note">Gate for this item: ready.${sg.outside ? ` ${plural(sg.outside, 'blocking clause')} elsewhere in the design ${sg.outside === 1 ? 'does' : 'do'} not touch it.` : ''}</div>`
-      : `<div class="note" style="color:var(--warn)"><b>Gate for this item: ${plural(sg.clauses.length, 'blocking clause')}.</b><ul>${sg.clauses.slice(0, 6).map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>${sg.clauses.length > 6 ? `and ${sg.clauses.length - 6} more. ` : ''}<button class="btn" data-work="gate">Show gate</button></div>`) : ''}
-    ${sg && state !== 'done' ? projectWideHtml(sg) : ''}
+    ${sg && state !== 'done' && sg.freezable !== false ? startLineHtml(sg) : ''}
     ${sg && state !== 'done' ? itemWarningsHtml(sg) : ''}
     ${kg && kg.notes.length ? `<div class="note">${kg.notes.map(esc).join(' ')}</div>` : ''}
     ${designReviewHtml(it, state)}

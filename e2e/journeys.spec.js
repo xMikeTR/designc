@@ -423,6 +423,31 @@ test('the Jira key button sets, refuses a bad or held key, and clears the key on
   expect(text()).not.toMatch(/^jira:/m);
 });
 
+test('a work item says what is first, with the action, then Ready to start (L2)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const dslPath = path.join(reg, 'model/workspace.dsl'), good = fs.readFileSync(dslPath, 'utf8');
+  // An unknown design property on Bookings API, the item's own element: an error that touches it.
+  fs.writeFileSync(dslPath, good.replace('"ASP.NET Core"', '"ASP.NET Core" {\n        properties {\n          "d.bogus" "x"\n        }\n      }'));
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const item = page.locator('[data-workitem="W-api"]');
+  const line = item.locator('[data-startline]');
+  await expect(line).toContainText('1 thing first');
+  await line.locator('summary').click();
+  await expect(line.getByRole('button', { name: 'Record decision' })).toBeVisible();
+  await expect(item.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
+  // Fix the model: the line turns green.
+  fs.writeFileSync(dslPath, good);
+  await expect(item.locator('[data-startline="ready"]')).toContainText('Ready to start');
+  // The Design gate says what it is, and that a work item can start before it is clear.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#sbBody [data-gatenote]')).toContainText('You can start a work item before this is clear');
+});
+
 test('a frozen work item says when the design moved under it', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.mkdirSync(path.join(reg, 'work'));
@@ -432,7 +457,7 @@ test('a frozen work item says when the design moved under it', async () => {
   const { page } = session;
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const item = page.locator('[data-workitem="W-api"]');
-  await expect(item.getByText('Gate for this item: ready.', { exact: false })).toBeVisible();
+  await expect(item.getByText('Ready to start')).toBeVisible();
   await item.getByRole('button', { name: 'Freeze item' }).click();
   await expect(item.getByText('Design unchanged for this item since it was frozen.')).toBeVisible();
   const ids = fs.readdirSync(path.join(reg, 'handovers'));
@@ -662,7 +687,7 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   await expect(sidebar.getByText(/^ui\/specs\/bordereaux\.json: (previews not approved|approval is stale)/)).toHaveCount(0);
   // D5, closing D3's freeze step: with the approval valid the item freezes, and the handover carries ui.json and the approved pictures.
   await page.getByRole('button', { name: 'Work', exact: true }).click();
-  await expect(wi.getByText('Gate for this item: ready.', { exact: false })).toBeVisible();
+  await expect(wi.getByText('Ready to start')).toBeVisible();
   await wi.getByRole('button', { name: 'Freeze item' }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
   await expect.poll(() => fs.existsSync(path.join(reg, 'handovers', fs.readdirSync(path.join(reg, 'handovers'))[0], 'ui.json'))).toBe(true); // the folder exists before its files are all written
