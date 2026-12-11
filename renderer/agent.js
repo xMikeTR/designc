@@ -300,18 +300,17 @@ function uiCatalogueWriter(kind, doc, a) {
 }
 // ---------------------------------------------------------------- decision checkers
 // checker:begin
-// A technical fix decision with no runnable check (empty, or only TODO) gets its checker drafted, not left for a person:
-// the agent proposes the script with write_check, the person reads one card, and one approval saves the script,
+// A check is design-level and optional: only an accept or business decision with no runnable check (empty, or only TODO)
+// is offered one. fix/build decisions are receipts and never get a checker; proof about built code goes to the model.
+// The agent proposes the script with write_check on request, the person reads one card, and one approval saves the script,
 // replaces the TODO (apply) and runs it through runChecks (run). A failing run is shown, never auto-fixed.
 const runnable = c => c && !/^TODO/.test(c);
 const isTodo = c => /^TODO/.test(c || '');
 const liveDecision = d => !!d && d.status !== 'superseded' && d.status !== 'retired';
-// Auto-start on bind: technical fix decisions with no runnable check.
-function needsChecker(d) {
-  return liveDecision(d) && d.kind !== 'business' && d.effect !== 'accept' && d.effect !== 'build' && !Records.runs(d).some(runnable);
+// The buttons (gate row, decision card): live accept or business decisions with no runnable check. Never fix/build.
+function offerChecker(d) {
+  return liveDecision(d) && (d.effect === 'accept' || d.kind === 'business') && !Records.runs(d).some(runnable);
 }
-// The buttons (gate row, decision card): that, or any TODO on a live decision, whatever its kind and whatever sits beside it.
-function offerChecker(d) { return needsChecker(d) || (liveDecision(d) && Records.runs(d).some(isTodo)); }
 // One approval, two steps: a card's apply() saves; its optional run(saved) runs and reports. A failed or declined
 // apply never runs; a throw in run still says what was saved.
 async function approveCard(w) {
@@ -533,7 +532,7 @@ ${a.item ? `item: ${yamlStr(a.item)}          # the spike whose finding this rec
 resolves: ${yamlList((a.resolves || []).map(x => String(x).toUpperCase()))}
 statement: ${yamlStr(a.statement)}
 ${(a.options || []).length ? `options:\n${a.options.map(o => `  - ${yamlStr(o)}`).join('\n')}\n` : ''}checks:
-${(a.checks && a.checks.length ? a.checks : ['TODO command that proves it']).map(c => `  - ${yamlStr(c)}`).join('\n')}
+${a.checks && a.checks.length ? `\n${a.checks.map(c => `  - ${yamlStr(c)}`).join('\n')}` : ' []'}
 rationale: ${yamlStr(a.rationale || '')}
 drafted_by: ide-agent
 `;

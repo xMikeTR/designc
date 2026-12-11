@@ -1537,10 +1537,6 @@ async function bindDecision(d, { confirmed = false } = {}) {
   // It says what it replaces: offer to supersede those still live, each with its own confirmation (supersedeDecision).
   const replaced = (d.supersedes || []).map(x => A.decisions.find(o => o.id === String(x))).filter(o => o && ['minted', 'checked', 'bound'].includes(o.status));
   if (replaced.length) { await loadRegistry(); for (const o of replaced) await supersedeDecision(A.decisions.find(x => x.id === o.id) || o); }
-  // A technical fix decision with no runnable check gets its checker drafted (agent.js startChecker). Never for rebindAll: one panel, no burst of turns.
-  // Decided from the reloaded decision: the pre-bind object may predate a check added meanwhile.
-  const fresh = A.decisions.find(x => x.id === d.id) || d;
-  if (!confirmed && needsChecker(fresh)) startChecker(d.id);
 }
 // Human-only, like bindDecision: one confirmation for every decision the gate blocks on promotion.
 async function rebindAll() {
@@ -1805,7 +1801,7 @@ async function runChecks(list, pIds, idemIds) {
   const targets = (list || A.decisions).filter(d => written(d).length);
   if (!targets.length && !ptargets.length && !itargets.length) {
     const todo = (list || A.decisions).filter(d => Records.runs(d).some(c => /^TODO/.test(c)));
-    toast(todo.length ? `${todo.map(d => d.id).join(', ')} only ${todo.length === 1 ? 'has' : 'have'} a TODO check. Use Write the check on ${todo.length === 1 ? 'it' : 'each'} (in the gate or on the decision): the agent drafts the script and you approve it.` : 'No decision has a runnable check yet.', 'warning');
+    toast(todo.length ? `${todo.map(d => d.id).join(', ')} only ${todo.length === 1 ? 'has' : 'have'} a leftover TODO placeholder, not a check. Accept and business decisions can use Write the check; proof about built code belongs in an acceptance case.` : 'No decision has a runnable check yet.', 'warning');
     return;
   }
   A.running = true; showPanel('output'); renderStatus();
@@ -2060,7 +2056,7 @@ function batchBtn(f, gate, item) {
 function clauseActions(c) {
   const b = (attr, v, label, title) => `<button class="lnk" ${attr}="${esc(String(v))}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
   if (c.kind === 'finding') { const fi = A.diags.indexOf(c.finding), dec = Core.decisionsFor(c.finding, A.decisions)[0]; if (dec) return b('data-file', dec._path, decisionNote(dec), 'Open the decision'); return fi < 0 ? '' : b('data-fixfi', fi, 'Record decision') + batchBtn(c.finding) + (c.finding.sev !== 'note' && !c.finding.unknown ? b('data-accfi', fi, 'Accept risk') + b('data-bldfi', fi, 'Build it') : '') + b('data-askfi', fi, 'Ask the tutor'); }
-  if (c.kind === 'decision' && / has no check$/.test(c.text) && c.decision) return b('data-draftcheck', c.decision, 'Draft a check', 'The agent drafts the check script; you read it before it is saved');
+  if (c.kind === 'decision' && / has no check$/.test(c.text) && c.decision && offerChecker(A.decisions.find(x => x.id === c.decision))) return b('data-draftcheck', c.decision, 'Draft a check', 'The agent drafts the check script; you read it before it is saved');
   if (c.kind === 'decision' && / is (minted|checked), not bound$/.test(c.text)) return b('data-bind', c.decision, 'Bind', 'Bind the decision after reading it');
   if (c.kind === 'domain' && c.pack && /not pinned|changed in its registry|edited after/.test(c.text)) return b('data-pin', c.pack, /edited after|changed in/.test(c.text) ? 'Re-pin' : 'Pin', 'Copies the pack from its registry into domain/ and records that you accepted it');
   if (c.kind === 'ui' && /No UI pack is pinned|is not pinned|edited after it was pinned|changed in its registry/.test(c.text)) return b('data-pinui', c.pack || '*', /edited after|changed in/.test(c.text) ? 'Re-pin' : 'Pin', 'Copies the UI pack from its registry into ui/pack/, after showing what changes, and records that you accepted it');
