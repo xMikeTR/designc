@@ -135,3 +135,13 @@ test('the gate judges the spec of a child of a UI container, so the freeze never
     assert.ok(r.clauses.some(c => /spec not bound/.test(c.text)), JSON.stringify(extra) + ': ' + r.clauses.map(c => c.text).join(' | '));
   }
 });
+
+test('ui_required and "already frozen": the setting never hides an earlier handover of the same design, nor strands one', () => {
+  const off = planOf({ uiRequired: false }), on = planOf({ uiRequired: true });
+  const frozenOff = [{ id: off.id }], frozenOn = [{ id: on.id }];
+  // on, with a screen refusal waiting: freezePrepare builds the plan without the key, so a design frozen before the switch is "already frozen"
+  assert.equal(Core.frozenAs(planOf({ uiRequired: false }).id, frozenOff), off.id);
+  // frozen with it on, then off: the plan is a different handover (new freeze), and frozen again with it off is "already frozen"
+  assert.equal(Core.frozenAs(off.id, frozenOn), null);
+  assert.equal(Core.frozenAs(planOf({ uiRequired: false }).id, [...frozenOn, ...frozenOff]), off.id);
+});

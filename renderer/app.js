@@ -1768,12 +1768,14 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     const t = await readText(RefMap.pathOf(r.key));
     try { const d = t ? JSON.parse(t) : null; if (d && d.schema === RefMap.SCHEMA && d.reference === r.key) referenceMaps[r.key] = RefMap.summary(d); } catch { /* unreadable: treated as no map */ }
   }
+  // A settled item with a required-screen refusal waiting: compare with an earlier handover of the design itself (ui_required is in the id, so the
+  // switch would hide "already frozen"). Not already frozen: refuseScreen below refuses, so a plan built this way is never written.
   let plan;
   try {
     plan = Core.handoverPlan({
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
-      landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
+      landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
