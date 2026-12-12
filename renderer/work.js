@@ -800,10 +800,15 @@ const Work = (() => {
 
   // The one next step for an item of a known kind: its first unmet "done" thing, as {action, label, ...}; null when it has no kind or
   // nothing is unmet. clauses: kindGate's clauses and the scoped gate's (a missing acceptance criterion comes after the kind's own).
-  function nextFor(item, clauses) {
+  // unfinished: [{kind: 'acceptance'|'quality', requirement, id, path}], the records Write left as the template (Flow.unfinished). The gate
+  // does not see them, so without this the step would read as done; a Finish step opens the file instead of creating another.
+  function nextFor(item, clauses, unfinished) {
     if (!kindOf(item)) return null;
+    const left = (kind, req) => list(unfinished).find(u => u && u.kind === kind && (req == null || String(u.requirement) === String(req)));
+    const finish = (u, draft) => ({ action: 'open', label: `Finish ${u.id}`, path: u.path, requirement: u.requirement, alts: [{ action: draft, label: 'Draft with Grill-me', requirement: u.requirement, secondary: true }] });
     const own = list(clauses).find(c => c && c.kind === 'item_kind' && c.next);
-    if (own) return own.next;
+    if (own) { const q = own.next.action === 'writeqas' ? left('quality', own.next.requirement) : null; return q ? finish(q, 'quality') : own.next; }
+    const fa = left('acceptance'); if (fa) return finish(fa, 'acceptance');
     const ac = list(clauses).find(c => c && c.kind === 'acceptance' && c.requirement != null);
     return ac ? { action: 'writeacc', label: `Write acceptance criteria for ${ac.requirement}`, requirement: ac.requirement, alts: [{ action: 'acceptance', label: 'Draft with Grill-me', requirement: ac.requirement, secondary: true }] } : null;
   }

@@ -227,3 +227,48 @@ test('flow: a new node in the landing is required, an unplaced landing never ski
   for (const x of [undefined, { structural: false, placed: false }, {}]) assert.notEqual(f(x).steps.find(y => y.key === 'reviewed').state, 'skipped');
   for (const x of [f(base.review), f(undefined)]) for (const st of x.steps) if (st.state === 'skipped') assert.ok(st.reason, st.key);
 });
+
+// Write leaves a template of TODOs: it is not written until the person has filled it in (Flow.unfinished is the one rule).
+const AC_TEMPLATE = { id: 'AC-1', requirement: 'R', element: 'A/B', states: ['ready'], locators: { heading: { role: 'heading', name: 'TODO' } }, cases: [{ state: 'ready', given: 'TODO', then: 'TODO' }] };
+const TS_TEMPLATE = { id: 'R-ts-01', requirement: 'R', title: 'TODO', given: ['TODO'], when: ['TODO'], then: ['TODO'], by: 'human' };
+test('unfinished: the full template is unfinished, partly filled still is, fully filled is not', () => {
+  assert.equal(Flow.unfinished('acceptance', AC_TEMPLATE), true);
+  const part = { ...AC_TEMPLATE, locators: { heading: { role: 'heading', name: 'Orders' } }, cases: [{ state: 'ready', given: 'a list', then: 'TODO' }] };
+  assert.equal(Flow.unfinished('acceptance', part), true);
+  const full = { ...AC_TEMPLATE, locators: { heading: { role: 'heading', name: 'Orders' } }, cases: [{ state: 'ready', given: 'a list', then: 'it shows rows' }] };
+  assert.equal(Flow.unfinished('acceptance', full), false);
+  assert.equal(Flow.unfinished('scenario', TS_TEMPLATE), true);
+  assert.equal(Flow.unfinished('scenario', { ...TS_TEMPLATE, title: 'Order shipped', given: ['an order'], when: ['TODO'], then: ['it ships'] }), true);
+  assert.equal(Flow.unfinished('scenario', { ...TS_TEMPLATE, title: 'Order shipped', given: ['an order'], when: ['it is paid'], then: ['it ships'] }), false);
+});
+test('unfinished: the word TODO inside real prose is not a placeholder; a value that starts with it is', () => {
+  const ok = { ...TS_TEMPLATE, title: 'Clear the TODO list', given: ['a page with a TODO list'], when: ['the user ticks it'], then: ['the item is struck out'] };
+  assert.equal(Flow.unfinished('scenario', ok), false);
+  assert.equal(Flow.unfinished('scenario', { ...ok, then: ['TODO what happens'] }), true);
+  assert.equal(Flow.unfinished('scenario', { ...ok, then: ['  TODO'] }), true);
+});
+test('unfinished: a quality scenario left with the snippet words or TODOs is unfinished; one Grill-me drafted (proposed measure) is not', () => {
+  const snippet = { id: 'QAS-R-1', attribute: 'attribute', title: 'attribute', artifact: 'Api', stimulus: 'stimulus', environment: 'environment', response: 'response', measure: { metric: 'metric', op: '<=', value: 0, unit: 'unit' }, measure_status: 'proposed', requirement: 'R' };
+  assert.equal(Flow.unfinished('quality', snippet), true);
+  assert.equal(Flow.unfinished('quality', { ...snippet, id: 'QAS-2', title: 'TODO', attribute: 'availability', stimulus: 'TODO', response: 'TODO' }), true);
+  const drafted = { id: 'QAS-R-2', attribute: 'latency', title: 'Search is quick', artifact: 'Api', stimulus: 'a user searches', environment: 'peak', response: 'results show', measure: { metric: 'p95', op: '<=', value: 2, unit: 's' }, measure_status: 'proposed', requirement: 'R' };
+  assert.equal(Flow.unfinished('quality', drafted), false);
+});
+test('unfinished: records with questions or open points (Grill-me drafts) and junk input count as before', () => {
+  assert.equal(Flow.unfinished('scenario', { id: 'x', requirement: 'R', title: 'T', screen: 's', steps: [{ click: { name: 'Go' } }], questions: ['Who approves?'], status: 'minted' }), false);
+  for (const v of [null, undefined, 'x', 3, []]) for (const k of ['acceptance', 'scenario', 'quality', 'nope']) assert.equal(Flow.unfinished(k, v), false);
+});
+test('flow: an unfinished template keeps the step open and Finish leads, with Draft with Grill-me second', () => {
+  const un = (k, id) => ({ [k]: [{ id, path: `x/${id}.yaml` }] });
+  let n = next({ elements: 1, landing: 'approved', scenarios: 0, acceptance: 1, unfinished: un('scenarios', 'R-ts-01') });
+  assert.deepEqual([n.action, n.label, n.path], ['finishscn', 'Finish R-ts-01', 'x/R-ts-01.yaml']);
+  assert.deepEqual(n.alts.map(a => [a.action, a.label]), [['scenarios', 'Draft with Grill-me']]);
+  n = next({ elements: 1, landing: 'approved', scenarios: 1, acceptance: 0, unfinished: un('acceptance', 'AC-1') });
+  assert.deepEqual([n.action, n.label], ['finishacc', 'Finish AC-1']);
+  assert.deepEqual(n.alts.map(a => a.action), ['acceptance']);
+  n = next({ elements: 1, landing: 'approved', scenarios: 1, acceptance: 1, quality: { concern: 'latency', none: false, scenarios: 0 }, unfinished: un('quality', 'QAS-1') });
+  assert.deepEqual([n.action, n.label], ['finishqas', 'Finish QAS-1']);
+  // nothing unfinished: Write as before; and once finished (counted) the step is done
+  assert.equal(next({ elements: 1, landing: 'approved', scenarios: 0, acceptance: 1 }).action, 'writescn');
+  assert.notEqual(next({ elements: 1, landing: 'approved', scenarios: 1, acceptance: 1, unfinished: { scenarios: [] } }).action, 'writescn');
+});

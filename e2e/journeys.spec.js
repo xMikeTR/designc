@@ -3743,11 +3743,15 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
   await expect(card.locator('[data-gap="quality"]')).toHaveCount(0);
   await expect(card.locator('[data-gap="acceptance"]')).toBeVisible();
-  // Write on test scenarios opens a template for the person to fill: no agent runs, and the row goes once the file exists.
+  // Write on test scenarios opens a template for the person to fill: no agent runs, and the row stays until it is filled in.
   await card.locator('[data-gap="scenarios"]').getByRole('button', { name: 'Write', exact: true }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'))).toBe(true);
   expect(fs.readFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'utf8')).toContain('requirement: FARE-1');
-  await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0);
+  // Still the template of TODOs: the row stays, now asking to finish that file. Filling it in removes the row.
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Finish FARE-1-ts-01', 'Draft with Grill-me']);
+  const tsFile = path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml');
+  fs.writeFileSync(tsFile, fs.readFileSync(tsFile, 'utf8').replace(/TODO/g, 'The fare is shown'));
+  await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0, { timeout: 20000 });
 });
 
 test('the model covers these: ticks only what the model verifies; retire keeps the reason as d.why, once', async () => {
@@ -3992,5 +3996,16 @@ test('a next step offers Write first and Draft with Grill-me second; Write opens
   await ask.locator('input').fill('AC-QT1-1');
   await ask.getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'acceptance/AC-QT1-1.yaml'))).toBe(true);
-  expect(fs.readFileSync(path.join(reg, 'acceptance/AC-QT1-1.yaml'), 'utf8')).toContain('requirement: QT-1');
+  const acFile = path.join(reg, 'acceptance/AC-QT1-1.yaml');
+  expect(fs.readFileSync(acFile, 'utf8')).toContain('requirement: QT-1');
+  // Pressing Write and walking away is not "written": the file is still the template of TODOs, so the step stays open.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const again = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(again.getByRole('button')).toHaveText(['Next: Finish AC-QT1-1', 'Draft with Grill-me']);
+  await expect(again.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
+  await expect(page.locator('#sbBody [data-gap="acceptance"] button')).toHaveText(['Finish AC-QT1-1', 'Draft with Grill-me']);
+  // Fill it in: the step is done and the Finish button goes.
+  fs.writeFileSync(acFile, fs.readFileSync(acFile, 'utf8').replace(/TODO/g, 'Orders'));
+  await expect(page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="finishacc"]')).toHaveCount(0, { timeout: 20000 });
+  await expect(page.locator('#sbBody [data-gap="acceptance"]')).toHaveCount(0);
 });

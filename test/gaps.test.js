@@ -202,3 +202,12 @@ test('po lens: the gate\'s own "no acceptance criteria" and "not mapped" clauses
   const k = keys(ctxOf({ scoped: { clauses } }, { acceptance: 0, elements: 0 }));
   assert.deepEqual(k.filter(x => x.startsWith('gate:')), []);
 });
+
+test('po lens: a template nobody filled in is not a record; the row says Finish and opens it, Draft with Grill-me second', () => {
+  const unfinished = { acceptance: [{ id: 'AC-1', path: 'acceptance/AC-1.yaml' }], scenarios: [{ id: 'ORD-1-ts-02', path: 'test-scenarios/ORD-1-ts-02.yaml' }] };
+  const rows = Gaps.forRequirement(ctxOf({ scenarioRecs: [] }, { acceptance: 0, scenarios: 0, unfinished }), 'ORD-1');
+  const ac = rows.find(r => r.key === 'acceptance'), ts = rows.find(r => r.key === 'scenarios');
+  assert.deepEqual([ac.action.action, ac.action.label, ac.alt.label], ['finishacc', 'Finish AC-1', 'Draft with Grill-me']);
+  assert.deepEqual([ts.action.action, ts.action.label, ts.alt.label], ['finishscn', 'Finish ORD-1-ts-02', 'Draft with Grill-me']);
+  assert.equal(ac.label, 'Acceptance criteria not finished');
+});

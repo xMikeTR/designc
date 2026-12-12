@@ -163,3 +163,14 @@ test('removeRequirement: takes one id out of requirement:, whatever its shape, a
   assert.equal(rm('id: W-1\nrequirement: RE-1\n', 'RE-9'), 'id: W-1\nrequirement: RE-1\n', 'not there: unchanged');
   assert.equal(rm('id: W-1\nrequirement: >\n  RE-9\n', 'RE-9'), null, 'a shape it cannot edit safely');
 });
+
+test('nextFor: an unfinished template is finished (opened), not created again; Draft with Grill-me stays second', () => {
+  const f = item({ kind: 'feature', requirement: 'DEMO-1' });
+  const u = [{ kind: 'acceptance', requirement: 'DEMO-1', id: 'AC-9', path: 'acceptance/AC-9.yaml' }];
+  const n = Work.nextFor(f, [{ kind: 'acceptance', requirement: 'DEMO-1', text: 'DEMO-1 has no acceptance criteria' }], u);
+  assert.deepEqual([n.action, n.label, n.path], ['open', 'Finish AC-9', 'acceptance/AC-9.yaml']);
+  assert.deepEqual(n.alts.map(a => [a.action, a.label]), [['acceptance', 'Draft with Grill-me']]);
+  // the gate sees a template as a criterion (no clause), and the step still stays open
+  assert.equal(Work.nextFor(f, [], u).action, 'open');
+  assert.equal(Work.nextFor(f, [], []), null);
+});

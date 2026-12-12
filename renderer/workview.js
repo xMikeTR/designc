@@ -486,10 +486,20 @@ async function workSetKind(id, kind) {
   if (done === null) toast(`Could not edit ${it._path}. Add kind: ${kind} to it by hand.`, 'warning');
 }
 // The one click of Next: each action is one that already exists, or opens the file that needs the edit.
+// What the item's requirements still hold as unfinished templates, for Work.nextFor: [{kind, requirement, id, path}]. A requirement that already has a finished record of that kind is not listed.
+function itemUnfinished(it) {
+  const out = [];
+  for (const r of Work.reqs(it).map(String)) {
+    const uf = unfinishedFor(r), finished = (A.acceptance || []).filter(a => String(a.requirement) === r).length - uf.acceptance.length;
+    if (finished <= 0) uf.acceptance.forEach(u => out.push({ kind: 'acceptance', requirement: r, ...u }));
+    uf.quality.forEach(u => out.push({ kind: 'quality', requirement: r, ...u }));
+  }
+  return out;
+}
 async function workKindNext(id, alt) {
   const it = (A.work || []).find(i => i.id === id); if (!it) return;
   const kg = Work.kindGate(it, kindCtx()), sg = itemGate(it);
-  let n = Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]); if (!n) return;
+  let n = Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])], itemUnfinished(it)); if (!n) return;
   if (alt != null) n = (n.alts || [])[+alt]; if (!n) return;
   if (n.action === 'writeacc') return newAcceptance(n.requirement);
   if (n.action === 'writeqas') return addSnippet('qas', { requirement: (A.requirements || []).find(r => String(r.id) === String(n.requirement)) || { id: n.requirement, elements: it.elements || [] } });
@@ -570,7 +580,7 @@ function workItemHtml(it, st, active) {
   if (state !== 'done' && Work.isRepo(it) && typeof changeButton === 'function') btn.push(changeButton('item', it.id, 'btn'));
   if (state === 'active') btn.unshift(`<button class="btn" data-work="gates" data-id="${esc(it.id)}" ${WK.busy ? 'disabled' : ''}>Run gates</button>`, `<button class="btn primary" data-work="done" data-id="${esc(it.id)}" title="Built: the design is already merged; this checks the code. The commit must be on main and every gate must have passed at it.">Mark built</button>`);
   const kind = Work.kindOf(it), kg = state !== 'done' ? Work.kindGate(it, kindCtx()) : null;
-  const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]) : null;
+  const next = kg ? Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])], itemUnfinished(it)) : null;
   return `<div class="block" data-workitem="${esc(it.id)}"><h3><span class="id">${esc(it.id)}</span> ${esc(it.title || '')}<span class="spacer"></span>${it.jira ? `<span class="tag" data-jira="${esc(it.jira)}" title="The Jira ticket for this item">${esc(it.jira)}</span> ` : ''}${kind ? `<span class="tag" data-kind="${esc(kind)}" title="What kind of work this is. It decides what done means for freezing">${esc(kind)}</span> ` : ''}<span class="tag">${esc(state)}</span></h3>
     ${!kind && state !== 'done' ? kindChipHtml(it) : ''}
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
@@ -614,9 +624,18 @@ function renderWork() {
   refreshDigest();
 }
 
+// Records the person started with Write and left as the template (Flow.unfinished), for one requirement: {acceptance, scenarios, quality} lists of {id, path}.
+function unfinishedFor(reqId) {
+  const id = String(reqId), mine = (xs, kind, rec, path) => xs.filter(x => String(rec(x).requirement) === id && Flow.unfinished(kind, rec(x))).map(x => ({ id: String(rec(x).id), path: path(x) }));
+  return {
+    acceptance: mine(A.acceptance || [], 'acceptance', a => a, a => a._path),
+    scenarios: mine(A.testScenarios || [], 'scenario', t => t.rec, t => t.path),
+    quality: mine((A.scenarios || []).filter(Boolean), 'quality', q => q, q => q._path),
+  };
+}
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
 function flowState(req) {
-  const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [];
+  const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [], uf = unfinishedFor(id);
   const els = names.map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
   const st = workStates(), frozen = Work.frozenBy(A.ledger || []);
   // Where it lands is judged for the open item as its handover would carry it (Landing.forItem: its own layer, else its
@@ -629,10 +648,11 @@ function flowState(req) {
   return {
     req: id, elements: names.length, codeMap: !!A.facts,
     landing: approved ? 'approved' : drawn ? 'proposed' : 'none',
-    scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length,
+    unfinished: uf,
+    scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length - uf.scenarios.length,
     ui: Flow.uiSignals(req, els, e => (e.parent && A.model ? A.model.elements.get(e.parent) : null)),
-    quality: { concern: (A.concerns || {})[id], none: String(req.quality || '').trim().toLowerCase() === 'none', scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length },
-    acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length,
+    quality: { concern: (A.concerns || {})[id], none: String(req.quality || '').trim().toLowerCase() === 'none', scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length - uf.quality.length },
+    acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length - uf.acceptance.length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
     review: open ? drFlow(open) : undefined,
   };

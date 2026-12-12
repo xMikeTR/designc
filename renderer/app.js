@@ -1265,6 +1265,10 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'noui') return noUi(req);
   if (action === 'map') return mapByHand(req);
   if (action === 'mapgrill') return mapRequirement(req);
+  if (action === 'finishacc' || action === 'finishscn' || action === 'finishqas') {
+    const u = unfinishedFor(req)[{ finishacc: 'acceptance', finishscn: 'scenarios', finishqas: 'quality' }[action]][0];
+    return u ? openFile(u.path) : undefined;
+  }
   if (action === 'writeacc') return newAcceptance(req);
   if (action === 'writescn') return writeTestScenario(req);
   if (action === 'writeqas') return addSnippet('qas', { requirement: (A.requirements || []).find(r => String(r.id) === String(req)) });
