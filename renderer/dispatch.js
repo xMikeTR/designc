@@ -100,7 +100,7 @@ const Dispatch = (() => {
   // something a person adds by hand. A commit makes it evidence for Done, so it records to the ledger with its item.
   function parityRecord({ script, registry, scenario, side, baseUrl, commit, item }, platform) {
     if (side !== 'legacy' && side !== 'next') return { error: 'The side is legacy or next.' };
-    if (commit && (side !== 'next' || !item)) return { error: 'Recording a result for Done needs the new app and a work item.' };
+    if (commit && (side !== 'next' || !item)) return { error: 'Recording a result for Built needs the new app and a work item.' };
     const args = ['--registry', registry, '--scenario', scenario, '--side', side];
     if (baseUrl) args.push('--base-url', baseUrl);
     if (commit) args.push('--ledger', '--item', item, '--commit', commit);

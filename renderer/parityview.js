@@ -108,7 +108,7 @@ function parityCommands(s) {
     ${parityToolsHtml()}
     <p>${parityButtons(s.id, '')}</p>
     <p>${parityButtons('all', ', all scenarios')}</p>
-    <p><button class="btn" data-pr="result" ${off}>Record result for Done</button> <span class="desc">Run this after the build is merged, on the merged commit.</span></p>
+    <p><button class="btn" data-pr="result" ${off}>Record result for Built</button> <span class="desc">Run this after the build is merged, on the merged commit.</span></p>
     <p><button class="btn" data-pr="import" ${off}>Draft from legacy tests</button> <button class="btn" data-pr="new">New scenario</button></p>`;
 }
 
@@ -116,7 +116,7 @@ function parityCommands(s) {
 function parityStartHtml() {
   const off = PV.tools && PV.tools.import ? '' : 'disabled';
   return `<div class="block"><h3>Start here</h3>
-      <ol class="pvsteps"><li>Add scenarios: the screens and clicks to replay.</li><li>Record legacy once. That is the baseline.</li><li>Compare the new app to see the gaps.</li><li>Sort the gaps against the requirements: a difference a requirement asks for gets an acceptance criterion or a bound business decision, and the rest gets built.</li><li>After the merge, record the result for Done.</li></ol>
+      <ol class="pvsteps"><li>Add scenarios: the screens and clicks to replay.</li><li>Record legacy once. That is the baseline.</li><li>Compare the new app to see the gaps.</li><li>Sort the gaps against the requirements: a difference a requirement asks for gets an acceptance criterion or a bound business decision, and the rest gets built.</li><li>After the merge, record the result for Built.</li></ol>
       ${parityToolsHtml()}
       <p><button class="btn primary" data-pr="import" ${off}>Draft from legacy tests</button> <button class="btn" data-pr="new">New scenario</button></p>
       <div class="note">A scenario looks like this:</div>
@@ -156,7 +156,7 @@ async function recordParityResult() {
   const item = items.length === 1 ? items[0] : await askChoice('Record the result for which work item?', items.map(i => ({ label: i.id, value: i })));
   if (!item) return;
   let head = {}; try { head = await host.workHead(item.repo || null); } catch { /* the person types the commit */ }
-  const commit = await askText(`Which merged commit is this result for? Use the same one you declare ${item.id} done at.`, head.commit || '');
+  const commit = await askText(`Which merged commit is this result for? Use the same one you mark ${item.id} built at.`, head.commit || '');
   if (!commit || !commit.trim()) return;
   // Done stores the full hash and a result counts only at that exact commit, so a short hash is resolved here.
   let full = {}; try { full = await host.workOnMain(item.repo || null, commit.trim()); } catch (err) { full = { error: err.message }; }

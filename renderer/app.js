@@ -1061,7 +1061,7 @@ function decisionNote(d) {
   if (d.effect === 'build') {
     if (d.status !== 'bound') return `Build decision ${d.id} is ${d.status || 'minted'}: bind it`;
     const st = Work.states(A.work || [], A.ledger || [])[d.work];
-    return st == null ? `Build decision ${d.id}: work item ${d.work || '(none)'} is missing` : st === 'done' ? `Build decision ${d.id}: ${d.work} is done, the model still raises it` : `Building in ${d.work} (${st}) by ${d.id}`;
+    return st == null ? `Build decision ${d.id}: work item ${d.work || '(none)'} is missing` : st === 'done' ? `Build decision ${d.id}: ${d.work} is built, the model still raises it` : `Building in ${d.work} (${st}) by ${d.id}`;
   }
   return `Fix decision ${d.id} (${d.status || 'minted'}): goes when the model changes`;
 }
@@ -1694,7 +1694,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
   const refNote = refs && refs.refs.length ? `\n\nRead-only references named in it (paths stay on this machine): ${refs.refs.map(r => `${r.key} (${r.kind}) at ${r.path}`).join('; ')}. designc does not check that they exist.` : '';
   const ask = (change
-    ? `Send off change ${change.id}?\n\n${plural(change.units.length, 'unit')} in build order: ${change.units.map(u => u.id).join(', ')}.\nOne handover is frozen on the change branch, the branch is merged into ${change.base || 'main'} with a merge commit, and the branch is deleted. The gate over its elements and requirements is green; ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.`
+    ? `Merge design for change ${change.id}?\n\n${plural(change.units.length, 'unit')} in build order: ${change.units.map(u => u.id).join(', ')}.\nOne handover is frozen on the change branch, the branch is merged into ${change.base || 'main'} with a merge commit, and the branch is deleted. The gate over its elements and requirements is green; ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.`
     : item
     ? `Freeze work item ${item.id}?\n\nIn scope: ${(item.elements || []).join(', ')}.\nThe handover holds the whole model with these elements marked, and only the requirement, decisions, scenarios and evals they touch. ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.${scoped.warnings.length ? `\n\n${plural(scoped.warnings.length, 'warning')} on these elements ${scoped.warnings.length === 1 ? 'is' : 'are'} still unanswered. They do not block this freeze.` : ''}`
     : `Freeze the whole design (${A.cfg.model}) as one handover?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
@@ -2566,7 +2566,7 @@ function escapeMetricsHtml(L) {
   const bar = (l, n, un) => `<div class="barrow"><span>${esc(l)}</span><div class="bartrack"><div class="barfill ${un ? 'un' : ''}" style="width:${(n / max) * 100}%"></div></div><span class="c">${n}</span></div>`;
   const fp = m.acceptance.done ? `${m.acceptance.firstPass} of ${m.acceptance.done}` : 'n/a';
   return `<div class="grid2"><div class="block"><h3>Escapes by origin</h3><div class="bars">${Ledger.ORIGINS.map(o => bar(ORIGIN_LABEL[o], m.byOrigin[o])).join('')}${bar('Not classified', m.unclassified, true)}</div><div class="note">Origin says where the escape came from; the stage above says what should have caught it.</div></div>
-    <div class="block"><h3>UI and acceptance</h3><div class="stats"><div class="stat"><div class="v">${m.uiEscapes} of ${m.escapes}</div><div class="l">Escapes on UI elements</div></div><div class="stat"><div class="v">${m.uiEscapeRate == null ? 'n/a' : m.uiEscapeRate.toFixed(2)}</div><div class="l">UI escapes per done item</div></div><div class="stat"><div class="v">${fp}</div><div class="l">Done items with no acceptance failure</div></div><div class="stat"><div class="v">${m.tamper}</div><div class="l">Unapproved changes to acceptance files</div></div></div></div></div>`;
+    <div class="block"><h3>UI and acceptance</h3><div class="stats"><div class="stat"><div class="v">${m.uiEscapes} of ${m.escapes}</div><div class="l">Escapes on UI elements</div></div><div class="stat"><div class="v">${m.uiEscapeRate == null ? 'n/a' : m.uiEscapeRate.toFixed(2)}</div><div class="l">UI escapes per done item</div></div><div class="stat"><div class="v">${fp}</div><div class="l">Built items with no acceptance failure</div></div><div class="stat"><div class="v">${m.tamper}</div><div class="l">Unapproved changes to acceptance files</div></div></div></div></div>`;
 }
 function improveSidebar() {
   const escapes = A.ledger.filter(e => e.kind === 'escape'), un = escapes.filter(e => !e.caught_by);
