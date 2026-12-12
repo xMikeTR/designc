@@ -161,6 +161,12 @@ const AddSnippets = (() => {
     const f = KINDS[kind];
     return f ? f(ctx || {}) : { error: `Unknown kind ${kind}.` };
   }
-  return { build, esc };
+  // The file the "Write acceptance criteria" button opens: every value that is the person's to write is a TODO (the gate refuses it until written). element: an already quoted yaml string, or null.
+  function todoAcceptance({ id, requirement, element }) {
+    const cases = ['ready', 'loading', 'empty', 'error'].map(st => `  - state: ${st}\n    given: TODO\n    then: TODO\n`).join('');
+    return `id: ${id}\nrequirement: ${requirement != null ? requirement : 'TODO'}\nelement: ${element != null ? element : 'TODO'}   # elements.json id, e.g. System/Container/Component\nstates: [ready, loading, empty, error]   # add forbidden behind a sign-in\nlocators:\n  heading: { role: heading, name: TODO }\n# ux:                       # optional: keyboard, focus and breakpoint checks in the generated spec\n#   keyboard: true\n#   focus_order: [heading]   # locator names in tab order\n#   breakpoints: [375, 768]\ncases:\n${cases}`;
+  }
+
+  return { build, esc, todoAcceptance };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = AddSnippets;

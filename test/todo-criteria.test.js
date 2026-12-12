@@ -60,10 +60,46 @@ test('a criterion of another requirement does not block this item', () => {
   assert.deepEqual(texts(item(g, 'R-2', ['Mail'])), [MSG]);
 });
 
-test('a criterion with an error of its own for a missing field is not listed twice', () => {
-  const g = gateOf([todo({ element: 'Nowhere' })]);
-  assert.ok(g.clauses.some(c => /^AC-12: element "Nowhere" is not in the model/.test(c.text)));
-  assert.ok(!g.scopedOnly.some(c => c.todo));
+test('element TODO (a UI or an api criterion): the item is blocked and the criterion named, once', () => {
+  const ui = { id: 'AC-12', requirement: 'R-1', element: 'TODO', states: ['ready'], cases: [{ state: 'ready', given: 'TODO', then: 'TODO' }] };
+  for (const a of [ui, todo({ element: 'TODO' })]) {
+    const r = item(gateOf([a]));
+    assert.equal(r.ready, false);
+    const mine = r.clauses.filter(c => c.criterion === 'AC-12' || /^AC-12/.test(c.text));
+    assert.equal(mine.length, 1, JSON.stringify(mine));
+  }
+  // the UI one has no requirement on its own error (project-wide, about "TODO"), so it is the TODO entry that blocks the item
+  assert.ok(item(gateOf([ui])).clauses.some(c => c.todo && c.text === MSG));
+});
+
+test('a TODO criterion plus an error the item does see: one entry', () => {
+  const a = todo({ cases: [{ given: 'TODO', then: 'TODO' }, { given: 'only given' }] }); // "a case needs given and then", about Bookings API
+  const g = gateOf([a]);
+  const own = item(g).clauses.filter(c => c.criterion === 'AC-12');
+  assert.equal(own.length, 1);
+  assert.match(own[0].text, /^AC-12: a case needs given and then/);
+});
+
+test('a TODO criterion whose other error is about an element outside the item: still blocked', () => {
+  const ui = { id: 'AC-12', requirement: 'R-1', element: 'Mail', states: ['ready', 'bad'], cases: [{ state: 'ready', given: 'TODO', then: 'TODO' }] };
+  const g = gateOf([ui]);
+  assert.ok(g.clauses.some(c => c.criterion === 'AC-12' && c.about && c.about[0] === 'Mail'), 'it has an error of its own, about Mail');
+  assert.deepEqual(texts(item(g)), [MSG]);
+  assert.ok(!texts(item(g, 'R-1', ['Mail'])).includes(MSG), 'the item that sees the other error gets that one only');
+});
+
+test('the file "Write acceptance criteria" opens, left untouched, blocks the item (ui and api)', () => {
+  const yaml = require('js-yaml');
+  const AS = require('../renderer/add-snippets.js');
+  const uiModel = Core.parse(DSL.replace('api = container "Bookings API" "" "C#"', 'api = container "Bookings API" "" "C#" "UI"'));
+  for (const [m, element, verified] of [[uiModel, '"Bookings/Bookings API"', null], [model, null, ['api']], [model, '"Bookings/Bookings API"', ['api']]]) {
+    const rec = yaml.load(AS.todoAcceptance({ id: 'AC-7', requirement: 'R-1', element }));
+    if (verified) rec.verified_by = verified;
+    const g = Core.gate({ model: m, diags: [], decisions: [], requirements: reqs, ledger: [], acceptance: [rec] });
+    const r = Core.scopedGate(g, { model: m, elements: ['Bookings API'], requirement: 'R-1', decisions: [] });
+    assert.equal(r.ready, false);
+    assert.equal(r.clauses.filter(c => c.criterion === 'AC-7').length, 1, 'named once: ' + JSON.stringify(r.clauses.map(c => c.text)));
+  }
 });
 
 test('settled: an item already frozen or done does not show it, a new freeze judges it', () => {

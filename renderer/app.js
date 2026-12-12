@@ -1441,8 +1441,7 @@ async function newAcceptance(reqId) {
   const elPath = e => { const parts = []; for (let c = e; c; c = c.parent ? A.model.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
   const req = reqId ? A.requirements.find(r => String(r.id) === String(reqId)) : A.requirements.find(r => el && (r.elements || []).includes(el.name));
   const id = (await askText('Acceptance criterion id', 'AC-')) || ''; if (!id.trim() || id.trim() === 'AC-') return;
-  const cases = ['ready', 'loading', 'empty', 'error'].map(st => `  - state: ${st}\n    given: TODO\n    then: TODO\n`).join('');
-  const text = `id: ${id.trim()}\nrequirement: ${req ? req.id : 'TODO'}\nelement: ${el ? yamlStr(elPath(el)) : 'TODO'}   # elements.json id, e.g. System/Container/Component\nstates: [ready, loading, empty, error]   # add forbidden behind a sign-in\nlocators:\n  heading: { role: heading, name: TODO }\n# ux:                       # optional: keyboard, focus and breakpoint checks in the generated spec\n#   keyboard: true\n#   focus_order: [heading]   # locator names in tab order\n#   breakpoints: [375, 768]\ncases:\n${cases}`;
+  const text = AddSnippets.todoAcceptance({ id: id.trim(), requirement: req ? req.id : null, element: el ? yamlStr(elPath(el)) : null });
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
 }
 // The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with Grill-me is the other way.
