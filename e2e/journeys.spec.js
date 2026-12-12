@@ -3196,7 +3196,7 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await expect.poll(async () => (await blockers()).filter(k => k !== 'gate')).toEqual(['review', 'rebase']); // (the gate: the fixture's own findings)
   await expect(pm.locator('[data-pm-checked]')).toContainText('every gap this change creates owned');
   await expect(pm.locator('[data-pm-after]')).toContainText('Code is not checked here; it blocks Built on the work items');
-  await expect(pm.locator('[data-pm-head]')).toHaveText('Merge design');
+  await expect(page.locator('#sbBody [data-pm-head]')).toHaveText('Merge design');
   await expect(pm.locator('[data-chg="sendoff"]')).toHaveText('Merge design');
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
   await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail');

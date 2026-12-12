@@ -648,15 +648,15 @@ async function changeSendoff() {
       if (!ev || !ev.ok) return;
       await host.gitStage([`handovers/${id}`, ledgerFileFor('handover')]);
       const f = await host.gitCommit(`Freeze handover ${id}`);
-      if (f.error) { toast(`Send off: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Merge design again.`, 'error'); return gitRefresh(); }
+      if (f.error) { toast(`Merge design: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Merge design again.`, 'error'); return gitRefresh(); }
     }
     // The record says sent, on the branch, so main gets it with the merge.
     const rec = { ...CH.current.rec, status: 'sent', handover: id };
     await host.write(CH.current.path, Change.toYaml(rec));
     const sent = await changeStageCommit([CH.current.path], `Send off change ${c.id} as handover ${id}`);
-    if (sent.error) { toast(`Send off: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
+    if (sent.error) { toast(`Merge design: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
     const sw = await host.gitSwitch(c.base);
-    if (sw && sw.error) { toast(`Send off: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
+    if (sw && sw.error) { toast(`Merge design: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
     const m = await host.gitMerge(branch, { abort: true });
     if (m && !m.ok) {
       // Nothing was merged. Back on the branch, the record goes back to open (the frozen handover stays: a retry reuses it).

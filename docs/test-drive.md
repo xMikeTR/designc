@@ -64,9 +64,9 @@ The recorder needs designc running from source, not an installer.
 
 1. **Build it** (or **Dispatch**) on the card types the `dispatch` command from `designc.json` into the
    Terminal with the handover filled in. It doesn't press Enter: read the line, then run it.
-2. When the build is merged, press **Record result for Done** in **Parity** and give it the merged commit.
+2. When the build is merged, press **Record result for Built** in **Parity** and give it the merged commit.
 
-3. **Run gates**, then **Done** on the card. Done needs a passing gate at a commit on main and a
+3. **Run gates**, then **Mark built** on the card. Built needs a passing gate at a commit on main and a
    `parity_result` of `pass` for every scenario at that commit.
 
 ## When something blocks you
