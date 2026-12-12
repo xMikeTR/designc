@@ -204,12 +204,12 @@ const TestScenarios = (() => {
   // dumped by js-yaml in a fixed key order (so a person reads it top to bottom: where from, what is done, what is expected).
   function fileText(rec, dump) {
     if (Rec.isStructuredScenario(rec)) {
-      const order = ['id', 'requirement', 'title', 'source', 'source_image', 'screen', 'steps', 'effect', 'given', 'when', 'then', 'examples', 'questions', 'by', 'run', 'status'];
+      const order = ['id', 'requirement', 'title', 'edge_case', 'source', 'source_image', 'screen', 'steps', 'effect', 'given', 'when', 'then', 'examples', 'questions', 'by', 'run', 'status'];
       const o = {}; for (const k of order) if (rec[k] !== undefined) o[k] = rec[k];
       return dump(o, { lineWidth: -1, noRefs: true });
     }
     const block = k => `${k}:\n${rec[k].map(v => `  - ${q(v)}`).join('\n')}`;
-    return `id: ${rec.id}\nrequirement: ${q(rec.requirement)}\ntitle: ${q(rec.title)}\n${rec.source != null ? `source: ${q(rec.source)}\n` : ''}${isObj(rec.source_image) ? `source_image: { file: ${q(rec.source_image.file)}, region: ${q(rec.source_image.region)} }\n` : ''}${block('given')}\n${block('when')}\n${block('then')}\nby: ${rec.by}\n${rec.run != null ? `run: ${rec.run}\n` : ''}${rec.status ? `status: ${rec.status}\n` : ''}`;
+    return `id: ${rec.id}\nrequirement: ${q(rec.requirement)}\ntitle: ${q(rec.title)}\n${rec.edge_case === true ? 'edge_case: true\n' : ''}${rec.source != null ? `source: ${q(rec.source)}\n` : ''}${isObj(rec.source_image) ? `source_image: { file: ${q(rec.source_image.file)}, region: ${q(rec.source_image.region)} }\n` : ''}${block('given')}\n${block('when')}\n${block('then')}\nby: ${rec.by}\n${rec.run != null ? `run: ${rec.run}\n` : ''}${rec.status ? `status: ${rec.status}\n` : ''}`;
   }
   // The records and files for a batch of proposed cases of one requirement (shared by the mint tool and the .feature import).
   // opts: by, run (C5 run tag), taken (ids in use), needQuote (mint: `quote` is the verbatim source, written as `source`, and the file is minted), dump.
@@ -225,6 +225,7 @@ const TestScenarios = (() => {
         if (quote) rec.source = quote;
         if (x && isObj(x.image)) rec.source_image = { file: String(x.image.file || '').trim(), region: String(x.image.region || '').trim() };
       }
+      if (x && x.edge_case === true) rec.edge_case = true; // the optional marker: only ever true, unmarked is the normal path
       for (const k of STRUCTURED_KEYS) if (x && x[k] !== undefined) rec[k] = x[k];
       rec.by = by;
       if (run != null) rec.run = run;

@@ -1271,6 +1271,16 @@ function flowNext(action, req, item, el, inWizard) {
   }
   if (action === 'writeacc') return newAcceptance(req);
   if (action === 'writescn') return writeTestScenario(req);
+  // R4 depth by risk (guidance): Write first, Grill-me second; the risk is changed where it is set (the model, or the requirement file).
+  if (action === 'writeedge') return writeTestScenario(req, { edge: true });
+  if (action === 'edgegrill') return draftEdgeScenarios(req);
+  if (action === 'setrisk') return setRisk(req);
+  if (action === 'addprop') return addSnippet('ac', { requirement: (A.requirements || []).find(r => String(r.id) === String(req)) });
+  if (action === 'runprop') {
+    if ((A.acceptance || []).some(a => String(a.id) === String(el))) return runChecks([], [el]);
+    const x = idemDeclared().find(i => `${i.name} idempotent` === el);
+    return x ? runChecks([], [], [x.id]) : undefined;
+  }
   if (action === 'writeqas') return addSnippet('qas', { requirement: (A.requirements || []).find(r => String(r.id) === String(req)) });
   if (action === 'extract') { showActivity('codemap'); return extractCodebase(); }
   if (action === 'land') return askLanding(item || req, 'propose');
@@ -1419,11 +1429,33 @@ async function newAcceptance(reqId) {
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
 }
 // The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with Grill-me is the other way.
-async function writeTestScenario(reqId) {
+async function writeTestScenario(reqId, { edge = false } = {}) {
   const used = new Set((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
   let n = 1; while (used.has(`${reqId}-ts-${String(n).padStart(2, '0')}`)) n++;
   const id = `${reqId}-ts-${String(n).padStart(2, '0')}`;
-  await createAndOpen(`test-scenarios/${id}.yaml`, `id: ${id}\nrequirement: ${reqId}\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n`, 3);
+  // edge: R4, the person is writing the edge case (refused, invalid, empty, boundary, failure): the marker is set for them.
+  await createAndOpen(`test-scenarios/${id}.yaml`, `id: ${id}\nrequirement: ${reqId}\ntitle: TODO\n${edge ? 'edge_case: true   # not the normal path: refused, invalid, empty, boundary or failure\n' : ''}given:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n`, 3);
+}
+// R4: the risk of a requirement is set where it lives: d.risk on an element (the canvas inspector's Properties), or `risk:` in the requirement file.
+// With none set, the person picks which mapped element to set it on. Nothing is written for them.
+async function setRisk(reqId) {
+  const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req || !A.model) return;
+  const dp = depthFor(req), src = dp.sources[0];
+  if (src && src.requirement) { toast(`${req.id} carries its own risk. Change risk: in its file.`); return openFile(req._path); }
+  const els = (req.elements || []).map(n => Core.resolveElement(A.model, n)).filter(Boolean);
+  if (!els.length) return toast(`Map ${req.id} to elements first: the risk is set on the element it changes (d.risk), or as risk: in the requirement file.`, 'warning', [{ label: 'Open the file', run: () => openFile(req._path) }]);
+  let target = src ? elementByName(src.via || src.element) : els.length === 1 ? els[0] : null;
+  if (!target) { const pick = await askChoice(`Which element's risk do you want to set for ${req.id}? (d.risk: low, medium or high)`, els.map(e => ({ label: e.name, value: e.name }))); if (!pick) return; target = elementByName(pick); }
+  if (!target) return;
+  toast(`Set d.risk on ${target.name} in Properties: low, medium or high.`);
+  revealInCanvas(target.line);
+}
+// R4: Grill-me proposes edge cases only (marked edge_case), after reading what exists. Never a new run tag: this adds to the set, it is not a second extraction.
+function draftEdgeScenarios(id) {
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
+  const r = A.requirements.find(x => x.id === id); if (!r) return;
+  const text = `Draft edge-case test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page and the existing scenarios in test-scenarios/, then call mint_test_scenarios once, with no run tag: only cases that are not the normal path (refused, invalid, empty, boundary or failure), each with edge_case true and quoting the sentence it comes from. Do not repeat an existing scenario, and do not invent behaviour: where the page states no edge case, say so in your reply instead of writing one. This requirement only.`;
+  if (!grillInPanel(text)) toast('Draft with Grill-me needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Map a requirement to elements by hand: a tick list of the model's elements, likely matches first (MapSuggest, no model call), what is
 // mapped already ticked. The person ticking and pressing Apply is the approval, as in workPickRequirements: the summary line says what
