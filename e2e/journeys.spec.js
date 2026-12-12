@@ -677,7 +677,7 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   await expect(wi.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
   expect(fs.existsSync(path.join(reg, 'handovers'))).toBe(false);
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await sidebar.getByRole('button', { name: 'Approve and bind' }).click();
+  await sidebar.getByRole('button', { name: 'Approve and bind', exact: true }).click();
   await expect.poll(() => JSON.parse(fs.readFileSync(specFile, 'utf8')).status).toBe('bound');
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_spec_bound' || e.kind === 'ui_preview_approved').map(e => e.kind)).toEqual(['ui_spec_bound', 'ui_preview_approved']);
   const approved = readLedger(reg, 'designc.jsonl').find(e => e.kind === 'ui_preview_approved');
