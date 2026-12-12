@@ -176,7 +176,7 @@ function changeButton(kind, id, cls = 'lnk') {
   if (cur && Change.unitsOf(CH.current.rec).some(u => Change.unitKey(u) === Change.unitKey(unit))) return `<span class="tag pass" title="In ${esc(CH.current.branch)}">in change</span>`;
   if (where) return `<span class="tag" title="This ${kind} is in the open change ${esc(where)}">in ${esc(where)}</span>`;
   if (cur) return `<button class="${cls}" data-chg="add" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Add this ${kind} to ${esc(CH.current.branch)}">Add to change</button>`;
-  return `<button class="${cls}" data-chg="start" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Start a change: a branch of the registry that holds this ${kind} and more, sent off as one handover">Start change</button>`;
+  return `<button class="${cls}" data-chg="start" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Start a change: a branch of the registry that holds this ${kind} and more, merged as one handover (Merge design)">Start change</button>`;
 }
 
 // The Design sidebar, top: the open change's units, each with its state, and the existing requirement flow for the selected one.
@@ -524,7 +524,7 @@ function premergeHtml() {
   // journeys (C6)
   const jr = r.journeys || [], jg = jr.filter(x => x.mode === 'gate'), ja = jr.filter(x => x.mode === 'advice');
   const jrow = x => `<div data-pm-journey="${esc(x.key)}" data-mode="${x.mode}"><b>${esc(x.key)}</b> ${journeyTag(x.state)} <span class="desc">through ${esc(x.screens.join(', '))}${x.units.length ? `, touched by ${esc(x.units.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}` : ''}</span></div>`;
-  const jDetail = `${jg.length ? `<div>Needed for the unit's Done, not for the design merge.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
+  const jDetail = `${jg.length ? `<div>Needed for the unit's Built, not for Merge design.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
   // rebase
   const pm = CH.pm;
   const rebaseStatus = pm.inProgress ? tag('fail', 'conflict') : pm.moved ? tag('fail', `${c.base} moved`) : pm.error ? tag('open', 'unknown') : tag('pass', 'up to date');
@@ -532,21 +532,21 @@ function premergeHtml() {
     ? `<div>Stopped on a conflict. Nothing was resolved for you.</div><ul data-pm-conflicts>${pm.conflicts.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><button class="btn" data-chg="rebase-abort">Abort rebase</button><div class="desc" data-pm-agent>Agent-proposed resolution: skipped for now (not built yet).</div>`
     : pm.moved ? `<div>${esc(c.base)} has commits this branch lacks.</div><button class="btn" data-chg="rebase">Rebase onto ${esc(c.base)}</button>` : pm.error ? `<div style="color:var(--warn)">${esc(pm.error)}</div>` : '';
   const sc = CH.sendConflict && CH.sendConflict.change === c.id ? CH.sendConflict : null;
-  const sendDetail = sc ? `<div data-pm-merge-conflict style="color:var(--warn)">Merging into ${esc(sc.base)} stopped on a conflict. Nothing was merged or deleted; the handover stays frozen. Conflicting files:</div><ul data-pm-conflicts>${sc.files.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><div class="desc">Rebase onto ${esc(sc.base)} (above), settle each file, then Send off again.</div>` : '';
+  const sendDetail = sc ? `<div data-pm-merge-conflict style="color:var(--warn)">Merging into ${esc(sc.base)} stopped on a conflict. Nothing was merged or deleted; the handover stays frozen. Conflicting files:</div><ul data-pm-conflicts>${sc.files.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><div class="desc">Rebase onto ${esc(sc.base)} (above), settle each file, then Merge design again.</div>` : '';
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
   return `<h4 class="hint" data-pm-head>Merge design</h4><div data-pm-body>
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
-    ${row('parity', 'Parity (blocks Done, not the merge)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
+    ${row('parity', 'Parity (blocks Built, not Merge design)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
     ${r.unowned.length || A.asbuiltFull ? row('gaps', 'Gaps owned', r.unowned.length ? tag('fail', `${r.unowned.length} with no owner`) : tag('pass', 'all owned'), r.unowned.length ? `<ul>${r.unowned.map(g => `<li data-pm-gap="${esc(g.name)}"><b>${esc(g.name)}</b> <span class="desc">${esc(g.reasons.map(x => x.text).join(' '))}</span></li>`).join('')}</ul>` : '<div>Every element this change touches either matches the code or has an open work item owning the difference.</div>') : ''}
-    ${units ? row('units', 'Units with no work', tag('open', 'none placed'), `<ul>${units}</ul><div class="desc">Advice. Done needs a commit on main and passing gates.</div>`) : ''}
+    ${units ? row('units', 'Units with no work', tag('open', 'none placed'), `<ul>${units}</ul><div class="desc">Advice. Built needs a commit on main and passing gates.</div>`) : ''}
     <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, merge it into ' + esc(c.base) + ' and delete the branch.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Merge design</button>
       ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}${b.action ? ` <button class="lnk" data-chg="addunit" data-el="${esc(b.action.element)}">${esc(b.action.label)}</button>` : ''}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Merge design freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}
-      <div class="desc" data-pm-after>After merge, these block the work items' Done: failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
+      <div class="desc" data-pm-after>Code is not checked here; it blocks Built on the work items:  failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
 }
 
 // Commit the ledger line a record just made, so the tree stays clean and switching away works. A ledger that git ignores stays out.
@@ -648,21 +648,21 @@ async function changeSendoff() {
       if (!ev || !ev.ok) return;
       await host.gitStage([`handovers/${id}`, ledgerFileFor('handover')]);
       const f = await host.gitCommit(`Freeze handover ${id}`);
-      if (f.error) { toast(`Send off: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Send off again.`, 'error'); return gitRefresh(); }
+      if (f.error) { toast(`Merge design: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Merge design again.`, 'error'); return gitRefresh(); }
     }
     // The record says sent, on the branch, so main gets it with the merge.
     const rec = { ...CH.current.rec, status: 'sent', handover: id };
     await host.write(CH.current.path, Change.toYaml(rec));
     const sent = await changeStageCommit([CH.current.path], `Send off change ${c.id} as handover ${id}`);
-    if (sent.error) { toast(`Send off: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
+    if (sent.error) { toast(`Merge design: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
     const sw = await host.gitSwitch(c.base);
-    if (sw && sw.error) { toast(`Send off: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
+    if (sw && sw.error) { toast(`Merge design: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
     const m = await host.gitMerge(branch, { abort: true });
     if (m && !m.ok) {
       // Nothing was merged. Back on the branch, the record goes back to open (the frozen handover stays: a retry reuses it).
       await host.gitSwitch(branch);
       await host.write(CH.current.path, Change.toYaml({ ...rec, status: 'open', handover: '' }));
-      await changeStageCommit([CH.current.path], `Send off of ${c.id} stopped: ${c.base} could not be merged`);
+      await changeStageCommit([CH.current.path], `Merge design of ${c.id} stopped: ${c.base} could not be merged`);
       CH.sendConflict = { change: c.id, base: c.base, files: (m && m.conflicts) || [] };
       await onFolder(A.root); showActivity('design');
       return toast(m && m.conflicts ? `Merging ${branch} into ${c.base} stopped: ${plural(m.conflicts.length, 'file')} conflict. Nothing was merged or deleted.` : `Merge: ${(m && m.error) || 'failed'}. Nothing was merged or deleted.`, 'warning');
@@ -672,6 +672,6 @@ async function changeSendoff() {
     await changeStageCommit([ledgerFileFor('change_sent')], `Record change ${c.id} sent`);
     CH.sendConflict = null;
     await onFolder(A.root); showActivity('design');
-    toast(del && del.error ? `Sent ${c.id} as handover ${id}, merged into ${c.base}. The branch ${branch} was not deleted: ${del.error}` : `Sent ${c.id} as handover ${id}, merged into ${c.base}; ${branch} is deleted.`);
+    toast(del && del.error ? `Design merged: ${c.id} as handover ${id}, merged into ${c.base}. The branch ${branch} was not deleted: ${del.error}` : `Design merged: ${c.id} as handover ${id}, merged into ${c.base}; ${branch} is deleted.`);
   } finally { A.freezing = false; if (A.activity === 'design') renderSidebar(); }
 }
