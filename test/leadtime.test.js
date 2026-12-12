@@ -96,3 +96,21 @@ test('format: hours under two days, then days; blank is a dash', () => {
   assert.strictEqual(LeadTime.fmt(3 * D), '3d');
   assert.strictEqual(LeadTime.fmt(2.5 * D), '2.5d');
 });
+
+test('a change handover covers every requirement of its units: frozen, ended, and the failed run counts as a loop for both', () => {
+  const its = [{ id: 'W-1', requirement: 'R-1' }, { id: 'W-2', requirement: 'R-2' }, { id: 'W-3', requirement: 'R-3' }];
+  const rq = [{ id: 'R-1' }, { id: 'R-2' }, { id: 'R-3' }, { id: 'R-4' }];
+  const ev = [
+    e('handover', D, { handover: 'h-ch', revision: 'r', change: 'ch1', units: ['W-1', 'R-2'] }),
+    e('run_ended', 2 * D, { run: 'a', handover: 'h-ch', status: 'failed', reason: 'x' }),
+    e('run_ended', 3 * D, { run: 'b', handover: 'h-ch', status: 'succeeded' }),
+  ];
+  const r = LeadTime.compute({ events: ev, requirements: rq, workItems: its });
+  const row = id => r.rows.find(x => x.id === id);
+  for (const id of ['R-1', 'R-2']) {
+    assert.strictEqual(row(id).at.frozen, T0 + D);
+    assert.strictEqual(row(id).at.ended, T0 + 3 * D);
+    assert.strictEqual(row(id).loops.runs, 1);
+  }
+  for (const id of ['R-3', 'R-4']) { assert.strictEqual(row(id).at.frozen, null); assert.strictEqual(row(id).at.ended, null); }
+});

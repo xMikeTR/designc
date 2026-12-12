@@ -8,7 +8,10 @@
      accepted  git: first commit of an acceptance file naming it       (input git.accepted[id])
      ready     ledger: first `gate` event with ready true from accepted (else created) to frozen  (project-wide gate, a proxy: no
                                                                         per-requirement "Start work passed" event is recorded)
-     frozen    ledger: first `handover` event with `item` naming one of the requirement's work items
+     frozen    ledger: first `handover` event with `item` naming one of the requirement's work items, or (a change sent off) with `units`
+               naming one of them or the requirement itself; units are bare ids, a change unit being a requirement or an item
+               (change.js), so both kinds link. A unit of another kind cannot exist. Its run_ended, item_done and item_gate rows
+               are keyed by the same handover id and work item id, so they follow
      ended     ledger: first `run_ended` status succeeded for a run of one of those handovers
      built     ledger: `item_done` of the requirement's work items (the latest, once every repo item of it is done)
    Loops (time lost to going round again):
@@ -43,7 +46,7 @@ const LeadTime = (() => {
       at.model = at.created == null ? null : min(list(g.model).filter(t => num(t) != null && t >= at.created));
       at.accepted = num(g.accepted && g.accepted[id]);
       const from = at.accepted != null ? at.accepted : at.created;
-      const frozenEv = ev.filter(e => e.kind === 'handover' && ids.has(e.item));
+      const frozenEv = ev.filter(e => e.kind === 'handover' && (ids.has(e.item) || list(e.units).some(u => ids.has(u) || String(u) === String(id))));
       at.frozen = frozenEv.length ? ts(frozenEv[0]) : null;
       const anchored = from != null || items.length > 0;
       const firstReady = anchored ? gates.find(e => e.ready === true && (from == null || ts(e) >= from) && (at.frozen == null || ts(e) <= at.frozen)) : null;
