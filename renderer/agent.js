@@ -955,7 +955,7 @@ function diffHTML(a, b) {
 
 // ---------------------------------------------------------------- session & loop
 const AG = { open: false, agent: 'builtin', role: 'architect', chats: {}, busy: false, reqId: null, pending: [], session: Math.random().toString(36).slice(2, 10),
-  acpAgents: {}, aguiAgents: {}, conns: {}, sessRoles: {}, approved: new Map(), graceUntil: 0 };
+  acpAgents: {}, aguiAgents: {}, conns: {}, sessRoles: {}, approved: new Map(), graceUntil: 0, openState: {}, uid: 0, stick: false, logKey: null };
 const chatKey = () => `${AG.agent}:${AG.role}`;
 const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });   // messages → model (built-in); items → UI
 const isAgui = () => AG.agent.startsWith('agui:');
@@ -974,20 +974,26 @@ async function proposeCard(name, card) {
   try { const out = await approveCard(card); chip.status = 'approved'; chip.result = out; renderAgent(); return out; }
   catch (e) { chip.status = 'error'; chip.result = `Error while applying: ${e.message}`; renderAgent(); toast(e.message, 'error'); return null; }
 }
+// An ACP agent's own line for a call and designc's card for the same call are one entry: the card is shown, the line is kept
+// (so item positions never move) but hidden, and the card reports the line's outcome. Only on firm evidence, see Quiet.link.
+function mergeLine(c, chip, cand) {
+  const j = Quiet.link(c.items, cand);
+  if (j >= 0 && c.items[j] !== chip) { c.items[j].merged = true; chip.linked = c.items[j]; }
+}
 // One execution path for designc tools, used by the built-in agent and by ACP agents over MCP.
 // person: the person pressed a button (the flow's UI answers), so no role is asked; the card and its approval are the same.
 async function runTool(role, name, args, c, { showReads = true, person = false } = {}) {
   const r = roleCfg(role), v = person ? 'ask' : verdict(role, name);
   const chip = { kind: 'tool', name, args, verdict: v, status: 'running', via: AG.agent === 'builtin' ? null : 'designc' };
   const show = v !== 'allow' || showReads;
-  if (show) { c.items.push(chip); renderAgent(); }
+  if (show) { c.items.push(chip); mergeLine(c, chip, { mcp: name, args }); renderAgent(); }
   let out;
   if (v === 'deny' || (!READERS[name] && !WRITERS[name])) { out = `Denied by policy: the ${r.label} role may not use ${name}.`; chip.status = 'denied'; }
   else if (v === 'allow' && READERS[name]) { try { out = await READERS[name](args); chip.status = 'ok'; } catch (e) { out = `Error: ${e.message}`; chip.status = 'error'; } }
   else {
     const w = WRITERS[name] ? await WRITERS[name](args) : { error: `${name} is not available` };
     if (w.done !== undefined) { out = w.done; chip.status = 'ok'; }
-    else if (w.error) { out = `Rejected before asking the user: ${w.error}`; chip.status = 'invalid'; if (!show) { c.items.push(chip); } }
+    else if (w.error) { out = `Rejected before asking the user: ${w.error}`; chip.status = 'invalid'; if (!show) { c.items.push(chip); mergeLine(c, chip, { mcp: name, args }); } }
     else {
       chip.status = 'waiting'; chip.card = w; renderAgent();
       const ok = await waitFor(chip);
@@ -1020,6 +1026,7 @@ function contextNote() {
 const NEEDS_WEB = 'The Researcher needs an agent that can search the web, such as Claude Code. The built-in agent cannot.';
 async function send(text) {
   if (AG.busy || !text.trim() || !A.root) return;
+  AG.stick = true;   // a new message follows the log even if it was scrolled up
   if (isAgui()) return sendAgui(text);
   if (AG.agent !== 'builtin') return sendAcp(text);
   const c = chat(), r = roleCfg(AG.role);
@@ -1099,12 +1106,15 @@ function onAcpUpdate(key, p) {
     }
     case 'tool_call': case 'tool_call_update': {
       let chip = t.tools.get(u.toolCallId);
-      if (!chip) { chip = { kind: 'tool', acp: true, name: u.title || u.toolCallId, args: {}, status: 'running', toolKind: u.kind }; t.tools.set(u.toolCallId, chip); c.items.push(chip); t.msg = null; }
+      if (!chip) { chip = { kind: 'tool', acp: true, callId: u.toolCallId, name: u.title || u.toolCallId, args: {}, status: 'running', toolKind: u.kind }; t.tools.set(u.toolCallId, chip); c.items.push(chip); t.msg = null; }
       if (u.title) chip.name = u.title;
       if (u.kind) chip.toolKind = u.kind;
       if (u.status) chip.status = ACP_STATUS[u.status] || chip.status;
       if (u.locations && u.locations.length) chip.locations = u.locations;
-      if (u.content) { const txt = u.content.map(x => x.type === 'content' ? textOf_(x.content) : x.type === 'diff' ? `edited ${x.path}` : '').filter(Boolean).join('\n'); if (txt) chip.result = txt.slice(0, 600); }
+      if (u.rawInput !== undefined) chip.raw = u.rawInput;
+      chip.paths = [...new Set([...(chip.paths || []), ...Quiet.updatePaths(u)])];
+      // A diff on a call is a proposal until the call is done: its wording follows the status (Quiet.editText), at render time.
+      if (u.content) { chip.diffPaths = [...new Set([...(chip.diffPaths || []), ...u.content.filter(x => x.type === 'diff').map(x => x.path)])]; const txt = u.content.map(x => x.type === 'content' ? textOf_(x.content) : '').filter(Boolean).join('\n'); if (txt) chip.result = txt.slice(0, 600); }
       if (u.status === 'completed' || u.status === 'failed') ledger('agent_tool', { tool: chip.name, tool_kind: chip.toolKind, verdict: 'agent', outcome: chip.status, via: 'acp' });
       break;
     }
@@ -1119,7 +1129,7 @@ async function onAcpPermission(key, p) {
   const c = (AG.turn && AG.turn.c) || chat();
   const tc = p.toolCall || {};
   const chip = { kind: 'perm', title: tc.title || 'The agent wants to run a tool', toolKind: tc.kind, raw: tc.rawInput, options: p.options || [], status: 'waiting' };
-  c.items.push(chip); renderAgent();
+  c.items.push(chip); mergeLine(c, chip, { perm: tc.toolCallId }); renderAgent();
   const optionId = await waitFor(chip);
   const opt = chip.options.find(o => o.optionId === optionId);
   chip.status = opt ? (/^allow/.test(opt.kind) ? 'approved' : 'declined') : 'declined'; chip.chosen = opt ? opt.name : 'Cancelled';
@@ -1145,9 +1155,9 @@ async function onAcpWrite(key, w) {
   const rel = w.rel || null, role = (AG.conns[key] && AG.conns[key].role) || AG.role;
   const error = Policy.writeVerdict(role, rel, w.content, jsyaml.load).error || acpOverlap(rel, w.content);
   const chip = { kind: 'tool', acp: true, name: `write ${rel || w.path}`, args: {}, status: error ? 'denied' : 'waiting' };
-  c.items.push(chip);
+  c.items.push(chip); mergeLine(c, chip, { write: [w.path, rel].filter(Boolean) });
   if (error) { chip.result = error; ledger('agent_tool', { tool: 'fs/write_text_file', path: rel || w.path, verdict: 'deny', outcome: 'denied', via: 'acp' }); renderAgent(); return { ok: false, error }; }
-  chip.card = { title: w.old == null ? `Create ${rel}` : `Edit ${rel}`, detail: `${agentLabel()} wants to write this file.`, ...(rel === A.cfg.model && w.old != null ? { dsl: { before: w.old, after: w.content } } : {}), preview: w.old == null ? `<pre class="yamlprev">${esc(w.content)}</pre>` : diffHTML(w.old, w.content) };
+  chip.card = { title: w.old == null ? `Create ${rel}` : `Edit ${rel}`, detail: `${agentLabel()} wants to write this file.`, ...(rel === A.cfg.model && w.old != null ? { dsl: { before: w.old, after: w.content } } : {}), preview: w.old == null ? `<pre class="yamlprev">${esc(w.content)}</pre>` : (cr => `${diffHTML(cr.a, cr.b)}${Quiet.cropNote(cr) ? `<div class="muted">${esc(Quiet.cropNote(cr))}</div>` : ''}`)(Quiet.crop(w.old, w.content)) };
   renderAgent();
   const ok = await waitFor(chip);
   chip.status = ok ? 'approved' : 'declined';
@@ -1402,6 +1412,57 @@ function md(t) {
 }
 const STATUS = { running: ['…', 'running'], ok: ['✓', ''], denied: ['⊘', 'denied by policy'], invalid: ['!', 'rejected before asking you'], waiting: ['?', 'waiting for you'], applying: ['…', 'saving and running'], approved: ['✓', 'approved'], declined: ['✕', 'declined'], error: ['!', 'error'] };
 function argSummary(n, a) { return n === 'search_codebase' ? `"${a.query}"` : n === 'read_code' || n === 'read_registry_file' ? a.path : n === 'read_model' && a.from ? `lines ${a.from}-${a.to || '…'}` : ''; }
+// One log line or card. i is the item's position in c.items: the buttons name it (data-i), so folding never renumbers.
+// Sections the person opened stay open and ones they closed stay closed across renders (AG.openState); a waiting one is always open.
+const sectionAttrs = (key, waiting) => `data-k="${key}"${waiting ? ' data-wait' : ''}${Quiet.isOpen(waiting, AG.openState[key]) ? ' open' : ''}`;
+// What the linked ACP line (hidden behind this card) says about the call, once it has something the person should see.
+function linkedHtml(it) {
+  const l = it.linked; if (!l) return '';
+  const gone = ['declined', 'denied', 'invalid', 'error'].includes(it.status), st = gone && l.status === 'running' ? 'declined' : l.status;
+  const edit = l.diffPaths && l.diffPaths.length ? `<div class="agres">${esc(Quiet.editText(st, l.diffPaths))}</div>` : '';
+  return edit + (l.status === 'error' ? `<div class="agres">${esc(agentLabel())} reports an error${l.result ? `: ${esc(l.result)}` : ''}</div>` : '');
+}
+function itemHtml(c, it, i) {
+  const key = `u${it.uid ||= ++AG.uid}`;
+  if (it.kind === 'user') return `<div class="agmsg user">${esc(it.text)}</div>`;
+  if (it.kind === 'error') return `<div class="agmsg err">${esc(it.text)}${/designc\.json/.test(it.text) ? ' <button class="lnk" data-agsettings>Open designc.json</button>' : ''}</div>`;
+  if (it.kind === 'assistant') return `<div class="agmsg bot">${it.text ? md(it.text) : '<span class="muted">Thinking…</span>'}</div>`;
+  if (it.kind === 'needsweb') {
+    const key = webAgent();
+    return `<div class="agmsg err">${esc(NEEDS_WEB)} ${key ? `<button class="lnk" data-agswitch="${esc(key)}" data-i="${i}">Use ${esc(AG.acpAgents[key].label || key)}</button>` : 'Add one under acpAgents in designc.json. <button class="lnk" data-agsettings>Open designc.json</button>'}</div>`;
+  }
+  if (it.kind === 'status') return `<div class="agstatus">${esc(it.text)}</div>`;
+  if (it.kind === 'state') return it.json && it.json !== '{}' ? `<details class="agthought" ${sectionAttrs(key, false)}><summary>Agent state</summary><pre class="yamlprev">${esc(it.json)}</pre></details>` : '';
+  if (it.kind === 'thought') return `<details class="agthought" ${sectionAttrs(key, false)}><summary>Thinking</summary><div>${esc(it.text)}</div></details>`;
+  if (it.kind === 'plan') return `<div class="agplan"><div class="t">Plan</div>${it.entries.map(e => `<div class="pe ${esc(e.status)}"><span>${e.status === 'completed' ? '✓' : e.status === 'in_progress' ? '▸' : '○'}</span>${esc(e.content)}</div>`).join('')}</div>`;
+  if (it.kind === 'perm') {
+    const raw = it.raw ? `<pre class="yamlprev">${esc(typeof it.raw === 'string' ? it.raw : JSON.stringify(it.raw, null, 2)).slice(0, 1500)}</pre>` : '';
+    return `<div class="agcard perm ${it.status}"${it.status === 'waiting' ? ' data-wait' : ''}><div class="t">${esc(agentLabel())} asks permission</div><div>${esc(it.title)}${it.toolKind ? ` <span class="tag">${esc(it.toolKind)}</span>` : ''}</div>${raw}
+      ${it.status === 'waiting' ? `<div class="acts">${it.options.map(o => `<button class="btn ${/^allow/.test(o.kind) ? (o.kind === 'allow_once' ? 'primary' : '') : ''}" data-perm="${esc(o.optionId)}" data-i="${i}">${esc(o.name)}</button>`).join('')}</div>` : `<div class="muted" style="margin-top:4px">${esc(it.chosen || '')}</div>`}${it.linked && it.linked.status !== 'running' ? `<div class="muted">${it.linked.status === 'ok' ? 'Done.' : 'The call failed.'}${it.linked.result ? ` ${esc(it.linked.result)}` : ''}</div>` : ''}</div>`;
+  }
+  const [ic, word] = STATUS[it.status] || ['·', it.status];
+  let h = `<details class="agtool ${it.status}" ${sectionAttrs(key, it.status === 'waiting')}><summary><span class="ic">${ic}</span>${it.acp ? `<span class="acpt">${esc(it.name)}</span>` : `<code>${it.via ? 'designc · ' : ''}${esc(it.name)}</code>`} <span class="muted">${esc(argSummary(it.name, it.args))}</span>${word ? `<span class="st">${word}</span>` : ''}</summary>`;
+  if (it.card) h += `<div class="agcard"><div class="t">${esc(it.card.title)}</div>${it.card.detail ? `<div class="muted">${esc(it.card.detail)}</div>` : ''}${it.card.preview}${it.status === 'waiting' ? `<div class="acts"><button class="btn primary" data-agok data-i="${i}">${esc(it.card.ok || 'Approve')}</button><button class="btn" data-agno data-i="${i}">Decline</button></div>` : ''}</div>`;
+  if (it.diffPaths && it.diffPaths.length) h += `<div class="agres">${esc(Quiet.editText(it.status, it.diffPaths))}</div>`;
+  if (it.result && (it.status !== 'ok' || it.acp)) h += `<div class="agres">${esc(it.result)}</div>`;
+  return h + linkedHtml(it) + '</details>';
+}
+// The log: lines in order, consecutive finished reads and searches folded into one section. Nothing else folds.
+function logHtml(c) {
+  const h = Quiet.fold(c.items, READERS).map(g => {
+    if (g.i != null) return itemHtml(c, c.items[g.i], g.i);
+    const first = c.items[g.fold[0]]; first.uid ||= ++AG.uid;
+    return `<details class="agtool agfold" ${sectionAttrs(`f${first.uid}`, false)}><summary><span class="ic">✓</span>${esc(Quiet.foldLabel(g.fold.length))}</summary>${g.fold.map(i => itemHtml(c, c.items[i], i)).join('')}</details>`;
+  }).join('');
+  return h + (AG.role === 'grill' && !AG.busy && c.items.length && c.items[c.items.length - 1].kind === 'assistant'
+    ? `<div class="agstarts"><button class="agstart" data-agstart="${esc(DONT_KNOW)}" title="Grill-me researches technical questions with you, and helps you put business ones to the right person">I don't know</button></div>` : '');
+}
+// A card that waits for an answer can be out of sight when the person scrolled up: a button that jumps to it.
+function waitingButton(c) {
+  const log = $('#agLog'); let b = $('#agWaiting');
+  if (!b) { b = document.createElement('button'); b.id = 'agWaiting'; b.className = 'btn primary agwaiting'; b.textContent = 'Waiting for you'; log.after(b); }
+  b.hidden = !log.querySelector('[data-wait]') || Quiet.atBottom(log);
+}
 function renderAgent() {
   const panel = $('#agent'); if (!panel) return;
   if (typeof mmPendingChanged === 'function') mmPendingChanged();   // C3: a waiting DSL proposal is drawn on the merged map
@@ -1413,35 +1474,15 @@ function renderAgent() {
   $('#agRole').value = AG.role; if ($('#agAgent')) $('#agAgent').value = AG.agent;
   $('#agConn').textContent = AG.agent === 'builtin' ? '' : isAgui() ? 'service' : AG.conns[AG.agent] ? 'connected' : 'not started';
   const log = $('#agLog');
+  const keep = log.scrollTop, key = chatKey(), follow = AG.stick || AG.logKey !== key || Quiet.atBottom(log);   // follow only if it was at the bottom
+  AG.stick = false; AG.logKey = key;
   if (!A.root) log.innerHTML = `<div class="agempty">Open a registry folder to talk to its agents.</div>`;
   else if (!c.items.length) log.innerHTML = `<div class="agempty"><p><b>${esc(r.label)}</b>. ${esc(r.instructions.split('. ')[0].replace(/^You are (the )?/, ''))}.</p>
       <p class="muted">${isAgui() ? `${esc(agentLabel())} is a remote agent service over AG-UI (${esc((AG.aguiAgents[AG.agent.slice(5)] || {}).url || '')}). Its own tools run in the service under its governance; approvals it requires come here as cards. designc's tools run here, under the same policy as the other agents.` : AG.agent === 'builtin' ? `Runs through your gateway. Reads freely; ${!roleCfg(AG.role).ask.length ? 'it cannot change anything.' : ''}${roleCfg(AG.role).ask.map(t => `<code>${t}</code>`).join(', ')} ${!roleCfg(AG.role).ask.length ? '' : `${roleCfg(AG.role).ask.length === 1 ? 'needs' : 'need'} your approval; everything else is refused.`}` : `${esc(agentLabel())} runs as its own process over ACP, with designc's tools as an MCP server. Its permission requests and every file write come here for approval; writes outside the registry are refused.`}</p>
       ${r.starters.map(s => `<button class="agstart" data-agstart="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
-  else log.innerHTML = c.items.map((it, i) => {
-    if (it.kind === 'user') return `<div class="agmsg user">${esc(it.text)}</div>`;
-    if (it.kind === 'error') return `<div class="agmsg err">${esc(it.text)}${/designc\.json/.test(it.text) ? ' <button class="lnk" data-agsettings>Open designc.json</button>' : ''}</div>`;
-    if (it.kind === 'assistant') return `<div class="agmsg bot">${it.text ? md(it.text) : '<span class="muted">Thinking…</span>'}</div>`;
-    if (it.kind === 'needsweb') {
-      const key = webAgent();
-      return `<div class="agmsg err">${esc(NEEDS_WEB)} ${key ? `<button class="lnk" data-agswitch="${esc(key)}" data-i="${i}">Use ${esc(AG.acpAgents[key].label || key)}</button>` : 'Add one under acpAgents in designc.json. <button class="lnk" data-agsettings>Open designc.json</button>'}</div>`;
-    }
-    if (it.kind === 'status') return `<div class="agstatus">${esc(it.text)}</div>`;
-    if (it.kind === 'state') return it.json && it.json !== '{}' ? `<details class="agthought"><summary>Agent state</summary><pre class="yamlprev">${esc(it.json)}</pre></details>` : '';
-    if (it.kind === 'thought') return `<details class="agthought"><summary>Thinking</summary><div>${esc(it.text)}</div></details>`;
-    if (it.kind === 'plan') return `<div class="agplan"><div class="t">Plan</div>${it.entries.map(e => `<div class="pe ${esc(e.status)}"><span>${e.status === 'completed' ? '✓' : e.status === 'in_progress' ? '▸' : '○'}</span>${esc(e.content)}</div>`).join('')}</div>`;
-    if (it.kind === 'perm') {
-      const raw = it.raw ? `<pre class="yamlprev">${esc(typeof it.raw === 'string' ? it.raw : JSON.stringify(it.raw, null, 2)).slice(0, 1500)}</pre>` : '';
-      return `<div class="agcard perm ${it.status}"><div class="t">${esc(agentLabel())} asks permission</div><div>${esc(it.title)}${it.toolKind ? ` <span class="tag">${esc(it.toolKind)}</span>` : ''}</div>${raw}
-        ${it.status === 'waiting' ? `<div class="acts">${it.options.map(o => `<button class="btn ${/^allow/.test(o.kind) ? (o.kind === 'allow_once' ? 'primary' : '') : ''}" data-perm="${esc(o.optionId)}" data-i="${i}">${esc(o.name)}</button>`).join('')}</div>` : `<div class="muted" style="margin-top:4px">${esc(it.chosen || '')}</div>`}</div>`;
-    }
-    const [ic, word] = STATUS[it.status] || ['·', it.status];
-    let h = `<details class="agtool ${it.status}" ${it.status === 'waiting' ? 'open' : ''}><summary><span class="ic">${ic}</span>${it.acp ? `<span class="acpt">${esc(it.name)}</span>` : `<code>${it.via ? 'designc · ' : ''}${esc(it.name)}</code>`} <span class="muted">${esc(argSummary(it.name, it.args))}</span>${word ? `<span class="st">${word}</span>` : ''}</summary>`;
-    if (it.card) h += `<div class="agcard"><div class="t">${esc(it.card.title)}</div>${it.card.detail ? `<div class="muted">${esc(it.card.detail)}</div>` : ''}${it.card.preview}${it.status === 'waiting' ? `<div class="acts"><button class="btn primary" data-agok data-i="${i}">${esc(it.card.ok || 'Approve')}</button><button class="btn" data-agno data-i="${i}">Decline</button></div>` : ''}</div>`;
-    if (it.result && (it.status !== 'ok' || it.acp)) h += `<div class="agres">${esc(it.result)}</div>`;
-    return h + '</details>';
-  }).join('') + (AG.role === 'grill' && !AG.busy && c.items.length && c.items[c.items.length - 1].kind === 'assistant'
-    ? `<div class="agstarts"><button class="agstart" data-agstart="${esc(DONT_KNOW)}" title="Grill-me researches technical questions with you, and helps you put business ones to the right person">I don't know</button></div>` : '');
-  log.scrollTop = log.scrollHeight;
+  else log.innerHTML = logHtml(c);
+  if (follow) log.scrollTop = log.scrollHeight; else log.scrollTop = keep;
+  waitingButton(c);
   $('#agSend').style.display = AG.busy ? 'none' : ''; $('#agStop').style.display = AG.busy ? '' : 'none';
   $('#agInput').disabled = !A.root;
   renderModelChip();
@@ -1653,7 +1694,8 @@ function toggleAgent(force) { AG.open = force ?? !AG.open; renderAgent(); if (AG
 // ---------------------------------------------------------------- events
 host.onAgentDelta((id, chunk) => { if (id === AG.reqId && AG.streamItem) { AG.streamItem.text += chunk; renderAgent(); } });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],#agSend,#agStop,#agNew'); if (!t) return;
+  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
+  if (t.id === 'agWaiting') { const w = $('#agLog').querySelector('[data-wait]'); return w && w.scrollIntoView({ block: 'center' }); }
   if (t.dataset.agenttoggle != null) return toggleAgent();
   if (t.dataset.agswitch) {
     const c = chat(), it = c.items[+t.dataset.i]; if (AG.busy || !it) return;
@@ -1668,6 +1710,12 @@ document.addEventListener('click', e => {
   if (t.id === 'agSend') { const v = $('#agInput').value; $('#agInput').value = ''; return send(v); }
   if (t.id === 'agStop') { for (const p of [...AG.pending]) p.resolve(p.chip.kind === 'perm' ? null : false); if (AG.reqId) host.agentCancel(AG.reqId); if (AG.aguiReq) host.aguiCancel(AG.aguiReq); else if (AG.agent !== 'builtin') host.acpCancel(AG.agent); return; }
   if (t.id === 'agNew') return newChat();
+});
+$('#agLog').addEventListener('scroll', () => waitingButton());
+// A section the person opens or closes is remembered, taken at the click so a render before the browser toggles it cannot lose it.
+$('#agLog').addEventListener('click', e => {
+  const sum = e.target.closest('summary'), d = sum && sum.parentNode, k = d && d.dataset && d.dataset.k;
+  if (k) AG.openState[k] = !d.open;
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'agInput' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = e.target.value; e.target.value = ''; send(v); }

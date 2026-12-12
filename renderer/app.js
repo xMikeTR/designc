@@ -2916,13 +2916,7 @@ async function addForRequirement(id) {
   if (kind) return addSnippet(kind, { requirement: r });
 }
 // Two texts cut down to the changed lines and `ctx` lines around them, for a diff card on a long file.
-function croppedDiff(a, b, ctx = 3) {
-  const x = a.split('\n'), y = b.split('\n');
-  let pre = 0; while (pre < x.length && pre < y.length && x[pre] === y[pre]) pre++;
-  let suf = 0; while (suf < x.length - pre && suf < y.length - pre && x[x.length - 1 - suf] === y[y.length - 1 - suf]) suf++;
-  const from = Math.max(0, pre - ctx), tailX = Math.min(x.length, x.length - suf + ctx), tailY = Math.min(y.length, y.length - suf + ctx);
-  return [x.slice(from, tailX).join('\n'), y.slice(from, tailY).join('\n')];
-}
+function croppedDiff(a, b, ctx = 3) { const c = Quiet.crop(a, b, ctx); return [c.a, c.b]; }
 function latestTag(d) {
   const l = Core.latestCheck(A.ledger, d.id), v = Core.checkVerdict(A.ledger, d);
   if (v === 'receipt') return '<span class="tag">receipt</span>';

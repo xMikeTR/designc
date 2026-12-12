@@ -3931,3 +3931,53 @@ test('an unconfigured Factory check shows nothing on the work item (R2)', async 
   await expect(item.locator('[data-factorycheck]')).toHaveCount(0);
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
 });
+
+test('the agent panel shows one entry per edit, folds finished reads and keeps your place @critical', async () => {
+  test.setTimeout(90000);
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'quiet' } } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agInput').fill('Rename the reseller');
+  await page.locator('#agSend').click();
+  const agent = page.locator('#agent');
+  // Two designc reads and a search fold into one line that opens to the list.
+  const fold = page.locator('#agLog > details.agfold');
+  await expect(fold.locator('> summary')).toHaveText(/Looked at 3 things/);
+  await expect(fold).not.toHaveAttribute('open', '');
+  await fold.locator('> summary').click();
+  await expect(fold).toHaveAttribute('open', '');
+  // The edit is one entry, worded as a wish until Approve: the agent's own line is not shown beside designc's card.
+  const edit = page.locator('#agLog > details.agtool.waiting');
+  await expect(edit).toContainText('wants to edit');
+  await expect(edit).toContainText('Not shown, unchanged: 13 lines after');
+  await expect(page.locator('#agLog summary', { hasText: 'Edit model/workspace.dsl' })).toHaveCount(0);
+  await expect(page.locator('#agLog summary', { hasText: 'write model/workspace.dsl' })).toHaveCount(1);
+  await expect(agent).not.toContainText(/\bedited\b/);
+  expect(fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).not.toContain('Reseller agent');
+  // A render (every agent chunk makes one) keeps the section you opened open, and the scroll where you left it.
+  await page.evaluate(() => { const c = chat(); c.items.unshift(...Array.from({ length: 60 }, (_, i) => ({ kind: 'status', text: `earlier ${i}` }))); renderAgent(); });
+  await expect(fold).toHaveAttribute('open', '');
+  await page.evaluate(() => { $('#agLog').scrollTop = 0; renderAgent(); });
+  expect(await page.evaluate(() => $('#agLog').scrollTop)).toBe(0);
+  // Scrolled up, a waiting card is still noticeable: a button jumps to it.
+  const jump = page.locator('#agWaiting');
+  await expect(jump).toBeVisible();
+  await jump.click();
+  await expect(edit.getByRole('button', { name: 'Approve' })).toBeInViewport();
+  await edit.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8')).toContain('Reseller agent');
+  await expect(edit).toHaveCount(0);
+  await expect(agent).toContainText('edited');
+  // A permission request is one card with the agent's own options; it is never folded or merged away.
+  const perm = page.locator('#agLog .agcard.perm');
+  await expect(perm).toContainText('dotnet test');
+  await expect(page.locator('#agLog summary', { hasText: 'dotnet test' })).toHaveCount(0);
+  await perm.getByRole('button', { name: 'Reject' }).click();
+  await expect(perm).toContainText('The call failed.');
+  await expect(agent).toContainText('That is all.');
+  expect(readLedger(reg, 'agents.jsonl').filter(e => e.kind === 'unapproved_change')).toEqual([]);
+});
