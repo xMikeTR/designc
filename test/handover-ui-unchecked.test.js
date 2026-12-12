@@ -102,3 +102,36 @@ test('the plan used by a dry run and by the freeze is one function: same inputs,
   assert.equal(planOf(o).files[0].text, planOf(o).files[0].text);
   assert.match(planOf(o).files[0].text, /^ui_unchecked: \["Bordereaux app\/OtherPage"\]\nui_required: true\n/m);
 });
+
+// An element inside a UI container is a UI element (Ui.isUiTagged), for the gate and the handover alike.
+const NESTED = DSL.replace(/      list = container "BordereauxList" \{\n        tags "UI"\n(.*)\n      \}/, '      shell = container "Shell" {\n        tags "UI"\n        properties { "d.code" "src/shell/**" "d.risk" "low" }\n        list = component "BordereauxList" {\n$1\n        }\n      }');
+const nestedPlan = (o = {}) => { const f = fixture(); return Core.handoverPlan(inputs({ ...f, modelText: NESTED, model: Core.parse(NESTED) }, o)); };
+
+test('a child of a UI container with a bound spec is handed over, and is not listed as unchecked', () => {
+  assert.notEqual(NESTED, DSL);
+  const p = nestedPlan({ uiRequired: true });
+  const ui = JSON.parse(p.files.find(x => x.path.endsWith('/ui.json')).text);
+  assert.deepEqual(ui.screens.map(s => s.screen), ['bordereaux']);
+  assert.deepEqual(head(p).ui_screens, ['bordereaux']);
+  assert.deepEqual(head(p).ui_unchecked, ['Bordereaux app/Shell']);
+  assert.ok(!head(p).ui_unchecked.includes('Bordereaux app/Shell/BordereauxList'));
+});
+
+test('direct-tag handovers are byte for byte what they were', () => {
+  const p = Core.handoverPlan(inputs(fixture()));
+  assert.ok(!/ui_unchecked/.test(p.files[0].text));
+  assert.deepEqual(JSON.parse(p.files.find(x => x.path.endsWith('/ui.json')).text).screens.map(s => s.screen), ['bordereaux']);
+});
+
+test('the gate judges the spec of a child of a UI container, so the freeze never throws first (ui.required off and on)', () => {
+  const { load } = require('./helpers/ui.js'), crypto = require('crypto');
+  const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+  const b = load();
+  const t = JSON.stringify({ ...JSON.parse(b.specs[0].text), status: 'minted', component: 'BordereauxList' }, null, 2);
+  const u = { pack: b.pack, specs: [{ path: b.specs[0].path, text: t }], holdouts: b.holdouts, scenarios: b.scenarios, previews: {}, specHashes: { bordereaux: sha(t) }, ledger: b.ledger };
+  for (const extra of [{}, { uiRequired: true }]) {
+    const g = Core.gate({ model: Core.parse(NESTED), diags: [], decisions: [], requirements: [], ledger: u.ledger, tokens: null, ui: u, ...extra });
+    const r = Core.scopedGate(g, { model: Core.parse(NESTED), elements: ['BordereauxList'], requirement: 'R-1', decisions: [] });
+    assert.ok(r.clauses.some(c => /spec not bound/.test(c.text)), JSON.stringify(extra) + ': ' + r.clauses.map(c => c.text).join(' | '));
+  }
+});

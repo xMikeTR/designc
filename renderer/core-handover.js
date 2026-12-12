@@ -345,13 +345,13 @@ export { expect };
     return { files: out, holdouts: holdouts.sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : x.index - y.index)) };
   }
   // The UI half of a handover. Screens are the specs joined (by component name) to the in-scope UI-tagged elements, or to every UI
-  // element for a whole freeze. A spec that is not bound, or has no approved previews, refuses the freeze (the gate says so first).
+  // element for a whole freeze. A UI element is the element or one inside a UI-tagged element (Ui.isUiTagged, as the gate judges it). A spec that is not bound, or has no approved previews, refuses the freeze (the gate says so first).
   // `ui`: {specs: [{path, text}], pack: {components, templates}, pin: {name, hash} | null, previews: [{screen, approved_ts, files}],
   // holdouts: {screen: sha256 of ui/holdout/<screen>.json}}. `holdoutCases` come from acceptanceCopies. Returns the text copies
   // (inside the id), ui.json (derived), the preview entries for the id and the binary copies, or null when no screen is in scope.
   function handoverUi({ model, ui, inScope = null, holdoutCases = [] }) {
     if (!ui) return null;
-    const uiNames = new Set([...model.elements.values()].filter(e => e.tags.has('UI') && (!inScope || inScope.includes(e.name))).map(e => e.name));
+    const uiNames = new Set([...model.elements.values()].filter(e => UI.isUiTagged(e, x => (x.parent ? model.elements.get(x.parent) : null)) && (!inScope || inScope.includes(e.name))).map(e => e.name));
     const pack = UI.readPack(ui.pack || { components: [], templates: [] }, null);
     const screens = [], copies = [], seen = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
