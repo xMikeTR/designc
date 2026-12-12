@@ -62,6 +62,7 @@ const Ledger = (() => {
     item_judge: 'pipeline.jsonl',
     parity_result: 'pipeline.jsonl',
     ui_result: 'pipeline.jsonl',
+    ui_skipped: 'pipeline.jsonl',
     feature_result: 'pipeline.jsonl',
     stage_verdict: 'pipeline.jsonl',
     run_started: 'pipeline.jsonl',
@@ -95,7 +96,7 @@ const Ledger = (() => {
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
-  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'parity_result', 'ui_result', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
+  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'parity_result', 'ui_result', 'ui_skipped', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
   const PIPELINE_STREAM = 'pipeline.jsonl';
 
   const KINDS = Object.keys(STREAM).reduce((m, k) => { m[k] = { stream: STREAM[k] }; return m; }, {});
@@ -257,6 +258,14 @@ const Ledger = (() => {
       optional: ['item'],
       enums: { outcome: ['pass', 'fail', 'could_not_run'] },
       types: { screen: 'string', commit: 'string|null', outcome: 'string', item: 'string' },
+    },
+    // In-scope UI elements (elements.json ids) the handover has no screen for, so no `ui:` check ran for them (handover.yaml `ui_unchecked`).
+    // A Factory kind, once per run. `reason` is `no_contract`. Display only: no gate reads it.
+    ui_skipped: {
+      required: ['elements', 'reason'],
+      optional: ['item'],
+      enums: {},
+      types: { elements: 'array', reason: 'string', item: 'string' },
     },
     // The Factory's run of a feature's journeys at a commit (docs/feature-result.example.json). A Factory kind. The latest per feature at an
     // item's done commit decides a `feature: <id>` done_when entry, as ui_result does; could_not_run is not a pass.

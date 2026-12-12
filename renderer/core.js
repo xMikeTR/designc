@@ -1031,7 +1031,10 @@ const Core = (() => {
       .map(({ a, el }) => ({ id: String(a.id), component: model.label(el.id).split('/').pop(), states: Array.isArray(a.states) ? a.states : [], cases: Array.isArray(a.cases) ? a.cases : [] }));
     // Check 4 (previews approved) joins an element tagged UI to a spec by name.
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
-    const uiScoped = required ? uiNames.filter(n => !uiElements.includes(n)) : [];
+    // An element UI through an ancestor whose spec exists is handed over (handoverUi uses the same rule), so its spec is judged here even when ui.required is off.
+    const uiThroughAncestor = [...new Set(UI.uiElementNames([...model.elements.values()], e => (e.parent ? model.elements.get(e.parent) : null)))].filter(n => !uiElements.includes(n));
+    const hasSpec = n => ui.specs.some(f => { try { return JSON.parse(f.text).component === n; } catch { return false; } });
+    const uiScoped = required ? uiNames.filter(n => !uiElements.includes(n)) : uiThroughAncestor.filter(hasSpec).sort();
     const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...(uiScoped.length ? { uiScoped } : {}), ...ui, decisions, ledger, hash: hash16 });
     clauses.push(...uc.clauses); notes.push(...uc.notes);
     if (uc.scoped) scopedOnly.push(...uc.scoped);
