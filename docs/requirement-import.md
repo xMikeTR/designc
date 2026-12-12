@@ -63,7 +63,7 @@ it writes them as `requirement_risk` / `requirement_data_class` in `handover.yam
 ## The import folder is remembered
 
 The folder you import from is remembered for that registry on this machine (in designc's own state.json, never in the registry),
-so Map to elements, Draft test scenarios, landing proposals and `read_import_page` work in the next session without choosing it
+so Suggest with Grill-me, Draft with Grill-me, landing proposals and `read_import_page` work in the next session without choosing it
 again. Only the folder dialog sets it; a remembered folder that no longer exists is dropped and the next action asks for it.
 
 ## Images (mock-ups, screenshots, diagrams)
@@ -143,4 +143,4 @@ Body text. Never copied into the registry.
 
 ## Mapping to elements (agent)
 
-An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, or the gate clause) asks Grill-me to read that one page (`read_import_page`, only from the import folder, which designc remembers per registry) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.
+An imported requirement is untraced until it lists elements. "Map to elements" (Requirements list, the flow line or the gate clause) opens a tick list of the model's elements, likely matches first (`renderer/map-suggest.js`: names from the requirement's title and, when the import folder is known, its page; no model call; nothing ticked in advance except what is mapped), and saves only the `elements` line of the requirement file when you press Apply. It needs neither an agent nor the import folder. "Suggest with Grill-me", the second button, asks Grill-me to read that one page (`read_import_page`, only from the import folder, which designc remembers per registry) and propose element names with `map_requirement`. Nothing changes without approving the card, and only the `elements` line of the requirement file is rewritten. The page text goes to the model the panel uses.

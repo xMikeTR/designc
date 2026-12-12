@@ -22,18 +22,21 @@ const Gaps = (() => {
   const TS = typeof TestScenarios !== 'undefined' ? TestScenarios : require('./test-scenarios.js');
   const LENSES = [{ key: 'po', title: 'For the PO / tester' }, { key: 'builder', title: 'What the builder would guess' }];
   const MAX_GATE = 3; // a long list of blockers is the gate's to show: the card names the first few and points at the rest
-  const row = (lens, key, label, detail, action, alt) => ({ lens, key, label, detail, action: action || null, ...(alt ? { alt } : {}) });
-  const flowAct = (n, fallbackLabel) => (n ? { type: 'flow', action: n.action, label: n.label || fallbackLabel, ...(n.item ? { item: n.item } : {}), ...(n.element ? { element: n.element } : {}) } : null);
+  // alt: one secondary action, or a list of them (alt is then the first, alts all).
+  const row = (lens, key, label, detail, action, alt) => { const l = (Array.isArray(alt) ? alt : alt ? [alt] : []).filter(Boolean); return { lens, key, label, detail, action: action || null, ...(l.length ? { alt: l[0] } : {}), ...(l.length > 1 ? { alts: l } : {}) }; };
+  const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
+  const flowAct = (n, fallbackLabel) => (n ? { type: 'flow', action: n.action, label: n.label || fallbackLabel, ...(n.secondary ? { secondary: true } : {}), ...(n.item ? { item: n.item } : {}), ...(n.element ? { element: n.element } : {}) } : null);
   const file = (plan, name) => (plan && Array.isArray(plan.files) ? plan.files.find(f => f.path.endsWith('/' + name)) : null);
   const json = (plan, name) => { const f = file(plan, name); if (!f) return null; try { return JSON.parse(f.text); } catch { return null; } };
 
   function poRows(ctx, reqId) {
     const out = [], s = ctx.state || {}, flow = ctx.flow, by = (flow && flow.nextBy) || {};
     const step = k => (flow && flow.steps ? flow.steps.find(x => x.key === k) : null);
-    if (!(s.elements > 0)) out.push(row('po', 'mapped', 'Not mapped to any element', `${reqId} names no design element, so nothing says what it changes.`, flowAct(by.mapped)));
-    if (!(s.acceptance > 0)) out.push(row('po', 'acceptance', 'No acceptance criteria', 'Nothing says what "done" looks like, so there is nothing to check the build against.', { type: 'data', attr: 'data-gapwrite', value: `acceptance|${reqId}`, label: 'Write', title: 'Opens the acceptance editor for this requirement' }, { type: 'flow', action: 'acceptance', label: 'Draft with Grill-me', secondary: true }));
+    if (!(s.elements > 0)) out.push(row('po', 'mapped', 'Not mapped to any element', `${reqId} names no design element, so nothing says what it changes.`, flowAct(by.mapped), altsOf(by.mapped).map(a => flowAct(a))));
+    const left = (s.unfinished || {}), fin = (k, action) => (Array.isArray(left[k]) && left[k].length ? { type: 'flow', action, label: `Finish ${left[k][0].id}` } : null);
+    if (!(s.acceptance > 0)) out.push(row('po', 'acceptance', fin('acceptance', 'finishacc') ? 'Acceptance criteria not finished' : 'No acceptance criteria', fin('acceptance', 'finishacc') ? `${left.acceptance[0].id} is still the template: fill in what it says.` : 'Nothing says what "done" looks like, so there is nothing to check the build against.', fin('acceptance', 'finishacc') || { type: 'data', attr: 'data-gapwrite', value: `acceptance|${reqId}`, label: 'Write', title: 'Opens the acceptance editor for this requirement' }, { type: 'flow', action: 'acceptance', label: 'Draft with Grill-me', secondary: true }));
     const ex = TS.existingFor(ctx.scenarioRecs || [], reqId);
-    if (ex.total === 0) out.push(row('po', 'scenarios', 'No test scenarios', 'No example of the behaviour is written down for the tester or the builder.', { type: 'data', attr: 'data-gapwrite', value: `scenarios|${reqId}`, label: 'Write', title: 'Opens a new test scenario file for this requirement' }, { type: 'flow', action: 'scenarios', label: 'Draft with Grill-me', secondary: true }));
+    if (ex.total === 0) out.push(row('po', 'scenarios', fin('scenarios', 'finishscn') ? 'Test scenarios not finished' : 'No test scenarios', fin('scenarios', 'finishscn') ? `${left.scenarios[0].id} is still the template: fill in what it says.` : 'No example of the behaviour is written down for the tester or the builder.', fin('scenarios', 'finishscn') || { type: 'data', attr: 'data-gapwrite', value: `scenarios|${reqId}`, label: 'Write', title: 'Opens a new test scenario file for this requirement' }, { type: 'flow', action: 'scenarios', label: 'Draft with Grill-me', secondary: true }));
     // Screens: only when there is a UI. `ui: none` is the person's answer; an element that merely looks like UI is asked, not assumed.
     const u = s.ui && typeof s.ui === 'object' ? s.ui : null;
     if (u && u.none) { /* recorded: no UI here, so no screen is missing */ }
@@ -48,9 +51,9 @@ const Gaps = (() => {
             sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: sp.screen, label: 'Approve previews' } : { type: 'data', attr: 'data-uirender', value: sp.screen, label: 'Render previews', title: "Types the Factory's preview command into the Terminal" }));
         }
       }
-    } else if (u && (u.likely.length || u.images)) out.push(row('po', 'ui', 'Is there a UI?', u.likely.length ? `${u.likely[0]} looks like a web front end but is not tagged UI.` : 'The page has mock-ups but no UI element is mapped.', flowAct(by.specified), by.specified && by.specified.alt ? flowAct(by.specified.alt) : null));
+    } else if (u && (u.likely.length || u.images)) out.push(row('po', 'ui', 'Is there a UI?', u.likely.length ? `${u.likely[0]} looks like a web front end but is not tagged UI.` : 'The page has mock-ups but no UI element is mapped.', flowAct(by.specified), altsOf(by.specified).map(a => flowAct(a))));
     const q = step('qualified');
-    if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), by.qualified && by.qualified.alt ? flowAct(by.qualified.alt) : null));
+    if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
     const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)));
     clauses.slice(0, MAX_GATE).forEach((c, i) => out.push(row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c })));

@@ -28,7 +28,8 @@ the handover passes it to the coding agent as fact.
 ## 2. Say what the module is
 
 1. **Design**, then **Requirements +**: one requirement for the module. Put the containers or components it
-   touches in `elements` (element names from the model).
+   touches in `elements` (element names from the model). **Map to elements** opens a tick list with likely
+   matches first; **Suggest with Grill-me** is the agent route.
 2. Optional: if `d.code` is missing, **Suggest code areas** says where a coding agent may write.
 
 ## 3. Parity scenarios and the legacy baseline

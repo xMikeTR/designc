@@ -61,13 +61,16 @@ const Flow = (() => {
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
   // Returns {steps: [{key, label, state, reason?, done (not open: counts toward progress)}], stage (the last step passed in order, or
-  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}} | null, nextBy: the same `next` for every step key,
+  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}, alts?: [{action, label, secondary?}]} | null, nextBy: the same `next` for every step key,
 // open or not (the card of critical gaps, renderer/gaps.js, offers the action of the step a gap belongs to)}.
   function of(s) {
     const items = Array.isArray(s.items) ? s.items : [];
     const u = typeof s.ui === 'object' && s.ui ? s.ui : { tagged: s.ui === false ? [] : s.ui ? ['UI'] : [], likely: [], images: false, none: false };
     const ui = u.tagged.length ? 'yes' : u.none ? 'no' : u.likely.length || u.images ? 'maybe' : 'no';
     const q = { scenarios: 0, ...(s.quality || {}) };
+    // Records the person started with Write and has not filled in: not counted in acceptance / scenarios / quality.scenarios, and the
+    // step's main action is to finish the first of them. s.unfinished: {acceptance?: [{id, path}], scenarios?: [...], quality?: [...]}.
+    const un = s.unfinished || {}, finish = (k, action) => (Array.isArray(un[k]) && un[k].length ? { action, label: `Finish ${un[k][0].id}`, ...(un[k][0].path ? { path: un[k][0].path } : {}) } : null);
     const rv = s.review || {};
     const done = {
       mapped: s.elements > 0,
@@ -98,20 +101,22 @@ const Flow = (() => {
     const first = steps.find(x => !x.done);
     const open = items.find(i => !i.frozen && i.state !== 'done') || items.find(i => i.state !== 'done');
     const NO_UI = { action: 'noui', label: 'No UI here' };
+    // By hand first: the person writes it. The agent draft is a clearly secondary action, never the default (secondary: true).
+    const GRILL = (action, label = 'Draft with Grill-me') => ({ action, label, secondary: true });
     const NEXT = {
-      mapped: { action: 'map', label: 'Map to elements' },
+      mapped: { action: 'map', label: 'Map to elements', alts: [GRILL('mapgrill', 'Suggest with Grill-me')] },
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
-      described: { action: 'scenarios', label: 'Draft test scenarios' },
+      described: finish('scenarios', 'finishscn') ? { ...finish('scenarios', 'finishscn'), alts: [GRILL('scenarios')] } : { action: 'writescn', label: 'Write test scenarios', alts: [GRILL('scenarios')] },
       // An unread page is open, not skipped: designc does not know, so it asks for the folder.
       // A page with no quality keyword asks one question: No records `quality: none`, Yes / not sure drafts the scenarios.
-      qualified: q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' }
-        : q.concern === null ? { action: 'qualityno', label: 'No', question: `Any speed, volume or availability need for ${s.req || 'this requirement'}?`, alt: { action: 'quality', label: 'Yes / not sure' } }
-        : { action: 'quality', label: 'Draft quality scenarios' },
+      qualified: finish('quality', 'finishqas') ? { ...finish('quality', 'finishqas'), alts: [GRILL('quality')] } : q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' }
+        : q.concern === null ? { action: 'qualityno', label: 'No', question: `Any speed, volume or availability need for ${s.req || 'this requirement'}?`, alts: [{ action: 'writeqas', label: 'Yes, write one' }, GRILL('quality', 'Not sure: draft with Grill-me')] }
+        : { action: 'writeqas', label: 'Write quality scenarios', alts: [GRILL('quality')] },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
-          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })
-        : { action: 'acceptance', label: 'Draft acceptance criteria' },
+          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alts: [NO_UI, GRILL('mapgrill', 'Suggest with Grill-me')] })
+        : finish('acceptance', 'finishacc') ? { ...finish('acceptance', 'finishacc'), alts: [GRILL('acceptance')] } : { action: 'writeacc', label: 'Write acceptance criteria', alts: [GRILL('acceptance')] },
       itemised: { action: 'item', label: 'New work item' },
       // Nothing placed (or a unit of the change unplaced): "no structural change" would only be an absence, so the step asks for the landing first.
       reviewed: unplaced ? { action: s.landing === 'proposed' ? 'reviewland' : 'land', label: 'Place this change on the code map first', item: open ? open.id : null }
@@ -121,6 +126,30 @@ const Flow = (() => {
     };
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }
-  return { STEPS, of, qualityConcern, uiSignals, tagUiLine, UI_TECH };
+  // Is this record still the template the "Write ..." button left? One rule for every place that counts a record as written (flowState,
+  // the Critical gaps card, Work.nextFor). kind: 'acceptance' | 'scenario' (a test scenario) | 'quality'. A value is the placeholder when it
+  // IS or STARTS WITH TODO (as the TODO checks elsewhere); the word inside real prose is not. Any placeholder left means unfinished, so a partly
+  // filled file still asks to be finished. A quality scenario inserted from the snippet also leaves its own words (attribute, stimulus, response, metric).
+  // Records Grill-me drafted (questions, open points, a proposed measure) hold no placeholder, so they count as before.
+  function unfinished(kind, rec) {
+    if (!rec || typeof rec !== 'object') return false;
+    const todo = v => typeof v === 'string' && /^\s*TODO/.test(v);
+    const any = v => Array.isArray(v) ? v.some(any) : todo(v);
+    if (kind === 'acceptance') {
+      const locs = rec.locators && typeof rec.locators === 'object' ? Object.values(rec.locators) : [];
+      return any(rec.element) || any(rec.requirement) || locs.some(l => l && any(l.name))
+        || (Array.isArray(rec.cases) ? rec.cases : []).some(c => c && (any(c.given) || any(c.then) || any(c.when)));
+    }
+    if (kind === 'scenario') return any(rec.title) || any(rec.given) || any(rec.when) || any(rec.then);
+    if (kind === 'quality') {
+      const m = rec.measure && typeof rec.measure === 'object' ? rec.measure : {};
+      return ['title', 'artifact', 'stimulus', 'response', 'attribute'].some(k => any(rec[k])) || any(m.metric) || any(m.unit)
+        || rec.attribute === 'attribute' || rec.stimulus === 'stimulus' || rec.response === 'response' || m.metric === 'metric';
+    }
+    return false;
+  }
+  // The secondary actions of a next: `alts` (several) or the one `alt`.
+  const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
+  return { STEPS, of, altsOf, unfinished, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

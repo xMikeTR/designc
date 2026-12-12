@@ -36,7 +36,7 @@ function gapsCtx(req, dry) {
   const id = String(req.id), state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
   return {
     requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
-    scenarioRecs: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })),
+    scenarioRecs: (A.testScenarios || []).filter(t => !Flow.unfinished('scenario', t.rec)).map(t => ({ ...t.rec, _path: t.path })), // a template nobody filled in is not a scenario
     scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions }) : null,
     screens, legacy, model: A.model, resolve: n => { const idx = gapsLandingIndex(); return idx ? Landing.resolve(idx, n) : null; },
     ...(dry || {}),
@@ -82,7 +82,7 @@ function gapsHtml(reqId) {
   const lens = l => {
     const rs = rows.filter(r => r.lens === l.key);
     if (!rs.length) return '';
-    return `<div class="gapslens desc">${esc(l.title)}</div>` + rs.map(r => `<div class="gaprow" data-gap="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="desc">${esc(r.detail)}</span> ${gapActionHtml(r.action, id)}${r.alt ? ` ${gapActionHtml(r.alt, id)}` : ''}</div>`).join('');
+    return `<div class="gapslens desc">${esc(l.title)}</div>` + rs.map(r => `<div class="gaprow" data-gap="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="desc">${esc(r.detail)}</span> ${gapActionHtml(r.action, id)}${(r.alts || (r.alt ? [r.alt] : [])).map(a => ` ${gapActionHtml(a, id)}`).join('')}</div>`).join('');
   };
   const body = Gaps.LENSES.map(lens).join('') + (pending ? '<div class="desc" data-gaps-pending>Checking what the builder would guess…</div>' : '') + (!rows.length && !pending ? '<div class="gapsnone">Nothing critical missing</div>' : '');
   return `<div class="gapscard" data-gaps="${esc(id)}"><div class="gapshead"><b>Critical gaps</b>${rows.length ? ` (${rows.length})` : ''}</div>${body}</div>`;

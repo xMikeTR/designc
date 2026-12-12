@@ -774,7 +774,7 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await expect(questionClause.getByRole('button', { name: 'Ask in Grill-me' })).toBeVisible();
   await expect(questionClause.getByRole('button', { name: 'Open scenario' })).toBeVisible();
   const commitClause = page.locator('.clause').filter({ hasText: 'committing "Apply"' });
-  await expect(commitClause.getByRole('button', { name: 'Draft test scenarios' })).toBeVisible();
+  await expect(commitClause.getByRole('button')).toHaveText(['Write test scenarios', 'Draft with Grill-me']);
   await expect(page.locator('#sbBody .brcov')).toContainText(/BR coverage: \d+\/\d+ sentences/);
   // Redraft guard: the requirement row now shows the count, and clicking it offers a choice instead of minting again.
   const reqRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-draftts="ORD-1"]') });
@@ -887,10 +887,11 @@ test('a requirement shows where it is and its one next step; New work item is de
   const flow = id => page.locator(`#sbBody .reqflow:has([data-req="${id}"])`);
   // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
   await expect(flow('FARE-3')).toContainText('0 of 9');
-  await expect(flow('FARE-3').getByRole('button')).toHaveText('Next: Map to elements');
+  await expect(flow('FARE-3').locator('[data-flow="map"]')).toHaveText('Next: Map to elements');
+  await expect(flow('FARE-3').locator('[data-flow="mapgrill"]')).toHaveText('Suggest with Grill-me');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
   // A mapped one: next is its acceptance criteria, the second step for every requirement (the change is drawn later, for the work item).
-  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft acceptance criteria');
+  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with Grill-me']);
   // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
   await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
   const ask = page.locator('.askcard');
@@ -904,14 +905,15 @@ test('a requirement shows where it is and its one next step; New work item is de
   fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'acceptance/FARE-1-ac-01.yaml'), 'id: FARE-1-ac-01\nrequirement: FARE-1\nverified_by: [api]\ncases:\n  - given: fares exist\n    when: a code is sent\n    then: only discounted fares return\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
-  await expect(flow('FARE-1').getByRole('button')).toHaveText('Next: Draft test scenarios');
+  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write test scenarios', 'Draft with Grill-me']);
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
   // The page states no quality concern, which is not the same as none: the flow asks, and No is recorded on the requirement as `quality: none`.
   await expect(flow('FARE-1')).toContainText('Any speed, volume or availability need for FARE-1?');
   await expect(flow('FARE-1').locator('[data-flow="qualityno"]')).toHaveText('No');
-  await expect(flow('FARE-1').locator('[data-flow="quality"]')).toHaveText('Yes / not sure');
+  await expect(flow('FARE-1').locator('[data-flow="writeqas"]')).toHaveText('Yes, write one');
+  await expect(flow('FARE-1').locator('[data-flow="quality"]')).toHaveText('Not sure: draft with Grill-me');
   await flow('FARE-1').locator('[data-flow="qualityno"]').click();
   await page.locator('#agent .agcard').getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
@@ -2069,7 +2071,7 @@ test('an untagged React element on a requirement with a mock-up stops Next at th
   expect(fs.readFileSync(model, 'utf8')).not.toContain('"UI"');
   await card.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => fs.readFileSync(model, 'utf8')).toContain('"React SPA" "UI"');
-  await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
+  await expect(flow.locator('[data-flow="writeacc"]')).toHaveText('Next: Write acceptance criteria');
   await expect(flow.locator('[data-flow="tagui"]')).toHaveCount(0);
   await expect(flow.locator('.flowdot[title^="acceptance criteria"]')).toHaveText('○');
   // The card is settled and the step moved on without a reload: no tag prompt, the acceptance dot is still open, and No UI here is gone.
@@ -2090,7 +2092,7 @@ test('No UI here records ui: none on the requirement; the acceptance step stays 
   const open = flow.locator('.flowdot[title^="acceptance criteria"]');
   await expect(open).toHaveCount(1);
   await expect(open).not.toHaveClass(/skipped/);
-  await expect(flow.locator('[data-flow="acceptance"]')).toHaveText('Next: Draft acceptance criteria');
+  await expect(flow.locator('[data-flow="writeacc"]')).toHaveText('Next: Write acceptance criteria');
 });
 
 // F6: on the canvas the person changes an element's details and its parent in a few keystrokes, never through a form.
@@ -2604,7 +2606,7 @@ test('user can step through a work item wizard and see the design follow @critic
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(wiz).toHaveAttribute('data-wizard-step', 'behaviour');
   await expect(pane).toHaveAttribute('data-wz-hl', 'Reseller');
-  await expect(page.locator('[data-wz-req="QT-2"]').getByRole('button', { name: 'Draft acceptance criteria' })).toBeVisible();
+  await expect(page.locator('[data-wz-req="QT-2"]').getByRole('button', { name: 'Write acceptance criteria' })).toBeVisible();
   // The rail jumps to any step, and Back always works.
   await rail('Handover').click();
   await expect(wiz).toHaveAttribute('data-wizard-step', 'handover');
@@ -3741,11 +3743,15 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'utf8')).toContain('quality: none');
   await expect(card.locator('[data-gap="quality"]')).toHaveCount(0);
   await expect(card.locator('[data-gap="acceptance"]')).toBeVisible();
-  // Write on test scenarios opens a template for the person to fill: no agent runs, and the row goes once the file exists.
+  // Write on test scenarios opens a template for the person to fill: no agent runs, and the row stays until it is filled in.
   await card.locator('[data-gap="scenarios"]').getByRole('button', { name: 'Write', exact: true }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'))).toBe(true);
   expect(fs.readFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'utf8')).toContain('requirement: FARE-1');
-  await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0);
+  // Still the template of TODOs: the row stays, now asking to finish that file. Filling it in removes the row.
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Finish FARE-1-ts-01', 'Draft with Grill-me']);
+  const tsFile = path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml');
+  fs.writeFileSync(tsFile, fs.readFileSync(tsFile, 'utf8').replace(/TODO/g, 'The fare is shown'));
+  await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0, { timeout: 20000 });
 });
 
 test('the model covers these: ticks only what the model verifies; retire keeps the reason as d.why, once', async () => {
@@ -3936,6 +3942,79 @@ test('an unconfigured Factory check shows nothing on the work item (R2)', async 
   await page.waitForTimeout(3500); // longer than the 2 s debounce: nothing may appear later either
   await expect(item.locator('[data-factorycheck]')).toHaveCount(0);
   await expect(item.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});
+
+// B2: mapping by hand. No agent is configured (the shim fails the test if one starts) and no import folder is known.
+test('Map to elements by hand: likely matches first and not ticked, a filter, what changes is shown, Cancel writes nothing, Apply keeps the rest of the file', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const file = path.join(reg, 'requirements/MAP-1.yaml');
+  fs.writeFileSync(file, 'id: MAP-1\ntitle: A reseller can price a booking\nsource: ""\nversion: 3\n# kept comment\nelements: []\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody .item').filter({ has: page.locator('[data-mapreq="MAP-1"]') });
+  await expect(row.locator('[data-mapreq="MAP-1"]')).toHaveText('Map to elements');
+  await expect(row.locator('[data-mapgrill="MAP-1"]')).toHaveText('Suggest with Grill-me');
+  await row.locator('[data-mapreq="MAP-1"]').click();
+  const box = page.locator('.askcard');
+  await expect(box).toContainText('Likely matches');
+  const first = box.locator('.checklist label.check').first();
+  await expect(first).toContainText(/Reseller|Bookings/);
+  await expect(box.locator('.checklist input:checked')).toHaveCount(0);
+  await expect(box).toContainText('Tick at least one element.');
+  await box.locator('[data-checkfilter]').fill('bookings api');
+  await expect(box.locator('.checklist label.check:visible')).toHaveCount(1);
+  await box.locator('.checklist label.check:visible input').check();
+  await expect(box).toContainText('Adds Bookings API.');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  expect(fs.readFileSync(file, 'utf8')).toContain('elements: []');
+  await row.locator('[data-mapreq="MAP-1"]').click();
+  await page.locator('.askcard [data-checkfilter]').fill('bookings api');
+  await page.locator('.askcard .checklist label.check:visible input').check();
+  await page.locator('.askcard').getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('elements: ["Bookings API"]');
+  const after = fs.readFileSync(file, 'utf8');
+  expect(after).toContain('# kept comment');
+  expect(after).toContain('version: 3');
+  // It is mapped now: the row lists it and the unmapped gap is gone.
+  await expect(page.locator('#sbBody .item[data-open="requirements/MAP-1.yaml"]')).toContainText('→ Bookings API');
+  await expect(page.locator('#sbBody [data-gap="mapped"]')).toHaveCount(0);
+});
+
+// B1: the next step is by hand first; the agent draft is a second, secondary button and is never clicked here.
+test('a next step offers Write first and Draft with Grill-me second; Write opens the editor with no agent', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.rmSync(path.join(reg, 'acceptance'), { recursive: true, force: true });
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(flow.getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with Grill-me']);
+  await expect(flow.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
+  await flow.locator('[data-flow="writeacc"]').click();
+  const ask = page.locator('.askcard');
+  await ask.locator('input').fill('AC-QT1-1');
+  await ask.getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'acceptance/AC-QT1-1.yaml'))).toBe(true);
+  const acFile = path.join(reg, 'acceptance/AC-QT1-1.yaml');
+  expect(fs.readFileSync(acFile, 'utf8')).toContain('requirement: QT-1');
+  // Pressing Write and walking away is not "written": the file is still the template of TODOs, so the step stays open.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const again = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(again.getByRole('button')).toHaveText(['Next: Finish AC-QT1-1', 'Draft with Grill-me']);
+  await expect(again.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
+  await expect(page.locator('#sbBody [data-gap="acceptance"] button')).toHaveText(['Finish AC-QT1-1', 'Draft with Grill-me']);
+  // The sidebar row of the requirement agrees: a test-scenario template left as is shows Finish, never "Test scenarios (1)".
+  const tsFile = path.join(reg, 'test-scenarios/QT-1-ts-01.yaml');
+  fs.mkdirSync(path.dirname(tsFile), { recursive: true });
+  fs.writeFileSync(tsFile, 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n');
+  const rowActs = page.locator('#sbBody .item[data-open="requirements/QT-1.yaml"] .acts');
+  await expect(rowActs.locator('[data-flow="finishscn"]')).toHaveText('Finish QT-1-ts-01', { timeout: 20000 });
+  await expect(rowActs.locator('[data-draftts]')).toHaveText('Draft with Grill-me');
+  // Fill it in: the step is done and the Finish button goes.
+  fs.writeFileSync(acFile, fs.readFileSync(acFile, 'utf8').replace(/TODO/g, 'Orders'));
+  await expect(page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="finishacc"]')).toHaveCount(0, { timeout: 20000 });
+  await expect(page.locator('#sbBody [data-gap="acceptance"]')).toHaveCount(0);
 });
 
 test('the agent panel shows one entry per edit, folds finished reads and keeps your place @critical', async () => {

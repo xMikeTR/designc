@@ -186,7 +186,7 @@ const wzMark = s => (s === 'done' ? '✓' : s === 'skipped' ? '–' : '○');
 // A button that runs a Flow or wizard action (wizardClick below runs it).
 function wzBtn(n, extra = '', primary = true) {
   if (!n || n.action === 'kind') return '';
-  return `<button class="btn${primary ? ' primary' : ''}" data-wz="act" data-wzact="${esc(n.action)}"${n.req ? ` data-wzreq="${esc(n.req)}"` : ''}${n.item ? ` data-wzitem="${esc(n.item)}"` : ''}${n.element ? ` data-wzel="${esc(n.element)}"` : ''}${extra}>${esc(n.label)}</button>${n.alt ? ` ${wzBtn(n.alt, '', false)}` : ''}`;
+  return `<button class="btn${primary ? ' primary' : ''}" data-wz="act" data-wzact="${esc(n.action)}"${n.req ? ` data-wzreq="${esc(n.req)}"` : ''}${n.item ? ` data-wzitem="${esc(n.item)}"` : ''}${n.element ? ` data-wzel="${esc(n.element)}"` : ''}${extra}>${esc(n.label)}</button>${Flow.altsOf(n).map(a => ` ${wzBtn(a, '', false)}`).join('')}`;
 }
 function wzReqRows(w, st, keys) {
   if (!w.reqs.length) return `<div class="note">No requirement: this item is for its own reason${w.item ? '' : ''}. The steps run once, for it.</div>`;
