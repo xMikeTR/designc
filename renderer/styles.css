@@ -298,6 +298,8 @@ pre.code{font:12px/1.45 var(--mono);background:var(--editor);border:1px solid va
 .agcard{border:1px solid var(--edge);background:var(--editor);border-radius:6px;padding:8px 10px;margin:4px 0 6px}
 .agcard .t{font-weight:600;font-size:12.5px;margin-bottom:2px;color:var(--fg)}
 .agcard .acts{display:flex;gap:6px;margin-top:8px}
+.agwaiting{align-self:center;margin:4px 0}.agwaiting[hidden]{display:none}
+.agfold>summary .ic{color:var(--ok)} .agfold>details{margin-left:14px}
 .agres{color:var(--fg2);padding:2px 4px 4px 24px;white-space:pre-wrap}
 .diffhead{font:11px var(--mono);color:var(--fg3);margin:6px 0 2px}
 pre.diff,pre.yamlprev{font:11.5px/1.45 var(--mono);margin:4px 0 0;padding:6px 0;background:var(--chrome);border-radius:4px;overflow:auto;max-height:260px}
