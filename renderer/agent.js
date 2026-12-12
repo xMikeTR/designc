@@ -681,8 +681,8 @@ drafted_by: ide-agent
       preview: `<div class="note">Should have been caught by <b>${esc(a.caught_by)}</b>. Countermeasure: ${esc(a.countermeasure.kind)} <code>${esc(a.countermeasure.name)}</code>: ${esc(a.countermeasure.what)}</div>${diffHTML(before, after)}`,
       apply: async () => {
         AG.approved.set(it._path, Date.now()); await host.write(it._path, after); await loadWork(); recompile(); renderAll({ keepEditor: true });
-        toast(`Recorded the cause on ${a.item}. Done will record the escape with it.`, 'info', [{ label: 'New item for the countermeasure', run: () => workNew({ requirement: Work.reqs(it).length ? Work.reqs(it) : null, elements: it.elements || [], reason: `Countermeasure for ${a.item}: ${a.countermeasure.what.trim()}`, title: `Add ${a.countermeasure.kind === 'designc_rule' ? 'designc rule' : a.countermeasure.kind} ${a.countermeasure.name.trim()}` }) }]);
-        return `Wrote the cause into ${it._path}. When ${a.item} is done, its escape is recorded and classified from it; the person may make the countermeasure a work item.`;
+        toast(`Recorded the cause on ${a.item}. Mark built will record the escape with it.`, 'info', [{ label: 'New item for the countermeasure', run: () => workNew({ requirement: Work.reqs(it).length ? Work.reqs(it) : null, elements: it.elements || [], reason: `Countermeasure for ${a.item}: ${a.countermeasure.what.trim()}`, title: `Add ${a.countermeasure.kind === 'designc_rule' ? 'designc rule' : a.countermeasure.kind} ${a.countermeasure.name.trim()}` }) }]);
+        return `Wrote the cause into ${it._path}. When ${a.item} is built, its escape is recorded and classified from it; the person may make the countermeasure a work item.`;
       } };
   },
   mint_acceptance: async a => {

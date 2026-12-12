@@ -379,7 +379,7 @@ test('user can track a work item @critical', async () => {
     .toEqual([['true', 'pass', commit, false]]);
 
   // The gate passed, but the commit is only on a feature branch: Done is refused and says why.
-  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await item.getByRole('button', { name: 'Mark built', exact: true }).click();
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect(item.getByText(`is not on main`, { exact: false })).toBeVisible();
@@ -387,7 +387,7 @@ test('user can track a work item @critical', async () => {
 
   // Once the commit is merged to main, Done is recorded.
   git('switch', '-q', 'main'); git('merge', '-q', '--ff-only', 'feature');
-  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await item.getByRole('button', { name: 'Mark built', exact: true }).click();
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.commit])).toEqual([['W-booking', commit]]);
@@ -989,7 +989,7 @@ test('a bug QA reports becomes an item; Grill-me explains why it happened; Done 
   await card.getByRole('button', { name: 'Start' }).click();
   await card.getByRole('button', { name: 'Run gates' }).click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
-  await card.getByRole('button', { name: 'Done', exact: true }).click();
+  await card.getByRole('button', { name: 'Mark built', exact: true }).click();
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'escape_classified').map(e => [e.caught_by, e.origin])).toEqual([['acceptance', 'spec_gap']]);
@@ -1604,7 +1604,7 @@ test('an approved landing goes into the item handover and counts as its landing 
   await item.getByRole('button', { name: 'Start' }).click();
   await item.getByRole('button', { name: 'Run gates' }).click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
-  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await item.getByRole('button', { name: 'Mark built', exact: true }).click();
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-land', [`gate:true@${commit.slice(0, 7)}`, `landing:QT-1@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
@@ -1658,7 +1658,7 @@ test('a work item carries one change layer for its requirements, each change nam
   await item.getByRole('button', { name: 'Start' }).click();
   await item.getByRole('button', { name: 'Run gates' }).click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
-  await item.getByRole('button', { name: 'Done', exact: true }).click();
+  await item.getByRole('button', { name: 'Mark built', exact: true }).click();
   await page.locator('.askcard input').fill(commit);
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done').map(e => [e.item, e.evidence])).toEqual([['W-two', [`gate:true@${commit.slice(0, 7)}`, `landing:W-two@${ap.ledgerRow.hash.slice(0, 12)}`]]]);
@@ -1952,7 +1952,7 @@ test('Done on a fixed Jira bug records an escape with its countermeasure, and a 
     await item.getByRole('button', { name: 'Start' }).click();
     await item.getByRole('button', { name: 'Run gates' }).click();
     await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate' && e.item === id).map(e => e.outcome)).toEqual(['pass']);
-    await item.getByRole('button', { name: 'Done', exact: true }).click();
+    await item.getByRole('button', { name: 'Mark built', exact: true }).click();
     await page.locator('.askcard input').fill(commit);
     await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
     await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done' && e.item === id).length).toBe(1);
@@ -3195,7 +3195,9 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled();
   await expect.poll(async () => (await blockers()).filter(k => k !== 'gate')).toEqual(['review', 'rebase']); // (the gate: the fixture's own findings)
   await expect(pm.locator('[data-pm-checked]')).toContainText('every gap this change creates owned');
-  await expect(pm.locator('[data-pm-after]')).toContainText("After merge, these block the work items' Done");
+  await expect(pm.locator('[data-pm-after]')).toContainText('Code is not checked here; it blocks Built on the work items');
+  await expect(page.locator('#sbBody [data-pm-head]')).toHaveText('Merge design');
+  await expect(pm.locator('[data-chg="sendoff"]')).toHaveText('Merge design');
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
   await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail');
   await expect(pm.locator('[data-blocker^="parity:"], [data-blocker^="unit:"]')).toHaveCount(0);
@@ -3314,8 +3316,8 @@ test('user sends off a two-unit change as one handover and sees its new element 
   await expect(send).toBeEnabled();
 
   await send.click();
-  await expect(page.getByText(/^Sent orders as handover \d{8}-[0-9a-f]{8}, merged into main; change\/orders is deleted\./)).toBeVisible({ timeout: 60000 });
-  expect(dialogs.join('\n')).toMatch(/Send off change orders\?[\s\S]*2 units in build order: QT-1, W-parity/);
+  await expect(page.getByText(/^Design merged: orders as handover \d{8}-[0-9a-f]{8}, merged into main; change\/orders is deleted\./)).toBeVisible({ timeout: 60000 });
+  expect(dialogs.join('\n')).toMatch(/Merge design for change orders\?[\s\S]*2 units in build order: QT-1, W-parity/);
 
   // Git: on main, a merge commit, the branch gone, the freeze and the record on it.
   expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
@@ -3388,22 +3390,26 @@ test('the design merges while the code is not built; then the item\'s Done is bl
   const send = pm.getByRole('button', { name: 'Merge design' });
   await expect(send).toBeEnabled();
   await send.click();
-  await expect(page.getByText(/^Sent orders as handover \d{8}-[0-9a-f]{8}, merged into main/)).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText(/^Design merged: orders as handover \d{8}-[0-9a-f]{8}, merged into main/)).toBeVisible({ timeout: 60000 });
   expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
 
-  // The code is not built: the item's Done says what is still red.
+  // The code is not built: the item's Built gate says what is still red.
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const item = page.locator('[data-workitem="W-parity"]');
+  // The three gates read the same everywhere: Start work (the item's line), Merge design (done above), Built (the item's last step).
+  await expect(item.locator('[data-startline]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Built \(\d+\)/ })).toBeVisible();
   await item.getByRole('button', { name: 'Start', exact: true }).click();
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_pulled').map(e => e.item)).toEqual(['W-parity']);
   await item.getByRole('button', { name: 'Run gates' }).click();
   await expect.poll(() => readLedger(reg, 'checks.jsonl').filter(e => e.kind === 'item_gate').map(e => e.outcome)).toEqual(['pass']);
   const done = async () => {
-    await item.getByRole('button', { name: 'Done', exact: true }).click();
+    await item.getByRole('button', { name: 'Mark built', exact: true }).click();
     await page.locator('.askcard input').fill(commit);
     await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   };
   await done();
+  await expect(item).toContainText('Not built yet:');
   await expect(item).toContainText('D-0002: check not green yet');
   await expect(item).toContainText('Parity scenario tags-list fails with no divergence');
   expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'item_done')).toHaveLength(0);
@@ -3981,4 +3987,36 @@ test('the agent panel shows one entry per edit, folds finished reads and keeps y
   await expect(perm).not.toContainText('Done.');   // a declined request never reads as done
   await expect(agent).toContainText('That is all.');
   expect(readLedger(reg, 'agents.jsonl').filter(e => e.kind === 'unapproved_change')).toEqual([]);
+});
+
+test('Improve shows the lead time per requirement, from seeded ledger events (R3)', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'));
+  fs.writeFileSync(path.join(reg, 'work', 'W-api.yaml'),
+    'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  const H = 3600000, t0 = Date.parse('2026-12-01T09:00:00Z');
+  const line = (kind, dt, f) => JSON.stringify({ schema_version: 1, event_id: `lt-${kind}-${dt}`, ts: t0 + dt * H, kind, by: 'e2e', ...f });
+  fs.writeFileSync(path.join(reg, 'ledger', 'designc.jsonl'), [
+    line('handover', 24, { handover: 'h-lt', revision: 'r1', item: 'W-api', commit: null, dirty: false }),
+    line('item_done', 72, { item: 'W-api', commit: null, evidence: [] }),
+  ].join('\n') + '\n');
+  fs.writeFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), [
+    line('run_started', 25, { run: 'r-1', handover: 'h-lt' }),
+    line('run_ended', 26, { run: 'r-1', handover: 'h-lt', status: 'failed', reason: 'refused' }),
+    line('run_ended', 48, { run: 'r-2', handover: 'h-lt', status: 'succeeded' }),
+  ].join('\n') + '\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Improve', exact: true }).click();
+  const lt = page.locator('[data-leadtime]');
+  await expect(lt).toBeVisible();
+  const row = lt.locator('[data-lt-row="QT-1"]');
+  await expect(row).toBeVisible();
+  await expect(row.locator('[data-lt-stage="frozen"]')).toHaveText('—');   // the first stage with a time has nothing before it
+  await expect(row.locator('[data-lt-stage="ended"]')).toHaveText('24h');   // frozen at 24 h, run ended at 48 h
+  await expect(row.locator('[data-lt-stage="built"]')).toHaveText('24h');
+  await expect(row.locator('[data-lt-total]')).toHaveText('2d');
+  await expect(row.locator('[data-lt-loops]')).toHaveText('1');
+  await expect(lt.locator('[data-lt-summary]')).toContainText('Median 2d');
 });
