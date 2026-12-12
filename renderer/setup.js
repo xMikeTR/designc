@@ -173,6 +173,12 @@ const Setup = (() => {
       if (!blank(d.manifest)) next.manifest = String(d.manifest).trim(); else delete next.manifest;
       if (adapter === 'auto' && !roots.length && !next.manifest) { delete next.adapter; if (Object.keys(next).length) out.data = next; else delete out.data; } else out.data = next;
     }
+    // U2: the switch "Require a screen spec for every UI element" is designc.json ui.required. On writes `ui.required: true` and keeps the other `ui`
+    // keys (screens); off removes the key, and the `ui` object too when that leaves it empty. A null or missing draft leaves the file as it is.
+    if (typeof draft.uiRequired === 'boolean' && (out.ui === undefined || (out.ui && typeof out.ui === 'object' && !Array.isArray(out.ui)))) {
+      if (draft.uiRequired) out.ui = { ...(out.ui || {}), required: true };
+      else if (out.ui) { const { required, ...rest } = out.ui; if (Object.keys(rest).length) out.ui = rest; else delete out.ui; }
+    }
     // One dispatch target. A null draft (the file names several targets) leaves the section as it is.
     if (draft.dispatch && typeof draft.dispatch === 'object') {
       const d = draft.dispatch, old = out.dispatch && typeof out.dispatch === 'object' && !Array.isArray(out.dispatch) && ('command' in out.dispatch || typeof out.dispatch.check === 'string') ? out.dispatch : {};

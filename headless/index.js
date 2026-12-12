@@ -312,7 +312,7 @@ function gate(dir, { item } = {}) {
   if (item == null) return { state, report: reportOf(state) };
   const it = state.assembled.work.find(i => String(i.id) === String(item));
   if (!it || !Work.isRepo(it)) return { error: `designc: no repo work item ${item} in work/. Check the id; an item with a target has no scope.` };
-  const scoped = Core.scopedGate(state.gate, { model: state.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: state.assembled.gateInputs.decisions });
+  const scoped = Core.scopedGate(state.gate, { model: state.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: state.assembled.gateInputs.decisions, settled: Work.settled(it, state.assembled.ledger) });
   const scopedState = { ...state, gate: scoped };
   return { state: scopedState, report: { ...reportOf(scopedState), item: String(item), outside: scoped.outside, warnings: scoped.warnings.map(c => c.text) } };
 }

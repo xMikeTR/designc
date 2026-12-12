@@ -904,6 +904,7 @@ done_when:
   set_requirement_screen_spec: a => {
     const req = A.requirements.find(r => r.id === a.id);
     if (!req || !req._path) return { error: `Requirement ${a.id} is not in the registry.` };
+    if (Ui.requiredSetting(A.cfg).on) return { error: 'This registry requires a screen spec for every UI element (designc.json ui.required), so "no screen spec" cannot be recorded. Pin the UI pack, compose the spec, render its previews and approve them.' };
     return { title: `Record that ${req.id} needs no screen spec`, detail: `${req.title || ''}`,
       preview: `<div class="diffhead">${esc(req._path)}</div>${diffHTML('', 'screen_spec: none')}<div class="note">The flow stops asking for a screen spec, and no screen gap is listed. Remove the line to be asked again.</div>`,
       apply: async () => {

@@ -93,6 +93,8 @@ Extract Code Map then reads each repo on its own and draws one map. A call the U
 } }
 ```
 
+**Require a screen spec (`ui.required`).** Off by default. Set `"ui": { "required": true }` (or tick **Require a screen spec for every UI element** in Set up this folder) and a work item that changes a UI element cannot be frozen until a screen spec with approved previews covers that element, whether the element is tagged `UI` itself or sits inside one that is. With no UI pack pinned the item gets one error naming its elements. It blocks only the items carrying those elements, not the project-wide gate; items already frozen or done are not judged again; "Not for this one" is not offered and a recorded `screen_spec: none` does not count. Only `true` turns it on; any other value is read as off and reported.
+
 A top-level key that is a repo key (`codebase`, a `repos` key or a `references` key) whose value maps screen names to pattern lists is repo first; any other key is a screen. With `repos` there is no codebase, so name the repo (the flat form is listed as unresolved). The graph of every repo read together is merged into one, each file path starting with its repo key; a `references` repo is still read when you click Extract on the UI level.
 
 ![Code map](docs/codemap.png)

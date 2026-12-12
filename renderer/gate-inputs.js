@@ -143,6 +143,7 @@ const GateInputs = (() => {
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,
       apiContracts, operations, domains, ui, testScenarios, workStates: WK.states(work, ledger),
+      ...UIM.requiredInput(cfg), // U2: only when designc.json ui.required is on (or wrong): a registry without it gets the inputs it always had
     };
     return { cfg, modelText, model, checkOptions, gateInputs, yamlErrors, ledgerErrors, proposals, work, ledger, ledgerRaw };
   }

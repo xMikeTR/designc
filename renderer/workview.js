@@ -232,7 +232,7 @@ function withKind(it, sg) {
 }
 function itemGate(it) {
   if (!A.gate || !A.model || !Work.isRepo(it)) return null;
-  return withKind(it, Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions }));
+  return withKind(it, Core.scopedGate(A.gate, { model: A.model, elements: it.elements || [], requirement: Work.reqs(it), decisions: A.decisions, settled: Work.settled(it, A.ledger || []) }));
 }
 
 // S2: what the design merge defers to the build, for one item's Built gate: its own deferred warnings (red-until-built checks, business sign-off,
@@ -656,7 +656,7 @@ function depthFor(req) {
 // from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.component) and its previews.
 function uiScreenFacts(req, tagged) {
   const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length)), { screens, legacy } = gapsScreens();
-  return { pack: !!Ui.latestPin(A.ledger || []) && have, registry: (A.uiRegistries || []).length > 0, none: String(req.screen_spec || '').trim().toLowerCase() === 'none',
+  return { pack: !!Ui.latestPin(A.ledger || []) && have, registry: (A.uiRegistries || []).length > 0, none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
     elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.component === name), legacy.find(x => x.component === name))) };
 }
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.

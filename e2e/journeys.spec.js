@@ -2128,6 +2128,44 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await expect(gaps.locator('[data-gap="uipack"]')).toHaveCount(0);
 });
 
+// U2: designc.json ui.required, switched on and off from Set up this folder.
+test('Require a screen spec: the switch removes "Not for this one", blocks the UI item with a clear reason, and off puts it back', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core" {', '"ASP.NET Core" "UI" {'));
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-ui.yaml'), 'id: W-ui\ntitle: Bookings screen\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
+  session = await launch(reg);
+  const { page } = session;
+  const cfgFile = path.join(reg, 'designc.json');
+  const flow = () => page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(flow().locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
+  // Switch it on.
+  await page.evaluate(() => openSetup());
+  await page.getByRole('checkbox', { name: 'Require a screen spec for every UI element' }).check();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ui).toEqual({ required: true });
+  expect(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).model).toBe('model/workspace.dsl');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(flow().locator('[data-flow="noscreen"]')).toHaveCount(0);
+  // The item that changes the UI element cannot be frozen, and says why.
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const wi = page.locator('[data-workitem="W-ui"]');
+  await expect(wi.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
+  await expect(wi).toContainText('requires a screen spec for every UI element: Bookings API has none');
+  expect(fs.existsSync(path.join(reg, 'handovers'))).toBe(false);
+  // Switch it off: the key goes, and everything is as before.
+  await page.evaluate(() => openSetup());
+  await page.getByRole('checkbox', { name: 'Require a screen spec for every UI element' }).uncheck();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => 'ui' in JSON.parse(fs.readFileSync(cfgFile, 'utf8'))).toBe(false);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(flow().locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(wi).not.toContainText('requires a screen spec');
+});
+
 test('a UI pack is pinned: the screen spec step walks compose, render previews, approve and bind, in that order', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
