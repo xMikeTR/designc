@@ -4004,6 +4004,13 @@ test('a next step offers Write first and Draft with Grill-me second; Write opens
   await expect(again.getByRole('button')).toHaveText(['Next: Finish AC-QT1-1', 'Draft with Grill-me']);
   await expect(again.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
   await expect(page.locator('#sbBody [data-gap="acceptance"] button')).toHaveText(['Finish AC-QT1-1', 'Draft with Grill-me']);
+  // The sidebar row of the requirement agrees: a test-scenario template left as is shows Finish, never "Test scenarios (1)".
+  const tsFile = path.join(reg, 'test-scenarios/QT-1-ts-01.yaml');
+  fs.mkdirSync(path.dirname(tsFile), { recursive: true });
+  fs.writeFileSync(tsFile, 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n');
+  const rowActs = page.locator('#sbBody .item[data-open="requirements/QT-1.yaml"] .acts');
+  await expect(rowActs.locator('[data-flow="finishscn"]')).toHaveText('Finish QT-1-ts-01', { timeout: 20000 });
+  await expect(rowActs.locator('[data-draftts]')).toHaveText('Draft with Grill-me');
   // Fill it in: the step is done and the Finish button goes.
   fs.writeFileSync(acFile, fs.readFileSync(acFile, 'utf8').replace(/TODO/g, 'Orders'));
   await expect(page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="finishacc"]')).toHaveCount(0, { timeout: 20000 });
