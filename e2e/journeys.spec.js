@@ -2096,6 +2096,86 @@ test('No UI here records ui: none on the requirement; the acceptance step stays 
   await expect(flow.locator('[data-flow="writeacc"]')).toHaveText('Next: Write acceptance criteria');
 });
 
+// U1: the screen-spec step. A requirement with a UI element always shows where its screen spec stands.
+test('no UI pack: the screen spec step shows, Not for this one records screen_spec: none, and test scenarios are offered next', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core" {', '"ASP.NET Core" "UI" {'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  // Acceptance criteria are written; with no pack and no UI pack registry listed the first action is to set one up, said plainly.
+  await expect(flow.locator('[data-flow="uipack"]')).toHaveText('Next: Set up a UI pack (leaves this project)');
+  await expect(flow.locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
+  await expect(flow.locator('[data-flow="noscreen"]')).toHaveClass(/gapalt/);
+  await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('○');
+  // The Critical gaps card shows one row for the missing pack, and no row per screen.
+  const gaps = page.locator('#sbBody [data-gaps="QT-1"]');
+  await expect(gaps.locator('[data-gap="uipack"]')).toContainText('No UI pack pinned');
+  await expect(gaps.locator('[data-gap^="screen:"]')).toHaveCount(0);
+  await flow.locator('[data-flow="noscreen"]').click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('screen_spec: none');
+  expect(fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).not.toContain('screen_spec');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'utf8')).toContain('screen_spec: none');
+  const dot = flow.locator('.flowdot[title^="screen spec"]');
+  await expect(dot).toHaveClass(/skipped/);
+  await expect(flow).toContainText('screen spec skipped: recorded: no screen spec');
+  await expect(flow.locator('[data-flow="writescn"]')).toHaveText('Next: Write test scenarios');
+  await expect(flow.locator('[data-flow="uipack"]')).toHaveCount(0);
+  await expect(gaps.locator('[data-gap="uipack"]')).toHaveCount(0);
+});
+
+test('a UI pack is pinned: the screen spec step walks compose, render previews, approve and bind, in that order', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('app = softwareSystem "Bordereaux app"', 'app = softwareSystem "Bordereaux app" {\n      list = container "BordereauxList" "" "" "UI" {\n      properties {\n        "d.code" "src/**"\n        "d.risk" "low"\n      }\n    }\n    }'));
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const specFile = path.join(reg, 'ui/specs/bordereaux.json'), spec = fs.readFileSync(specFile);
+  fs.rmSync(specFile); // no screen spec yet
+  fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true }); fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-1.yaml'), 'id: AC-1\nrequirement: R-1\nelement: BordereauxList\nstates: [ready, loading, empty, error]\ncases:\n' + ['ready', 'loading', 'empty', 'error'].map(st => `  - { state: ${st}, given: g, then: t }`).join('\n') + '\n');
+  fs.writeFileSync(path.join(reg, 'requirements/R-1.yaml'), 'id: R-1\ntitle: See received bordereaux\nsource: ""\nversion: 1\nelements: [BordereauxList]\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="R-1"])');
+  // 0. A UI pack registry is listed but nothing is pinned: Pin comes first, not Set up.
+  await expect(flow.locator('[data-flow="pinui"]')).toHaveText('Next: Pin the UI pack');
+  await expect(flow.locator('[data-flow="uipack"]')).toHaveCount(0);
+  await flow.locator('[data-flow="pinui"]').click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
+  // 1. The pack is pinned and no spec draws the element: compose, naming the screen's element.
+  await expect(flow.locator('[data-flow="compose"]')).toHaveText('Next: Compose the screen spec for BordereauxList');
+  await expect(flow.locator('[data-flow="uipack"], [data-flow="pinui"]')).toHaveCount(0);
+  await flow.locator('[data-flow="compose"]').click();
+  await expect(page.locator('#agInput')).toHaveValue('Compose the spec for the screen of BordereauxList');
+  // 2. A spec exists: render the previews.
+  fs.writeFileSync(specFile, spec);
+  await expect(flow.locator('[data-flow="uirender"]')).toHaveText('Next: Render previews for bordereaux');
+  await flow.locator('[data-flow="uirender"]').click();
+  await expect(page.locator('#termBody')).toContainText('preview --registry');
+  // 3. The Factory renders (a ledger row and files stand in for it): approve and bind is next, and it is the person's.
+  const sha = b => require('crypto').createHash('sha256').update(b).digest('hex');
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const pv = path.join(reg, 'ui/previews/bordereaux'), hashes = {};
+  fs.mkdirSync(path.join(pv, 'placements'), { recursive: true });
+  for (const st of ['ready', 'loading', 'empty', 'error', 'filtered']) { const f = `${st}-chromium-linux.png`; fs.writeFileSync(path.join(pv, f), Buffer.concat([PNG, Buffer.from(st)])); hashes[f] = sha(fs.readFileSync(path.join(pv, f))); }
+  fs.writeFileSync(path.join(pv, 'placements/ready__header-chromium-linux.png'), PNG); hashes['placements/ready__header-chromium-linux.png'] = sha(PNG);
+  fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-ui-rendered', ts: Date.now() - 60000, by: 'factory', kind: 'ui_preview_rendered', screen: 'bordereaux', spec_hash: sha(fs.readFileSync(specFile)), files: hashes, image: 'ready-chromium-linux.png' }) + '\n');
+  await expect(flow.locator('[data-flow="uiapprove"]')).toHaveText('Next: Approve and bind bordereaux');
+  await flow.locator('[data-flow="uiapprove"]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(specFile, 'utf8')).status).toBe('bound');
+  // 4. Done: the step is a filled dot, and test scenarios are next.
+  await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('●');
+  await expect(flow.locator('[data-flow="writescn"]')).toHaveText('Next: Write test scenarios');
+});
+
 // F6: on the canvas the person changes an element's details and its parent in a few keystrokes, never through a form.
 const openCanvas = async page => {
   await page.getByRole('button', { name: 'Canvas', exact: true }).click();

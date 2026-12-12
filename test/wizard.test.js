@@ -5,7 +5,9 @@ const Flow = require('../renderer/flow.js');
 const Wizard = require('../renderer/wizard.js');
 
 const TAGGED = { tagged: ['Orders UI'], likely: [], images: false, none: false };
-const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [{ id: 'W-7', frozen: false, state: 'backlog' }], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
+// These tests are about the other steps: the screen spec of the UI element is bound and approved, so that step is done.
+const SCREENED = { pack: true, registry: true, none: false, elements: [{ element: 'Orders UI', spec: 'bound', screen: 'orders', legacy: null, previews: 'approved' }] };
+const base = { screen: SCREENED, elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [{ id: 'W-7', frozen: false, state: 'backlog' }], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
 const flow = o => Flow.of({ ...base, ...o });
 const READY = { elements: 2, acceptance: 1, scenarios: 1 };
 const step = (w, k) => w.steps.find(x => x.key === k);

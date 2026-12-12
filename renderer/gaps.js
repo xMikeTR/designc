@@ -11,7 +11,7 @@
      state: the flowState() input of Flow.of; flow: the Flow.of(state) result; item: the open work item id or null
      scenarioRecs: every test scenario record, with _path (TestScenarios.existingFor reads them)
      scoped: Core.scopedGate(...) for the requirement (errors only; warnings are advisory and never listed)
-     screens: [{screen, component, path, approved: bool, rendered: bool, approvable: bool}], legacy: [{screen, component}]
+     screens: [{screen, component, path, bound: bool, approved: bool, rendered: bool, approvable: bool}], legacy: [{screen, component}]
      model: the parsed model (Core.parse); resolve: node => Landing.resolve(index, node) (to find an ambiguous landing node)
      plan: the dry run's Core.handoverPlan result, or refused: its refusal text; neither: the dry run has not finished (builder rows wait)
    Returns [{lens: 'po'|'builder', key, label, detail, action, alt?}] where action is null (no editor exists for it) or
@@ -40,6 +40,12 @@ const Gaps = (() => {
     // Screens: only when there is a UI. `ui: none` is the person's answer; an element that merely looks like UI is asked, not assumed.
     const u = s.ui && typeof s.ui === 'object' ? s.ui : null;
     if (u && u.none) { /* recorded: no UI here, so no screen is missing */ }
+    else if (u && u.tagged.length && s.screen && s.screen.none) { /* recorded `screen_spec: none`: no screen spec is wanted, so none is missing */ }
+    else if (u && u.tagged.length && s.screen && !s.screen.pack) {
+      // No pack: ONE row for the requirement, instead of a "no screen" or "preview not approved" row per element. A handed-over item is not reopened.
+      const scr = step('screened');
+      if (!scr || scr.state === 'open') out.push(row('po', 'uipack', 'No UI pack pinned', `${reqId} changes a screen, but without a pinned UI pack no spec, previews or page tests run. The build will not check how it looks.`, flowAct(by.screened), altsOf(by.screened).map(a => flowAct(a))));
+    }
     else if (u && u.tagged.length) {
       for (const name of u.tagged) {
         const sp = (ctx.screens || []).find(x => x.component === name);

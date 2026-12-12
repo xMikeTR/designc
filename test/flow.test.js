@@ -6,7 +6,9 @@ const Flow = require('../renderer/flow.js');
 const Work = require('../renderer/work.js');
 
 const TAGGED = { tagged: ['Orders UI'], likely: [], images: false, none: false };
-const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
+// These tests are about the other steps: the screen spec of the UI element is bound and approved, so that step is done.
+const SCREENED = { pack: true, registry: true, none: false, elements: [{ element: 'Orders UI', spec: 'bound', screen: 'orders', legacy: null, previews: 'approved' }] };
+const base = { screen: SCREENED, elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TAGGED, acceptance: 0, items: [], quality: { concern: null, none: true, scenarios: 0 }, review: { structural: false, performance: false, recorded: false, placed: true, existing: 1 } };
 const next = s => Flow.of({ ...base, ...s }).next;
 
 test('flow: each step names the one next action, in order', () => {
@@ -32,10 +34,10 @@ test('flow: each step names the one next action, in order', () => {
 test('flow: acceptance criteria are asked of every requirement, UI or not; the stage is the last step done in order', () => {
   assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'writeacc', 'a plain false still means no UI element, and it still needs criteria');
   assert.equal(next({ elements: 1, scenarios: 1, ui: false, acceptance: 1 }).action, 'item');
-  const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
+  const f = Flow.of({ ...base, ui: false, elements: 1, acceptance: 2 });
   assert.equal(f.stage, 'specified', 'acceptance is the second step, so it moves the stage on');
   assert.equal(f.steps.find(s => s.key === 'specified').done, true);
-  assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'specified', 'described', 'qualified', 'itemised', 'landed', 'reviewed', 'frozen', 'done']);
+  assert.deepEqual(Flow.STEPS.map(s => s.key), ['mapped', 'specified', 'screened', 'described', 'qualified', 'itemised', 'landed', 'reviewed', 'frozen', 'done']);
 });
 
 const sig = o => ({ tagged: [], likely: [], images: false, none: false, ...o });

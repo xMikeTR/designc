@@ -140,6 +140,7 @@
       if (rec.jira != null && (typeof rec.jira !== 'object' || Array.isArray(rec.jira))) errs.push('jira: must be a mapping');
       if (rec.ui != null && String(rec.ui).trim().toLowerCase() !== 'none') errs.push('ui: only "none" (the person answered that this requirement has no UI)');
       if (rec.quality != null && String(rec.quality).trim().toLowerCase() !== 'none') errs.push('quality: only "none" (the person answered that this requirement has no speed, volume or availability need)');
+      if (rec.screen_spec != null && String(rec.screen_spec).trim().toLowerCase() !== 'none') errs.push('screen_spec: only "none" (the person answered that this requirement needs no screen spec)');
       if (rec.images != null && !(Array.isArray(rec.images) && rec.images.every(str))) errs.push('images: a list of image file names (from the page\'s .assets folder)');
     }
     if (kind === 'verdict') {

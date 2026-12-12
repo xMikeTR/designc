@@ -26,7 +26,7 @@ function gapsScreens() {
   const screens = (ui.specs || []).map(f => {
     const sp = read(f); if (!sp || !sp.screen) return null;
     const ap = Ui.approveState({ spec: sp, path: f.path, ledger: A.ledger || [], clauses, previews: ui.previews || {}, specHashes: ui.specHashes || {} });
-    return { screen: sp.screen, component: sp.component, path: f.path, approved: sp.status === 'bound' && latest('ui_preview_approved', sp.screen) && !clauses.some(c => c.screen === sp.screen), rendered: latest('ui_preview_rendered', sp.screen), approvable: !!(ap && ap.enabled) };
+    return { screen: sp.screen, component: sp.component, path: f.path, bound: sp.status === 'bound', approved: sp.status === 'bound' && latest('ui_preview_approved', sp.screen) && !clauses.some(c => c.screen === sp.screen), rendered: latest('ui_preview_rendered', sp.screen), approvable: !!(ap && ap.enabled) };
   }).filter(Boolean);
   const have = new Set((ui.specs || []).map(f => f.path.split('/').pop()));
   const legacy = (ui.legacy || []).filter(f => !have.has(f.path.split('/').pop())).map(f => { const sp = read(f); return sp ? { screen: f.path.split('/').pop().replace(/\.json$/, ''), component: sp.component } : null; }).filter(Boolean);
