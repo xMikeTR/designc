@@ -213,3 +213,62 @@ test('gaps: `screen_spec: none` still lists the screen row when required, and th
   const off = Gaps.forRequirement({ ...ctx, state: { ...state, screen: { ...state.screen, required: false } }, flow: Flow.of({ ...state, screen: { ...state.screen, required: false } }), scoped: { clauses: [] } }, 'R-1');
   assert.deepEqual(off.map(r => r.key), []);
 });
+
+// ---- review fixes: a new freeze always judges; the gaps card hides only what a row speaks for ----
+test('only the item\'s own listed elements are judged: a UI container does not pull in its components', () => {
+  const g = gateOf(null, ON);
+  const shell = texts(scoped(g, ['Shell'])).join(' ');
+  assert.match(shell, /: Shell has none\./);
+  assert.ok(!/Widget/.test(shell));
+  assert.ok(!/Shell/.test(texts(scoped(g, ['Widget'])).join(' ')));
+});
+
+test('display: a settled item shows no new required blocker; a freeze judges it again (settled false)', () => {
+  const g = gateOf(null, ON);
+  assert.deepEqual(scoped(g, ['Widget'], { settled: true }).clauses, []);
+  assert.equal(scoped(g, ['Widget'], { settled: false }).clauses.length, 1);
+  assert.equal(scoped(g, ['Widget'], { settled: true }).ready, true);
+});
+
+test('freezePrepare: a settled item is judged again after the "already frozen" check (source order)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer/app.js'), 'utf8');
+  const a = src.indexOf('const already = Core.frozenAs'), b = src.indexOf('if (needScreen && wasSettled) return refuseScreen()'), c = src.indexOf('if (needScreen && !wasSettled) return refuseScreen()');
+  assert.ok(c > 0 && c < a && a < b, 'unsettled refuses early; a settled item refuses only after "already frozen" had its say');
+  assert.match(src, /strict = wasSettled \? Core\.scopedGate\(A\.gate, \{ model: A\.model, elements: item\.elements \|\| \[\], requirement: Work\.reqs\(item\), decisions: A\.decisions \}\)/);
+});
+
+test('gaps: a required clause is dropped only when a row speaks for its element', () => {
+  const Gaps = require('../renderer/gaps.js');
+  const mkState = (screen, tagged) => ({ ...fbase, landing: 'approved', scenarios: 1, ui: sig(tagged), screen });
+  const clause = about => ({ kind: 'ui', required: true, about, text: `no screen spec for component ${about.join(',')}. x` });
+  const ctxOf = (state, clauses, screens = []) => ({ requirement: { id: 'R-1', elements: state.ui.tagged }, state, flow: Flow.of(state), scenarioRecs: [{ id: 's', requirement: 'R-1', status: 'bound', _path: 'p' }], scoped: { clauses }, screens, legacy: [] });
+  const el0 = n => ({ element: n, screen: null, spec: 'none', legacy: null, previews: 'none' });
+  const state = mkState({ pack: true, registry: false, none: false, required: true, elements: [el0('A UI')] }, ['A UI']);
+  const rows = Gaps.forRequirement(ctxOf(state, [clause(['A UI']), clause(['Elsewhere'])]), 'R-1');
+  assert.deepEqual(rows.map(r => r.key).filter(k => k.startsWith('screen:')), ['screen:A UI']);
+  const gateRows = rows.filter(r => r.key.startsWith('gate:'));
+  assert.equal(gateRows.length, 1, 'the clause about A UI is covered by its row; the one about Elsewhere is not');
+  assert.match(gateRows[0].detail || gateRows[0].text || JSON.stringify(gateRows[0]), /Elsewhere/);
+  // an approved screen has no row, so a clause that still blocks it is kept
+  const spec = { screen: 'a', component: 'A UI', path: 'ui/specs/a.json', approved: true, rendered: true, approvable: false };
+  const kept = Gaps.forRequirement(ctxOf(state, [clause(['A UI'])], [spec]), 'R-1').filter(r => r.key.startsWith('gate:'));
+  assert.equal(kept.length, 1);
+  // no pack: the one "No UI pack pinned" row speaks for every tagged name
+  const np = mkState({ pack: false, registry: true, none: false, required: true, elements: [el0('A UI'), el0('B UI')] }, ['A UI', 'B UI']);
+  const nr = Gaps.forRequirement(ctxOf(np, [clause(['A UI', 'B UI'])]), 'R-1');
+  assert.deepEqual(nr.map(r => r.key), ['uipack']);
+  assert.equal(Gaps.forRequirement(ctxOf(np, [clause(['A UI', 'Elsewhere'])]), 'R-1').filter(r => r.key.startsWith('gate:')).length, 1);
+});
+
+test('gapsview: the requirement scope is settled when every item is frozen or done', () => {
+  const vm = require('vm');
+  const A = { gate: gateOf(null, ON), model, decisions: [], ledger: [], work: [], ui: null, buffers: new Map() };
+  let items = [];
+  const ctx = vm.createContext({ A, Core, Flow, Work, Ui, Gaps: require('../renderer/gaps.js'), flowState: () => ({ ...fbase, items }), textOf: () => null, esc: s => s, JSON, Map, Set, console });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'renderer/gapsview.js'), 'utf8'), ctx);
+  const req = { id: 'R-1', elements: ['Widget'] };
+  items = [{ id: 'W-1', frozen: true, state: 'done' }];
+  assert.deepEqual(vm.runInContext('gapsCtx(' + JSON.stringify(req) + ')', ctx).scoped.clauses.filter(c => c.required), []);
+  items = [{ id: 'W-1', frozen: false, state: 'active' }];
+  assert.equal(vm.runInContext('gapsCtx(' + JSON.stringify(req) + ')', ctx).scoped.clauses.filter(c => c.required).length, 1);
+});

@@ -1691,12 +1691,16 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
   const start = item && scoped ? Work.startState(scoped) : null;
   const showFirst = () => { openSpecial('special:work'); setTimeout(() => { const el = document.querySelector(`[data-workitem="${CSS.escape(item.id)}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 50); };
-  // U2: this registry requires a screen spec for every UI element: say which element and what comes next, not just a count.
-  const needScreen = start && !dry ? scoped.clauses.find(c => c.kind === 'ui' && c.required) : null;
-  if (needScreen) {
-    const els = [...new Set(scoped.clauses.filter(c => c.kind === 'ui' && c.required).flatMap(c => c.about || []))];
+  // U2: this registry requires a screen spec for every UI element: say which element and what comes next, not just a count. A freeze always
+  // judges it, even for an item handed over before; then the refusal waits for the "already frozen" check, so an unchanged design says that instead.
+  const wasSettled = !!item && !change && Work.settled(item, A.ledger || []);
+  const strict = wasSettled ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions }) : scoped;
+  const needScreen = start && !dry ? strict.clauses.find(c => c.kind === 'ui' && c.required) : null;
+  const refuseScreen = () => {
+    const els = [...new Set(strict.clauses.filter(c => c.kind === 'ui' && c.required).flatMap(c => c.about || []))];
     return say(needScreen.noPack ? `Cannot freeze ${item.id}: ${needScreen.text}` : `Cannot freeze ${item.id}: this registry requires a screen spec with approved previews for ${els.join(', ')}. First: ${needScreen.text}`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
-  }
+  };
+  if (needScreen && !wasSettled) return refuseScreen();
   if (start && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'thing')} first. See what's first on ${item.id}.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: `See what's first on ${item.id}`, run: showFirst }]);
   // Project-wide errors (tokens, evals, contract gaps...) are not any item's blockers, but a handover ships the whole model and tokens, so a freeze still stops on them.
   if (start && start.wide.length && !dry) return say(`Cannot freeze ${item.id} yet: ${plural(scoped.projectWide.length, 'project-wide problem')} not about this item still ${scoped.projectWide.length === 1 ? 'blocks' : 'block'} a handover (${scoped.projectWide[0].text}). See what's first on ${item.id}.`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
@@ -1791,6 +1795,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   } catch (e) { return say(String(e.message || e), 'error'); }
   const already = Core.frozenAs(plan.id, A.handovers);
   if (already && !dry) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
+  if (needScreen && wasSettled) return refuseScreen();
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.

@@ -2166,6 +2166,37 @@ test('Require a screen spec: the switch removes "Not for this one", blocks the U
   await expect(wi).not.toContainText('requires a screen spec');
 });
 
+test('Require a screen spec: an item handed over before is not blocked on screen, freezing it unchanged says already frozen, and freezing it changed is refused naming the element', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core" {', '"ASP.NET Core" "UI" {'));
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-ui.yaml'), 'id: W-ui\ntitle: Bookings screen\nrequirement: QT-1\nelements: [Bookings API]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  fs.writeFileSync(path.join(reg, 'acceptance/AC-ui.yaml'), 'id: AC-ui\nrequirement: QT-1\nelement: Bookings API\nverified_by: [ui]\nstates: [ready, loading, empty, error]\ncases:\n'+['ready', 'loading', 'empty', 'error'].map(st => `  - { state: ${st}, given: g, then: t }`).join('\n') + '\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const wi = page.locator('[data-workitem="W-ui"]');
+  await wi.getByRole('button', { name: 'Freeze item' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+  await page.evaluate(() => openSetup());
+  await page.getByRole('checkbox', { name: 'Require a screen spec for every UI element' }).check();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui).toEqual({ required: true });
+  await page.evaluate(() => openSpecial('special:work'));
+  await expect(wi).not.toContainText('requires a screen spec');
+  await wi.getByRole('button', { name: 'Freeze again' }).click();
+  await expect(page.locator('#toasts')).toContainText('already frozen');
+  expect(fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+  // The design changes: the new handover is judged, and refused with the element and the next step.
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"Prices a booking"', '"Prices a booking, with VAT"'));
+  await page.waitForTimeout(1500);
+  await wi.getByRole('button', { name: 'Freeze again' }).click();
+  await expect(page.locator('#toasts')).toContainText('Cannot freeze W-ui');
+  await expect(page.locator('#toasts')).toContainText('Bookings API');
+  expect(fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
+});
+
 test('a UI pack is pinned: the screen spec step walks compose, render previews, approve and bind, in that order', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });

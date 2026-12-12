@@ -44,20 +44,23 @@ const Gaps = (() => {
     if (ex.total === 0) out.push(row('po', 'scenarios', fin('scenarios', 'finishscn') ? 'Test scenarios not finished' : 'No test scenarios', fin('scenarios', 'finishscn') ? `${left.scenarios[0].id} is still the template: fill in what it says.` : 'No example of the behaviour is written down for the tester or the builder.', fin('scenarios', 'finishscn') || { type: 'data', attr: 'data-gapwrite', value: `scenarios|${reqId}`, label: 'Write', title: 'Opens a new test scenario file for this requirement' }, { type: 'flow', action: 'scenarios', label: 'Draft with Grill-me', secondary: true }));
     // Screens: only when there is a UI. `ui: none` is the person's answer; an element that merely looks like UI is asked, not assumed.
     const u = s.ui && typeof s.ui === 'object' ? s.ui : null;
+    const shown = new Set(); // UI element names a row above already speaks for: a required gate clause about them is not listed again
     if (u && u.none) { /* recorded: no UI here, so no screen is missing */ }
     else if (u && u.tagged.length && s.screen && s.screen.none && !s.screen.required) { /* recorded `screen_spec: none`: no screen spec is wanted, so none is missing */ }
     else if (u && u.tagged.length && s.screen && !s.screen.pack) {
       // No pack: ONE row for the requirement, instead of a "no screen" or "preview not approved" row per element. A handed-over item is not reopened.
       const scr = step('screened');
-      if (!scr || scr.state === 'open') out.push(row('po', 'uipack', 'No UI pack pinned', `${reqId} changes a screen, but without a pinned UI pack no spec, previews or page tests run. The build will not check how it looks.`, flowAct(by.screened), altsOf(by.screened).map(a => flowAct(a))));
+      if (!scr || scr.state === 'open') { u.tagged.forEach(n => shown.add(n)); out.push(row('po', 'uipack', 'No UI pack pinned', `${reqId} changes a screen, but without a pinned UI pack no spec, previews or page tests run. The build will not check how it looks.`, flowAct(by.screened), altsOf(by.screened).map(a => flowAct(a)))); }
     }
     else if (u && u.tagged.length) {
       for (const name of u.tagged) {
         const sp = (ctx.screens || []).find(x => x.component === name);
         if (!sp) {
+          shown.add(name);
           const lg = (ctx.legacy || []).find(x => x.component === name);
           out.push(row('po', `screen:${name}`, `${name} has no screen`, `No ui/specs file draws ${name}${lg ? `; a legacy spec (${lg.screen}) can be copied as the start` : ''}.`, lg ? { type: 'data', attr: 'data-uicopy', value: lg.screen, label: 'Copy legacy spec' } : null));
         } else if (!sp.approved) {
+          shown.add(name);
           out.push(row('po', `screen:${name}`, `${name}: preview not approved`, sp.blocked === 'fix' ? `Screen ${sp.screen} cannot be approved yet. ${sp.why}` : `Screen ${sp.screen} has no approved preview. ${sp.rendered ? 'Look at the rendered pictures, then approve.' : 'Render the previews first.'}`, screenAct(sp, true)));
         }
       }
@@ -65,7 +68,7 @@ const Gaps = (() => {
     const q = step('qualified');
     if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
-    const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required)).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)));
+    const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n)))).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)));
     clauses.slice(0, MAX_GATE).forEach((c, i) => out.push(row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c })));
     if (clauses.length > MAX_GATE) out.push(row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null));
     const landed = step('landed');
