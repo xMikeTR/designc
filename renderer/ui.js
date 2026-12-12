@@ -13,6 +13,26 @@ const Ui = (() => {
   // array), ...}`; parentOf(e) gives the parent element or null. One place for the screen-spec step (Flow), the gaps and the gate (U2).
   const isUiTagged = (e, parentOf = x => x.parent) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
   const uiElementNames = (elements, parentOf = e => e.parent) => (Array.isArray(elements) ? elements : []).filter(e => isUiTagged(e, parentOf)).map(e => e.name);
+  // THE rule for "is this record still the template the Write button left" (kind: 'acceptance' | 'scenario' | 'quality'): a value that IS or STARTS WITH
+  // TODO; the word inside real prose is not. Any placeholder left means unfinished, so a partly filled file counts too. Flow.unfinished is this rule
+  // (flow, gaps, next step) and Core.gate uses it for an acceptance criterion left as a TODO.
+  function unfinished(kind, rec) {
+    if (!rec || typeof rec !== 'object') return false;
+    const todo = v => typeof v === 'string' && /^\s*TODO/.test(v);
+    const any = v => Array.isArray(v) ? v.some(any) : todo(v);
+    if (kind === 'acceptance') {
+      const locs = rec.locators && typeof rec.locators === 'object' ? Object.values(rec.locators) : [];
+      return any(rec.element) || any(rec.requirement) || locs.some(l => l && any(l.name))
+        || (Array.isArray(rec.cases) ? rec.cases : []).some(c => c && (any(c.given) || any(c.then) || any(c.when)));
+    }
+    if (kind === 'scenario') return any(rec.title) || any(rec.given) || any(rec.when) || any(rec.then);
+    if (kind === 'quality') {
+      const m = rec.measure && typeof rec.measure === 'object' ? rec.measure : {};
+      return ['title', 'artifact', 'stimulus', 'response', 'attribute'].some(k => any(rec[k])) || any(m.metric) || any(m.unit)
+        || rec.attribute === 'attribute' || rec.stimulus === 'stimulus' || rec.response === 'response' || m.metric === 'metric';
+    }
+    return false;
+  }
   // designc.json `ui.required`: a registry makes a screen spec mandatory for every UI element of a work item. Only `true` turns it on;
   // anything else is off, and a value that is neither true nor false (nor absent) is said so ({on, problem}).
   function requiredSetting(cfg) {
@@ -711,6 +731,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

@@ -995,10 +995,15 @@ const Core = (() => {
         : { kind: 'scenario', deferred: 'merge', text: `${r.id}: fitness function not green yet (expected until built)`, about: [r.artifact] });
     }
     clauses.push(...Core.evalClauses({ model, evals, ledger, now }));
-    clauses.push(...acceptanceClauses({ model, acceptance, requirements, decisions }));
+    const accClauses = acceptanceClauses({ model, acceptance, requirements, decisions });
+    clauses.push(...accClauses);
     // A requirement with no acceptance criterion blocks only the work items that carry it (scopedGate), never the project-wide gate.
     const scopedOnly = requirements.filter(r => r && r.id != null && !acceptance.some(a => a && typeof a === 'object' && a.requirement === r.id))
       .map(r => ({ kind: 'acceptance', requirement: r.id, text: `${r.id} has no acceptance criteria` }));
+    // A criterion still left as a TODO placeholder (Ui.unfinished, the rule the flow and gaps use) blocks the work items that carry its requirement,
+    // so that a real check gets written. Always added here; scopedGate drops it when the item already sees another error about the same criterion.
+    const todoAcc = acceptance.filter(a => a && typeof a === 'object' && a.id && requirements.some(r => r && r.id === a.requirement) && UI.unfinished('acceptance', a));
+    scopedOnly.push(...todoAcc.map(a => ({ kind: 'acceptance', requirement: a.requirement, todo: true, criterion: String(a.id), ...(a._path ? { path: a._path } : {}), text: `${a.id} is still a TODO: write what must be true and how it is checked` })));
     // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
     // it blocks the work items that carry the requirement, never the project-wide gate.
     scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
@@ -1187,12 +1192,14 @@ const Core = (() => {
   }
   function acceptanceClauses({ model, acceptance = [], requirements = [], decisions = [] }) {
     const out = [];
-    const say = (text, about, requirement) => out.push({ kind: 'acceptance', text, ...(about ? { about } : {}), ...(requirement != null ? { requirement } : {}) });
+    let cur = null; // the criterion being checked: every clause about it carries its id, so the scoped gate can tell it is already said
+    const say = (text, about, requirement) => out.push({ kind: 'acceptance', text, ...(about ? { about } : {}), ...(requirement != null ? { requirement } : {}), ...(cur ? { criterion: cur } : {}) });
     const inside = (m, id, root) => { for (let c = m.elements.get(id); c; c = c.parent ? m.elements.get(c.parent) : null) if (c.id === root) return true; return false; };
     const authBoundary = el => model.rels.some(r => get(r, 'd.authenticated') === 'yes' && inside(model, r.dst, el.id));
     const valid = [];
     for (const a of acceptance) {
       const id = a && a.id ? a.id : null;
+      cur = id ? String(id) : null;
       const vb = a && typeof a === 'object' ? verifiedBy(a) : ['ui'];
       if (!vb) { say(`${id || 'an acceptance criterion'}: verified_by must list at least one of ${VERIFIED_BY.join(', ')}`, null, a.requirement); continue; }
       const isUi = vb.includes('ui'), req = a && typeof a === 'object' && !isUi && a.requirement ? a.requirement : null;
@@ -1246,6 +1253,7 @@ const Core = (() => {
       const seen = [...new Set(a.cases.filter(c => c && UI_STATES.includes(c.state)).map(c => c.state))];
       for (const st of seen) if (a.cases.filter(c => c && c.state === st).every(c => c.holdout === true)) say(`${id}: the only case for state ${st} is holdout; add a visible case`, [el.name]);
     }
+    cur = null;
     for (const req of requirements) {
       for (const n of req.elements || []) {
         for (const el of model.elements.values()) {
@@ -1288,7 +1296,12 @@ const Core = (() => {
     const bare = req.filter(c => c.noPack), judged = req.filter(c => !c.noPack);
     const names = [...new Set(bare.flatMap(c => c.about))];
     const folded = names.length ? [{ kind: 'ui', required: true, noPack: true, about: names, text: `No UI pack is pinned and this registry requires a screen spec for every UI element: ${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} none. Pin the UI pack (or set one up in a UI pack registry), then compose a screen spec for ${names.length === 1 ? 'it' : 'each'}, render its previews and approve them.` }] : [];
-    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => !c.required && wanted.includes(c.requirement)), ...folded, ...judged];
+    // A criterion left as a TODO (`todo`) is judged like the screen spec: not again for an item already frozen or done; a new freeze judges it (settled: false).
+    // ... and not twice: the TODO entry is the one the item keeps (its action opens the file), so the item's other clauses about that criterion
+    // (c.criterion) wait until it is filled in. When the entry does not apply (settled), those clauses stay as they are.
+    const todos = (g.scopedOnly || []).filter(c => c.todo && !settled && wanted.includes(c.requirement)), todoIds = new Set(todos.map(c => c.criterion));
+    const shownOwn = keptOwn.filter(c => !(c.kind === 'acceptance' && c.criterion && todoIds.has(c.criterion)));
+    const clauses = [...shownOwn, ...(g.scopedOnly || []).filter(c => !c.required && !c.todo && wanted.includes(c.requirement)), ...todos, ...folded, ...judged];
     const projectWide = own.filter(c => !placeable(c));
     return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }

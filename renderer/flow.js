@@ -162,28 +162,12 @@ const Flow = (() => {
     };
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }
-  // Is this record still the template the "Write ..." button left? One rule for every place that counts a record as written (flowState,
+  // Is this record still the template the "Write ..." button left? One rule (Ui.unfinished, shared with the gate) for every place that counts a record as written (flowState,
   // the Critical gaps card, Work.nextFor). kind: 'acceptance' | 'scenario' (a test scenario) | 'quality'. A value is the placeholder when it
   // IS or STARTS WITH TODO (as the TODO checks elsewhere); the word inside real prose is not. Any placeholder left means unfinished, so a partly
   // filled file still asks to be finished. A quality scenario inserted from the snippet also leaves its own words (attribute, stimulus, response, metric).
   // Records Grill-me drafted (questions, open points, a proposed measure) hold no placeholder, so they count as before.
-  function unfinished(kind, rec) {
-    if (!rec || typeof rec !== 'object') return false;
-    const todo = v => typeof v === 'string' && /^\s*TODO/.test(v);
-    const any = v => Array.isArray(v) ? v.some(any) : todo(v);
-    if (kind === 'acceptance') {
-      const locs = rec.locators && typeof rec.locators === 'object' ? Object.values(rec.locators) : [];
-      return any(rec.element) || any(rec.requirement) || locs.some(l => l && any(l.name))
-        || (Array.isArray(rec.cases) ? rec.cases : []).some(c => c && (any(c.given) || any(c.then) || any(c.when)));
-    }
-    if (kind === 'scenario') return any(rec.title) || any(rec.given) || any(rec.when) || any(rec.then);
-    if (kind === 'quality') {
-      const m = rec.measure && typeof rec.measure === 'object' ? rec.measure : {};
-      return ['title', 'artifact', 'stimulus', 'response', 'attribute'].some(k => any(rec[k])) || any(m.metric) || any(m.unit)
-        || rec.attribute === 'attribute' || rec.stimulus === 'stimulus' || rec.response === 'response' || m.metric === 'metric';
-    }
-    return false;
-  }
+  const unfinished = (kind, rec) => UIR.unfinished(kind, rec);
   // R4: depth by risk. GUIDANCE only: never a gate input, never reopens a step. Proof effort should match risk: low = acceptance + one scenario,
   // medium = + an edge-case scenario (a test scenario marked edge_case: true by the person; unmarked is the normal path, never guessed from wording),
   // high = + a property/model check that passes. d: {elements: [{name, risk, from?, inherited?}] (the mapped ones, with the risk Core.elementRisk

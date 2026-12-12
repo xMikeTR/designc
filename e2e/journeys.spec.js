@@ -2197,6 +2197,27 @@ test('Require a screen spec: an item handed over before is not blocked on screen
   expect(fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
 });
 
+// An acceptance criterion left as a TODO placeholder blocks the item that carries its requirement, so that a real check gets written.
+test('a TODO acceptance criterion refuses the freeze and names it; filling it in lets the item go on', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-ac.yaml'), 'id: W-ac\ntitle: Book it\nrequirement: QT-1\nelements: [Bookings API]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
+  const acFile = path.join(reg, 'acceptance/AC-QT-2.yaml');
+  fs.writeFileSync(acFile, 'id: AC-QT-2\nrequirement: QT-1\nverified_by: [api]\ncases:\n  - given: TODO\n    when: TODO\n    then: TODO\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const wi = page.locator('[data-workitem="W-ac"]');
+  await expect(wi.getByRole('button', { name: 'Freeze item' })).toBeDisabled();
+  await expect(wi).toContainText('AC-QT-2 is still a TODO: write what must be true and how it is checked');
+  await expect(wi.locator('.clause [data-file="acceptance/AC-QT-2.yaml"]')).toHaveText('Finish AC-QT-2'); // the action beside it opens that criterion
+  expect(fs.existsSync(path.join(reg, 'handovers'))).toBe(false);
+  // Fill it in: the item can go on.
+  fs.writeFileSync(acFile, 'id: AC-QT-2\nrequirement: QT-1\nverified_by: [api]\ncases:\n  - given: a reseller with an expired session\n    when: they request a booking\n    then: the booking is refused\n');
+  await expect(wi).not.toContainText('is still a TODO');
+  await expect(wi.getByRole('button', { name: 'Freeze item' })).toBeEnabled();
+});
+
 test('a UI pack is pinned: the screen spec step walks compose, render previews, approve and bind, in that order', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
