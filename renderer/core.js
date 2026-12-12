@@ -1297,9 +1297,11 @@ const Core = (() => {
     const names = [...new Set(bare.flatMap(c => c.about))];
     const folded = names.length ? [{ kind: 'ui', required: true, noPack: true, about: names, text: `No UI pack is pinned and this registry requires a screen spec for every UI element: ${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} none. Pin the UI pack (or set one up in a UI pack registry), then compose a screen spec for ${names.length === 1 ? 'it' : 'each'}, render its previews and approve them.` }] : [];
     // A criterion left as a TODO (`todo`) is judged like the screen spec: not again for an item already frozen or done; a new freeze judges it (settled: false).
-    // ... and not twice: when a clause the item keeps is already about that criterion (c.criterion), that one says it.
-    const said = new Set(keptOwn.filter(c => c.kind === 'acceptance' && c.criterion).map(c => c.criterion));
-    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => !c.required && !(c.todo && (settled || said.has(c.criterion))) && wanted.includes(c.requirement)), ...folded, ...judged];
+    // ... and not twice: the TODO entry is the one the item keeps (its action opens the file), so the item's other clauses about that criterion
+    // (c.criterion) wait until it is filled in. When the entry does not apply (settled), those clauses stay as they are.
+    const todos = (g.scopedOnly || []).filter(c => c.todo && !settled && wanted.includes(c.requirement)), todoIds = new Set(todos.map(c => c.criterion));
+    const shownOwn = keptOwn.filter(c => !(c.kind === 'acceptance' && c.criterion && todoIds.has(c.criterion)));
+    const clauses = [...shownOwn, ...(g.scopedOnly || []).filter(c => !c.required && !c.todo && wanted.includes(c.requirement)), ...todos, ...folded, ...judged];
     const projectWide = own.filter(c => !placeable(c));
     return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }

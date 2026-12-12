@@ -60,24 +60,35 @@ test('a criterion of another requirement does not block this item', () => {
   assert.deepEqual(texts(item(g, 'R-2', ['Mail'])), [MSG]);
 });
 
-test('element TODO (a UI or an api criterion): the item is blocked and the criterion named, once', () => {
+test('element TODO (a UI or an api criterion): the item is blocked by the TODO entry alone, naming the criterion', () => {
   const ui = { id: 'AC-12', requirement: 'R-1', element: 'TODO', states: ['ready'], cases: [{ state: 'ready', given: 'TODO', then: 'TODO' }] };
   for (const a of [ui, todo({ element: 'TODO' })]) {
-    const r = item(gateOf([a]));
+    const g = gateOf([{ ...a, _path: 'acceptance/a.yaml' }]);
+    assert.ok(g.clauses.some(c => c.criterion === 'AC-12'), 'the project-wide error about it stays');
+    const r = item(g);
     assert.equal(r.ready, false);
-    const mine = r.clauses.filter(c => c.criterion === 'AC-12' || /^AC-12/.test(c.text));
-    assert.equal(mine.length, 1, JSON.stringify(mine));
+    assert.deepEqual(r.clauses.map(c => [c.text, c.todo, c.path]), [[MSG, true, 'acceptance/a.yaml']]);
   }
-  // the UI one has no requirement on its own error (project-wide, about "TODO"), so it is the TODO entry that blocks the item
-  assert.ok(item(gateOf([ui])).clauses.some(c => c.todo && c.text === MSG));
 });
 
-test('a TODO criterion plus an error the item does see: one entry', () => {
+test('a TODO criterion plus an error the item sees: one entry, the TODO one, until it is filled in', () => {
   const a = todo({ cases: [{ given: 'TODO', then: 'TODO' }, { given: 'only given' }] }); // "a case needs given and then", about Bookings API
+  assert.deepEqual(texts(item(gateOf([a]))), [MSG]);
+  const filled = { ...a, cases: [{ given: 'x' }] };
+  assert.deepEqual(texts(item(gateOf([filled]))), ['AC-12: a case needs given and then']);
+});
+
+test('a filled-in criterion with a wrong element still shows its real error', () => {
+  const g = gateOf([real({ element: 'Nowhere' })]);
+  assert.ok(g.clauses.some(c => /^AC-1: element "Nowhere" is not in the model/.test(c.text)));
+  assert.ok(texts(item(g)).some(t => /^AC-1: element "Nowhere"/.test(t)));
+  assert.ok(!texts(item(g)).includes('AC-1 is still a TODO: write what must be true and how it is checked'));
+});
+
+test('settled: the TODO entry does not apply, so the other clauses about the criterion stay as they are', () => {
+  const a = todo({ cases: [{ given: 'TODO', then: 'TODO' }, { given: 'only given' }] });
   const g = gateOf([a]);
-  const own = item(g).clauses.filter(c => c.criterion === 'AC-12');
-  assert.equal(own.length, 1);
-  assert.match(own[0].text, /^AC-12: a case needs given and then/);
+  assert.deepEqual(texts(item(g, 'R-1', ['Bookings API'], { settled: true })), ['AC-12: a case needs given and then']);
 });
 
 test('a TODO criterion whose other error is about an element outside the item: still blocked', () => {
@@ -85,7 +96,13 @@ test('a TODO criterion whose other error is about an element outside the item: s
   const g = gateOf([ui]);
   assert.ok(g.clauses.some(c => c.criterion === 'AC-12' && c.about && c.about[0] === 'Mail'), 'it has an error of its own, about Mail');
   assert.deepEqual(texts(item(g)), [MSG]);
-  assert.ok(!texts(item(g, 'R-1', ['Mail'])).includes(MSG), 'the item that sees the other error gets that one only');
+  assert.deepEqual(texts(item(g, 'R-1', ['Mail'])), [MSG], 'the item that sees the other error gets the TODO entry only');
+});
+
+test('the whole-gate list offers Finish before Run P test for a TODO entry (source order)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer/app.js'), 'utf8');
+  const line = src.split('\n').find(l => l.includes('function scopedOnlyHtml') === false && l.includes('data-runp') && l.includes('acceptance problem'));
+  assert.ok(line.indexOf('c.todo && c.path') > 0 && line.indexOf('c.todo && c.path') < line.indexOf('data-runp'));
 });
 
 test('the file "Write acceptance criteria" opens, left untouched, blocks the item (ui and api)', () => {
