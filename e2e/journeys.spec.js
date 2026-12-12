@@ -876,7 +876,8 @@ test('a requirement shows where it is and its one next step; New work item is de
   const cfg = path.join(reg, 'designc.json');
   fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), work: { gate: 'dotnet test' } }, null, 2));
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
-  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  // R4: a low-risk requirement whose page states no quality need skips the quality question, so this one is medium to keep it.
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\nrisk: medium\n');
   fs.writeFileSync(path.join(reg, 'requirements/FARE-3.yaml'), 'id: FARE-3\ntitle: Not mapped yet\nversion: 1\nelements: []\n');
   // The pages are in the registry's pages/ (the default import folder), so the flow can read them: an unread page would keep the quality step open.
   fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
@@ -3717,7 +3718,7 @@ test('user records one decision for two elements that share a finding code', asy
 test('a requirement shows its critical gaps; one button opens the existing editor, and filling it removes the row', async () => {
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
   fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
-  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\n');
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-1.yaml'), 'id: FARE-1\ntitle: Filter fares by discount code\nversion: 1\nelements: ["Shop.Api"]\nrisk: medium\n');
   fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'pages/FARE-1.md'), '---\nid: FARE-1\ntitle: Filter fares by discount code\nversion: 1\n---\n# Filter fares\n\nA clerk can use it.\n');
   session = await launch(reg);
@@ -4098,4 +4099,50 @@ test('Improve shows the lead time per requirement, from seeded ledger events (R3
   await expect(row.locator('[data-lt-total]')).toHaveText('2d');
   await expect(row.locator('[data-lt-loops]')).toHaveText('1');
   await expect(lt.locator('[data-lt-summary]')).toContainText('Median 2d');
+});
+
+// R4: depth by risk is guidance. The line follows the requirement's risk; it never opens a step or blocks anything.
+function depthRegistry(risk, { page: pageText = 'A reseller requests a booking.' } = {}) {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"d.risk" "low"', `"d.risk" "${risk}"`));
+  fs.mkdirSync(path.join(reg, 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'pages/QT-1.md'), `---\nid: QT-1\ntitle: A reseller can request a booking\nversion: 1\n---\n# A reseller can request a booking\n\n${pageText}\n`);
+  fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'test-scenarios/QT-1-ts-01.yaml'), 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: Booked\ngiven:\n  - a reseller\nwhen:\n  - they request a booking\nthen:\n  - it is priced\nby: qa\n');
+  return { reg };
+}
+
+test('a medium requirement nudges for an edge case; Write adds a marked scenario and, once filled in, the line says enough', async () => {
+  const { reg } = depthRegistry('medium');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const line = () => page.locator('#sbBody .depthline');
+  await expect(line()).toContainText('Medium risk (from Bookings API): add an edge-case scenario', { timeout: 20000 });
+  await expect(line().getByRole('button')).toHaveText(['Write an edge-case scenario', 'Draft with Grill-me', 'Change the risk']);
+  await expect(line().locator('[data-flow="edgegrill"]')).toHaveClass(/gapalt/);
+  await line().locator('[data-flow="writeedge"]').click();
+  const ask = page.locator('.askcard');
+  if (await ask.count()) await ask.getByRole('button', { name: 'OK' }).click();
+  const file = path.join(reg, 'test-scenarios/QT-1-ts-02.yaml');
+  await expect.poll(() => fs.existsSync(file)).toBe(true);
+  expect(fs.readFileSync(file, 'utf8')).toContain('edge_case: true');
+  // Pressing Write and walking away is not "written": the template is unfinished, so the line still asks.
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(line()).toContainText('add an edge-case scenario');
+  fs.writeFileSync(file, 'id: QT-1-ts-02\nrequirement: QT-1\ntitle: Refused when the reseller has no session\nedge_case: true\ngiven:\n  - a reseller with no session\nwhen:\n  - they request a booking\nthen:\n  - it is refused\nby: qa\n');
+  await expect(line()).toContainText('Enough for medium risk (from Bookings API)', { timeout: 20000 });
+  await expect(line().locator('[data-flow="writeedge"]')).toHaveCount(0);
+});
+
+test('a low requirement says enough and skips the quality question when the page states no quality need', async () => {
+  const { reg } = depthRegistry('low');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
+  await expect(page.locator('#sbBody .depthline')).toContainText('Enough for low risk (from Bookings API)', { timeout: 20000 });
+  await expect(flow.locator('[data-flow="qualityno"]')).toHaveCount(0);
+  await expect(flow).toContainText('low risk, and the page states no quality need');
 });

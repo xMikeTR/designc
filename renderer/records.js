@@ -154,6 +154,7 @@
       if (!str(rec.title)) errs.push('title: required');
       if (isStructuredScenario(rec)) structuredScenarioErrors(rec, errs);
       else for (const f of ['given', 'when', 'then']) if (!list(rec[f]).length || !list(rec[f]).every(str)) errs.push(`${f}: a non-empty list of strings`);
+      if (rec.edge_case != null && typeof rec.edge_case !== 'boolean') errs.push('edge_case: true when the case is not the normal path (refused, invalid, empty, boundary, failure); leave it out for the normal path');
       if (rec.by != null && !str(rec.by)) errs.push('by: must be a non-empty string');
       if (rec.status != null && !['minted', 'bound'].includes(rec.status)) errs.push('status: a test scenario is minted or bound');
       if (rec.run != null && !(typeof rec.run === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(rec.run))) errs.push('run: a run tag is letters, digits, ".", "_" or "-", at most 32');

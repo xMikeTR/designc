@@ -57,6 +57,7 @@ const Flow = (() => {
   //     review: {structural: bool, performance: bool, recorded: bool, placed: bool (the landing names changes, every unit placed), existing: n components it edits} for the open item
   //     (undefined, or not placed: not known, so the step asks for the landing; it is skipped only on a placed landing that is not structural),
   //     quality.none: bool (`quality: none` recorded on the requirement),
+  //     risk: 'low'|'medium'|'high'|null (R4, the requirement's depth risk; only 'low' matters here, for the quality skip),
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
@@ -86,7 +87,8 @@ const Flow = (() => {
     // A step is skipped only on positive evidence. A page with no quality keyword is not a page with no quality need: it asks.
     const unplaced = !rv.placed;
     const skip = {
-      qualified: null,
+      // R4: a low-risk requirement whose page was read and states no quality concern needs no quality question. Any other case asks as before.
+      qualified: s.risk === 'low' && q.concern === null && !q.scenarios ? 'low risk, and the page states no quality need' : null,
       reviewed: !unplaced && !rv.structural && !rv.performance ? `edits ${rv.existing || 0} existing component${rv.existing === 1 ? '' : 's'}; no new container, endpoint or call` : null,
     };
     // Recorded `quality: none` is the person's answer: the step is done, with its reason (it is not a skip).
@@ -148,8 +150,57 @@ const Flow = (() => {
     }
     return false;
   }
+  // R4: depth by risk. GUIDANCE only: never a gate input, never reopens a step. Proof effort should match risk: low = acceptance + one scenario,
+  // medium = + an edge-case scenario (a test scenario marked edge_case: true by the person; unmarked is the normal path, never guessed from wording),
+  // high = + a property/model check that passes. d: {elements: [{name, risk, from?, inherited?}] (the mapped ones, with the risk Core.elementRisk
+  // resolves: own, else inherited with the code area), requirement: {risk?}, acceptance: [records], scenarios: [records], properties: [{id, element?,
+  // state: 'pass'|'fail'|'stale'|'unrunnable'|'none'}] (P test cases: a p-linked criterion of the requirement, or a declared property of an element;
+  // one with an element only counts when that element is among the highest-risk ones)}. Unknown risk values are ignored, critical counts as high,
+  // unfinished (template) records do not count. Returns {risk: 'low'|'medium'|'high'|null, sources: [{element, via?}|{requirement: true}], have:
+  // {acceptance, scenario, edge: bool, property: 'pass'|'fail'|'stale'|'unrunnable'|'none'|'absent'}, enough: bool|null (null: no risk set), missing:
+  // [{key: 'acceptance'|'scenario'|'edge'|'property', text}], nudge: the first missing edge/property one (acceptance and scenarios have their own flow steps) | null}.
+  const RANK = { low: 1, medium: 2, high: 3, critical: 3 }, LEVELS = [null, 'low', 'medium', 'high'];
+  function depth(d = {}) {
+    const rank = v => RANK[String(v == null ? '' : v).trim().toLowerCase()] || 0;
+    const els = (Array.isArray(d.elements) ? d.elements : []).filter(e => e && rank(e.risk)).map(e => ({ ...e, rank: rank(e.risk) }));
+    const own = rank(d.requirement && d.requirement.risk), top = Math.max(0, own, ...els.map(e => e.rank));
+    const risk = LEVELS[top];
+    const list = k => (Array.isArray(d[k]) ? d[k] : []).filter(r => r && typeof r === 'object');
+    const accN = list('acceptance').filter(r => !unfinished('acceptance', r)).length;
+    const scn = list('scenarios').filter(r => !unfinished('scenario', r));
+    const edgeN = scn.filter(r => r.edge_case === true).length;
+    const highNames = els.filter(e => e.rank === 3).map(e => e.name);
+    const props = (Array.isArray(d.properties) ? d.properties : []).filter(x => x && (x.element == null || highNames.includes(x.element)));
+    const states = props.map(x => x.state);
+    const prop = ['pass', 'fail', 'stale', 'unrunnable'].find(k => states.includes(k)) || (props.length ? 'none' : 'absent');
+    const failing = props.find(x => x.state === prop);
+    const have = { acceptance: accN > 0, scenario: scn.length > 0, edge: edgeN > 0, property: prop };
+    if (!risk) return { risk: null, sources: [], have, enough: null, missing: [], nudge: null };
+    const sources = [...els.filter(e => e.rank === top).map(e => ({ element: e.name, ...(e.inherited ? { via: e.from } : {}) })), ...(own === top ? [{ requirement: true }] : [])];
+    const missing = [];
+    if (!accN) missing.push({ key: 'acceptance', text: 'add acceptance criteria' });
+    if (!scn.length) missing.push({ key: 'scenario', text: 'add a test scenario' });
+    if (top >= 2 && !edgeN) missing.push({ key: 'edge', text: 'add an edge-case scenario' });
+    if (top >= 3 && prop !== 'pass') {
+      const id = failing ? failing.id : '';
+      const text = prop === 'fail' ? `the property check ${id} failed: fix it, then run it again` : prop === 'stale' ? `the property check ${id} is out of date: run it again`
+        : prop === 'unrunnable' ? `the property check ${id} could not run: fix the toolchain, then run it again` : prop === 'none' ? `the property check ${id} has not run: run it` : 'add a property check (a P test case)';
+      missing.push({ key: 'property', text, state: prop, ...(failing ? { id } : {}) });
+    }
+    return { risk, sources, have, enough: missing.length === 0, missing, nudge: missing.find(m => m.key === 'edge' || m.key === 'property') || null };
+  }
+  // The one depth line of a requirement and its actions, from depth(): {text, actions: [{action, label, secondary?, id?}]}. Write first, Grill-me second.
+  // With no risk set there is no text, only the offer to set it. Where the risk comes from is always named, and `setrisk` changes it.
+  function depthLine(dp) {
+    if (!dp || !dp.risk) return { text: null, actions: [{ action: 'setrisk', label: 'Set the risk' }] };
+    const s = dp.sources[0] || {}, from = s.requirement ? 'the requirement' : s.via ? `${s.element}, inherited from ${s.via}` : s.element, more = dp.sources.length > 1 ? ` and ${dp.sources.length - 1} more` : '';
+    const n = dp.nudge, risk = `${dp.risk[0].toUpperCase()}${dp.risk.slice(1)} risk (from ${from}${more})`;
+    const actions = !n ? [] : n.key === 'edge' ? [{ action: 'writeedge', label: 'Write an edge-case scenario' }, { action: 'edgegrill', label: 'Draft with Grill-me', secondary: true }]
+      : n.state === 'absent' ? [{ action: 'addprop', label: 'Add a property check' }] : [{ action: 'runprop', label: 'Run the property check', id: n.id }];
+    return { text: dp.enough ? `Enough for ${dp.risk} risk (from ${from}${more})` : n ? `${risk}: ${n.text}` : risk, actions: [...actions, { action: 'setrisk', label: 'Change the risk', secondary: true }] };
+  }
   // The secondary actions of a next: `alts` (several) or the one `alt`.
   const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
-  return { STEPS, of, altsOf, unfinished, qualityConcern, uiSignals, tagUiLine, UI_TECH };
+  return { STEPS, of, altsOf, depth, depthLine, unfinished, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

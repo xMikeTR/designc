@@ -17,6 +17,24 @@
     const e = m.errors[0], root = m.sources[0].path;
     return new Error(`handover refused: the model does not parse (${e.file && e.file !== root ? `${e.file} ` : ''}line ${e.line}: ${e.msg})`);
   };
+  // L7: the ancestor whose code area (and so risk) a container or component with no d.code of its own works in: the nearest ancestor with a
+  // d.code, if all of its patterns are valid. null for anything else. One rule for the handover and for the risk the flow shows (elementRisk).
+  function codeAncestor(m, e) {
+    if (e.props['d.code'] != null || (e.kind !== 'container' && e.kind !== 'component')) return null;
+    for (let c = e.parent ? m.elements.get(e.parent) : null; c; c = c.parent ? m.elements.get(c.parent) : null) {
+      if (c.props['d.code'] == null) continue;
+      const own = String(c.props['d.code']).split(',').map(s => s.trim()).filter(Boolean).map(s => PP.create(s));
+      return own.length && own.every(r => r.ok) ? c : null;
+    }
+    return null;
+  }
+  // The risk of one element as the handover carries it: its own d.risk, else the one inherited with the code area. {risk, from (the element
+  // whose d.risk it is), inherited} or null when none is set. m is a parsed model (A.model), e one of its elements.
+  function elementRisk(m, e) {
+    if (e.props['d.risk'] != null) return { risk: e.props['d.risk'], from: e.name, inherited: false };
+    const anc = codeAncestor(m, e);
+    return anc && anc.props['d.risk'] != null ? { risk: anc.props['d.risk'], from: anc.name, inherited: true } : null;
+  }
   // gaps: model gap records ({element, intent, missing, status}); an element carries its open ones (never a rule, only for the builder).
   function handoverElements(modelText, behaviour = [], inScope = null, boundary = null, gaps = []) {
     const openGaps = (gaps || []).filter(g => g && g.status !== 'modelled' && g.element && g.intent);
@@ -32,17 +50,11 @@
       if (e.props['d.risk'] != null) out.risk = e.props['d.risk'];
       // L7: a container or component with no d.code of its own works in the nearest ancestor's code area (DC009 lets d.code sit on the container OR its
       // components, never both), so it carries that area and risk and `code_from` names the ancestor. A person or software system never inherits.
-      if (out.code === undefined && (e.kind === 'container' || e.kind === 'component')) {
-        for (let c = e.parent ? m.elements.get(e.parent) : null; c; c = c.parent ? m.elements.get(c.parent) : null) {
-          if (c.props['d.code'] == null) continue;
-          const own = String(c.props['d.code']).split(',').map(s => s.trim()).filter(Boolean).map(s => PP.create(s));
-          if (own.length && own.every(r => r.ok)) {
-            out.code = own.map(r => r.value);
-            if (out.risk === undefined && c.props['d.risk'] != null) out.risk = c.props['d.risk'];
-            out.code_from = m.label(c.id);
-          }
-          break;
-        }
+      const anc = codeAncestor(m, e);
+      if (anc) {
+        out.code = String(anc.props['d.code']).split(',').map(s => s.trim()).filter(Boolean).map(s => PP.create(s).value);
+        if (out.risk === undefined && anc.props['d.risk'] != null) out.risk = anc.props['d.risk'];
+        out.code_from = m.label(anc.id);
       }
       for (let c = e; c && !out.repo; c = c.parent ? m.elements.get(c.parent) : null) if (c.props['d.repo'] != null) out.repo = String(c.props['d.repo']).trim();
       if (e.props['d.why'] != null && String(e.props['d.why']).trim()) out.why = String(e.props['d.why']).trim(); // the rationale rides along; it is prose, never a rule
@@ -878,5 +890,5 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
   }
 
 
-  Object.assign(Core, { holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
+  Object.assign(Core, { elementRisk, holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);
