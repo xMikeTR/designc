@@ -160,11 +160,16 @@ const Flow = (() => {
   // {acceptance, scenario, edge: bool, property: 'pass'|'fail'|'stale'|'unrunnable'|'none'|'absent'}, enough: bool|null (null: no risk set), missing:
   // [{key: 'acceptance'|'scenario'|'edge'|'property', text}], nudge: the first missing edge/property one (acceptance and scenarios have their own flow steps) | null}.
   const RANK = { low: 1, medium: 2, high: 3, critical: 3 }, LEVELS = [null, 'low', 'medium', 'high'];
-  function depth(d = {}) {
+  // The one risk rule: the highest of the mapped elements' risk and the requirement's own. Flow.depth uses it; the flow state calls it alone.
+  function riskOf(d = {}) {
     const rank = v => RANK[String(v == null ? '' : v).trim().toLowerCase()] || 0;
     const els = (Array.isArray(d.elements) ? d.elements : []).filter(e => e && rank(e.risk)).map(e => ({ ...e, rank: rank(e.risk) }));
     const own = rank(d.requirement && d.requirement.risk), top = Math.max(0, own, ...els.map(e => e.rank));
-    const risk = LEVELS[top];
+    const sources = top ? [...els.filter(e => e.rank === top).map(e => ({ element: e.name, ...(e.inherited ? { via: e.from } : {}) })), ...(own === top ? [{ requirement: true }] : [])] : [];
+    return { risk: LEVELS[top], sources, els, own, top };
+  }
+  function depth(d = {}) {
+    const { risk, sources, els, top } = riskOf(d);
     const list = k => (Array.isArray(d[k]) ? d[k] : []).filter(r => r && typeof r === 'object');
     const accN = list('acceptance').filter(r => !unfinished('acceptance', r)).length;
     const scn = list('scenarios').filter(r => !unfinished('scenario', r));
@@ -172,11 +177,10 @@ const Flow = (() => {
     const highNames = els.filter(e => e.rank === 3).map(e => e.name);
     const props = (Array.isArray(d.properties) ? d.properties : []).filter(x => x && (x.element == null || highNames.includes(x.element)));
     const states = props.map(x => x.state);
-    const prop = ['pass', 'fail', 'stale', 'unrunnable'].find(k => states.includes(k)) || (props.length ? 'none' : 'absent');
+    const prop = ['fail', 'stale', 'unrunnable', 'pass'].find(k => states.includes(k)) || (props.length ? 'none' : 'absent');
     const failing = props.find(x => x.state === prop);
     const have = { acceptance: accN > 0, scenario: scn.length > 0, edge: edgeN > 0, property: prop };
     if (!risk) return { risk: null, sources: [], have, enough: null, missing: [], nudge: null };
-    const sources = [...els.filter(e => e.rank === top).map(e => ({ element: e.name, ...(e.inherited ? { via: e.from } : {}) })), ...(own === top ? [{ requirement: true }] : [])];
     const missing = [];
     if (!accN) missing.push({ key: 'acceptance', text: 'add acceptance criteria' });
     if (!scn.length) missing.push({ key: 'scenario', text: 'add a test scenario' });
@@ -201,6 +205,6 @@ const Flow = (() => {
   }
   // The secondary actions of a next: `alts` (several) or the one `alt`.
   const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
-  return { STEPS, of, altsOf, depth, depthLine, unfinished, qualityConcern, uiSignals, tagUiLine, UI_TECH };
+  return { STEPS, of, altsOf, riskOf, depth, depthLine, unfinished, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

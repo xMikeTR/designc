@@ -86,8 +86,13 @@ test('depth: high needs a passing property check; failed, stale, unrunnable and 
     assert.equal(d.enough, false, state); assert.equal(d.have.property, state); assert.match(d.nudge.text, re);
     assert.deepEqual(Flow.depthLine(d).actions[0], { action: 'runprop', label: 'Run the property check', id: 'AC-9' });
   }
-  const pass = run([{ id: 'AC-9', state: 'fail' }, { id: 'AC-8', state: 'pass' }]);
-  assert.equal(pass.enough, true); assert.equal(pass.have.property, 'pass');
+  for (const bad of ['fail', 'stale', 'unrunnable']) {
+    const d = run([{ id: 'AC-8', state: 'pass' }, { id: 'AC-9', state: bad }]);
+    assert.equal(d.enough, false, `${bad} + pass is not enough`); assert.equal(d.have.property, bad);
+    assert.equal(d.nudge.id, 'AC-9', 'the one that is not fine is named');
+  }
+  const pass = run([{ id: 'AC-8', state: 'pass' }, { id: 'AC-7', state: 'none' }]);
+  assert.equal(pass.enough, true, 'a pass with another that has simply never run is enough'); assert.equal(pass.have.property, 'pass');
   assert.equal(run([{ id: 'x idempotent', element: 'Other', state: 'pass' }]).enough, false, 'a property of an element that is not the high-risk one does not count');
   assert.equal(run([{ id: 'Pay idempotent', element: 'Pay', state: 'pass' }]).enough, true);
 });

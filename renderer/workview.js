@@ -636,15 +636,18 @@ function unfinishedFor(reqId) {
 // R4: how deep the proof of one requirement should be for its risk, and what is in place (Flow.depth, guidance only). The risk of each mapped
 // element is the handover's own rule (Core.elementRisk: its d.risk, else the one inherited with its code area). Property evidence: a p-linked
 // criterion of the requirement (PRun.state) or a declared property of a mapped element with its P test case (idemInfo), by their latest run.
-function depthFor(req) {
-  const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [];
+function depthElements(req) {
+  const names = Array.isArray(req.elements) ? req.elements : [];
   const els = names.map(n => A.model && Core.resolveElement(A.model, n)).filter(Boolean);
+  return { els, elements: els.map(e => { const r = Core.elementRisk(A.model, e); return r ? { name: e.name, risk: r.risk, from: r.from, inherited: r.inherited } : { name: e.name }; }) };
+}
+function depthFor(req) {
+  const id = String(req.id), { els, elements } = depthElements(req);
   const properties = (A.acceptance || []).filter(a => String(a.requirement) === id).map(a => ({ id: String(a.id), state: PRun.state(a, A.behaviourFiles || [], A.ledger || []) })).filter(x => x.state)
     .concat(typeof idemDeclared === 'function' && els.length ? idemDeclared().filter(x => els.some(e => e.name === x.name)).map(x => ({ id: `${x.name} idempotent`, element: x.name, state: idemInfo(x).model })) : []);
   const uf = unfinishedFor(id);
   return Flow.depth({
-    elements: els.map(e => { const r = Core.elementRisk(A.model, e); return r ? { name: e.name, risk: r.risk, from: r.from, inherited: r.inherited } : { name: e.name }; }),
-    requirement: req, properties,
+    elements, requirement: req, properties,
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id),
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).map(t => t.rec),
   });
@@ -671,7 +674,7 @@ function flowState(req) {
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length - uf.acceptance.length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
     review: open ? drFlow(open) : undefined,
-    risk: depthFor(req).risk,
+    risk: Flow.riskOf({ elements: depthElements(req).elements, requirement: req }).risk,
   };
 }
 // R4: the one depth line under the flow line: the risk, where it comes from, and the nudge. Write first, Grill-me second, then "Change the risk".
