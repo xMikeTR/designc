@@ -41,7 +41,8 @@ test('po lens: a requirement missing each kind of thing gets one row for it, wit
   assert.deepEqual([by('scenarios').action.label, by('scenarios').action.value], ['Write', 'scenarios|ORD-1']);
   assert.deepEqual([by('scenarios').alt.action, by('scenarios').alt.label], ['scenarios', 'Draft with Grill-me']);
   assert.equal(by('quality').action.action, 'qualityno');
-  assert.equal(by('quality').alt.action, 'quality');
+  assert.deepEqual(by('quality').alts.map(a => a.action), ['writeqas', 'quality'], 'Yes: write one by hand; Grill-me second');
+  assert.deepEqual([by('mapped').alt.action, by('mapped').alt.label], ['mapgrill', 'Suggest with Grill-me']);
   assert.equal(by('landing').action.action, 'land');
   assert.equal(by('screen:OrdersList').action, null, 'no editor creates a screen spec: shown with no button');
   assert.ok(rows.every(r => r.lens === 'po'));

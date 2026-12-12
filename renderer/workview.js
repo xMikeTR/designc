@@ -486,10 +486,13 @@ async function workSetKind(id, kind) {
   if (done === null) toast(`Could not edit ${it._path}. Add kind: ${kind} to it by hand.`, 'warning');
 }
 // The one click of Next: each action is one that already exists, or opens the file that needs the edit.
-async function workKindNext(id) {
+async function workKindNext(id, alt) {
   const it = (A.work || []).find(i => i.id === id); if (!it) return;
   const kg = Work.kindGate(it, kindCtx()), sg = itemGate(it);
-  const n = Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]); if (!n) return;
+  let n = Work.nextFor(it, [...kg.clauses, ...(sg ? sg.clauses : [])]); if (!n) return;
+  if (alt != null) n = (n.alts || [])[+alt]; if (!n) return;
+  if (n.action === 'writeacc') return newAcceptance(n.requirement);
+  if (n.action === 'writeqas') return addSnippet('qas', { requirement: (A.requirements || []).find(r => String(r.id) === String(n.requirement)) || { id: n.requirement, elements: it.elements || [] } });
   if (n.action === 'acceptance') return draftAcceptance(n.requirement);
   if (n.action === 'quality') return n.requirement ? draftQualityScenarios(n.requirement) : openFile(it._path);
   if (n.action === 'open') return n.path ? openFile(n.path) : openFile(it._path);
@@ -584,7 +587,7 @@ function workItemHtml(it, st, active) {
     ${sg && state !== 'done' ? itemWarningsHtml(sg) : ''}
     ${kg && kg.notes.length ? `<div class="note">${kg.notes.map(esc).join(' ')}</div>` : ''}
     ${designReviewHtml(it, state)}
-    ${next ? `<div class="note" data-kindnext><b>Next:</b> <button class="lnk" data-work="kindnext" data-id="${esc(it.id)}">${esc(next.label)}</button></div>` : ''}
+    ${next ? `<div class="note" data-kindnext><b>Next:</b> <button class="lnk" data-work="kindnext" data-id="${esc(it.id)}">${esc(next.label)}</button>${(next.alts || []).map((a, i) => ` <button class="lnk gapalt" data-work="kindnext" data-id="${esc(it.id)}" data-alt="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}
     ${clashes.map(c => `<div class="note" style="color:var(--warn)">Conflicts with ${esc(c.with)}: ${esc(c.detail)}</div>`).join('')}
     ${deps.map(d => `<div class="note" style="color:var(--warn)">Depends on ${esc(d)}, which is not built.</div>`).join('')}
     ${refused.length ? `<div class="note" style="color:var(--err)"><b>Not built yet:</b><ul>${refused.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
@@ -642,10 +645,10 @@ function flowHtml(reqId, { gaps = false } = {}) {
   const dot = x => x.state === 'skipped' ? `<span class="flowdot skipped" title="${esc(`${x.label}: skipped, ${x.reason}`)}">–</span>`
     : `<span class="flowdot ${x.done ? 'done' : ''}" title="${esc(x.label)}${x.done ? ': done' : ''}">${x.done ? '●' : '○'}</span>`;
   const skipped = f.steps.filter(x => x.state === 'skipped'), answers = f.steps.filter(x => x.state === 'done' && x.reason);
-  const btn = (n, lead) => `<button class="lnk" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
+  const btn = (n, lead) => `<button class="lnk${n.secondary ? ' gapalt' : ''}" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
   const shown = A.reqLayer && A.reqLayer.on && A.reqLayer.req === String(reqId);
   return (gaps && typeof gapsHtml === 'function' ? gapsHtml(reqId) : '') + `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}${answers.length ? ` (${answers.map(x => `${x.label}: ${x.reason}`).join('; ')})` : ''}</span>`
-    + (f.next ? ` · ${f.next.question ? `Next: ${esc(f.next.question)} ${btn(f.next, '')}` : btn(f.next, 'Next: ')}${f.next.alt ? ` ${btn(f.next.alt, '')}` : ''}` : ' · <span class="tag pass">done</span>') + '</div>'
+    + (f.next ? ` · ${f.next.question ? `Next: ${esc(f.next.question)} ${btn(f.next, '')}` : btn(f.next, 'Next: ')}${Flow.altsOf(f.next).map(a => ` ${btn(a, '')}`).join('')}` : ' · <span class="tag pass">done</span>') + '</div>'
     + `<div class="l2"><button class="lnk" data-reqmap="${esc(reqId)}" aria-pressed="${shown}" title="Draw what ${esc(reqId)} will change on the code map, in the middle. Read only: Place changes opens the wizard.">${shown ? 'Hide from code map' : 'Show on code map'}</button></div>`;
 }
 // A repo item for one requirement, derived from the model (Work.fromRequirement): the person names it, then checks the scope in the file.
@@ -1009,7 +1012,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'why') workWhy(id);
   else if (t.dataset.work === 'start') workStart(id);
   else if (t.dataset.work === 'setkind') workSetKind(id, t.dataset.kind);
-  else if (t.dataset.work === 'kindnext') workKindNext(id);
+  else if (t.dataset.work === 'kindnext') workKindNext(id, t.dataset.alt);
   else if (t.dataset.work === 'gates') workRunGates(id);
   else if (t.dataset.work === 'done') workDone(id);
   else if (t.dataset.work === 'freeze') { const it = (A.work || []).find(i => i.id === id); if (it) freezeHandover(it); }

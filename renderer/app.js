@@ -106,17 +106,32 @@ function askChoice(message, options) {
 }
 // A checklist card: options [{value, label, checked}], resolves to the ticked values (in option order), or null on Cancel or Escape.
 // summary(ticked) -> text shown under the list and refreshed on every tick (what confirming would do).
-function askChecklist(message, options, { summary = null, ok = 'OK' } = {}) {
+function askChecklist(message, options, { summary = null, ok = 'OK', filter = false } = {}) {
   return new Promise(resolve => {
     const el = document.createElement('div'); el.className = 'askbox';
-    el.innerHTML = `<div class="askcard" style="width:520px"><label>${esc(message)}</label><div class="checklist" style="max-height:46vh;overflow:auto">${options.map((o, i) => `<label class="check" style="display:block"><input type="checkbox" data-check="${i}" ${o.checked ? 'checked' : ''}> ${esc(o.label)}</label>`).join('')}</div><div class="hint" data-summary></div><div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">${esc(ok)}</button></div></div>`;
+    // An option may carry `group` (a heading above the first of a run) and `hint` (a short reason after the label). `filter` adds a box
+    // that hides what does not contain the typed text; hidden options keep their tick.
+    let last = null;
+    const rows = options.map((o, i) => { const head = o.group != null && o.group !== last ? `<div class="hint" data-grouphead style="margin-top:6px"><b>${esc(o.group)}</b></div>` : ''; last = o.group != null ? o.group : last;
+      return `${head}<label class="check" style="display:block" data-text="${esc(`${o.label} ${o.hint || ''} ${o.group || ''}`.toLowerCase())}"><input type="checkbox" data-check="${i}" ${o.checked ? 'checked' : ''}> ${esc(o.label)}${o.hint ? ` <span class="hint">${esc(o.hint)}</span>` : ''}</label>`; }).join('');
+    el.innerHTML = `<div class="askcard" style="width:520px"><label>${esc(message)}</label>${filter ? '<input type="text" data-checkfilter placeholder="Filter by name or container" aria-label="Filter the list">' : ''}<div class="checklist" style="max-height:46vh;overflow:auto">${rows}</div><div class="hint" data-summary></div><div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">${esc(ok)}</button></div></div>`;
     const ticked = () => options.filter((o, i) => el.querySelector(`[data-check="${i}"]`).checked).map(o => o.value);
     const refresh = () => { if (summary) el.querySelector('[data-summary]').textContent = summary(ticked()); };
     const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('input', e => {
+      if (!e.target.matches || !e.target.matches('[data-checkfilter]')) return;
+      const q = e.target.value.trim().toLowerCase(); let head = null, any = false;
+      const closeHead = () => { if (head) head.style.display = any ? '' : 'none'; };
+      for (const n of el.querySelector('.checklist').children) {
+        if (n.hasAttribute('data-grouphead')) { closeHead(); head = n; any = false; continue; }
+        const show = !q || (n.dataset.text || '').includes(q); n.style.display = show ? 'block' : 'none'; any = any || show;
+      }
+      closeHead();
+    });
     el.addEventListener('change', refresh);
     el.addEventListener('click', e => { const mv = e.target.closest('[data-cmove]'); if (mv) { e.stopPropagation(); done(null); startMoveToModel([mv.dataset.cmove]); return; } const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation(); done(b.dataset.ask === 'ok' ? ticked() : null); });
     el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
-    document.body.appendChild(el); refresh(); el.querySelector('input') ? el.querySelector('input').focus() : el.querySelector('button').focus();
+    document.body.appendChild(el); refresh(); const first = el.querySelector('[data-checkfilter]') || el.querySelector('input'); first ? first.focus() : el.querySelector('button').focus();
   });
 }
 
@@ -1248,7 +1263,11 @@ function flowNext(action, req, item, el, inWizard) {
   }
   if (action === 'tagui') return tagUi(req, el);
   if (action === 'noui') return noUi(req);
-  if (action === 'map') return mapRequirement(req);
+  if (action === 'map') return mapByHand(req);
+  if (action === 'mapgrill') return mapRequirement(req);
+  if (action === 'writeacc') return newAcceptance(req);
+  if (action === 'writescn') return writeTestScenario(req);
+  if (action === 'writeqas') return addSnippet('qas', { requirement: (A.requirements || []).find(r => String(r.id) === String(req)) });
   if (action === 'extract') { showActivity('codemap'); return extractCodebase(); }
   if (action === 'land') return askLanding(item || req, 'propose');
   if (action === 'reviewland') { showActivity('codemap'); openSpecial('special:codemap'); lyOpen(item || req); return renderCodemap(); }
@@ -1401,6 +1420,30 @@ async function writeTestScenario(reqId) {
   let n = 1; while (used.has(`${reqId}-ts-${String(n).padStart(2, '0')}`)) n++;
   const id = `${reqId}-ts-${String(n).padStart(2, '0')}`;
   await createAndOpen(`test-scenarios/${id}.yaml`, `id: ${id}\nrequirement: ${reqId}\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n`, 3);
+}
+// Map a requirement to elements by hand: a tick list of the model's elements, likely matches first (MapSuggest, no model call), what is
+// mapped already ticked. The person ticking and pressing Apply is the approval, as in workPickRequirements: the summary line says what
+// changes, Cancel writes nothing. Needs neither the import folder (the page only adds reasons) nor an agent.
+async function mapByHand(reqId) {
+  const req = (A.requirements || []).find(r => String(r.id) === String(reqId));
+  if (!req || !req._path) return toast(`Requirement ${reqId} is not in the registry.`, 'warning');
+  if (!A.model) return;
+  const els = [...A.model.elements.values()].map(e => ({ name: e.name, kind: e.kind, container: e.parent && A.model.elements.get(e.parent) ? A.model.elements.get(e.parent).name : '' }));
+  if (!els.length) return toast('The model has no elements yet. Draw some first, then map the requirement.', 'warning');
+  let page = ''; // the page only improves the reasons; no folder, or an unreadable one, is not a reason to stop
+  if (A.importDir && typeof importPage === 'function') { try { const r = await importPage(req.id); if (r && r.text) page = r.text; } catch { /* titles only */ } }
+  const mapped = (req.elements || []).map(String);
+  const gs = MapSuggest.groups(req, els, { page, mapped });
+  const opts = gs.flatMap(g => g.items.map(i => ({ value: i.name, label: i.name, checked: i.mapped, group: g.title, hint: [i.kind, i.reason, i.containers.length > 1 ? `in ${i.containers.join(', ')}` : g.key === 'other' ? '' : i.containers[0] ? `in ${i.containers[0]}` : ''].filter(Boolean).join(' · ') })));
+  const note = t => { const c = MapSuggest.change(mapped, t); return t.length ? `${plural(c.names.length, 'element')} for ${req.id}. ${c.add.length ? `Adds ${c.add.join(', ')}. ` : ''}${c.remove.length ? `Removes ${c.remove.join(', ')}. ` : ''}${!c.add.length && !c.remove.length ? 'No change.' : ''}` : 'Tick at least one element.'; };
+  const ticked = await askChecklist(`${req.id}${req.title ? `: ${trunc(req.title, 60)}` : ''}. Which elements does it change? Likely matches are listed first and are not ticked for you.`, opts, { summary: note, ok: 'Apply', filter: true });
+  if (ticked == null) return;
+  if (!ticked.length) return toast('Tick at least one element.', 'warning');
+  const c = MapSuggest.change(mapped, ticked);
+  if (!c.add.length && !c.remove.length) return toast(`${req.id} already lists exactly these elements.`, 'info');
+  const done = await editYaml(req._path, t => RequirementImport.setElements(t, c.names));
+  if (done === null) return toast(`${req._path} lists elements in a shape designc cannot edit safely. Edit it by hand.`, 'warning');
+  toast(`${req.id} now lists ${c.names.join(', ')}.`);
 }
 async function runFitness() {
   if (A.running) { toast('Checks are already running.'); return; }
@@ -2100,9 +2143,9 @@ function clauseActions(c) {
   if (c.kind === 'evidence' && evidenceHost(c)) return b('data-allowhost', evidenceHost(c), `Allow ${evidenceHost(c)}`, 'Adds the host to evidenceHosts in designc.json');
   if (c.kind === 'evidence' && / without evidence$/.test(c.text)) return b('data-addevidence', c.decision, 'Add evidence', 'Link to where the business agreed this') + b('data-owner', c.decision, "I'm the business", `Adds ${A.user} to businessOwners in designc.json, so a business decision you bind needs no link`);
   if (c.kind === 'decision' && / accepts a risk without a bound business decision$/.test(c.text)) return b('data-relyon', c.decision, 'Choose business decision', 'Pick or draft the business decision this accepted risk rests on');
-  if (c.kind === 'requirement' && c.requirement) return b('data-mapreq', c.requirement, 'Map to elements', 'Grill-me reads the imported page and proposes the elements; you approve');
+  if (c.kind === 'requirement' && c.requirement) return b('data-mapreq', c.requirement, 'Map to elements', 'Tick the elements yourself; likely matches are listed first') + b('data-mapgrill', c.requirement, 'Suggest with Grill-me', 'Grill-me reads the imported page and proposes the elements; you approve');
   if (c.kind === 'scenario' && c.scenario) return b('data-grillscen', c.scenario, 'Ask in Grill-me', 'Grill-me takes the open questions; business questions go to the BA') + (c.path ? b('data-file', c.path, 'Open scenario') : '');
-  if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-draftscen', c.requirement, 'Draft test scenarios', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
+  if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-gapwrite', `scenarios|${c.requirement}`, 'Write test scenarios', 'Opens a new test scenario file for this requirement') + b('data-draftscen', c.requirement, 'Draft with Grill-me', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
   if (c.kind === 'code' && c.el) return `<button class="lnk" data-a="suggestcode" data-el="${esc(c.el)}" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
   if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file');
   if (c.kind === 'contracts') return b('data-a', 'compilecontracts', 'Compile contracts', 'Writes the design\'s agents and runs your contracts command');
@@ -2375,7 +2418,7 @@ function worthALookHtml(g) {
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft acceptance criteria</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with Grill-me</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 // Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
 function wholeFreezeHint() {
@@ -2453,7 +2496,7 @@ function designSidebar() {
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${movable(d) ? `<button class="lnk" data-movecheck="${esc(d.id)}" title="The agent drafts an acceptance case or scenario for this TODO; you approve it, and only then is the TODO removed from the decision">Move to the model</button>` : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`;
   const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.',
     (() => { const cv = Decisions.coverable(A.decisions), n = cv.length, ok = cv.filter(d => coverOf(d).covered).length, m = A.decisions.filter(movable).length; return (m ? `<button class="btn block" data-a="movetodos" title="The agent proposes an acceptance case or scenario for each old TODO check; you approve each card, and only then is that TODO removed">Move TODO checks to the model (${m})</button>` : '') + (n ? `<button class="btn block" data-a="modelcovers" title="Retire the technical fix and build decisions the model and its rules already cover; you see what is written first">The model covers these (${ok} verified of ${n})</button>` : ''); })());
-  const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Map to elements</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button><button class="lnk" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${draftLabel(r.id)}</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
+  const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Tick the elements yourself; likely matches are listed first">Map to elements</button><button class="lnk gapalt" data-mapgrill="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Suggest with Grill-me</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button>${TestScenarios.existingFor(scenRecs(), r.id).total ? '' : `<button class="lnk" data-gapwrite="${esc(`scenarios|${r.id}`)}" title="Opens a new test scenario file for this requirement">Write test scenarios</button>`}<button class="lnk${TestScenarios.existingFor(scenRecs(), r.id).total ? '' : ' gapalt'}" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${draftLabel(r.id)}</button>${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
   const reqs = artifactBody('requirement', rowsOf('requirement'), r => reqItem(recOf(A.requirements, r)), 'No requirements yet. Add the Jira keys this design answers.');
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
   rows.forEach((r, i) => { r._path = A.scenarios[i]._path; });
@@ -3186,7 +3229,8 @@ document.addEventListener('click', async e => {
   if (d.grillscen) { e.stopPropagation(); return askScenarioQuestions(d.grillscen); }
   if (d.variance) { e.stopPropagation(); return checkVariance(d.variance); }
   if (d.draftts) { e.stopPropagation(); return draftTestScenarios(d.draftts); }
-  if (d.mapreq) { e.stopPropagation(); return mapRequirement(d.mapreq); }
+  if (d.mapreq) { e.stopPropagation(); return mapByHand(d.mapreq); }
+  if (d.mapgrill) { e.stopPropagation(); return mapRequirement(d.mapgrill); }
   if (d.addreq) { e.stopPropagation(); return addForRequirement(d.addreq); }
   if (d.addimg) { e.stopPropagation(); return addRequirementImages(d.addimg); }
   if (d.reqmap) { e.stopPropagation(); return rlShow('req', d.reqmap); }

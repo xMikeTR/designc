@@ -28,7 +28,7 @@ test('wizard: a two-requirement item mid-way: the current requirement is the fir
   assert.equal(w.index, 2);
   assert.deepEqual(step(w, 'behaviour').perReq.map(p => [p.id, p.state]), [['RE-1', 'done'], ['RE-3', 'open']]);
   assert.equal(step(w, 'behaviour').perReq[1].key, 'specified');
-  assert.deepEqual(w.next, { action: 'acceptance', label: 'Draft acceptance criteria', req: 'RE-3' });
+  assert.deepEqual(w.next, { action: 'writeacc', label: 'Write acceptance criteria', alts: [{ action: 'acceptance', label: 'Draft with Grill-me', secondary: true }], req: 'RE-3' });
   // A requirement that is not mapped holds the wizard at Map, and names it.
   const early = Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: flow(READY) }, { id: 'RE-3', flow: flow({}) }] });
   assert.deepEqual(early.current, { step: 'map', req: 'RE-3' });
@@ -50,7 +50,7 @@ test('wizard: a bundle where one requirement recorded no quality need still pass
   // A quality concern with no scenario yet holds the step on that requirement.
   const open = Wizard.of({ item, review, requirements: [{ id: 'RE-1', flow: skipQ }, { id: 'RE-2', flow: flow({ ...READY, quality: { concern: 'within 2 seconds', scenarios: 0 } }) }] });
   assert.deepEqual(open.current, { step: 'behaviour', req: 'RE-2' });
-  assert.equal(open.next.action, 'quality');
+  assert.equal(open.next.action, 'writeqas');
 });
 
 test('wizard: a bug item with no requirement runs map and where-it-lands once, for its reason', () => {

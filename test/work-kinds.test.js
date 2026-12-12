@@ -48,7 +48,8 @@ test('feature: nothing added; a missing criterion is the Next', () => {
   const f = item({ kind: 'feature', requirement: 'DEMO-1' });
   assert.deepEqual(Work.kindGate(f, {}).clauses, []);
   const n = Work.nextFor(f, [{ kind: 'acceptance', requirement: 'DEMO-1', text: 'DEMO-1 has no acceptance criteria' }]);
-  assert.deepEqual([n.action, n.requirement], ['acceptance', 'DEMO-1']);
+  assert.deepEqual([n.action, n.requirement], ['writeacc', 'DEMO-1'], 'write by hand first');
+  assert.deepEqual(n.alts.map(a => [a.action, a.label, a.requirement]), [['acceptance', 'Draft with Grill-me', 'DEMO-1']]);
 });
 
 const bug = (o = {}) => item({ kind: 'bug', evidence: [{ bug: 'Total is wrong', expected: '10', actual: '9' }], ...o });

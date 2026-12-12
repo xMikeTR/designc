@@ -1580,7 +1580,7 @@ async function writeTestScenarioFiles(files) {
 // Grill-me on one imported requirement: reads its page and proposes test scenarios in one batch card.
 const scenRecs = () => (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
 // The requirement row's draft button: the count once it has scenarios, so a second draft is a visible choice.
-function draftLabel(id) { const n = TestScenarios.existingFor(scenRecs(), id).total; return n ? `Test scenarios (${n})` : 'Draft test scenarios'; }
+function draftLabel(id) { const n = TestScenarios.existingFor(scenRecs(), id).total; return n ? `Test scenarios (${n})` : 'Draft with Grill-me'; }
 // Never mints on top of existing scenarios without asking: show them, check variance, or draft again under a new run tag.
 async function draftTestScenarios(id, commit = false, run = 'a', { force = false } = {}) {
   const ex = TestScenarios.existingFor(scenRecs(), id);

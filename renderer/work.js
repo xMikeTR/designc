@@ -761,7 +761,7 @@ const Work = (() => {
       const good = onIt.filter(s => hasMeasure(s) && s.measure_status !== 'proposed');
       if (!good.length) {
         const bad = onIt.find(s => !hasMeasure(s)), prop = onIt.find(s => s.measure_status === 'proposed');
-        if (!onIt.length) add(`${id} is a performance item with no quality scenario on its elements (${els.join(', ') || 'none'}). Draft one with a measure.`, { action: 'quality', label: 'Draft a quality scenario', requirement: reqs(item)[0] || null });
+        if (!onIt.length) add(`${id} is a performance item with no quality scenario on its elements (${els.join(', ') || 'none'}). Draft one with a measure.`, reqs(item)[0] != null ? { action: 'writeqas', label: 'Write a quality scenario', requirement: reqs(item)[0], alts: [{ action: 'quality', label: 'Draft with Grill-me', requirement: reqs(item)[0], secondary: true }] } : { action: 'quality', label: 'Draft a quality scenario', requirement: null });
         else if (bad) add(`Quality scenario ${bad.id} has no measure. Give it one.`, { action: 'open', label: `Give ${bad.id} a measure`, path: bad._path });
         else add(`Quality scenario ${prop.id} has only a proposed measure (measure_status: proposed). Agree a real one with the business.`, { action: 'open', label: `Agree the measure of ${prop.id}`, path: prop._path });
       }
@@ -805,7 +805,7 @@ const Work = (() => {
     const own = list(clauses).find(c => c && c.kind === 'item_kind' && c.next);
     if (own) return own.next;
     const ac = list(clauses).find(c => c && c.kind === 'acceptance' && c.requirement != null);
-    return ac ? { action: 'acceptance', label: `Draft acceptance criteria for ${ac.requirement}`, requirement: ac.requirement } : null;
+    return ac ? { action: 'writeacc', label: `Write acceptance criteria for ${ac.requirement}`, requirement: ac.requirement, alts: [{ action: 'acceptance', label: 'Draft with Grill-me', requirement: ac.requirement, secondary: true }] } : null;
   }
 
   // ---------- bug lines (F3): text edits that keep every other line of the file ----------

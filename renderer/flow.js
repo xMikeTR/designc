@@ -61,7 +61,7 @@ const Flow = (() => {
   // Each step has a state: 'done', 'skipped' (it does not apply, and `reason` says why: it is never shown as done) or 'open'.
   // Every requirement needs acceptance criteria, with or without a UI (verified_by says how). With signs of a UI but none tagged, the step is open and asks first.
   // Returns {steps: [{key, label, state, reason?, done (not open: counts toward progress)}], stage (the last step passed in order, or
-  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}} | null, nextBy: the same `next` for every step key,
+  // 'imported'), index, total, next: {action, label, item?, element?, alt?: {action, label}, alts?: [{action, label, secondary?}]} | null, nextBy: the same `next` for every step key,
 // open or not (the card of critical gaps, renderer/gaps.js, offers the action of the step a gap belongs to)}.
   function of(s) {
     const items = Array.isArray(s.items) ? s.items : [];
@@ -98,20 +98,22 @@ const Flow = (() => {
     const first = steps.find(x => !x.done);
     const open = items.find(i => !i.frozen && i.state !== 'done') || items.find(i => i.state !== 'done');
     const NO_UI = { action: 'noui', label: 'No UI here' };
+    // By hand first: the person writes it. The agent draft is a clearly secondary action, never the default (secondary: true).
+    const GRILL = (action, label = 'Draft with Grill-me') => ({ action, label, secondary: true });
     const NEXT = {
-      mapped: { action: 'map', label: 'Map to elements' },
+      mapped: { action: 'map', label: 'Map to elements', alts: [GRILL('mapgrill', 'Suggest with Grill-me')] },
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
-      described: { action: 'scenarios', label: 'Draft test scenarios' },
+      described: { action: 'writescn', label: 'Write test scenarios', alts: [GRILL('scenarios')] },
       // An unread page is open, not skipped: designc does not know, so it asks for the folder.
       // A page with no quality keyword asks one question: No records `quality: none`, Yes / not sure drafts the scenarios.
       qualified: q.concern === undefined ? { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' }
-        : q.concern === null ? { action: 'qualityno', label: 'No', question: `Any speed, volume or availability need for ${s.req || 'this requirement'}?`, alt: { action: 'quality', label: 'Yes / not sure' } }
-        : { action: 'quality', label: 'Draft quality scenarios' },
+        : q.concern === null ? { action: 'qualityno', label: 'No', question: `Any speed, volume or availability need for ${s.req || 'this requirement'}?`, alts: [{ action: 'writeqas', label: 'Yes, write one' }, GRILL('quality', 'Not sure: draft with Grill-me')] }
+        : { action: 'writeqas', label: 'Write quality scenarios', alts: [GRILL('quality')] },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
-          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alt: NO_UI })
-        : { action: 'acceptance', label: 'Draft acceptance criteria' },
+          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alts: [NO_UI, GRILL('mapgrill', 'Suggest with Grill-me')] })
+        : { action: 'writeacc', label: 'Write acceptance criteria', alts: [GRILL('acceptance')] },
       itemised: { action: 'item', label: 'New work item' },
       // Nothing placed (or a unit of the change unplaced): "no structural change" would only be an absence, so the step asks for the landing first.
       reviewed: unplaced ? { action: s.landing === 'proposed' ? 'reviewland' : 'land', label: 'Place this change on the code map first', item: open ? open.id : null }
@@ -121,6 +123,8 @@ const Flow = (() => {
     };
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }
-  return { STEPS, of, qualityConcern, uiSignals, tagUiLine, UI_TECH };
+  // The secondary actions of a next: `alts` (several) or the one `alt`.
+  const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
+  return { STEPS, of, altsOf, qualityConcern, uiSignals, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

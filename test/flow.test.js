@@ -10,9 +10,11 @@ const base = { elements: 0, codeMap: true, landing: 'none', scenarios: 0, ui: TA
 const next = s => Flow.of({ ...base, ...s }).next;
 
 test('flow: each step names the one next action, in order', () => {
-  assert.deepEqual(next({}), { action: 'map', label: 'Map to elements' });
-  assert.equal(next({ elements: 2 }).action, 'acceptance', 'acceptance criteria come second, before the test scenarios');
-  assert.equal(next({ elements: 2, acceptance: 1 }).action, 'scenarios');
+  assert.deepEqual(next({}), { action: 'map', label: 'Map to elements', alts: [{ action: 'mapgrill', label: 'Suggest with Grill-me', secondary: true }] }, 'by hand first: Grill-me only suggests, second');
+  assert.equal(next({ elements: 2 }).action, 'writeacc', 'acceptance criteria come second, before the test scenarios; written by hand first');
+  assert.deepEqual(next({ elements: 2 }).alts, [{ action: 'acceptance', label: 'Draft with Grill-me', secondary: true }]);
+  assert.equal(next({ elements: 2, acceptance: 1 }).action, 'writescn');
+  assert.deepEqual(next({ elements: 2, acceptance: 1 }).alts, [{ action: 'scenarios', label: 'Draft with Grill-me', secondary: true }]);
   assert.equal(next({ elements: 2, scenarios: 1, acceptance: 1 }).action, 'item');
   // The item comes before its change layer: the layer is drawn for the item, one for all its requirements.
   const W1 = [{ id: 'W-1', frozen: false, state: 'backlog' }];
@@ -28,7 +30,7 @@ test('flow: each step names the one next action, in order', () => {
 });
 
 test('flow: acceptance criteria are asked of every requirement, UI or not; the stage is the last step done in order', () => {
-  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'acceptance', 'a plain false still means no UI element, and it still needs criteria');
+  assert.equal(next({ elements: 1, scenarios: 1, ui: false }).action, 'writeacc', 'a plain false still means no UI element, and it still needs criteria');
   assert.equal(next({ elements: 1, scenarios: 1, ui: false, acceptance: 1 }).action, 'item');
   const f = Flow.of({ ...base, elements: 1, acceptance: 2 });
   assert.equal(f.stage, 'specified', 'acceptance is the second step, so it moves the stage on');
@@ -42,7 +44,7 @@ const step = (f, k) => f.steps.find(x => x.key === k);
 test('flow: a tagged UI element makes acceptance criteria required', () => {
   const f = Flow.of({ ...base, elements: 1, scenarios: 1 });
   assert.equal(step(f, 'specified').state, 'open');
-  assert.equal(f.next.action, 'acceptance');
+  assert.equal(f.next.action, 'writeacc');
   assert.equal(step(Flow.of({ ...base, elements: 1, scenarios: 1, acceptance: 1 }), 'specified').state, 'done');
 });
 
@@ -52,20 +54,20 @@ test('flow: an untagged React element is a maybe: the step is open and offers th
   assert.deepEqual(f.next, { action: 'tagui', label: 'Tag Orders SPA as UI?', element: 'Orders SPA', alt: { action: 'noui', label: 'No UI here' } });
   assert.equal(f.stage, 'mapped', 'acceptance is the second step and is still open, so the stage stays at mapped');
   // Once tagged it is yes, and the next step is the acceptance criteria.
-  assert.equal(next({ elements: 1, scenarios: 1, ui: sig({ tagged: ['Orders SPA'] }) }).action, 'acceptance');
+  assert.equal(next({ elements: 1, scenarios: 1, ui: sig({ tagged: ['Orders SPA'] }) }).action, 'writeacc');
 });
 
 test('flow: images only is a maybe that asks to map a UI element', () => {
   const n = next({ elements: 1, scenarios: 1, ui: sig({ images: true }) });
   assert.equal(n.action, 'map');
   assert.match(n.label, /mock-ups but no UI element is mapped/);
-  assert.equal(n.alt.action, 'noui');
+  assert.deepEqual(n.alts.map(a => a.action), ['noui', 'mapgrill']);
 });
 
 test('flow: with no UI the step is never skipped: it is open until a criterion exists, and no UI element does not make it done', () => {
   const none = Flow.of({ ...base, elements: 1, scenarios: 1, ui: sig({ none: true, likely: ['Orders SPA'], images: true }) });
   assert.deepEqual([step(none, 'specified').state, step(none, 'specified').done], ['open', false]);
-  assert.equal(none.next.action, 'acceptance');
+  assert.equal(none.next.action, 'writeacc');
   assert.equal(none.index, 1);
   const noneDone = Flow.of({ ...base, elements: 1, scenarios: 1, acceptance: 1, ui: sig({ none: true, likely: ['Orders SPA'] }) });
   assert.equal(step(noneDone, 'specified').state, 'done');
@@ -151,7 +153,7 @@ const Q = { concern: 'The list loads within 2 seconds.', scenarios: 0 };
 test('flow: qualified is open with a concern and no scenario, done once one names the requirement, skipped with a reason without a concern', () => {
   const open = Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: Q });
   assert.equal(step(open, 'qualified').state, 'open');
-  assert.deepEqual(open.next, { action: 'quality', label: 'Draft quality scenarios' });
+  assert.deepEqual(open.next, { action: 'writeqas', label: 'Write quality scenarios', alts: [{ action: 'quality', label: 'Draft with Grill-me', secondary: true }] });
   assert.equal(open.stage, 'described');
   const done = Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { ...Q, scenarios: 1 } });
   assert.equal(step(done, 'qualified').state, 'done');
@@ -162,10 +164,10 @@ test('flow: qualified is open with a concern and no scenario, done once one name
   // No keyword and no `quality:` field is not an answer: the step asks one question.
   const ask = Flow.of({ ...base, req: 'RE-1', elements: 1, acceptance: 1, scenarios: 1, quality: { concern: null, scenarios: 0 } });
   assert.deepEqual([step(ask, 'qualified').state, step(ask, 'qualified').done], ['open', false]);
-  assert.deepEqual(ask.next, { action: 'qualityno', label: 'No', question: 'Any speed, volume or availability need for RE-1?', alt: { action: 'quality', label: 'Yes / not sure' } });
+  assert.deepEqual(ask.next, { action: 'qualityno', label: 'No', question: 'Any speed, volume or availability need for RE-1?', alts: [{ action: 'writeqas', label: 'Yes, write one' }, { action: 'quality', label: 'Not sure: draft with Grill-me', secondary: true }] });
   assert.equal(ask.stage, 'described');
   // A keyword match is today's behaviour even when `quality: none` is not recorded.
-  assert.deepEqual(Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { ...Q, none: false } }).next, { action: 'quality', label: 'Draft quality scenarios' });
+  assert.deepEqual(Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { ...Q, none: false } }).next, { action: 'writeqas', label: 'Write quality scenarios', alts: [{ action: 'quality', label: 'Draft with Grill-me', secondary: true }] });
   const unread = Flow.of({ ...base, elements: 1, acceptance: 1, scenarios: 1, quality: { scenarios: 0 } });
   assert.deepEqual([step(unread, 'qualified').state, step(unread, 'qualified').done], ['open', false]);
   assert.deepEqual(unread.next, { action: 'readpage', label: 'Choose the import folder to check the page for quality concerns' });
