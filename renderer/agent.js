@@ -1418,7 +1418,7 @@ const sectionAttrs = (key, waiting) => `data-k="${key}"${waiting ? ' data-wait' 
 // What the linked ACP line (hidden behind this card) says about the call, once it has something the person should see.
 function linkedHtml(it) {
   const l = it.linked; if (!l) return '';
-  const gone = ['declined', 'denied', 'invalid', 'error'].includes(it.status), st = gone && l.status === 'running' ? 'declined' : l.status;
+  const st = Quiet.linkedStatus(it.status, l.status);
   const edit = l.diffPaths && l.diffPaths.length ? `<div class="agres">${esc(Quiet.editText(st, l.diffPaths))}</div>` : '';
   return edit + (l.status === 'error' ? `<div class="agres">${esc(agentLabel())} reports an error${l.result ? `: ${esc(l.result)}` : ''}</div>` : '');
 }
@@ -1438,7 +1438,7 @@ function itemHtml(c, it, i) {
   if (it.kind === 'perm') {
     const raw = it.raw ? `<pre class="yamlprev">${esc(typeof it.raw === 'string' ? it.raw : JSON.stringify(it.raw, null, 2)).slice(0, 1500)}</pre>` : '';
     return `<div class="agcard perm ${it.status}"${it.status === 'waiting' ? ' data-wait' : ''}><div class="t">${esc(agentLabel())} asks permission</div><div>${esc(it.title)}${it.toolKind ? ` <span class="tag">${esc(it.toolKind)}</span>` : ''}</div>${raw}
-      ${it.status === 'waiting' ? `<div class="acts">${it.options.map(o => `<button class="btn ${/^allow/.test(o.kind) ? (o.kind === 'allow_once' ? 'primary' : '') : ''}" data-perm="${esc(o.optionId)}" data-i="${i}">${esc(o.name)}</button>`).join('')}</div>` : `<div class="muted" style="margin-top:4px">${esc(it.chosen || '')}</div>`}${it.linked && it.linked.status !== 'running' ? `<div class="muted">${it.linked.status === 'ok' ? 'Done.' : 'The call failed.'}${it.linked.result ? ` ${esc(it.linked.result)}` : ''}</div>` : ''}</div>`;
+      ${it.status === 'waiting' ? `<div class="acts">${it.options.map(o => `<button class="btn ${/^allow/.test(o.kind) ? (o.kind === 'allow_once' ? 'primary' : '') : ''}" data-perm="${esc(o.optionId)}" data-i="${i}">${esc(o.name)}</button>`).join('')}</div>` : `<div class="muted" style="margin-top:4px">${esc(it.chosen || '')}</div>`}${it.linked && !['running', 'declined'].includes(Quiet.linkedStatus(it.status, it.linked.status)) ? `<div class="muted">${it.linked.status === 'ok' ? 'Done.' : 'The call failed.'}${it.linked.result ? ` ${esc(it.linked.result)}` : ''}</div>` : ''}</div>`;
   }
   const [ic, word] = STATUS[it.status] || ['·', it.status];
   let h = `<details class="agtool ${it.status}" ${sectionAttrs(key, it.status === 'waiting')}><summary><span class="ic">${ic}</span>${it.acp ? `<span class="acpt">${esc(it.name)}</span>` : `<code>${it.via ? 'designc · ' : ''}${esc(it.name)}</code>`} <span class="muted">${esc(argSummary(it.name, it.args))}</span>${word ? `<span class="st">${word}</span>` : ''}</summary>`;

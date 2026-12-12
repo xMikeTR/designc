@@ -3977,7 +3977,8 @@ test('the agent panel shows one entry per edit, folds finished reads and keeps y
   await expect(perm).toContainText('dotnet test');
   await expect(page.locator('#agLog summary', { hasText: 'dotnet test' })).toHaveCount(0);
   await perm.getByRole('button', { name: 'Reject' }).click();
-  await expect(perm).toContainText('The call failed.');
+  await expect(perm).toContainText('Reject');
+  await expect(perm).not.toContainText('Done.');   // a declined request never reads as done
   await expect(agent).toContainText('That is all.');
   expect(readLedger(reg, 'agents.jsonl').filter(e => e.kind === 'unapproved_change')).toEqual([]);
 });

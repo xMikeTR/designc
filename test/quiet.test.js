@@ -94,3 +94,21 @@ test('crop: changed lines with context, the omitted counts, and two far apart ed
   assert.ok(t.a.includes('l5') && t.a.includes('l35') && t.b.includes('L5') && t.b.includes('L35'));
   assert.deepEqual([t.before, t.after], [2, 1]);
 });
+
+test('fold: designc readers called by an ACP agent fold whatever their kind; writers and other tools do not', () => {
+  const readers = { read_model: 1, list_findings: 1 };
+  const l = o => acp({ status: 'ok', ...o });
+  const f = it => Quiet.foldable(it, readers);
+  assert.equal(f(l({ name: 'mcp__designc__read_model', toolKind: 'other' })), true);
+  assert.equal(f(l({ name: 'designc: list_findings' })), true);
+  assert.equal(f(l({ name: 'designc: mint_decision', toolKind: 'other' })), false);
+  assert.equal(f(l({ name: 'Run tests', toolKind: 'other' })), false);
+  assert.equal(f(l({ name: 'read_model', toolKind: 'other' })), false);
+  assert.equal(f(l({ name: 'designc: read_model', toolKind: 'other', status: 'error' })), false);
+});
+
+test('linkedStatus: a card that was not approved never reads as done', () => {
+  for (const card of ['declined', 'denied', 'invalid', 'error']) for (const line of ['ok', 'running', 'error']) assert.equal(Quiet.linkedStatus(card, line), 'declined');
+  for (const line of ['ok', 'running', 'error']) assert.equal(Quiet.linkedStatus('approved', line), line);
+  assert.equal(Quiet.editText(Quiet.linkedStatus('declined', 'ok'), ['a']), 'not changed: a');
+});

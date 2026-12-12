@@ -47,7 +47,8 @@ const Quiet = (() => {
   // Can this line fold into "Looked at N things"? Only a finished read or search of a known kind.
   function foldable(it, readers) {
     if (!it || it.kind !== 'tool' || it.merged || it.card || it.status !== 'ok') return false;
-    if (it.acp) return READ_KINDS.includes(it.toolKind);
+    // designc's own readers called by an ACP agent often carry kind other or none: the title names the tool.
+    if (it.acp) return READ_KINDS.includes(it.toolKind) || !!(readers && readers[designcTool(it.name)]);
     return it.verdict === 'allow' && !!(readers && readers[it.name]);
   }
   // Display entries over items: {i} or {fold: [i...]} (two or more consecutive foldable lines). Merged lines are skipped.
@@ -61,6 +62,9 @@ const Quiet = (() => {
     flush();
     return out;
   }
+  // The status a hidden agent line is worded with under its card: a card that was declined, denied, rejected or failed means
+  // nothing was changed, whatever the agent reports later.
+  const linkedStatus = (cardStatus, lineStatus) => ['declined', 'denied', 'invalid', 'error'].includes(cardStatus) ? 'declined' : lineStatus;
   const foldLabel = n => `Looked at ${n} things`;
   // A section is open when something waits on the person, else as the person left it (closed by default).
   const isOpen = (waiting, user) => waiting || user === true;
@@ -81,6 +85,6 @@ const Quiet = (() => {
     return parts.length ? `Changed lines with 3 lines of context. Not shown, unchanged: ${parts.join(' and ')}.` : '';
   };
 
-  return { updatePaths, designcTool, editText, link, foldable, fold, foldLabel, isOpen, atBottom, crop, cropNote, READ_KINDS };
+  return { updatePaths, designcTool, editText, linkedStatus, link, foldable, fold, foldLabel, isOpen, atBottom, crop, cropNote, READ_KINDS };
 })();
 if (typeof module !== 'undefined') module.exports = Quiet;
