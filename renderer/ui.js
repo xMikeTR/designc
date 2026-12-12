@@ -503,12 +503,14 @@ const Ui = (() => {
   // The Approve button on a spec. {label, enabled, why} or null when the spec's status has no button. It is enabled only when
   // approving would be valid at once: no other UI clause stands (a clause that names an element is check 4's, the rest are not), the
   // latest render is of the spec as it is on disk, and the files on disk are the ones that render wrote.
+  // A disabled result also says what comes next, so a caller never reads the `why` text: blocked 'fix' (another UI clause stands,
+  // `clause` is the first; fix it, rendering again will not help) or blocked 'render' (nothing rendered, or the render is out of date).
   function approveState({ spec, path, ledger, clauses = [], previews = {}, specHashes = {} }) {
     if (!isMap(spec) || (spec.status !== 'minted' && spec.status !== 'bound')) return null;
     const label = spec.status === 'minted' ? 'Approve and bind' : 'Approve previews', screen = spec.screen;
-    const no = why => ({ label, enabled: false, why });
+    const no = (why, blocked = 'render', clause = null) => ({ label, enabled: false, why, blocked, ...(clause ? { clause } : {}) });
     const others = clauses.filter(c => c.kind === 'ui' && !c.about && (!c.path || c.path === path || c.screen === screen));
-    if (others.length) return no(`${others.length === 1 ? 'Another UI clause' : `${others.length} other UI clauses`} must be fixed first: ${others[0].text}`);
+    if (others.length) return no(`${others.length === 1 ? 'Another UI clause' : `${others.length} other UI clauses`} must be fixed first: ${others[0].text}`, 'fix', others[0]);
     const rend = (ledger || []).filter(e => e.kind === 'ui_preview_rendered' && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
     if (!rend) return no(`Previews are not rendered: run Render previews for ${screen}`);
     if (rend.spec_hash !== specHashes[screen]) return no('The latest render is of another version of the spec: render again');

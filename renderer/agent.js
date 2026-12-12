@@ -901,6 +901,19 @@ done_when:
         return `Recorded: ${req.id} has no quality need.`;
       } };
   },
+  set_requirement_screen_spec: a => {
+    const req = A.requirements.find(r => r.id === a.id);
+    if (!req || !req._path) return { error: `Requirement ${a.id} is not in the registry.` };
+    return { title: `Record that ${req.id} needs no screen spec`, detail: `${req.title || ''}`,
+      preview: `<div class="diffhead">${esc(req._path)}</div>${diffHTML('', 'screen_spec: none')}<div class="note">The flow stops asking for a screen spec, and no screen gap is listed. Remove the line to be asked again.</div>`,
+      apply: async () => {
+        const text = await readText(req._path); if (text == null) throw new Error(`${req._path} could not be read.`);
+        const next = /^screen_spec:.*$/m.test(text) ? text.replace(/^screen_spec:.*$/m, 'screen_spec: none') : text.replace(/\s*$/, '') + '\nscreen_spec: none\n';
+        AG.approved.set(req._path, Date.now()); await host.write(req._path, next);
+        A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
+        return `Recorded: ${req.id} needs no screen spec.`;
+      } };
+  },
   group_reviews: a => {
     const g = Ledger.reviewGrouping(A.ledger, A.taxonomy, a.groups);
     if (g.error) return { error: g.error };
@@ -1651,6 +1664,16 @@ function tagUi(id, name) {
 function noUi(id) { return flowCard('set_requirement_ui', { id }); }
 // The person answers the quality question with No: `quality: none` on the requirement, through the same approved write as `ui: none`.
 function noQuality(id) { return flowCard('set_requirement_quality', { id }); }
+// The person answers the screen-spec step with Not for this one: `screen_spec: none` on the requirement, through the same approved write.
+function noScreenSpec(id) { return flowCard('set_requirement_screen_spec', { id }); }
+// Compose for the screen of one UI element: opens the stage and types the starter into the box. The person reads it and sends it.
+function composeScreen(element) {
+  if (AG.busy) return toast('The agent is still answering. Stop it or wait, then try again.', 'error');
+  if (AG.role !== 'compose') setRole('compose');
+  toggleAgent(true);
+  const sel = $('#agRole'); if (sel) sel.value = 'compose';
+  const box = $('#agInput'); if (box) box.value = `Compose the spec for the screen of ${element}`;
+}
 // Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
 function draftQualityScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }

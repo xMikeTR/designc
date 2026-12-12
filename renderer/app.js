@@ -1263,6 +1263,15 @@ function flowNext(action, req, item, el, inWizard) {
   }
   if (action === 'tagui') return tagUi(req, el);
   if (action === 'noui') return noUi(req);
+  // The screen-spec step (guidance): the person does each one; compose opens the Compose stage with its starter typed in, not sent.
+  if (action === 'pinui') return pinUi();
+  if (action === 'uipack') return setUpUiPack();
+  if (action === 'compose') return composeScreen(el);
+  if (action === 'openspec') return openFile(`ui/specs/${el}.json`);
+  if (action === 'uicopy') return copyLegacySpec(el);
+  if (action === 'uirender') return renderUiPreviews(el);
+  if (action === 'uiapprove') return approveUiPreviews(el);
+  if (action === 'noscreen') return noScreenSpec(req);
   if (action === 'map') return mapByHand(req);
   if (action === 'mapgrill') return mapRequirement(req);
   if (action === 'finishacc' || action === 'finishscn' || action === 'finishqas') {
@@ -1294,6 +1303,11 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'review') return designReviewOpen(item);
   if (action === 'noreview') { const it = (A.work || []).find(i => i.id === item); return it ? drRecord(it, 'not_needed') : undefined; }
   if (action === 'freeze' || action === 'work') { showActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
+}
+// Cataloguing the shared library works only inside a kind: ui registry, a folder of its own: say so before leaving the project.
+function setUpUiPack() {
+  if (!confirm('Cataloguing the shared UI library works inside its own UI pack registry (a folder with kind "ui"), so this leaves the current project.\n\nOpen that folder now? If it does not exist yet, create it and choose "UI pack registry" in Set up. Come back and pin the pack afterwards.')) return;
+  return host.openFolder();
 }
 // Imports from the folder designc knows for this registry (the last one chosen, else the registry's pages/), with no dialog; the
 // review offers Another folder…, which opens it. With none known, the dialog opens first.

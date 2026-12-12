@@ -14,7 +14,7 @@ const Wizard = (() => {
     { key: 'handover', label: 'Handover' },
   ];
   // The Flow steps each per-requirement wizard step is made of, in Flow's order.
-  const FLOW_KEYS = { map: ['mapped'], behaviour: ['specified', 'described', 'qualified'] };
+  const FLOW_KEYS = { map: ['mapped'], behaviour: ['specified', 'screened', 'described', 'qualified'] };
   const KEYS = STEPS.map(s => s.key);
   const list = v => (Array.isArray(v) ? v : []);
   const str = v => (v == null ? '' : String(v)).trim();
@@ -31,7 +31,8 @@ const Wizard = (() => {
     const item = s.item || {}, id = str(item.id), reqs = list(s.requirements);
     const landing = s.landing || 'none', frozen = !!s.frozen || !!s.done;
     const elements = list(item.elements).filter(Boolean);
-    const flowStep = (r, k) => (r.flow && r.flow.steps ? r.flow.steps.find(x => x.key === k) : null) || { state: 'open' };
+    // A step the requirement's flow does not have (`screened`, for a requirement with no UI) does not hold the wizard.
+    const flowStep = (r, k) => (r.flow && r.flow.steps ? r.flow.steps.find(x => x.key === k) || { state: 'done' } : null) || { state: 'open' };
     // The next action of a requirement, when the Flow's own next belongs to this wizard step.
     const flowNextFor = (r, keys) => {
       const f = r.flow; if (!f || !f.next || !f.steps) return null;

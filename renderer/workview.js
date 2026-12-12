@@ -652,6 +652,13 @@ function depthFor(req) {
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).map(t => t.rec),
   });
 }
+// The screen-spec facts of one requirement's UI elements for Flow.of (`s.screen`): is a pack pinned, is a kind: ui registry listed to pin
+// from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.component) and its previews.
+function uiScreenFacts(req, tagged) {
+  const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length)), { screens, legacy } = gapsScreens();
+  return { pack: !!Ui.latestPin(A.ledger || []) && have, registry: (A.uiRegistries || []).length > 0, none: String(req.screen_spec || '').trim().toLowerCase() === 'none',
+    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.component === name), legacy.find(x => x.component === name))) };
+}
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
 function flowState(req) {
   const id = String(req.id), names = Array.isArray(req.elements) ? req.elements : [], uf = unfinishedFor(id);
@@ -664,12 +671,13 @@ function flowState(req) {
   const lr = open ? Landing.forItem(A.landings || [], open, A.ledger || []) : Landing.forHandover(A.landings || [], [id], A.ledger || []);
   const approved = lr.items.length > 0 && (!open || Work.landed(open, { review: 'landing' }, Object.fromEntries(lr.items.map(x => [x.key, x.hash]))));
   const drawn = lr.skipped.length > 0 || (A.landings || []).some(l => l && l.record && (open && String(l.record.item) === String(open.id) || String(l.record.requirement) === id));
+  const ui = Flow.uiSignals(req, els, e => (e.parent && A.model ? A.model.elements.get(e.parent) : null));
   return {
     req: id, elements: names.length, codeMap: !!A.facts,
     landing: approved ? 'approved' : drawn ? 'proposed' : 'none',
     unfinished: uf,
     scenarios: (A.testScenarios || []).filter(t => String(t.rec.requirement) === id).length - uf.scenarios.length,
-    ui: Flow.uiSignals(req, els, e => (e.parent && A.model ? A.model.elements.get(e.parent) : null)),
+    ui, screen: ui.tagged.length ? uiScreenFacts(req, ui.tagged) : undefined,
     quality: { concern: (A.concerns || {})[id], none: String(req.quality || '').trim().toLowerCase() === 'none', scenarios: (A.scenarios || []).filter(x => x && String(x.requirement) === id).length - uf.quality.length },
     acceptance: (A.acceptance || []).filter(a => String(a.requirement) === id).length - uf.acceptance.length,
     items: mine.map(i => ({ id: i.id, frozen: !!frozen[i.id], state: st[i.id] || 'backlog' })),
@@ -694,7 +702,7 @@ function flowHtml(reqId, { gaps = false } = {}) {
   const btn = (n, lead) => `<button class="lnk${n.secondary ? ' gapalt' : ''}" data-flow="${esc(n.action)}" data-req="${esc(reqId)}"${n.item ? ` data-item="${esc(n.item)}"` : ''}${n.element ? ` data-el="${esc(n.element)}"` : ''}>${lead}${esc(n.label)}</button>`;
   const shown = A.reqLayer && A.reqLayer.on && A.reqLayer.req === String(reqId);
   return (gaps && typeof gapsHtml === 'function' ? gapsHtml(reqId) : '') + `<div class="l2 reqflow" data-flow-stage="${esc(f.stage)}" aria-label="${esc(`${reqId}: ${f.index} of ${f.total} steps passed`)}">${f.steps.map(dot).join('')} <span class="desc">${f.index} of ${f.total}${skipped.length ? ` (${skipped.map(x => `${x.label} skipped: ${x.reason}`).join('; ')})` : ''}${answers.length ? ` (${answers.map(x => `${x.label}: ${x.reason}`).join('; ')})` : ''}</span>`
-    + (f.next ? ` · ${f.next.question ? `Next: ${esc(f.next.question)} ${btn(f.next, '')}` : btn(f.next, 'Next: ')}${Flow.altsOf(f.next).map(a => ` ${btn(a, '')}`).join('')}` : ' · <span class="tag pass">done</span>') + '</div>'
+    + (f.next ? ` · ${f.next.question ? `Next: ${esc(f.next.question)} ${btn(f.next, '')}` : btn(f.next, 'Next: ')}${f.next.note ? ` <span class="hint">${esc(f.next.note)}</span>` : ''}${Flow.altsOf(f.next).map(a => ` ${btn(a, '')}`).join('')}` : ' · <span class="tag pass">done</span>') + '</div>'
     + depthHtml(req, { reqId })
     + `<div class="l2"><button class="lnk" data-reqmap="${esc(reqId)}" aria-pressed="${shown}" title="Draw what ${esc(reqId)} will change on the code map, in the middle. Read only: Place changes opens the wizard.">${shown ? 'Hide from code map' : 'Show on code map'}</button></div>`;
 }

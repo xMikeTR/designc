@@ -104,7 +104,7 @@ test('depth: records still the blank template do not count', () => {
   assert.equal(Flow.depth({ elements: [el('A', 'low')], acceptance: ACC, scenarios: [{ ...SCN, then: ['TODO'] }] }).have.scenario, false);
 });
 test('depth: it is guidance, so it never moves a flow step', () => {
-  const s = { elements: 1, codeMap: true, landing: 'none', scenarios: 1, ui: { tagged: ['U'], likely: [], images: false, none: false }, acceptance: 1, items: [], quality: { concern: null, none: false, scenarios: 0 } };
+  const s = { elements: 1, codeMap: true, landing: 'none', scenarios: 1, ui: { tagged: ['U'], likely: [], images: false, none: false }, screen: { none: true }, acceptance: 1, items: [], quality: { concern: null, none: false, scenarios: 0 } };
   const done = r => Flow.of({ ...s, risk: r }).steps.map(x => x.done);
   const none = Flow.of(s);
   for (const r of ['medium', 'high', null]) assert.deepEqual(Flow.of({ ...s, risk: r }).steps, none.steps);
@@ -114,7 +114,7 @@ test('depth: it is guidance, so it never moves a flow step', () => {
 
 // --- the quality skip
 test('the quality step is skipped with its reason only for low risk and a page that was read and states no concern', () => {
-  const s = { elements: 1, codeMap: true, landing: 'none', scenarios: 1, ui: { tagged: ['U'], likely: [], images: false, none: false }, acceptance: 1, items: [], quality: { concern: null, none: false, scenarios: 0 } };
+  const s = { elements: 1, codeMap: true, landing: 'none', scenarios: 1, ui: { tagged: ['U'], likely: [], images: false, none: false }, screen: { none: true }, acceptance: 1, items: [], quality: { concern: null, none: false, scenarios: 0 } };
   const q = o => Flow.of({ ...s, ...o }).steps.find(x => x.key === 'qualified');
   assert.deepEqual([q({ risk: 'low' }).state, q({ risk: 'low' }).reason, q({ risk: 'low' }).done], ['skipped', 'low risk, and the page states no quality need', true]);
   assert.equal(Flow.of({ ...s, risk: 'low' }).next.action, 'item', 'the flow moves on to the work item');
