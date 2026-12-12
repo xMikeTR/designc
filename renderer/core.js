@@ -871,7 +871,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design' }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -1004,6 +1004,16 @@ const Core = (() => {
     scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
     // A d.idempotent.p that names no P test case is a note, never a clause: nothing is wrong with the design until the proof is asked for.
     const notes = propertyProblems({ model, behaviour: pFiles }).map(p => p.text);
+    // U2: designc.json ui.required. Every UI element (itself or an ancestor tagged UI: Ui.uiElementNames) of a work item needs a bound screen spec
+    // with approved previews. These clauses go in `scopedOnly`, so they block only the items that carry the element (scopedGate), never the
+    // whole gate. With no pack, spec or holdout there is nothing to check against: one clause per element, which scopedGate folds into one per item.
+    // With a pack, check 4 (previewRules) already blocks the elements tagged themselves; the ones UI through an ancestor are judged the same way here.
+    // Off (the default) adds nothing at all.
+    const required = uiRequired === true;
+    if (uiRequiredProblem) notes.push(uiRequiredProblem);
+    const uiNames = required ? [...new Set(UI.uiElementNames([...model.elements.values()], e => (e.parent ? model.elements.get(e.parent) : null)))].sort() : [];
+    const uiCovered = !!ui && (ui.pack.components.length + ui.pack.templates.length + ui.specs.length + ui.holdouts.length > 0);
+    if (required && !uiCovered) scopedOnly.push(...uiNames.map(name => ({ kind: 'ui', required: true, noPack: true, about: [name], text: `no screen spec for ${name}` })));
     clauses.push(...tokenClauses(tokens, minTextSize));
     clauses.push(...contractGaps.map(g => ({ kind: 'contracts', text: g.text, about: [g.name] })));
     // B4: structured test scenarios (ui specs name the commits transitions, testScenarios are the parsed test-scenarios/*.yaml with _path).
@@ -1016,8 +1026,10 @@ const Core = (() => {
       .map(({ a, el }) => ({ id: String(a.id), component: model.label(el.id).split('/').pop(), states: Array.isArray(a.states) ? a.states : [], cases: Array.isArray(a.cases) ? a.cases : [] }));
     // Check 4 (previews approved) joins an element tagged UI to a spec by name.
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
-    const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...ui, decisions, ledger, hash: hash16 });
+    const uiScoped = required ? uiNames.filter(n => !uiElements.includes(n)) : [];
+    const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...(uiScoped.length ? { uiScoped } : {}), ...ui, decisions, ledger, hash: hash16 });
     clauses.push(...uc.clauses); notes.push(...uc.notes);
+    if (uc.scoped) scopedOnly.push(...uc.scoped);
     return { ready: clauses.length === 0, clauses, warnings, notes, scopedOnly, coverage: uc.coverage };
   }
   // ---------- domain packs ----------
@@ -1251,7 +1263,7 @@ const Core = (() => {
   // `elements` are element names; the hierarchical label of each also matches (a needs-decision names either).
   // A warning on an in-scope element does not block an item: it often only says a property is undeclared. It comes back
   // as `warnings` for the person to check. The whole gate does the same (g.warnings), so errors alone block.
-  function scopedGate(g, { model, elements = [], requirement = null, decisions = [] }) {
+  function scopedGate(g, { model, elements = [], requirement = null, decisions = [], settled = false }) {
     const inScope = new Set(elements);
     for (const e of model.elements.values()) if (inScope.has(e.name)) inScope.add(model.label(e.id));
     const touches = names => names.some(n => inScope.has(n));
@@ -1271,7 +1283,12 @@ const Core = (() => {
     const isWarning = c => c.kind === 'finding' && c.finding && c.finding.sev === 'warning';
     const own = g.clauses.filter(c => !isWarning(c)), keptOwn = own.filter(inItem);
     const warnings = [...g.clauses.filter(isWarning), ...(g.warnings || [])].filter((c, i, all) => all.indexOf(c) === i).filter(inItem);
-    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => wanted.includes(c.requirement))];
+    // U2 (designc.json ui.required): a UI element of the item without an approved screen spec. An item already frozen or done (`settled`) is not judged again.
+    const req = settled ? [] : (g.scopedOnly || []).filter(c => c.required && touches(c.about || []));
+    const bare = req.filter(c => c.noPack), judged = req.filter(c => !c.noPack);
+    const names = [...new Set(bare.flatMap(c => c.about))];
+    const folded = names.length ? [{ kind: 'ui', required: true, noPack: true, about: names, text: `No UI pack is pinned and this registry requires a screen spec for every UI element: ${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} none. Pin the UI pack (or set one up in a UI pack registry), then compose a screen spec for ${names.length === 1 ? 'it' : 'each'}, render its previews and approve them.` }] : [];
+    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => !c.required && wanted.includes(c.requirement)), ...folded, ...judged];
     const projectWide = own.filter(c => !placeable(c));
     return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }

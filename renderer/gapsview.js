@@ -51,7 +51,7 @@ function gapsCtx(req, dry) {
   return {
     requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
     scenarioRecs: (A.testScenarios || []).filter(t => !Flow.unfinished('scenario', t.rec)).map(t => ({ ...t.rec, _path: t.path })), // a template nobody filled in is not a scenario
-    scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions }) : null,
+    scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') }) : null,
     screens, legacy, model: A.model, resolve: n => { const idx = gapsLandingIndex(); return idx ? Landing.resolve(idx, n) : null; },
     ...(dry || {}),
   };

@@ -3,6 +3,7 @@
    input. The steps are the same for a new module and a migration; parity, when a requirement has it, is shown on its own line.
    Every `next` names an action the Design sidebar runs with one click (a card or a dialog still asks the person where it decides). */
 const Flow = (() => {
+  const UIR = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui; // the one "is this a UI element" rule, shared with the gate
   const STEPS = [
     { key: 'mapped', label: 'mapped to elements' },
     // The behaviour comes second, for every requirement: the test scenarios and quality scenarios are drawn from it.
@@ -30,7 +31,7 @@ const Flow = (() => {
     for (const sentence of String(text || '').split(/(?<=[.!?])\s+|\n+/)) if (QUALITY.test(sentence)) return sentence.trim();
     return null;
   }
-  const isUiTagged = (e, parentOf) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
+  const isUiTagged = (e, parentOf) => UIR.isUiTagged(e, parentOf);
   // THE rule for "is this a UI element": the names of the elements (`{name, tags, parent}`) whose own tags, or the tags of the nearest
   // ancestor that carries the UI tag, say UI. One place, for the screen-spec step, the gaps and (later) the gate and the handover.
   // One UI element's screen facts (the `screen.elements` row of Flow.of's input) from its screen (a gapsScreens row, or none) and a legacy spec for it.
@@ -38,7 +39,7 @@ const Flow = (() => {
   const screenFact = (name, sp, lg) => ({ element: name, screen: sp ? sp.screen : null, spec: sp ? (sp.bound ? 'bound' : 'minted') : 'none', legacy: lg ? lg.screen : null,
     previews: sp ? (sp.approved ? 'approved' : sp.approvable ? 'rendered' : sp.blocked === 'fix' ? 'blocked' : 'none') : 'none',
     ...(sp && !sp.approved && sp.blocked === 'fix' ? { block: { text: sp.why, pin: !!sp.pin } } : {}) });
-  const uiElementNames = (elements, parentOf = e => e.parent) => (Array.isArray(elements) ? elements : []).filter(e => isUiTagged(e, parentOf)).map(e => e.name);
+  const uiElementNames = (elements, parentOf = e => e.parent) => UIR.uiElementNames(elements, parentOf);
   // What says the requirement has a UI. requirement: its record ({images, ui}). elements: the mapped ones, {name, technology, tags,
   // parent}; parentOf(e) gives the parent element (default e.parent, an element object), so a UI tag on an ancestor counts.
   // Returns {tagged: [names], likely: [names untagged whose technology matches UI_TECH], images: bool, none: bool (`ui: none` recorded)}.
@@ -67,7 +68,7 @@ const Flow = (() => {
   //     review: {structural: bool, performance: bool, recorded: bool, placed: bool (the landing names changes, every unit placed), existing: n components it edits} for the open item
   //     (undefined, or not placed: not known, so the step asks for the landing; it is skipped only on a placed landing that is not structural),
   //     quality.none: bool (`quality: none` recorded on the requirement),
-  //     screen: {pack: bool (a UI pack is pinned), registry: bool (a kind: ui registry is already listed, so Pin can start), none: bool (`screen_spec: none` recorded),
+  //     screen: {pack: bool (a UI pack is pinned), registry: bool (a kind: ui registry is already listed, so Pin can start), none: bool (`screen_spec: none` recorded), required: bool (designc.json ui.required: "Not for this one" is not offered, a recorded `none` is not an answer),
   //       elements: [{element, screen: name|null, spec: 'none'|'minted'|'bound', legacy: name|null (a legacy spec to start from), previews: 'none'|'rendered'|'approved'|'blocked' (another UI clause must be fixed first; block: {text, pin: bool})}]}
   //       (only read when a mapped element is a UI element; the step is then in the list, else it is not: see uiElementNames),
   //     risk: 'low'|'medium'|'high'|null (R4, the requirement's depth risk; only 'low' matters here, for the quality skip),
@@ -111,7 +112,7 @@ const Flow = (() => {
     const sc = s.screen || {}, scEls = u.tagged.map(name => ({ spec: 'none', previews: 'none', ...(Array.isArray(sc.elements) ? sc.elements : []).find(x => x.element === name), element: name }));
     const scDone = el => el.spec === 'bound' && el.previews === 'approved', scOpen = scEls.find(el => !scDone(el));
     done.screened = scEls.length > 0 && !scOpen;
-    skip.screened = sc.none ? 'recorded: no screen spec' : done.frozen ? 'handed over without a screen spec' : null;
+    skip.screened = sc.none && !sc.required ? 'recorded: no screen spec' : done.frozen ? 'handed over without a screen spec' : null;
     const steps = STEPS.filter(x => x.key !== 'screened' || ui === 'yes').map(x => {
       const state = done[x.key] ? 'done' : skip[x.key] ? 'skipped' : 'open';
       return { ...x, state, ...(state === 'skipped' ? { reason: skip[x.key] } : x.key === 'qualified' && answered ? { reason: 'recorded: no quality need' } : {}), done: state !== 'open' };
@@ -123,17 +124,19 @@ const Flow = (() => {
     const NO_UI = { action: 'noui', label: 'No UI here' };
     // By hand first: the person writes it. The agent draft is a clearly secondary action, never the default (secondary: true).
     const GRILL = (action, label = 'Draft with Grill-me') => ({ action, label, secondary: true });
-    // U2 hides "Not for this one" here when the registry requires a screen spec.
-    const NOT_FOR_THIS = { action: 'noscreen', label: 'Not for this one', secondary: true };
-    const screenNext = () => {
+    // A registry that requires a screen spec (ui.required) offers no "Not for this one"; an answer already recorded is said not to count.
+    const NOT_FOR_THIS = sc.required ? null : { action: 'noscreen', label: 'Not for this one', secondary: true };
+    const REQUIRED_NOTE = 'This registry requires a screen spec for every UI element, so "Not for this one" does not count.';
+    const screenNext = () => { const n = screenStep(); return sc.required && sc.none ? { ...n, note: n.note ? `${REQUIRED_NOTE} ${n.note}` : REQUIRED_NOTE } : n; };
+    const screenStep = () => {
       const el = scOpen || {}, name = el.element, scr = el.screen || name;
-      if (!sc.pack) return sc.registry ? { action: 'pinui', label: 'Pin the UI pack', alts: [NOT_FOR_THIS] }
-        : { action: 'uipack', label: 'Set up a UI pack (leaves this project)', alts: [NOT_FOR_THIS] };
-      if (el.spec === 'none') return { action: 'compose', label: `Compose the screen spec for ${name}`, element: name, alts: [...(el.legacy ? [{ action: 'uicopy', label: `Start from legacy spec ${el.legacy}`, element: el.legacy }] : []), NOT_FOR_THIS] };
+      if (!sc.pack) return sc.registry ? { action: 'pinui', label: 'Pin the UI pack', alts: [NOT_FOR_THIS].filter(Boolean) }
+        : { action: 'uipack', label: 'Set up a UI pack (leaves this project)', alts: [NOT_FOR_THIS].filter(Boolean) };
+      if (el.spec === 'none') return { action: 'compose', label: `Compose the screen spec for ${name}`, element: name, alts: [...(el.legacy ? [{ action: 'uicopy', label: `Start from legacy spec ${el.legacy}`, element: el.legacy }] : []), ...(NOT_FOR_THIS ? [NOT_FOR_THIS] : [])] };
       // Another UI clause first: rendering again does not clear it, so the fix comes before render and before approve.
-      if (el.previews === 'blocked') { const b = el.block || {}; return { action: b.pin ? 'pinui' : 'openspec', label: b.pin ? 'Re-pin the UI pack' : `Fix the spec of ${scr}`, element: scr, note: b.text, alts: [NOT_FOR_THIS] }; }
-      if (el.previews === 'none') return { action: 'uirender', label: `Render previews for ${scr}`, element: scr, alts: [NOT_FOR_THIS] };
-      return { action: 'uiapprove', label: el.spec === 'minted' ? `Approve and bind ${scr}` : `Approve the previews of ${scr}`, element: scr, alts: [NOT_FOR_THIS] };
+      if (el.previews === 'blocked') { const b = el.block || {}; return { action: b.pin ? 'pinui' : 'openspec', label: b.pin ? 'Re-pin the UI pack' : `Fix the spec of ${scr}`, element: scr, note: b.text, alts: [NOT_FOR_THIS].filter(Boolean) }; }
+      if (el.previews === 'none') return { action: 'uirender', label: `Render previews for ${scr}`, element: scr, alts: [NOT_FOR_THIS].filter(Boolean) };
+      return { action: 'uiapprove', label: el.spec === 'minted' ? `Approve and bind ${scr}` : `Approve the previews of ${scr}`, element: scr, alts: [NOT_FOR_THIS].filter(Boolean) };
     };
     const NEXT = {
       mapped: { action: 'map', label: 'Map to elements', alts: [GRILL('mapgrill', 'Suggest with Grill-me')] },

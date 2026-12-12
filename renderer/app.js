@@ -192,6 +192,9 @@ async function loadSettings() {
   if (t) { try { Object.assign(A.cfg, JSON.parse(t)); } catch (e) { toast('designc.json is not valid JSON: ' + e.message, 'error'); } }
   const k = Setup.kind(A.cfg);
   if (k.problem && k.problem !== A.kindProblem) toast(k.problem, 'warning');
+  const ur = Ui.requiredSetting(A.cfg);
+  if (ur.problem && ur.problem !== A.uiRequiredProblem) toast(ur.problem, 'warning');
+  A.uiRequiredProblem = ur.problem;
   A.kind = k.kind; A.kindProblem = k.problem;
   $('#shell').classList.toggle('kind-study', A.kind === 'study');
   $('#shell').classList.toggle('kind-domain', A.kind === 'domain');
@@ -629,7 +632,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [] });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1684,10 +1687,20 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore();
   if (item && !change && !dry && !preview) await fcEnsure(item); // R2: Factory's own refusals count like designc's (withKind below) // the design review gate compares the model with the last handover's
-  const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions })) : null;
+  const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions, settled: Work.settled(item, A.ledger || []) })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
   const start = item && scoped ? Work.startState(scoped) : null;
   const showFirst = () => { openSpecial('special:work'); setTimeout(() => { const el = document.querySelector(`[data-workitem="${CSS.escape(item.id)}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 50); };
+  // U2: this registry requires a screen spec for every UI element: say which element and what comes next, not just a count. A freeze always
+  // judges it, even for an item handed over before; then the refusal waits for the "already frozen" check, so an unchanged design says that instead.
+  const wasSettled = !!item && !change && Work.settled(item, A.ledger || []);
+  const strict = wasSettled ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions }) : scoped;
+  const needScreen = start && !dry ? strict.clauses.find(c => c.kind === 'ui' && c.required) : null;
+  const refuseScreen = () => {
+    const els = [...new Set(strict.clauses.filter(c => c.kind === 'ui' && c.required).flatMap(c => c.about || []))];
+    return say(needScreen.noPack ? `Cannot freeze ${item.id}: ${needScreen.text}` : `Cannot freeze ${item.id}: this registry requires a screen spec with approved previews for ${els.join(', ')}. First: ${needScreen.text}`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
+  };
+  if (needScreen && !wasSettled) return refuseScreen();
   if (start && !scoped.ready && !dry) return say(`${item.id} is not ready: ${plural(scoped.clauses.length, 'thing')} first. See what's first on ${item.id}.`, 'warning', [scoped.clauses.some(c => c.kind === 'design_review') ? { label: 'Review the design', run: () => designReviewOpen(item.id) } : { label: `See what's first on ${item.id}`, run: showFirst }]);
   // Project-wide errors (tokens, evals, contract gaps...) are not any item's blockers, but a handover ships the whole model and tokens, so a freeze still stops on them.
   if (start && start.wide.length && !dry) return say(`Cannot freeze ${item.id} yet: ${plural(scoped.projectWide.length, 'project-wide problem')} not about this item still ${scoped.projectWide.length === 1 ? 'blocks' : 'block'} a handover (${scoped.projectWide[0].text}). See what's first on ${item.id}.`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
@@ -1782,6 +1795,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   } catch (e) { return say(String(e.message || e), 'error'); }
   const already = Core.frozenAs(plan.id, A.handovers);
   if (already && !dry) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
+  if (needScreen && wasSettled) return refuseScreen();
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
   const priced = Core.forecastSummary({ id: 'this handover', created: '', forecast: frozen, actual: null }).split('\n').filter(l => /^(Forecast|Covers)/.test(l)).concat(bud.lines.map(l => (bud.status === 'over' ? 'WARNING: ' : '') + l)).join('\n');
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.

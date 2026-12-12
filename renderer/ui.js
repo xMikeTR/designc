@@ -9,6 +9,20 @@ const Ui = (() => {
   // Token groups a spec may use. The groups are read from the project's W3C design-tokens/tokens.json.
   const CLOSED_TOKEN_GROUPS = ['space', 'color', 'density', 'tone'];
   const REQUIRED_STATES = ['ready', 'loading', 'empty', 'error'];
+  // THE rule for "is this a UI element": the element itself, or the nearest ancestor that carries it, is tagged UI. `e` is `{tags (a Set or an
+  // array), ...}`; parentOf(e) gives the parent element or null. One place for the screen-spec step (Flow), the gaps and the gate (U2).
+  const isUiTagged = (e, parentOf = x => x.parent) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
+  const uiElementNames = (elements, parentOf = e => e.parent) => (Array.isArray(elements) ? elements : []).filter(e => isUiTagged(e, parentOf)).map(e => e.name);
+  // designc.json `ui.required`: a registry makes a screen spec mandatory for every UI element of a work item. Only `true` turns it on;
+  // anything else is off, and a value that is neither true nor false (nor absent) is said so ({on, problem}).
+  function requiredSetting(cfg) {
+    const u = cfg && typeof cfg.ui === 'object' && cfg.ui && !Array.isArray(cfg.ui) ? cfg.ui : null;
+    if (!u || u.required === undefined || u.required === false) return { on: false, problem: null };
+    if (u.required === true) return { on: true, problem: null };
+    return { on: false, problem: `designc.json ui.required is ${JSON.stringify(u.required)}. Use true or false; it is read as off.` };
+  }
+  // The same, as the extra inputs of Core.gate: nothing at all when off, so a registry without the setting gets the inputs it always had.
+  function requiredInput(cfg) { const r = requiredSetting(cfg); return { ...(r.on ? { uiRequired: true } : {}), ...(r.problem ? { uiRequiredProblem: r.problem } : {}) }; }
   // Same list as Core.LOCATOR_ROLES (test/ui.test.js holds them together): spec locators join acceptance and parity.
   const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
   const isMap = v => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -330,7 +344,7 @@ const Ui = (() => {
   //   `component`, a scenario by `screen`; one with no matching spec is left alone. State rules R1, R2, R4, R5: stateRules.
   //   D3, check 4 (previewRules): uiElements (names of the model's elements tagged UI), previews {screen: {relpath: sha256}} (what is on
   //   disk under ui/previews/<screen>/) and specHashes {screen: sha256 of the spec file's bytes}.
-  function clauses({ pack = { components: [], templates: [] }, specs = [], holdouts = [], tokens = null, ledger = [], sources = {}, acceptance = [], scenarios = [], previews = {}, specHashes = {}, uiElements = [], legacy = [], decisions = [], hash }) {
+  function clauses({ pack = { components: [], templates: [] }, specs = [], holdouts = [], tokens = null, ledger = [], sources = {}, acceptance = [], scenarios = [], previews = {}, specHashes = {}, uiElements = [], uiScoped = [], legacy = [], decisions = [], hash }) {
     const out = [], notes = [], coverage = [];
     const hasPack = pack.components.length + pack.templates.length > 0;
     if (!hasPack && !specs.length && !holdouts.length) return { clauses: out, notes, coverage };
@@ -371,8 +385,12 @@ const Ui = (() => {
     stateRules({ parsed, acceptance, scenarios, push, coverage });
     hostRules({ parsed, push });
     previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push });
+    // U2: the same check 4 for UI elements that are UI through an ancestor, when the registry requires it. Not project-wide clauses: they come
+    // back apart (`scoped`) and block only the work items that carry the element (Core.scopedGate).
+    const scoped = [];
+    if (uiScoped.length) previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements: uiScoped, push: (text, extra = {}) => scoped.push({ kind: 'ui', text, required: true, ...extra }) });
     legacyRules({ parsed, legacy, decisions, ledger, previews, specHashes, readP, push, notes });
-    return { clauses: out, notes, coverage };
+    return { clauses: out, notes, coverage, ...(scoped.length ? { scoped } : {}) };
   }
   // The spec's states are the spine (docs/ui-contract.md). R1: a criterion's states and cases must be in the spec (a state
   // outside the acceptance five is the acceptance clause's to say). R2: a parity step's state must be. R4: a spec state no step
@@ -693,6 +711,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState };
+  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;
