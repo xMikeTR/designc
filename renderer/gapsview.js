@@ -18,15 +18,29 @@ function gapsScopeItem(req) {
   const mine = (A.work || []).filter(i => Work.isRepo(i) && Work.reqs(i).map(String).includes(id));
   return mine.find(i => !frozen[i.id] && st[i.id] !== 'done') || mine.find(i => st[i.id] !== 'done') || { id, requirement: [id], elements: Array.isArray(req.elements) ? req.elements : [] };
 }
+// A pin clause (not pinned, edited after pinning, changed in its registry): the one a Pin or Re-pin button fixes (same test as clauseActions).
+const GAPS_PIN_RE = /No UI pack is pinned|is not pinned|edited after it was pinned|changed in its registry/;
+// Memoised: the flow line and the gaps card both ask, for every UI requirement drawn, and each ask parses every spec, scans the ledger
+// per spec and runs approveState. The answer is a function of A.ui (replaced by loadUi on any file or preview change), A.ledger (replaced
+// by deriveLedger on any append), A.gate (replaced on every recompute) and the text of each spec as the editor holds it (an unsaved
+// edit), so those are the key: nothing needs invalidating, a changed input is a miss.
 function gapsScreens() {
   const ui = A.ui; if (!ui) return { screens: [], legacy: [] };
+  const texts = [...(ui.specs || []), ...(ui.legacy || [])].map(f => textOf(f.path)), k = GV.scr;
+  if (k && k.ui === ui && k.ledger === A.ledger && k.gate === A.gate && k.texts.length === texts.length && k.texts.every((x, i) => x === texts[i])) return k.out;
+  const out = gapsScreensBuild();
+  GV.scr = { ui, ledger: A.ledger, gate: A.gate, texts, out };
+  return out;
+}
+function gapsScreensBuild() {
+  const ui = A.ui;
   const read = f => { try { return JSON.parse(textOf(f.path) ?? f.text); } catch { return null; } };
   const clauses = ((A.gate && A.gate.clauses) || []).filter(c => c.kind === 'ui');
   const latest = (kind, screen) => (A.ledger || []).filter(e => e.kind === kind && e.screen === screen).length > 0;
   const screens = (ui.specs || []).map(f => {
     const sp = read(f); if (!sp || !sp.screen) return null;
     const ap = Ui.approveState({ spec: sp, path: f.path, ledger: A.ledger || [], clauses, previews: ui.previews || {}, specHashes: ui.specHashes || {} });
-    return { screen: sp.screen, component: sp.component, path: f.path, bound: sp.status === 'bound', approved: sp.status === 'bound' && latest('ui_preview_approved', sp.screen) && !clauses.some(c => c.screen === sp.screen), rendered: latest('ui_preview_rendered', sp.screen), approvable: !!(ap && ap.enabled) };
+    return { screen: sp.screen, component: sp.component, path: f.path, bound: sp.status === 'bound', approved: sp.status === 'bound' && latest('ui_preview_approved', sp.screen) && !clauses.some(c => c.screen === sp.screen), rendered: latest('ui_preview_rendered', sp.screen), approvable: !!(ap && ap.enabled), blocked: ap && !ap.enabled ? ap.blocked : null, why: ap && !ap.enabled ? ap.why : '', clause: ap && ap.clause ? ap.clause : null, pin: !!(ap && ap.clause && GAPS_PIN_RE.test(String(ap.clause.text))) };
   }).filter(Boolean);
   const have = new Set((ui.specs || []).map(f => f.path.split('/').pop()));
   const legacy = (ui.legacy || []).filter(f => !have.has(f.path.split('/').pop())).map(f => { const sp = read(f); return sp ? { screen: f.path.split('/').pop().replace(/\.json$/, ''), component: sp.component } : null; }).filter(Boolean);

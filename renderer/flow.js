@@ -33,6 +33,11 @@ const Flow = (() => {
   const isUiTagged = (e, parentOf) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
   // THE rule for "is this a UI element": the names of the elements (`{name, tags, parent}`) whose own tags, or the tags of the nearest
   // ancestor that carries the UI tag, say UI. One place, for the screen-spec step, the gaps and (later) the gate and the handover.
+  // One UI element's screen facts (the `screen.elements` row of Flow.of's input) from its screen (a gapsScreens row, or none) and a legacy spec for it.
+  // `screen.component` is compared with the element's name, the form the gate's previewRules compares it with.
+  const screenFact = (name, sp, lg) => ({ element: name, screen: sp ? sp.screen : null, spec: sp ? (sp.bound ? 'bound' : 'minted') : 'none', legacy: lg ? lg.screen : null,
+    previews: sp ? (sp.approved ? 'approved' : sp.approvable ? 'rendered' : sp.blocked === 'fix' ? 'blocked' : 'none') : 'none',
+    ...(sp && !sp.approved && sp.blocked === 'fix' ? { block: { text: sp.why, pin: !!sp.pin } } : {}) });
   const uiElementNames = (elements, parentOf = e => e.parent) => (Array.isArray(elements) ? elements : []).filter(e => isUiTagged(e, parentOf)).map(e => e.name);
   // What says the requirement has a UI. requirement: its record ({images, ui}). elements: the mapped ones, {name, technology, tags,
   // parent}; parentOf(e) gives the parent element (default e.parent, an element object), so a UI tag on an ancestor counts.
@@ -63,7 +68,7 @@ const Flow = (() => {
   //     (undefined, or not placed: not known, so the step asks for the landing; it is skipped only on a placed landing that is not structural),
   //     quality.none: bool (`quality: none` recorded on the requirement),
   //     screen: {pack: bool (a UI pack is pinned), registry: bool (a kind: ui registry is already listed, so Pin can start), none: bool (`screen_spec: none` recorded),
-  //       elements: [{element, screen: name|null, spec: 'none'|'minted'|'bound', legacy: name|null (a legacy spec to start from), previews: 'none'|'rendered'|'approved'}]}
+  //       elements: [{element, screen: name|null, spec: 'none'|'minted'|'bound', legacy: name|null (a legacy spec to start from), previews: 'none'|'rendered'|'approved'|'blocked' (another UI clause must be fixed first; block: {text, pin: bool})}]}
   //       (only read when a mapped element is a UI element; the step is then in the list, else it is not: see uiElementNames),
   //     risk: 'low'|'medium'|'high'|null (R4, the requirement's depth risk; only 'low' matters here, for the quality skip),
   //     acceptance: n, items: [{id, frozen: bool, state: 'backlog'|'active'|'done'}]}.
@@ -125,6 +130,8 @@ const Flow = (() => {
       if (!sc.pack) return sc.registry ? { action: 'pinui', label: 'Pin the UI pack', alts: [NOT_FOR_THIS] }
         : { action: 'uipack', label: 'Set up a UI pack (leaves this project)', alts: [NOT_FOR_THIS] };
       if (el.spec === 'none') return { action: 'compose', label: `Compose the screen spec for ${name}`, element: name, alts: [...(el.legacy ? [{ action: 'uicopy', label: `Start from legacy spec ${el.legacy}`, element: el.legacy }] : []), NOT_FOR_THIS] };
+      // Another UI clause first: rendering again does not clear it, so the fix comes before render and before approve.
+      if (el.previews === 'blocked') { const b = el.block || {}; return { action: b.pin ? 'pinui' : 'openspec', label: b.pin ? 'Re-pin the UI pack' : `Fix the spec of ${scr}`, element: scr, note: b.text, alts: [NOT_FOR_THIS] }; }
       if (el.previews === 'none') return { action: 'uirender', label: `Render previews for ${scr}`, element: scr, alts: [NOT_FOR_THIS] };
       return { action: 'uiapprove', label: el.spec === 'minted' ? `Approve and bind ${scr}` : `Approve the previews of ${scr}`, element: scr, alts: [NOT_FOR_THIS] };
     };
@@ -229,6 +236,6 @@ const Flow = (() => {
   }
   // The secondary actions of a next: `alts` (several) or the one `alt`.
   const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
-  return { STEPS, of, altsOf, riskOf, depth, depthLine, unfinished, qualityConcern, uiSignals, uiElementNames, tagUiLine, UI_TECH };
+  return { STEPS, of, altsOf, riskOf, depth, depthLine, unfinished, qualityConcern, uiSignals, uiElementNames, screenFact, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

@@ -11,7 +11,7 @@
      state: the flowState() input of Flow.of; flow: the Flow.of(state) result; item: the open work item id or null
      scenarioRecs: every test scenario record, with _path (TestScenarios.existingFor reads them)
      scoped: Core.scopedGate(...) for the requirement (errors only; warnings are advisory and never listed)
-     screens: [{screen, component, path, bound: bool, approved: bool, rendered: bool, approvable: bool}], legacy: [{screen, component}]
+     screens: [{screen, component, path, bound: bool, approved: bool, rendered: bool, approvable: bool, blocked: 'fix'|'render'|null (Ui.approveState), why, clause, pin: bool}], legacy: [{screen, component}]
      model: the parsed model (Core.parse); resolve: node => Landing.resolve(index, node) (to find an ambiguous landing node)
      plan: the dry run's Core.handoverPlan result, or refused: its refusal text; neither: the dry run has not finished (builder rows wait)
    Returns [{lens: 'po'|'builder', key, label, detail, action, alt?}] where action is null (no editor exists for it) or
@@ -26,6 +26,11 @@ const Gaps = (() => {
   const row = (lens, key, label, detail, action, alt) => { const l = (Array.isArray(alt) ? alt : alt ? [alt] : []).filter(Boolean); return { lens, key, label, detail, action: action || null, ...(l.length ? { alt: l[0] } : {}), ...(l.length > 1 ? { alts: l } : {}) }; };
   const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
   const flowAct = (n, fallbackLabel) => (n ? { type: 'flow', action: n.action, label: n.label || fallbackLabel, ...(n.secondary ? { secondary: true } : {}), ...(n.item ? { item: n.item } : {}), ...(n.element ? { element: n.element } : {}) } : null);
+  // The one button for a screen that is not approved. Another UI clause first: take the person to it (a pin clause has its Pin or Re-pin
+  // button, any other opens the spec); rendering again would not help. Else approve a render that is current, else render.
+  const screenAct = (sp, hint) => sp.blocked === 'fix' ? (sp.pin ? { type: 'clause', clause: sp.clause } : { type: 'data', attr: 'data-file', value: sp.path, label: 'Open the spec' })
+    : sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: sp.screen, label: 'Approve previews' }
+    : { type: 'data', attr: 'data-uirender', value: sp.screen, label: 'Render previews', ...(hint ? { title: "Types the Factory's preview command into the Terminal" } : {}) };
   const file = (plan, name) => (plan && Array.isArray(plan.files) ? plan.files.find(f => f.path.endsWith('/' + name)) : null);
   const json = (plan, name) => { const f = file(plan, name); if (!f) return null; try { return JSON.parse(f.text); } catch { return null; } };
 
@@ -53,8 +58,7 @@ const Gaps = (() => {
           const lg = (ctx.legacy || []).find(x => x.component === name);
           out.push(row('po', `screen:${name}`, `${name} has no screen`, `No ui/specs file draws ${name}${lg ? `; a legacy spec (${lg.screen}) can be copied as the start` : ''}.`, lg ? { type: 'data', attr: 'data-uicopy', value: lg.screen, label: 'Copy legacy spec' } : null));
         } else if (!sp.approved) {
-          out.push(row('po', `screen:${name}`, `${name}: preview not approved`, `Screen ${sp.screen} has no approved preview. ${sp.rendered ? 'Look at the rendered pictures, then approve.' : 'Render the previews first.'}`,
-            sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: sp.screen, label: 'Approve previews' } : { type: 'data', attr: 'data-uirender', value: sp.screen, label: 'Render previews', title: "Types the Factory's preview command into the Terminal" }));
+          out.push(row('po', `screen:${name}`, `${name}: preview not approved`, sp.blocked === 'fix' ? `Screen ${sp.screen} cannot be approved yet. ${sp.why}` : `Screen ${sp.screen} has no approved preview. ${sp.rendered ? 'Look at the rendered pictures, then approve.' : 'Render the previews first.'}`, screenAct(sp, true)));
         }
       }
     } else if (u && (u.likely.length || u.images)) out.push(row('po', 'ui', 'Is there a UI?', u.likely.length ? `${u.likely[0]} looks like a web front end but is not tagged UI.` : 'The page has mock-ups but no UI element is mapped.', flowAct(by.specified), altsOf(by.specified).map(a => flowAct(a))));
@@ -82,7 +86,7 @@ const Gaps = (() => {
       let m;
       if ((m = /screen (\S+) is not bound/.exec(msg)) || (m = /screen (\S+) has no approved previews/.exec(msg))) {
         const sp = (ctx.screens || []).find(x => x.screen === m[1]);
-        out.push(row('builder', `screen:${sp ? sp.component : m[1]}`, `Screen ${m[1]} would stop the handover`, msg, sp ? (sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: m[1], label: 'Approve previews' } : { type: 'data', attr: 'data-uirender', value: m[1], label: 'Render previews' }) : null));
+        out.push(row('builder', `screen:${sp ? sp.component : m[1]}`, `Screen ${m[1]} would stop the handover`, msg, sp ? screenAct(sp, false) : null));
       } else if ((m = /scenario (\S+?):/.exec(msg)) && (ctx.scenarioRecs || []).some(r => String(r.id) === m[1] && r._path)) {
         out.push(row('builder', `scn:${m[1]}`, `Scenario ${m[1]} would stop the handover`, msg, { type: 'data', attr: 'data-file', value: ctx.scenarioRecs.find(r => String(r.id) === m[1]).path || ctx.scenarioRecs.find(r => String(r.id) === m[1])._path, label: 'Open scenario' }));
       } else if (/no code area, own or inherited/.test(msg)) {

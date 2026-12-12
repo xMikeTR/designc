@@ -168,3 +168,99 @@ test('records: screen_spec accepts only none, as quality and ui do', () => {
   assert.equal(bad.length, 1);
   assert.match(bad[0], /^screen_spec: only "none"/);
 });
+
+// ---- the dead end: another UI clause blocks Approve, and rendering again never clears it ----
+const crypto = require('crypto'), vm = require('vm'), fs = require('fs'), path = require('path');
+const Ui = require('../renderer/ui.js');
+const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+const SPEC = { screen: 'orders', component: 'Orders UI', status: 'bound', states: { ready: {} } };
+const SP = 'ui/specs/orders.json', FILES = { 'ready-chromium-linux.png': sha('png') };
+const rendered = (o = {}) => ({ kind: 'ui_preview_rendered', screen: 'orders', spec_hash: 'H1', files: FILES, _ts: 10, ...o });
+// What Ui.approveState really says for a bound spec, then the facts and rows built from it by the same code the app uses.
+const appr = ({ ledger = [rendered()], clauses = [], specHash = 'H1', previews = FILES } = {}) =>
+  Ui.approveState({ spec: SPEC, path: SP, ledger, clauses, previews: { orders: previews }, specHashes: { orders: specHash } });
+const screenOf = ap => ({ screen: 'orders', component: 'Orders UI', path: SP, bound: true, approved: false, rendered: true, approvable: !!ap.enabled, blocked: ap.enabled ? null : ap.blocked, why: ap.enabled ? '' : ap.why, clause: ap.clause || null, pin: !!(ap.clause && /is not pinned|edited after it was pinned|changed in its registry/.test(ap.clause.text)) });
+const nextFor = ap => Flow.of({ ...base, ui: sig(['Orders UI']), screen: screen({ elements: [Flow.screenFact('Orders UI', screenOf(ap), null)] }) }).next;
+
+test('approveState: says what comes next in a field, whatever the words of why', () => {
+  assert.equal(appr().blocked, undefined, 'an enabled result carries no block');
+  assert.equal(appr({ ledger: [] }).blocked, 'render', 'not rendered');
+  assert.equal(appr({ specHash: 'H2' }).blocked, 'render', 'a bound spec changed since the render');
+  assert.equal(appr({ previews: { 'ready-chromium-linux.png': sha('other') } }).blocked, 'render', 'files changed since the render');
+  const clause = { kind: 'ui', text: `${SP} /template: unknown template`, path: SP, screen: 'orders' };
+  const fix = appr({ clauses: [clause] });
+  assert.deepEqual([fix.enabled, fix.blocked, fix.clause], [false, 'fix', clause]);
+  assert.equal(appr({ ledger: [], clauses: [clause] }).blocked, 'fix', 'a clause comes before a missing render');
+  assert.equal(appr({ clauses: [{ kind: 'ui', text: 'spec not bound', about: ['Orders UI'], path: SP, screen: 'orders' }] }).enabled, true, 'a check 4 clause does not block');
+  assert.deepEqual(appr(), { label: 'Approve previews', enabled: true, why: '' }, 'existing fields unchanged');
+});
+
+test('screened: each reason has its own next action (real approveState output)', () => {
+  const clause = { kind: 'ui', text: `${SP} /template: unknown template`, path: SP, screen: 'orders' };
+  const pin = { kind: 'ui', text: 'ui/pack was edited after it was pinned', pack: 'acme-ui' };
+  assert.deepEqual(labels(nextFor(appr({ ledger: [] }))), ['uirender', 'Render previews for orders', 'orders', ['noscreen']]);
+  assert.deepEqual(labels(nextFor(appr({ specHash: 'H2' }))), ['uirender', 'Render previews for orders', 'orders', ['noscreen']], 'bound but changed since the render');
+  assert.deepEqual(labels(nextFor(appr())), ['uiapprove', 'Approve the previews of orders', 'orders', ['noscreen']]);
+  const n = nextFor(appr({ clauses: [clause] }));
+  assert.deepEqual(labels(n), ['openspec', 'Fix the spec of orders', 'orders', ['noscreen']]);
+  assert.match(n.note, /Another UI clause must be fixed first: ui\/specs\/orders.json \/template: unknown template/);
+  const p = nextFor(appr({ clauses: [pin] }));
+  assert.deepEqual([p.action, p.label], ['pinui', 'Re-pin the UI pack']);
+  assert.equal(nextFor(appr({ ledger: [], clauses: [clause] })).action, 'openspec', 'fix before render');
+});
+
+test('gaps: the preview row and the builder row take the person to the clause, not to Render again', () => {
+  const clause = { kind: 'ui', text: `${SP} /template: unknown template`, path: SP, screen: 'orders' };
+  const sp = screenOf(appr({ clauses: [clause] }));
+  const ctx = gapCtx({ elements: [Flow.screenFact('Orders UI', sp, null)] }, { screens: [sp] });
+  const r = Gaps.forRequirement(ctx, 'R-1').find(x => x.key === 'screen:Orders UI');
+  assert.match(r.detail, /cannot be approved yet.*must be fixed first/);
+  assert.deepEqual([r.action.attr, r.action.value, r.action.label], ['data-file', SP, 'Open the spec']);
+  const pc = { kind: 'ui', text: 'ui/pack was edited after it was pinned', pack: 'acme-ui' };
+  const psp = screenOf(appr({ clauses: [pc] }));
+  const pr = Gaps.forRequirement(gapCtx({ elements: [Flow.screenFact('Orders UI', psp, null)] }, { screens: [psp] }), 'R-1').find(x => x.key === 'screen:Orders UI');
+  assert.deepEqual([pr.action.type, pr.action.clause], ['clause', pc], 'a pin clause keeps its own Re-pin button');
+  const ok = Gaps.forRequirement(gapCtx({}, { screens: [screenOf(appr({ ledger: [] }))] }), 'R-1').find(x => x.key === 'screen:Orders UI');
+  assert.equal(ok.action.attr, 'data-uirender');
+  const ok2 = Gaps.forRequirement(gapCtx({}, { screens: [screenOf(appr())] }), 'R-1').find(x => x.key === 'screen:Orders UI');
+  assert.equal(ok2.action.attr, 'data-uiapprove');
+});
+
+// ---- gapsScreens is memoised, keyed on its inputs ----
+function loadGaps() {
+  let builds = 0;
+  const UiSpy = { ...Ui, approveState: a => { builds++; return Ui.approveState(a); } };
+  const A = { ui: null, ledger: [], gate: { clauses: [] }, buffers: new Map() };
+  const ctx = vm.createContext({ A, Ui: UiSpy, textOf: p => (A.buffers.has(p) ? A.buffers.get(p) : null), Gaps, esc: s => s, JSON, Map, Set, console });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'gapsview.js'), 'utf8'), ctx);
+  const text = JSON.stringify(SPEC);
+  A.ui = { specs: [{ path: SP, text }], legacy: [], previews: { orders: FILES }, specHashes: { orders: 'H1' } };
+  A.ledger = [rendered()];
+  return { A, builds: () => builds, screens: () => vm.runInContext('gapsScreens()', ctx).screens[0] };
+}
+test('gapsScreens: a second ask is served from memory; a changed input is a miss, never a stale answer', () => {
+  const g = loadGaps();
+  assert.equal(g.screens().approvable, true);
+  g.screens(); g.screens();
+  assert.equal(g.builds(), 1, 'asked three times, built once');
+  // a render: the ledger is replaced by deriveLedger, the spec hash on disk moves, A.ui is replaced by loadUi
+  g.A.ledger = [rendered({ spec_hash: 'H2', _ts: 20 })];
+  assert.equal(g.screens().approvable, false, 'a new ledger is a miss');
+  assert.equal(g.screens().blocked, 'render');
+  assert.equal(g.builds(), 2);
+  g.A.ui = { ...g.A.ui, specHashes: { orders: 'H2' } };
+  assert.equal(g.screens().approvable, true, 'a reloaded A.ui is a miss');
+  // an approve appends to the ledger
+  g.A.ledger = [...g.A.ledger, { kind: 'ui_preview_approved', screen: 'orders', spec: 'H2', files: FILES, _ts: 30 }];
+  assert.equal(g.screens().approved, true, 'an approve is seen');
+  // a gate recompute that now carries a UI clause
+  g.A.gate = { clauses: [{ kind: 'ui', text: `${SP} /template: bad`, path: SP, screen: 'orders' }] };
+  const s = g.screens(); assert.equal(s.approved, false); assert.equal(s.blocked, 'fix');
+  // an unsaved edit in the editor (textOf), and its undo
+  g.A.gate = { clauses: [] };
+  assert.equal(g.screens().approved, true);
+  g.A.buffers.set(SP, JSON.stringify({ ...SPEC, status: 'minted' }));
+  assert.equal(g.screens().bound, false, 'an unsaved edit of the spec is read');
+  g.A.buffers.delete(SP);
+  assert.equal(g.screens().bound, true, 'and so is its undo');
+});

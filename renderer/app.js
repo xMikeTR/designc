@@ -1267,6 +1267,7 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'pinui') return pinUi();
   if (action === 'uipack') return setUpUiPack();
   if (action === 'compose') return composeScreen(el);
+  if (action === 'openspec') return openFile(`ui/specs/${el}.json`);
   if (action === 'uicopy') return copyLegacySpec(el);
   if (action === 'uirender') return renderUiPreviews(el);
   if (action === 'uiapprove') return approveUiPreviews(el);
