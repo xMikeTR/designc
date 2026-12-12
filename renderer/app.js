@@ -1773,7 +1773,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     plan = Core.handoverPlan({
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
-      landings: lr.items, ui: uiIn, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
+      landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on, facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
