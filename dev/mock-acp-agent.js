@@ -26,6 +26,27 @@ async function tool(toolCallId, title, kind, fn) {
   catch (e) { update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: e.message } }] }); return null; }
 }
 
+// MOCK_SCRIPT=quiet: the agent panel's display. Three reads (two designc tools, one search), then an edit of the model that is a
+// proposed diff on its own tool call and a raw write (waits for Approve), then a command that asks permission (Reject fails it).
+async function quietTurn() {
+  const raw = async (name, args) => (await mcp.call('tools/call', { name, arguments: args })).content[0].text.slice(0, 40);
+  await tool('q1', 'designc: get_findings', 'read', () => raw('get_findings', {}));
+  await tool('q2', 'designc: get_gate', 'read', () => raw('get_gate', {}));
+  await tool('q3', 'Search for "concurrency"', 'search', async () => '2 matches');
+  const model = path.join(cwd, 'model', 'workspace.dsl');
+  const { content } = await req('fs/read_text_file', { sessionId, path: model });
+  const next = content.replace('person "Reseller"', 'person "Reseller agent"');
+  update({ sessionUpdate: 'tool_call', toolCallId: 'q4', title: 'Edit model/workspace.dsl', kind: 'edit', status: 'pending', locations: [{ path: model }], content: [{ type: 'diff', path: model, oldText: content, newText: next }] });
+  const w = await req('fs/write_text_file', { sessionId, path: model, content: next }).then(() => true, () => false);
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 'q4', status: w ? 'completed' : 'failed' });
+  update({ sessionUpdate: 'tool_call', toolCallId: 'q5', title: 'Run `dotnet test`', kind: 'execute', status: 'pending', rawInput: { command: 'dotnet test' } });
+  const perm = await req('session/request_permission', { sessionId, toolCall: { toolCallId: 'q5', title: 'Run `dotnet test`', kind: 'execute', rawInput: { command: 'dotnet test' } },
+    options: [{ optionId: 'allow', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] });
+  update({ sessionUpdate: 'tool_call_update', toolCallId: 'q5', status: perm.outcome.optionId === 'allow' ? 'completed' : 'failed' });
+  await say('That is all.');
+  return 'end_turn';
+}
+
 // MOCK_SCRIPT=study: the Researcher in a study notebook. Lists the topics, then adds a source and a finding
 // citing it to the first open one, each through designc's approval card.
 async function studyTurn() {
@@ -122,6 +143,7 @@ async function turn(prompt) {
   if (process.env.MOCK_SCRIPT === 'legacy') return legacyTurn();
   if (process.env.MOCK_SCRIPT === 'scenarios') return scenariosTurn();
   if (process.env.MOCK_SCRIPT === 'study') return studyTurn();
+  if (process.env.MOCK_SCRIPT === 'quiet') return quietTurn();
   const plan = s => update({ sessionUpdate: 'plan', entries: [
     { content: 'Read the lint findings through designc', priority: 'high', status: s[0] },
     { content: 'Run the tests', priority: 'medium', status: s[1] },

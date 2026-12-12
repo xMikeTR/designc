@@ -316,7 +316,7 @@ function tool(card, approve) {
   const a = SRC.indexOf('async function runTool'), b = SRC.indexOf('function contextNote');
   const chips = []; let statusDuringRun = null, chip = null;
   const pend = new Promise(r => { tool.resolve = r; });
-  const env = { roleCfg: () => ({ label: 'x' }), verdict: () => 'ask', AG: { agent: 'builtin' }, READERS: {}, renderAgent() {}, ledger() {},
+  const env = { roleCfg: () => ({ label: 'x' }), verdict: () => 'ask', AG: { agent: 'builtin' }, READERS: {}, renderAgent() {}, ledger() {}, mergeLine() {},
     WRITERS: { write_check: async () => card }, approveCard: world({ decisions: [] }).api.approveCard, waitFor: c => { chip = c; return pend; } };
   const names = Object.keys(env);
   const runTool = new Function(...names, `${SRC.slice(a, b)}\nreturn runTool;`)(...names.map(n => env[n]));
