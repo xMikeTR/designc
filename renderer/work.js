@@ -813,6 +813,7 @@ const Work = (() => {
     if (own) { const q = own.next.action === 'writeqas' ? left('quality', own.next.requirement) : null; return q ? finish(q, 'quality') : own.next; }
     const fa = left('acceptance'); if (fa) return finish(fa, 'acceptance');
     const ac = list(clauses).find(c => c && c.kind === 'acceptance' && c.requirement != null);
+    if (ac && ac.todo) return finish({ id: ac.criterion, path: ac.path, requirement: ac.requirement }, 'acceptance');
     return ac ? { action: 'writeacc', label: `Write acceptance criteria for ${ac.requirement}`, requirement: ac.requirement, alts: [{ action: 'acceptance', label: 'Draft with Grill-me', requirement: ac.requirement, secondary: true }] } : null;
   }
 

@@ -1,0 +1,118 @@
+// A criterion still left as a TODO placeholder blocks the work items that carry its requirement (never the project-wide gate), by the one
+// rule Flow.unfinished uses (Ui.unfinished). A frozen or done item does not show it; a new freeze always judges it.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const Core = require('../renderer/core.js');
+const Ui = require('../renderer/ui.js');
+const Flow = require('../renderer/flow.js');
+const Work = require('../renderer/work.js');
+const Gaps = require('../renderer/gaps.js');
+const { CORE } = require('./helpers/parity.js');
+
+const DSL = `workspace "Q" {
+  model {
+    s = softwareSystem "Bookings" {
+      api = container "Bookings API" "" "C#"
+      mail = container "Mail" "" "C#"
+    }
+  }
+}
+`;
+const model = Core.parse(DSL);
+const reqs = [{ id: 'R-1', elements: ['Bookings API'] }, { id: 'R-2', elements: ['Mail'] }];
+const real = (o = {}) => ({ id: 'AC-1', requirement: 'R-1', verified_by: ['api'], element: 'Bookings API', cases: [{ given: 'a booking', then: 'it is saved' }], ...o });
+const todo = (o = {}) => ({ id: 'AC-12', requirement: 'R-1', verified_by: ['api'], element: 'Bookings API', cases: [{ given: 'TODO', then: 'TODO' }], ...o });
+const gateOf = acceptance => Core.gate({ model, diags: [], decisions: [], requirements: reqs, ledger: [], acceptance });
+const item = (g, r = 'R-1', els = ['Bookings API'], extra = {}) => Core.scopedGate(g, { model, elements: els, requirement: r, decisions: [], ...extra });
+const texts = r => r.clauses.map(c => c.text);
+const MSG = 'AC-12 is still a TODO: write what must be true and how it is checked';
+
+test('the rule is one: Flow.unfinished is Ui.unfinished', () => {
+  for (const [k, r] of [['acceptance', todo()], ['acceptance', real()], ['scenario', { title: 'TODO' }], ['quality', { attribute: 'attribute' }]]) assert.equal(Flow.unfinished(k, r), Ui.unfinished(k, r));
+});
+
+test('TODO-only criterion: one error, scoped, and no "no acceptance criteria" as well', () => {
+  const g = gateOf([todo({ id: 'AC-12' })].map(a => ({ ...a, _path: 'acceptance/R-1-ac-12.yaml' })));
+  assert.deepEqual(texts(item(g)), [MSG]);
+  const c = item(g).clauses[0];
+  assert.equal(c.criterion, 'AC-12'); assert.equal(c.path, 'acceptance/R-1-ac-12.yaml'); assert.equal(c.requirement, 'R-1');
+  assert.equal(g.ready, true, 'the project-wide gate is unchanged');
+  assert.deepEqual(g.clauses, gateOf([real()]).clauses);
+});
+
+test('partly TODO criterion counts; a finished one beside it does not hide it', () => {
+  assert.deepEqual(texts(item(gateOf([todo({ cases: [{ given: 'a booking', then: 'TODO fill in' }] })]))), [MSG]);
+  assert.deepEqual(texts(item(gateOf([real(), todo()]))), [MSG]);
+  assert.deepEqual(texts(item(gateOf([real()]))), []);
+});
+
+test('the word TODO inside prose passes', () => {
+  assert.deepEqual(texts(item(gateOf([real({ cases: [{ given: 'a list with a TODO item', then: 'the TODO stays visible' }] })]))), []);
+});
+
+test('a criterion of another requirement does not block this item', () => {
+  const g = gateOf([real(), todo({ requirement: 'R-2', element: 'Mail' })]);
+  assert.deepEqual(texts(item(g, 'R-1')), []);
+  assert.deepEqual(texts(item(g, 'R-2', ['Mail'])), [MSG]);
+});
+
+test('a criterion with an error of its own for a missing field is not listed twice', () => {
+  const g = gateOf([todo({ element: 'Nowhere' })]);
+  assert.ok(g.clauses.some(c => /^AC-12: element "Nowhere" is not in the model/.test(c.text)));
+  assert.ok(!g.scopedOnly.some(c => c.todo));
+});
+
+test('settled: an item already frozen or done does not show it, a new freeze judges it', () => {
+  const g = gateOf([todo()]);
+  assert.deepEqual(texts(item(g, 'R-1', ['Bookings API'], { settled: true })), []);
+  assert.equal(item(g, 'R-1', ['Bookings API'], { settled: true }).ready, true);
+  assert.deepEqual(texts(item(g, 'R-1', ['Bookings API'], { settled: false })), [MSG]);
+});
+
+test('settled does not change the existing "no acceptance criteria" clause', () => {
+  const g = gateOf([]);
+  assert.deepEqual(texts(item(g, 'R-1', ['Bookings API'], { settled: true })), ['R-1 has no acceptance criteria']);
+});
+
+test('test scenarios and other records are not touched', () => {
+  const g = Core.gate({ model, diags: [], decisions: [], requirements: reqs, ledger: [], acceptance: [real()], testScenarios: [{ rec: { id: 'TS-1', requirement: 'R-1', title: 'TODO' }, path: 'x' }] });
+  assert.ok(!g.scopedOnly.some(c => c.todo));
+});
+
+test('next step on the item opens the criterion (Finish AC-12), also beside a finished one', () => {
+  const c = item(gateOf([real(), { ...todo(), _path: 'acceptance/a.yaml' }])).clauses;
+  const n = Work.nextFor({ id: 'W', kind: 'feature' }, c, []);
+  assert.equal(n.label, 'Finish AC-12'); assert.equal(n.path, 'acceptance/a.yaml'); assert.equal(n.action, 'open');
+});
+
+test('gaps: one row for a TODO criterion, from the unfinished row or the gate clause, never both', () => {
+  const clause = { kind: 'acceptance', requirement: 'R-1', todo: true, criterion: 'AC-12', text: MSG };
+  const base = { requirement: { id: 'R-1', elements: ['Bookings API'] }, scenarioRecs: [], scoped: { clauses: [clause] }, screens: [], legacy: [] };
+  const rowsOf = state => Gaps.forRequirement({ ...base, state, flow: Flow.of(state) }, 'R-1').filter(r => /AC-12/.test(JSON.stringify(r)));
+  const st = { req: 'R-1', elements: 1, codeMap: true, landing: 'none', scenarios: 0, items: [], quality: { concern: null, none: true, scenarios: 0 } };
+  assert.equal(rowsOf({ ...st, acceptance: 0, unfinished: { acceptance: [{ id: 'AC-12', path: 'p' }] } }).length, 1, 'TODO only: the unfinished row');
+  assert.equal(rowsOf({ ...st, acceptance: 1, unfinished: { acceptance: [{ id: 'AC-12', path: 'p' }] } }).length, 1, 'beside a finished one: the gate row');
+});
+
+test('headless equals the app: designc check --item says the same', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-todo-'));
+  try {
+    const put = (rel, t) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), t); };
+    put('designc.json', '{}'); put('model/workspace.dsl', DSL);
+    put('requirements/R-1.yaml', 'id: R-1\ntitle: t\nversion: 1\nelements: [Bookings API]\n');
+    put('requirements/R-2.yaml', 'id: R-2\ntitle: t\nversion: 1\nelements: [Mail]\n');
+    put('acceptance/R-1-ac-12.yaml', 'id: AC-12\nrequirement: R-1\nverified_by: [api]\nelement: Bookings API\ncases:\n  - given: TODO\n    then: TODO\n');
+    put('work/W-api.yaml', 'id: W-api\nrequirement: R-1\nelements: [Bookings API]\ndone_when:\n  - gate: x\n');
+    put('work/W-mail.yaml', 'id: W-mail\nrequirement: R-2\nelements: [Mail]\ndone_when:\n  - gate: x\n');
+    const run = id => JSON.parse(spawnSync(process.execPath, [CORE, 'check', root, '--item', id, '--json', '--no-record'], { encoding: 'utf8' }).stdout);
+    assert.ok(run('W-api').gate.clauses.some(c => c.text === MSG));
+    assert.ok(!run('W-mail').gate.clauses.some(c => c.text === MSG));
+    assert.ok(run('W-mail').gate.clauses.some(c => c.text === 'R-2 has no acceptance criteria'));
+    const all = JSON.parse(spawnSync(process.execPath, [CORE, 'check', root, '--json', '--no-record'], { encoding: 'utf8' }).stdout);
+    assert.ok(!all.gate.clauses.some(c => c.text === MSG), 'not in the project-wide gate');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

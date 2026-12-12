@@ -68,7 +68,7 @@ const Gaps = (() => {
     const q = step('qualified');
     if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
-    const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n)))).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)));
+    const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n)))).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) && !(c.kind === 'acceptance' && c.todo && !(s.acceptance > 0)));
     clauses.slice(0, MAX_GATE).forEach((c, i) => out.push(row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c })));
     if (clauses.length > MAX_GATE) out.push(row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null));
     const landed = step('landed');

@@ -1695,8 +1695,10 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   // judges it, even for an item handed over before; then the refusal waits for the "already frozen" check, so an unchanged design says that instead.
   const wasSettled = !!item && !change && Work.settled(item, A.ledger || []);
   const strict = wasSettled ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions }) : scoped;
-  const needScreen = start && !dry ? strict.clauses.find(c => c.kind === 'ui' && c.required) : null;
+  // A criterion left as a TODO (c.todo) is judged the same way: a new freeze always refuses it, and says which one.
+  const needScreen = start && !dry ? strict.clauses.find(c => (c.kind === 'ui' && c.required) || c.todo) : null;
   const refuseScreen = () => {
+    if (needScreen.todo) return say(`Cannot freeze ${item.id}: ${needScreen.text}. Open it and finish it.`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
     const els = [...new Set(strict.clauses.filter(c => c.kind === 'ui' && c.required).flatMap(c => c.about || []))];
     return say(needScreen.noPack ? `Cannot freeze ${item.id}: ${needScreen.text}` : `Cannot freeze ${item.id}: this registry requires a screen spec with approved previews for ${els.join(', ')}. First: ${needScreen.text}`, 'warning', [{ label: `See what's first on ${item.id}`, run: showFirst }]);
   };
@@ -2213,6 +2215,7 @@ function clauseActions(c) {
   if (c.kind === 'code' && c.el) return `<button class="lnk" data-a="suggestcode" data-el="${esc(c.el)}" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
   if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file');
   if (c.kind === 'contracts') return b('data-a', 'compilecontracts', 'Compile contracts', 'Writes the design\'s agents and runs your contracts command');
+  if (c.kind === 'acceptance' && c.todo && c.path) return b('data-file', c.path, `Finish ${c.criterion}`, 'Open the criterion and replace the TODO');
   if (c.kind === 'acceptance') return b('data-a', 'newacc', 'New criterion', 'Write an acceptance criterion for a UI element: one case per state');
   if (c.kind === 'needs' && c.needs && c.needs.id) return ndOptionsHtml(c.needs.id) + b('data-ndans', c.needs.id, 'Answer with a decision') + b('data-ndres', c.needs.id, 'Mark resolved', 'Closes the question without a decision, for one that is not about the design');
   if (c.kind === 'eval' && c.agent && c.evalId) return b('data-runeval', c.evalId, 'Run eval');
@@ -2482,7 +2485,7 @@ function worthALookHtml(g) {
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with Grill-me</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : c.todo && c.path ? `<button class="lnk" data-file="${esc(c.path)}" title="Open the criterion and replace the TODO">Finish ${esc(c.criterion)}</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with Grill-me</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 // Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
 function wholeFreezeHint() {

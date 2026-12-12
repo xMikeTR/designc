@@ -995,10 +995,15 @@ const Core = (() => {
         : { kind: 'scenario', deferred: 'merge', text: `${r.id}: fitness function not green yet (expected until built)`, about: [r.artifact] });
     }
     clauses.push(...Core.evalClauses({ model, evals, ledger, now }));
-    clauses.push(...acceptanceClauses({ model, acceptance, requirements, decisions }));
+    const accClauses = acceptanceClauses({ model, acceptance, requirements, decisions });
+    clauses.push(...accClauses);
     // A requirement with no acceptance criterion blocks only the work items that carry it (scopedGate), never the project-wide gate.
     const scopedOnly = requirements.filter(r => r && r.id != null && !acceptance.some(a => a && typeof a === 'object' && a.requirement === r.id))
       .map(r => ({ kind: 'acceptance', requirement: r.id, text: `${r.id} has no acceptance criteria` }));
+    // A criterion still left as a TODO placeholder (Ui.unfinished, the rule the flow and gaps use) blocks the work items that carry its requirement,
+    // so that a real check gets written. A criterion that already has an error of its own (a missing or invalid field) is not listed twice.
+    const todoAcc = acceptance.filter(a => a && typeof a === 'object' && a.id && requirements.some(r => r && r.id === a.requirement) && UI.unfinished('acceptance', a) && !accClauses.some(c => String(c.text).startsWith(`${a.id}:`)));
+    scopedOnly.push(...todoAcc.map(a => ({ kind: 'acceptance', requirement: a.requirement, todo: true, criterion: String(a.id), ...(a._path ? { path: a._path } : {}), text: `${a.id} is still a TODO: write what must be true and how it is checked` })));
     // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
     // it blocks the work items that carry the requirement, never the project-wide gate.
     scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
@@ -1288,7 +1293,8 @@ const Core = (() => {
     const bare = req.filter(c => c.noPack), judged = req.filter(c => !c.noPack);
     const names = [...new Set(bare.flatMap(c => c.about))];
     const folded = names.length ? [{ kind: 'ui', required: true, noPack: true, about: names, text: `No UI pack is pinned and this registry requires a screen spec for every UI element: ${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} none. Pin the UI pack (or set one up in a UI pack registry), then compose a screen spec for ${names.length === 1 ? 'it' : 'each'}, render its previews and approve them.` }] : [];
-    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => !c.required && wanted.includes(c.requirement)), ...folded, ...judged];
+    // A criterion left as a TODO (`todo`) is judged like the screen spec: not again for an item already frozen or done; a new freeze judges it (settled: false).
+    const clauses = [...keptOwn, ...(g.scopedOnly || []).filter(c => !c.required && !(c.todo && settled) && wanted.includes(c.requirement)), ...folded, ...judged];
     const projectWide = own.filter(c => !placeable(c));
     return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }
