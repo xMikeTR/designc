@@ -58,3 +58,10 @@ test('resolves Service Bus attributes and catalogue stores through library closu
   assert.equal(entra.kind, 'external');
   assert.ok(r.edges.some(e => e.from === api && e.to === keyOf('Entra ID')), 'missing Shop.Api -> Entra ID edge');
 });
+
+test('http provides carry the verb of the endpoint (null = any); hub provides stay prefix-capable with no method', async () => {
+  const r = await scanFixture();
+  const http = r.provides.filter(p => p.kind === 'http');
+  assert.ok(http.length && http.every(p => 'method' in p && (p.method === null || /^[A-Z]+$/.test(p.method))), JSON.stringify(http.map(p => [p.key, p.method])));
+  assert.ok(r.provides.filter(p => p.kind === 'hub').every(p => !('method' in p)));
+});

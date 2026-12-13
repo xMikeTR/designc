@@ -157,3 +157,33 @@ test('a wrapper call with a generic type argument and a query string gives a con
   const l = link.link({ elements: els, consumes: r.consumes, provides: [{ owner: 'api', kind: 'http', key: '/api/v1/programmes/search', evidence: { file: 'P.cs', line: 1, text: 'x' } }] }, {});
   assert.ok(l.edges.find(e => e.from === 'ui' && e.to === 'api' && e.kind === 'sync'), 'missing ui -> api edge');
 });
+
+// ---- G1: the call carries the HTTP method where the code states it
+test('http consumes carry the method the code states, GET for a bare fetch, none when unreadable', async () => {
+  const r = await scanSource({ '/r/web/src/w.ts': [
+    "axios.delete('/api/widgets/1');",
+    "ky.post('/api/widgets');",
+    "fetch('/api/a');",
+    "fetch('/api/b', { method: 'PUT', body: x });",
+    "fetch('/api/c', { headers: h });",
+    "fetch('/api/d', opts);",
+    "fetch('/api/e', { method: verb });",
+    "fetch('/api/f', { ...base });",
+  ].join('\n') });
+  const m = Object.fromEntries(r.consumes.filter(c => c.kind === 'http').map(c => [c.key, c.method === undefined ? 'unknown' : c.method]));
+  assert.deepEqual(m, { '/api/widgets/1': 'DELETE', '/api/widgets': 'POST', '/api/a': 'GET', '/api/b': 'PUT', '/api/c': 'GET', '/api/d': 'unknown', '/api/e': 'unknown', '/api/f': 'unknown' });
+});
+
+test('same-file fetch wrapper call sites state a method only when they pass one; module wrapper calls use the member name', async () => {
+  const r = await scanSource({ '/r/web/src/api.ts': [
+    'async function request(url, options = {}) { return fetch(url, options); }',
+    'export const a = () => request("/w/1", { method: "DELETE" });',
+    'export const b = () => request("/w/2");',
+  ].join('\n') });
+  assert.deepEqual(r.consumes.map(c => c.method === undefined ? 'unknown' : c.method), ['DELETE', 'unknown']);
+});
+
+test('a wrapper module call states the method from the member name', async () => {
+  const r = await scanGeneric();
+  assert.equal(r.consumes[0].method, 'GET');
+});

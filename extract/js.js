@@ -56,7 +56,7 @@ function resolveRelative(fromFile, relPath) {
   return null;
 }
 
-// `sites` keeps what the endpoint nodes need (verb, route, place); provides is what link.js reads, deduplicated by route alone.
+// `sites` keeps what the endpoint nodes need (verb, route, place); provides is what link.js reads, deduplicated by method and route.
 // Only a path that starts with '/' is an endpoint: `cache.get('key')` matches ROUTE_RE too.
 async function routesInFile(file, prefix, owner, read, rel, provides, sites, report) {
   const text = await read(file);
@@ -68,7 +68,7 @@ async function routesInFile(file, prefix, owner, read, rel, provides, sites, rep
     if (!m) return;
     const full = prefix ? `${prefix}${m[3].startsWith('/') ? '' : '/'}${m[3]}` : m[3];
     const evidence = { file: rel(file), line: i + 1, text: line.trim().slice(0, 200) };
-    provides.push({ owner, kind: 'http', key: normaliseRoute(full), evidence });
+    provides.push({ owner, kind: 'http', key: normaliseRoute(full), method: m[1] === 'all' ? null : m[1].toUpperCase(), evidence });
     if (full.startsWith('/')) sites.push({ owner, route: normaliseRoute(full), method: m[1] === 'all' ? null : m[1].toUpperCase(), via: 'call', col: m.index, evidence });
     // only the first route call of a line is read; a later one with a path and a handler is reported
     for (const x of blank[i].matchAll(/\b[\w$]+\.(?:get|post|put|patch|delete|all)\s*\(\s*(['"`])/g)) {
@@ -179,10 +179,10 @@ async function scan(ctx) {
       await routesInFile(f, '', keyOf(p.name), read, rel, provides, sites, { name: p.name, problems: endpointProblems });
     }
   }
-  // dedup as a safety net in case two mounts ever resolve to the same route
+  // dedup as a safety net in case two mounts ever resolve to the same method and route
   const seen = new Set();
   const dedupedProvides = [];
-  for (const p of provides) { const k = p.owner + '|' + p.key; if (seen.has(k)) continue; seen.add(k); dedupedProvides.push(p); }
+  for (const p of provides) { const k = p.owner + '|' + p.method + '|' + p.key; if (seen.has(k)) continue; seen.add(k); dedupedProvides.push(p); }
 
   const calls = await jsCalls.scan(ctx, pkgDefs.map(p => ({ key: p.key, name: p.name, dir: p.dir, kind: p.kind, deps: p.deps, files: p.files })));
 

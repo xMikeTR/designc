@@ -6,6 +6,10 @@
 //   grouped by provider deployable: exactly one -> one sync/realtime edge; more than one ->
 //   tie-break by the consume's devTarget port against each candidate's element.ports, else one
 //   unresolved entry naming every candidate and no edge; no match -> unresolved.
+//   A provide that states its method (own property `method`: a verb, or null for any) is an endpoint: a call must equal its
+//   full route and agree on the method (a call, or an endpoint, with no method matches any). Only a provide without a
+//   `method` (a hub, a route known only by its prefix) is matched by prefix. A call whose route has endpoints but none for
+//   its method is unresolved with the closest endpoint; the container edge stays but the call is not counted.
 // - gateway: a keyed consume whose env is in opts.bindings goes consumer -> bound element ("Calls", HTTPS)
 //   and the key's provider match becomes bound element -> provider ("Routes to"); no direct consumer edge.
 // - bindings: a consume with no key (env-only: a hub/http var, or an unresolved "%Name%" queue
@@ -52,10 +56,22 @@ function link(facts, opts = {}) {
       const gwName = c.env && bindings[c.env];
       const gwKey = gwName ? gatewayOf(gwName) : null;
       if (gwKey) addEdge(c.owner, gwKey, edgeKind, 'Calls', 'HTTPS', { file: 'designc.json', line: 1, text: `binding ${c.env} -> ${gwName} (declared in designc.json, not extracted)` }, { from: c.evidence, to: null, call: c.key });
-      const exact = ps.filter(p => p.key === c.key);
-      let matches = exact;
+      const isEndpoint = p => 'method' in p;
+      const sameRoute = ps.filter(p => p.key === c.key);
+      let matches = sameRoute.filter(p => !isEndpoint(p) || !c.method || !p.method || p.method === c.method);
+      if (!matches.length && sameRoute.length) {
+        // the route exists, but no endpoint of it takes this method
+        const owners = [...new Set(sameRoute.map(p => p.owner))];
+        const closest = sameRoute.map(p => `${p.method || 'ANY'} ${p.key}`).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+        unresolved.push({ where: gwKey ? gwName : nameOf(c.owner), what: `calls ${c.method} "${c.key}", but ${owners.map(nameOf).join(', ')} only has ${closest}`, ...c.evidence });
+        if (owners.length === 1) {
+          const from = gwKey || c.owner;
+          addEdge(from, owners[0], edgeKind, gwKey ? 'Routes to' : 'Calls', tech, c.evidence, { from: c.evidence, to: null, call: c.key });
+        }
+        continue;
+      }
       if (!matches.length) {
-        const prefixed = ps.filter(p => isProperPrefix(p.key, c.key));
+        const prefixed = ps.filter(p => !isEndpoint(p) && isProperPrefix(p.key, c.key));
         if (prefixed.length) {
           const maxLen = Math.max(...prefixed.map(p => segsOf(p.key).length));
           matches = prefixed.filter(p => segsOf(p.key).length === maxLen);

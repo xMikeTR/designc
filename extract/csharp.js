@@ -317,7 +317,7 @@ async function scan(ctx) {
     // itself (via 'call') or a type (via 'type'). It never reaches link.js.
     const pushHttpRoute = (routeStr, kind, file, lineIdx, textLine, site) => {
       const evidence = { file: rel(file), line: lineIdx + 1, text: textLine.trim().slice(0, 200) };
-      provides.push({ owner: keyOf(d.name), kind, key: normaliseRouteCs(routeStr), evidence });
+      provides.push({ owner: keyOf(d.name), kind, key: normaliseRouteCs(routeStr), ...(kind === 'http' && site ? { method: site.method } : {}), evidence });
       if (kind === 'http' && site) endpointSites.push({ owner: keyOf(d.name), route: normaliseRouteCs(routeStr), evidence, ...site });
     };
     const mapMethod = verb => (verb === 'MapMethods' ? null : verb.slice(3).toUpperCase());

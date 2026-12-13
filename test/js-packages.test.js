@@ -72,3 +72,11 @@ test('extracting the fullstack fixture end to end surfaces ui and node-api as el
   assert.ok(r.facts.elements.some(e => e.name === 'node-api' && e.kind === 'container'), 'node-api missing from facts.elements');
   assert.equal(r.facts.elements.some(e => e.name === 'shared-lib'), false, 'shared-lib should not appear as an element');
 });
+
+test('express provides carry the verb; app.all is any method; the same route with two verbs stays two provides', async () => {
+  const ctx = await buildCtx(FIXTURE);
+  const r = await js.scan(ctx);
+  const owner = keyOf('node-api');
+  const p = r.provides.filter(x => x.kind === 'http' && x.owner === owner);
+  assert.deepEqual(p.map(x => `${x.method} ${x.key}`).sort(), ['GET /api/v2/invoices/{}', 'POST /api/v2/invoices']);
+});

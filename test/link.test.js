@@ -88,3 +88,60 @@ test('a binding on an env var whose calls carry a path makes that element a gate
   const plain = link.link({ elements: els(), consumes, provides }, {});
   assert.ok(plain.edges.find(e => e.from === 'ui' && e.to === 'api'), 'without a binding the direct edge stays');
 });
+
+// ---- G1: a call matches an endpoint on method and full route
+const ev = (file, line, text = 'x') => ({ file, line, text });
+const gElements = () => new Map([['ui', { name: 'ui', kind: 'container' }], ['api', { name: 'Api', kind: 'container', ports: [] }]]);
+const gProvides = () => [
+  { owner: 'api', kind: 'http', key: '/api/widgets', method: 'GET', evidence: ev('api/W.cs', 5, 'MapGet') },
+  { owner: 'api', kind: 'http', key: '/api/widgets/{}', method: 'GET', evidence: ev('api/W.cs', 6, 'MapGet') },
+  { owner: 'api', kind: 'http', key: '/api/any', method: null, evidence: ev('api/W.cs', 7, 'MapMethods') },
+];
+const gCall = (key, method, line = 3) => ({ owner: 'ui', kind: 'http', key, ...(method === undefined ? {} : { method }), evidence: ev('ui/w.ts', line, `call ${key}`) });
+
+test('a DELETE to a route that only has GET is unresolved, names the closest endpoint, and keeps an uncounted container edge', () => {
+  const consumes = [gCall('/api/widgets/{}', 'DELETE', 9), gCall('/api/widgets', 'GET', 4)];
+  const r = link.link({ elements: gElements(), consumes, provides: gProvides() }, {});
+  assert.equal(r.unresolved.length, 1);
+  const u = r.unresolved[0];
+  assert.equal(u.where, 'ui'); assert.equal(u.file, 'ui/w.ts'); assert.equal(u.line, 9);
+  assert.match(u.what, /DELETE "\/api\/widgets\/\{\}"/);
+  assert.match(u.what, /GET \/api\/widgets\/\{\}/, 'names the closest endpoint');
+  const e = r.edges.find(x => x.from === 'ui' && x.to === 'api');
+  assert.ok(e, 'the dependency edge stays');
+  assert.equal(e.label, 'Calls 1 endpoint(s)', 'the failed call is not counted');
+});
+
+test('only a mismatching call: the edge stays but counts nothing', () => {
+  const r = link.link({ elements: gElements(), consumes: [gCall('/api/widgets', 'POST')], provides: gProvides() }, {});
+  assert.equal(r.unresolved.length, 1);
+  const e = r.edges.find(x => x.from === 'ui' && x.to === 'api');
+  assert.ok(e); assert.doesNotMatch(e.label, /\d+ endpoint/);
+});
+
+test('an unknown call method, or an ANY endpoint, still matches on route alone', () => {
+  const consumes = [gCall('/api/widgets', undefined), gCall('/api/widgets', null), gCall('/api/any', 'PUT')];
+  const r = link.link({ elements: gElements(), consumes, provides: gProvides() }, {});
+  assert.deepEqual(r.unresolved, []);
+  assert.equal(r.edges.find(x => x.to === 'api').label, 'Calls 2 endpoint(s)');
+});
+
+test('an endpoint-level provider is not matched by prefix; a provider without a method still is', () => {
+  const item = gCall('/api/widgets/{}/children', 'GET');
+  const a = link.link({ elements: gElements(), consumes: [item], provides: gProvides() }, {});
+  assert.equal(a.edges.length, 0);
+  assert.match(a.unresolved[0].what, /no provider/);
+  const prefixOnly = [{ owner: 'api', kind: 'http', key: '/api/widgets', evidence: ev('api/proxy.cs', 1) }];
+  const b = link.link({ elements: gElements(), consumes: [item], provides: prefixOnly }, {});
+  assert.ok(b.edges.find(x => x.from === 'ui' && x.to === 'api'), 'a route known only by its prefix keeps prefix matching');
+  const hub = link.link({ elements: gElements(), consumes: [{ owner: 'ui', kind: 'hub', key: '/hubs/chat/negotiate', evidence: ev('ui/h.ts', 1) }], provides: [{ owner: 'api', kind: 'hub', key: '/hubs/chat', evidence: ev('api/H.cs', 1) }] }, {});
+  assert.ok(hub.edges.find(x => x.kind === 'realtime'), 'hubs still match by prefix');
+});
+
+test('a method mismatch through a gateway binding is reported against the gateway', () => {
+  const c = { ...gCall('/api/widgets', 'DELETE'), env: 'GW_URL' };
+  const r = link.link({ elements: gElements(), consumes: [c], provides: gProvides() }, { bindings: { GW_URL: 'Edge Gateway' } });
+  assert.equal(r.unresolved.length, 1);
+  assert.equal(r.unresolved[0].where, 'Edge Gateway');
+  assert.match(r.unresolved[0].what, /DELETE "\/api\/widgets"/);
+});
