@@ -13,6 +13,7 @@ function normaliseRouteCs(r) {
   let s = String(r);
   if (!s.startsWith('/')) s = '/' + s;
   s = s.toLowerCase();
+  s = s.replace(/\{\*[^}]*\}/g, '*'); // a catch-all takes the rest of the path
   s = s.replace(/\{[^}]*\}/g, '{}');
   s = s.replace(/\/{2,}/g, '/');
   if (s.length > 1) s = s.replace(/\/+$/, '');

@@ -65,3 +65,16 @@ test('http provides carry the verb of the endpoint (null = any); hub provides st
   assert.ok(http.length && http.every(p => 'method' in p && (p.method === null || /^[A-Z]+$/.test(p.method))), JSON.stringify(http.map(p => [p.key, p.method])));
   assert.ok(r.provides.filter(p => p.kind === 'hub').every(p => !('method' in p)));
 });
+
+test('a catch-all route parameter is kept as "*" so the linker lets it take the rest of the path', () => {
+  const src = 'var app = WebApplication.Create();\napp.MapGet("/files/{*rest}", () => 1);\napp.MapGet("/items/{id}", () => 1);\napp.Run();\n';
+  return (async () => {
+    const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'dc-cs-'));
+    try {
+      require('fs').writeFileSync(require('path').join(dir, 'Api.csproj'), '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>');
+      require('fs').writeFileSync(require('path').join(dir, 'Program.cs'), src);
+      const r = await require('../extract.js').extract(dir);
+      assert.deepEqual(r.facts.endpoints.map(e => e.route).sort(), ['/files/*', '/items/{}']);
+    } finally { require('fs').rmSync(dir, { recursive: true, force: true }); }
+  })();
+});
