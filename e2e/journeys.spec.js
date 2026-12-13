@@ -2554,7 +2554,7 @@ test('+ Add AC on a requirement: Tab through the snippet, Save, and the file val
   const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
   await expect.poll(selected).toBe('api');       // the guess is the first choice and is selected
   await page.keyboard.press('Tab');
-  for (const [stop, text] of [['given', 'a reseller with a basket'], ['when', 'they book'], ['then', 'a booking exists']]) {
+  for (const [stop, text] of [['TODO given', 'a reseller with a basket'], ['TODO when', 'they book'], ['TODO then', 'a booking exists']]) {
     if (await selected() !== stop) await page.keyboard.press('Tab');   // the first Tab may only accept the open choice
     await expect.poll(selected).toBe(stop);
     await page.keyboard.type(text);
@@ -2965,7 +2965,7 @@ test('user can add an acceptance criterion by right-clicking an element in wizar
   const selected = () => page.evaluate(() => editor.getModel().getValueInRange(editor.getSelection()));
   await expect.poll(selected).toBe('api');
   await page.keyboard.press('Tab');
-  for (const [stop, text] of [['given', 'a reseller with a basket'], ['when', 'they book'], ['then', 'a booking exists']]) {
+  for (const [stop, text] of [['TODO given', 'a reseller with a basket'], ['TODO when', 'they book'], ['TODO then', 'a booking exists']]) {
     if (await selected() !== stop) await page.keyboard.press('Tab');
     await expect.poll(selected).toBe(stop);
     await page.keyboard.type(text);
