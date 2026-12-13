@@ -241,3 +241,31 @@ test('element: a requirement with nothing mapped can still author for a picked e
   assert.match(AS.build('ac', { requirement: { id: 'R-9', elements: [] }, model, taken: [], element: 'Nowhere' }).error, /no mapped element/);
   assert.doesNotMatch(AS.build('ts', { requirement, model, taken: [] }).template, /element:/, 'no element, the old file byte for byte');
 });
+
+// --- an untouched + Add criterion is a TODO and blocks the freeze (docs/changes/2026-12-13-add-criterion-placeholder.md)
+const blockTexts = (acceptance, req, els) => {
+  const g = Core.gate({ model, diags: [], decisions: [], requirements: [req], ledger: [], acceptance });
+  return Core.scopedGate(g, { model, elements: els, requirement: req.id, decisions: [] }).clauses.filter(c => c.criterion === acceptance[0].id).map(c => c.text);
+};
+test('ac: the snippet left untouched (UI and API element) blocks the item with exactly one entry for the criterion', () => {
+  for (const els of [['Booking UI'], ['Bookings API']]) {
+    const req = { id: 'R-1', elements: els };
+    const rec = yaml.load(expand(AS.build('ac', { requirement: req, model, taken: [] }).template));
+    assert.match(JSON.stringify(rec.cases), /TODO given/);
+    assert.deepEqual(blockTexts([rec], req, els), [`${rec.id} is still a TODO: write what must be true and how it is checked`]);
+  }
+});
+test('ac: bare given/when/then (the old snippet), or one leftover bare when, blocks; filled values and prose pass', () => {
+  const req = { id: 'R-2', elements: ['Bookings API'] };
+  const mk = c => [{ id: 'R-2-ac-01', requirement: 'R-2', verified_by: ['api'], element: 'Bookings API', cases: [c] }];
+  assert.equal(blockTexts(mk({ given: 'given', when: 'when', then: 'then' }), req, req.elements).length, 1);
+  assert.equal(blockTexts(mk({ given: 'a booking', when: ' When ', then: 'it saves' }), req, req.elements).length, 1);
+  assert.equal(blockTexts(mk({ given: ['a booking', 'given'], then: 'it saves' }), req, req.elements).length, 1);
+  assert.equal(blockTexts(mk({ given: 'given a booking', when: 'when they book', then: 'then it saves' }), req, req.elements).length, 0);
+  assert.equal(blockTexts(mk({ given: 'a booking', when: 'they book', then: 'it saves' }), req, req.elements).length, 0);
+});
+test('a test scenario with bare given/when/then is not an unfinished record', () => {
+  const Ui = require('../renderer/ui.js');
+  assert.equal(Ui.unfinished('scenario', { title: 't', given: ['given'], when: ['when'], then: ['then'] }), false);
+  assert.equal(Ui.unfinished('quality', { attribute: 'a', stimulus: 'stimulus' }), true); // unchanged: its own existing rule
+});

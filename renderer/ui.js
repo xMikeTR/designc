@@ -14,16 +14,19 @@ const Ui = (() => {
   const isUiTagged = (e, parentOf = x => x.parent) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
   const uiElementNames = (elements, parentOf = e => e.parent) => (Array.isArray(elements) ? elements : []).filter(e => isUiTagged(e, parentOf)).map(e => e.name);
   // THE rule for "is this record still the template the Write button left" (kind: 'acceptance' | 'scenario' | 'quality'): a value that IS or STARTS WITH
-  // TODO; the word inside real prose is not. Any placeholder left means unfinished, so a partly filled file counts too. Flow.unfinished is this rule
+  // TODO; the word inside real prose is not. Any placeholder left means unfinished, so a partly filled file counts too. For an acceptance case, a
+  // given/when/then that is only its own field name (given: "given", the old + Add snippet's placeholder), trimmed and case-insensitive, counts as well;
+  // "given a booking" does not. Scenarios and quality records do not take that extra rule. Flow.unfinished is this rule
   // (flow, gaps, next step) and Core.gate uses it for an acceptance criterion left as a TODO.
   function unfinished(kind, rec) {
     if (!rec || typeof rec !== 'object') return false;
     const todo = v => typeof v === 'string' && /^\s*TODO/.test(v);
     const any = v => Array.isArray(v) ? v.some(any) : todo(v);
     if (kind === 'acceptance') {
+      const bare = (v, w) => Array.isArray(v) ? v.some(x => bare(x, w)) : typeof v === 'string' && v.trim().toLowerCase() === w;
       const locs = rec.locators && typeof rec.locators === 'object' ? Object.values(rec.locators) : [];
       return any(rec.element) || any(rec.requirement) || locs.some(l => l && any(l.name))
-        || (Array.isArray(rec.cases) ? rec.cases : []).some(c => c && (any(c.given) || any(c.then) || any(c.when)));
+        || (Array.isArray(rec.cases) ? rec.cases : []).some(c => c && (any(c.given) || any(c.then) || any(c.when) || bare(c.given, 'given') || bare(c.when, 'when') || bare(c.then, 'then')));
     }
     if (kind === 'scenario') return any(rec.title) || any(rec.given) || any(rec.when) || any(rec.then);
     if (kind === 'quality') {

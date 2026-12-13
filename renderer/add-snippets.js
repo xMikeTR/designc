@@ -50,8 +50,8 @@ const AddSnippets = (() => {
       const states = ['ready', 'loading', 'empty', 'error', ...(behindAuth(ctx.model, el) ? ['forbidden'] : [])];
       let n = 2;
       lines.push(`states: [${stop(n++, states.join(', '))}]`, 'locators: {}', 'cases:');
-      for (const s of states) lines.push(`  - state: ${s}`, `    given: "${stop(n++, 'given')}"`, `    when: "${stop(n++, 'when')}"`, `    then: "${stop(n++, 'then')}"`);
-    } else lines.push('cases:', `  - given: "${stop(2, 'given')}"`, `    when: "${stop(3, 'when')}"`, `    then: "${stop(4, 'then')}"`);
+      for (const s of states) lines.push(`  - state: ${s}`, `    given: "${stop(n++, 'TODO given')}"`, `    when: "${stop(n++, 'TODO when')}"`, `    then: "${stop(n++, 'TODO then')}"`);
+    } else lines.push('cases:', `  - given: "${stop(2, 'TODO given')}"`, `    when: "${stop(3, 'TODO when')}"`, `    then: "${stop(4, 'TODO then')}"`);
     return { path: `acceptance/${id}.yaml`, mode: 'new', template: `${lines.join('\n')}\n$0` };
   }
 
