@@ -54,14 +54,57 @@ test('past the cap the extras are cut with a count and a pointer to facts.json, 
   assert.ok(m.endpoints.length > 0 && m.endpoints.length < 400);
   assert.ok(m.data.nodes.length > 0 && m.data.nodes.length < 400);
   const lost = 400 - m.endpoints.length, lostNodes = 400 - m.data.nodes.length;
-  assert.ok(m.leftOut.includes(`${lost} endpoints`) && m.leftOut.includes(`${lostNodes} nodes`), m.leftOut);
-  assert.match(m.leftOut, /asbuilt\/facts\.json has them all/);
+  assert.ok(m.leftOut.includes(`${lost} endpoints`) && m.leftOut.includes(`${lostNodes} data nodes`), m.leftOut);
+  assert.match(m.leftOut, /asbuilt\/facts\.json/);
+  assert.match(m.leftOut, /section "endpoints" or "data" and match/);
+  assert.equal(Object.keys(m)[0], 'leftOut', 'first, so the cap cannot cut it');
 });
 
 test('the app handler adds the same extras as the headless one, and both descriptions name them', () => {
   const src = fs.readFileSync(path.join(APP, 'renderer/agent.js'), 'utf8'), head = fs.readFileSync(path.join(APP, 'headless/index.js'), 'utf8');
-  const call = /RefMap\.codebaseExtras\([^\n]*\)/;
-  assert.equal(call.exec(src)[0].replace(/A\.facts/, 'facts'), call.exec(head)[0]);
+  const call = /RefMap\.codebaseAnswer\([^\n]*\)/;
+  assert.equal(call.exec(src)[0].replace(/A\.facts/, 'facts').replace(/, a\)/, ', args)'), call.exec(head)[0]);
   assert.ok(Headless.mcpTools().find(t => t.name === 'get_code_map').description.includes('leftOut'));
   assert.ok(src.includes('Anything that did not fit is counted in leftOut'));
+});
+
+const ask2 = (facts, args) => Headless.callTool(registry(facts), 'get_code_map', args);
+const bigData = n => ({ sources: [], edges: [], links: [], unresolved: [], nodes: Array.from({ length: n }, (_, i) => dataNode(i)) });
+
+test('a section with nothing to show leaves its room to the others', () => {
+  const endpoints = Array.from({ length: 120 }, (_, i) => endpoint(i));
+  const m = JSON.parse(ask({ endpoints }).text);
+  assert.equal(m.endpoints.length, 120, 'no data, so all of the room goes to the endpoints');
+  assert.equal('leftOut' in m, false);
+});
+
+test('when the base alone fills the cap, leftOut still comes first and says how to ask', () => {
+  const unresolved = Array.from({ length: 600 }, (_, i) => ({ where: 'Ui', what: `call number ${i} has no provider anywhere in this repo`, file: 'ui/a.ts', line: i + 1 }));
+  const r = ask({ endpoints: [endpoint(1), endpoint(2)], data: bigData(3), unresolved });
+  assert.ok(r.text.startsWith('{"leftOut":"2 endpoints, 3 data nodes'), r.text.slice(0, 160));
+  assert.match(r.text.slice(0, 600), /section \\"endpoints\\" or \\"data\\"/);
+});
+
+test('section and match read one section, filtered, whole and under the cap', () => {
+  const endpoints = Array.from({ length: 600 }, (_, i) => endpoint(i));
+  const facts = { endpoints, data: bigData(600) };
+  const e = JSON.parse(ask2(facts, { section: 'endpoints', match: 'WIDGETS59' }).text);
+  assert.deepEqual(e.endpoints.map(x => x.route), ['/api/widgets59/{}', '/api/widgets590/{}', '/api/widgets591/{}', '/api/widgets592/{}', '/api/widgets593/{}', '/api/widgets594/{}', '/api/widgets595/{}', '/api/widgets596/{}', '/api/widgets597/{}', '/api/widgets598/{}', '/api/widgets599/{}']);
+  assert.equal('data' in e, false); assert.equal('elements' in e, false); assert.equal(e.matched, 11);
+  const d = JSON.parse(ask2(facts, { section: 'data', match: 'c59' }).text);
+  assert.deepEqual(d.data.nodes.map(x => x.name), ['t59', 't590', 't591', 't592', 't593', 't594', 't595', 't596', 't597', 't598', 't599']);
+  assert.equal('endpoints' in d, false);
+  const all = ask2(facts, { section: 'endpoints' });
+  assert.ok(all.text.length <= 24000);
+  const m = JSON.parse(all.text);
+  assert.ok(m.endpoints.length < 600 && m.leftOut.includes(`${600 - m.endpoints.length} endpoints`) && /match/.test(m.leftOut));
+  const none = JSON.parse(ask2(facts, { match: 'zzz' }).text);
+  assert.deepEqual([none.endpoints, none.data.nodes, none.matched], [[], [], 0]);
+});
+
+test('the tool takes section and match in the app and headless, with the same description', () => {
+  const src = fs.readFileSync(path.join(APP, 'renderer/agent.js'), 'utf8');
+  const t = Headless.mcpTools().find(x => x.name === 'get_code_map');
+  assert.deepEqual(Object.keys(t.inputSchema.properties), ['reference', 'section', 'match']);
+  assert.ok(src.includes("section: { type: 'string'") && src.includes("match: { type: 'string'"));
 });

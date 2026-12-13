@@ -10,10 +10,10 @@ G1 Calls match on method and full route
 - `extract/link.js`: an endpoint provide must equal the route and agree on the method. A call whose route exists with other methods only goes to Unresolved (method, route, file:line, closest endpoint); the container edge stays when the target is certain, uncounted in "Calls N endpoint(s)".
 - Tests: `test/link.test.js`, `test/js-calls.test.js`, `test/js-packages.test.js`, `test/csharp.test.js`.
 
-Limits: a call whose method cannot be read still links on the route alone; a route with no endpoint at all is the old "no provider found".
+Limits: a call whose method cannot be read still links on the route alone; a route with no endpoint at all is the old "no provider found" unless endpoints that share more than a generic first segment point to one deployable (see the follow-up below).
 
 G2 get_code_map shows this codebase's endpoints and data
-- `RefMap.codebaseExtras(facts, room)` (`renderer/refmap.js`) builds `endpoints` (the reference-map shape) and a compact `data` (nodes with kind, schema, name, column names, file:line; links; unresolved). `renderer/agent.js` and `headless/index.js` call it with what is left under the 24000-character cap after the existing keys; a cut says how many were left out (`leftOut`) and that `asbuilt/facts.json` has them all. Reference maps are unchanged.
+- `RefMap.codebaseAnswer(base, facts, args)` (`renderer/refmap.js`) builds `endpoints` (the reference-map shape) and a compact `data` (nodes with kind, schema, name, column names, file:line; links; unresolved). `renderer/agent.js` and `headless/index.js` call it with what is left under the 24000-character cap after the existing keys; a cut says how many were left out (`leftOut`) and that `asbuilt/facts.json` has them all. Reference maps are unchanged.
 - Tests: `test/code-map-own.test.js`.
 
 G3 Say when SQL files are skipped
@@ -23,3 +23,8 @@ G3 Say when SQL files are skipped
 ## Crash: calls made in a library
 
 `extract()` threw `Cannot read properties of undefined (reading 'name')` (extract/dsl.js) when a library package made an HTTP call. The call was owned by the library, which is not an element, so the edge started at nothing. A library's calls (consumes, provides, outbound edges) are now owned by the apps that depend on it, and by none when no app does (`extract/js.js`).
+
+## Follow-up after review
+
+- G1 `extract/link.js`: an endpoint parameter matches any one segment of a call (`/api/widgets/1` reaches `/api/widgets/{}`); `*` (a C# `{*rest}`, kept as `*` in `extract/csharp.js`) takes the rest; the endpoint with more literal segments wins; a `{}` in the call never matches a literal endpoint segment. A call to an endpoint that does not exist yet keeps the uncounted container edge when exactly one deployable owns the endpoints sharing the longest prefix beyond a generic first segment (`api`, `v1`, `rest`, ...), or a dev proxy port decides; otherwise a row only. Rows show method and route.
+- G2 `RefMap.codebaseAnswer`: sections share the room by need (smallest first), `leftOut` is the first key so the cap cannot cut it, and `get_code_map` takes `section` (`endpoints` or `data`) and `match` to read one section, filtered, under the cap (app and headless).
