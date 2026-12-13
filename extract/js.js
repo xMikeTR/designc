@@ -6,6 +6,9 @@ const jsCalls = require('./js-calls');
 const { blankJs, callArgs } = require('./endpoints');
 
 const SPA_TRIGGERS = ['vite', 'next', 'react-scripts', '@angular/core', 'vue', 'svelte'];
+// A React app whose bundler is not in SPA_TRIGGERS (webpack, or vite hoisted to a workspace root): react-dom as a real dependency, and an index.html or a bundler of its own.
+const REACT_BUNDLER_NAMES = [['webpack', ' (webpack)'], ['parcel', ' (Parcel)'], ['@rspack/core', ' (Rspack)'], ['@rsbuild/core', ' (Rsbuild)']];
+const REACT_BUNDLERS = REACT_BUNDLER_NAMES.map(x => x[0]);
 const NODE_TRIGGERS = ['express', 'fastify', 'koa', '@nestjs/core', 'hono'];
 const SRC_RE = /\.(js|jsx|ts|tsx|mjs|cjs)$/i;
 const TEST_RE = /\.(test|spec)\.[cm]?[jt]sx?$|[\\/]__tests__[\\/]/i;
@@ -18,7 +21,7 @@ function spaTech(deps) {
   const bundler = 'vite' in deps ? ' (Vite)' : '';
   if ('vue' in deps) return `Vue SPA${bundler}`;
   if ('svelte' in deps) return `Svelte SPA${bundler}`;
-  if ('react' in deps) return `React SPA${bundler}`;
+  if ('react' in deps) return `React SPA${bundler || (REACT_BUNDLER_NAMES.find(([k]) => k in deps) || ['', ''])[1]}`;
   return `SPA${bundler}`;
 }
 function nodeTech(deps) {
@@ -93,6 +96,7 @@ async function scan(ctx) {
     let kind = 'library', tech = null;
     if (NODE_TRIGGERS.some(t => t in deps)) { kind = 'node-api'; tech = nodeTech(deps); }
     else if (SPA_TRIGGERS.some(t => t in deps)) { kind = 'spa'; tech = spaTech(deps); }
+    else if ('react-dom' in (json.dependencies || {}) && (REACT_BUNDLERS.some(t => t in deps) || ['', 'public', 'src'].some(d => fs.existsSync(path.join(dir, d, 'index.html'))))) { kind = 'spa'; tech = spaTech({ ...deps, react: 1 }); }
     if (kind !== 'library' && (fs.existsSync(path.join(dir, 'staticwebapp.config.json')) || fs.existsSync(path.join(dir, 'public', 'staticwebapp.config.json')))) tech += ', Static Web App';
     pkgDefs.push({ key: keyOf(name), name, dir, kind, deps: Object.keys(deps), tech, file: f, files: [], ports: [] });
   }
@@ -198,6 +202,15 @@ async function scan(ctx) {
     if (dup) dup.evidence.push(...e.evidence); else callEdges.push({ ...e, from, evidence: [...e.evidence] });
   }
 
+  // A library no app depends on has nowhere to be drawn from: say so once per package, not per call.
+  const dropped = [];
+  for (const lib of pkgDefs.filter(p => p.kind === 'library' && !ownersOf(p.key).length)) {
+    const mine = [...calls.consumes.filter(c => c.owner === lib.key), ...calls.edges.filter(e => e.from === lib.key).flatMap(e => e.evidence.map(ev => ({ evidence: ev })))];
+    if (!mine.length) continue;
+    const first = mine.map(c => c.evidence).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line))[0];
+    dropped.push({ where: lib.name, what: `package "${lib.name}" makes ${mine.length} call${mine.length === 1 ? '' : 's'} to other services, but it is not recognised as an app and no app depends on it, so they are not on the map`, ...first });
+  }
+
   return {
     projects,
     elements: [...elements.values(), ...calls.elements],
@@ -208,7 +221,7 @@ async function scan(ctx) {
     endpointProblems,
     units,
     tests,
-    unresolved: [...calls.unresolved],
+    unresolved: [...calls.unresolved, ...dropped],
   };
 }
 

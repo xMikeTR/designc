@@ -28,3 +28,9 @@ G3 Say when SQL files are skipped
 
 - G1 `extract/link.js`: an endpoint parameter matches any one segment of a call (`/api/widgets/1` reaches `/api/widgets/{}`); `*` (a C# `{*rest}`, kept as `*` in `extract/csharp.js`) takes the rest; the endpoint with more literal segments wins; a `{}` in the call never matches a literal endpoint segment. A call to an endpoint that does not exist yet keeps the uncounted container edge when exactly one deployable owns the endpoints sharing the longest prefix beyond a generic first segment (`api`, `v1`, `rest`, ...), or a dev proxy port decides; otherwise a row only. Rows show method and route.
 - G2 `RefMap.codebaseAnswer`: sections share the room by need (smallest first), `leftOut` is the first key so the cap cannot cut it, and `get_code_map` takes `section` (`endpoints` or `data`) and `match` to read one section, filtered, under the cap (app and headless).
+
+## A React app must not vanish silently
+
+- `extract/js.js`: a package is a SPA also when `react-dom` is in its `dependencies` and there is app evidence: an `index.html` in the package, its `public/` or `src/`, or webpack, parcel, `@rspack/core` or `@rsbuild/core` in its dependencies (label "React SPA", with the bundler when its own dependencies name it). Node triggers still win; a component library with `react-dom` only as a peer or dev dependency stays a library.
+- A library that makes calls while no app depends on it gets one Unresolved row per package (name, number of calls, that it is not recognised as an app and no app depends on it, so the calls are not on the map, file:line of the first call), instead of dropping them silently.
+- Tests: `test/js-packages.test.js`.
