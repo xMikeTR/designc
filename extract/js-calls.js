@@ -87,6 +87,17 @@ function fetchWrappers(text, fetchCalls) {
   return { names, plumbing };
 }
 
+// The HTTP verb a fetch-style call states: a literal `method` in the options object. No options at all is GET
+// for a bare fetch (bareGet); an options value that is not an object literal, a computed method or a spread is unknown (null).
+function fetchMethod(args, bareGet) {
+  if (args.length < 2) return bareGet ? 'GET' : null;
+  const o = args[1].trim();
+  if (!o.startsWith('{') || /\.\.\./.test(o)) return null;
+  const m = /\bmethod\s*:\s*(['"`])([A-Za-z]+)\1/.exec(o);
+  if (m) return m[2].toUpperCase();
+  return /\bmethod\b/.test(o) ? null : (bareGet ? 'GET' : null);
+}
+
 function splitTopLevelArgs(s) {
   const args = [];
   let depth = 0, cur = '', inStr = null;
@@ -171,6 +182,7 @@ const CATALOGUE_TRIGGERS = {
   '@azure/keyvault-secrets': { cat: 'KEY_VAULT', kind: 'data', tech: 'Key Vault SDK' },
 };
 
+const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete']);
 const FETCH_RE = /\bfetch\s*\(/g;
 const AXIOS_RE = /\baxios\.(get|post|put|patch|delete)\s*\(/g;
 const KY_RE = /\bky\.(get|post|put|patch|delete)\s*\(/g;
@@ -225,11 +237,12 @@ async function scan(ctx, packages) {
   }
   const devTargetFor = key => { const p = proxies.find(p => key.startsWith(p.prefix)); return p ? p.target : undefined; };
 
-  const pushHttpConsume = (owner, resolved, env, evidence) => {
+  const pushHttpConsume = (owner, resolved, env, evidence, method) => {
     const local = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::(\d+))?(\/[^?#]*)?/i.exec(resolved);
     if (local) {
       // a local service, not an external system: link by path like a relative call; the port breaks ties
       const c = { owner, kind: 'http', key: normaliseRoute(local[2] || '/'), evidence };
+      if (method) c.method = method;
       if (local[1]) c.devTarget = `http://localhost:${local[1]}`;
       consumes.push(c);
       return;
@@ -243,6 +256,7 @@ async function scan(ctx, packages) {
     if (!resolved.startsWith('/')) { unresolved.push({ where: owner, what: `call target "${resolved}" is not a recognisable path`, ...evidence }); return; }
     const key = normaliseRoute(resolved);
     const c = { owner, kind: 'http', key, evidence };
+    if (method) c.method = method;
     if (env) c.env = env;
     const dt = devTargetFor(key);
     if (dt) c.devTarget = dt;
@@ -266,7 +280,7 @@ async function scan(ctx, packages) {
         const resolved = resolvePathExpr(inlineConsts(firstArg, consts));
         const evidence = { file: rel(f), line: lineOf(t, index), text: t.split('\n')[lineOf(t, index) - 1].trim().slice(0, 200) };
         if (resolved === null) { unresolved.push({ where: owner, what: 'fetch() argument is not a literal, template or resolvable concatenation', ...evidence }); continue; }
-        pushHttpConsume(owner, resolved, null, evidence);
+        pushHttpConsume(owner, resolved, null, evidence, fetchMethod(splitTopLevelArgs(argsText), true));
       }
       for (const name of local.names) {
         for (const { argsText, index } of callSites(t, name)) {
@@ -274,16 +288,16 @@ async function scan(ctx, packages) {
           const resolved = resolvePathExpr(inlineConsts(firstArg, consts));
           const evidence = { file: rel(f), line: lineOf(t, index), text: t.split('\n')[lineOf(t, index) - 1].trim().slice(0, 200) };
           if (resolved === null) { unresolved.push({ where: owner, what: `${name}() argument is not a literal, template or resolvable concatenation`, ...evidence }); continue; }
-          pushHttpConsume(owner, resolved, null, evidence);
+          pushHttpConsume(owner, resolved, null, evidence, fetchMethod(splitTopLevelArgs(argsText), false));
         }
       }
       for (const re of [AXIOS_RE, KY_RE]) {
-        for (const { argsText, index } of findCalls(t, re)) {
+        for (const { match, argsText, index } of findCalls(t, re)) {
           const firstArg = splitTopLevelArgs(argsText)[0] || '';
           const resolved = resolvePathExpr(inlineConsts(firstArg, consts));
           const evidence = { file: rel(f), line: lineOf(t, index), text: t.split('\n')[lineOf(t, index) - 1].trim().slice(0, 200) };
           if (resolved === null) { unresolved.push({ where: owner, what: 'call argument is not a literal, template or resolvable concatenation', ...evidence }); continue; }
-          pushHttpConsume(owner, resolved, null, evidence);
+          pushHttpConsume(owner, resolved, null, evidence, match[1].toUpperCase());
         }
       }
     }
@@ -326,7 +340,7 @@ async function scan(ctx, packages) {
       const pathPart = resolvePathExpr(firstArg);
       const evidence = { file: rel(f), line: lineOf(t, index), text: t.split('\n')[lineOf(t, index) - 1].trim().slice(0, 200) };
       if (pathPart === null) { unresolved.push({ where: owner, what: `${recv}.${method}() argument is not a literal, template or resolvable concatenation`, ...evidence }); continue; }
-      pushHttpConsume(owner, wrapper.base.literal + pathPart, wrapper.base.env, evidence);
+      pushHttpConsume(owner, wrapper.base.literal + pathPart, wrapper.base.env, evidence, HTTP_VERBS.has(method) ? method.toUpperCase() : null);
     }
 
     // catalogue: shared external/store SDKs, triggered by importing the package

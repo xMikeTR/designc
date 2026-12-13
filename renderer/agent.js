@@ -57,7 +57,7 @@ const TOOLS = {
   get_gate: { d: 'Definition-of-ready verdict, every blocking clause, and the warnings worth a look (not blocking).', p: obj({}) },
   list_decisions: { d: 'All decisions with status, effect, bindings, checks and latest check result; also requirements.', p: obj({}) },
   read_registry_file: { d: 'Read a file in the registry folder, e.g. decisions/D-0001.yaml or behaviour/bookings-writes.p.', p: obj({ path: { type: 'string' } }, ['path']) },
-  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: obj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
+  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items, the HTTP endpoints of this codebase (method, route, file:line, handler) and its data model (per table, view, model and procedure: schema, name, column names, file:line; the code-to-procedure links; what the data scanner could not read). Anything that did not fit is counted in leftOut (the first key), and asbuilt/facts.json has it all. With section (endpoints or data) and match (text on a route, or on a schema, table or column name) only that section comes back, filtered: use them to read what leftOut says was left out. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: obj({ reference: { type: 'string', description: 'a references key; omit for the codebase' }, section: { type: 'string', description: 'endpoints or data: only that section of the codebase map' }, match: { type: 'string', description: 'case-insensitive text on a route, or on a schema, table or column name; filters the endpoints and data' } }) },
   search_codebase: { d: 'Case-insensitive text search across the codebase (read-only). Returns file:line matches.', p: obj({ query: { type: 'string' } }, ['query']) },
   read_code: { d: 'Read a file from the codebase (read-only), optionally a line range.', p: obj({ path: { type: 'string' }, from: { type: 'integer' }, to: { type: 'integer' } }, ['path']) },
   get_forecast: { d: 'What freezing the model on disk would cost against the newest handover (expected and high tokens and cost, per changed element, with how many have history) and the budget in designc.json, if any. Use it to plan scope against a budget; it only reads.', p: obj({}) },
@@ -224,7 +224,7 @@ const READERS = {
     if (a && a.reference) { const key = String(a.reference); const r = RefMap.answer({ refs: Dispatch.references(A.cfg.references), key, text: RefMap.pathOf(key) ? await readText(RefMap.pathOf(key)) : null }); return r.text ? cap(r.text) : r.msg; }
     if (!A.facts) return A.cfg.codebase ? 'The codebase has not been extracted yet. Ask the user to run Extract Code Map.' : 'No codebase is configured.';
     const d = A.drift;
-    return cap(JSON.stringify({
+    const base = {
       repo: A.facts.repo, extractedAt: A.facts.extractedAt,
       elements: A.facts.elements.map(e => ({ name: e.name, kind: e.kind, tech: e.tech, inDesign: d ? d.toDesign.has('e_' + e.key) || !!designNameFor(e.name) : null })),
       dependencies: A.facts.edges.map(e => ({ from: e.from, to: e.to, kind: e.kind, label: e.label, evidence: e.evidence.slice(0, 2).map(v => `${v.file}:${v.line}`) })),
@@ -232,7 +232,8 @@ const READERS = {
       declaredIntent: A.intent ? (A.intent.error ? `${A.intent.file}: ${A.intent.error}` : { file: A.intent.file, declared: A.intent.declared, missingFromDesign: A.intent.missing }) : 'none configured (designc.json extract.intent)',
       codeAreas: A.areas ? { areas: A.areas.areas.map(a => ({ element: a.name, pattern: a.pattern, files: a.matched, ...(a.hint ? { hint: a.hint } : {}) })), filesInCodebase: A.areas.files, inNoArea: A.areas.unclaimed.length, inNoAreaFirst: A.areas.unclaimed.slice(0, 50), ...(A.areas.areas.length ? {} : { note: 'no areas defined, drift is container-level only' }) } : 're-extract to see code areas',
       unresolved: A.facts.unresolved.map(u => `${u.where}: ${u.what} (${u.file}:${u.line})`),
-    }));
+    };
+    return cap(RefMap.codebaseAnswer(base, A.facts, a));
   },
   search_codebase: async a => {
     if (!A.cfg.codebase) return 'No codebase is configured.';

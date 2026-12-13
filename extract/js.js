@@ -6,6 +6,9 @@ const jsCalls = require('./js-calls');
 const { blankJs, callArgs } = require('./endpoints');
 
 const SPA_TRIGGERS = ['vite', 'next', 'react-scripts', '@angular/core', 'vue', 'svelte'];
+// A React app whose bundler is not in SPA_TRIGGERS (webpack, or vite hoisted to a workspace root): react-dom as a real dependency, and an index.html or a bundler of its own.
+const REACT_BUNDLER_NAMES = [['webpack', ' (webpack)'], ['parcel', ' (Parcel)'], ['@rspack/core', ' (Rspack)'], ['@rsbuild/core', ' (Rsbuild)']];
+const REACT_BUNDLERS = REACT_BUNDLER_NAMES.map(x => x[0]);
 const NODE_TRIGGERS = ['express', 'fastify', 'koa', '@nestjs/core', 'hono'];
 const SRC_RE = /\.(js|jsx|ts|tsx|mjs|cjs)$/i;
 const TEST_RE = /\.(test|spec)\.[cm]?[jt]sx?$|[\\/]__tests__[\\/]/i;
@@ -18,7 +21,7 @@ function spaTech(deps) {
   const bundler = 'vite' in deps ? ' (Vite)' : '';
   if ('vue' in deps) return `Vue SPA${bundler}`;
   if ('svelte' in deps) return `Svelte SPA${bundler}`;
-  if ('react' in deps) return `React SPA${bundler}`;
+  if ('react' in deps) return `React SPA${bundler || (REACT_BUNDLER_NAMES.find(([k]) => k in deps) || ['', ''])[1]}`;
   return `SPA${bundler}`;
 }
 function nodeTech(deps) {
@@ -56,7 +59,7 @@ function resolveRelative(fromFile, relPath) {
   return null;
 }
 
-// `sites` keeps what the endpoint nodes need (verb, route, place); provides is what link.js reads, deduplicated by route alone.
+// `sites` keeps what the endpoint nodes need (verb, route, place); provides is what link.js reads, deduplicated by method and route.
 // Only a path that starts with '/' is an endpoint: `cache.get('key')` matches ROUTE_RE too.
 async function routesInFile(file, prefix, owner, read, rel, provides, sites, report) {
   const text = await read(file);
@@ -68,7 +71,7 @@ async function routesInFile(file, prefix, owner, read, rel, provides, sites, rep
     if (!m) return;
     const full = prefix ? `${prefix}${m[3].startsWith('/') ? '' : '/'}${m[3]}` : m[3];
     const evidence = { file: rel(file), line: i + 1, text: line.trim().slice(0, 200) };
-    provides.push({ owner, kind: 'http', key: normaliseRoute(full), evidence });
+    provides.push({ owner, kind: 'http', key: normaliseRoute(full), method: m[1] === 'all' ? null : m[1].toUpperCase(), evidence });
     if (full.startsWith('/')) sites.push({ owner, route: normaliseRoute(full), method: m[1] === 'all' ? null : m[1].toUpperCase(), via: 'call', col: m.index, evidence });
     // only the first route call of a line is read; a later one with a path and a handler is reported
     for (const x of blank[i].matchAll(/\b[\w$]+\.(?:get|post|put|patch|delete|all)\s*\(\s*(['"`])/g)) {
@@ -93,6 +96,7 @@ async function scan(ctx) {
     let kind = 'library', tech = null;
     if (NODE_TRIGGERS.some(t => t in deps)) { kind = 'node-api'; tech = nodeTech(deps); }
     else if (SPA_TRIGGERS.some(t => t in deps)) { kind = 'spa'; tech = spaTech(deps); }
+    else if ('react-dom' in (json.dependencies || {}) && (REACT_BUNDLERS.some(t => t in deps) || ['', 'public', 'src'].some(d => fs.existsSync(path.join(dir, d, 'index.html'))))) { kind = 'spa'; tech = spaTech({ ...deps, react: 1 }); }
     if (kind !== 'library' && (fs.existsSync(path.join(dir, 'staticwebapp.config.json')) || fs.existsSync(path.join(dir, 'public', 'staticwebapp.config.json')))) tech += ', Static Web App';
     pkgDefs.push({ key: keyOf(name), name, dir, kind, deps: Object.keys(deps), tech, file: f, files: [], ports: [] });
   }
@@ -179,24 +183,45 @@ async function scan(ctx) {
       await routesInFile(f, '', keyOf(p.name), read, rel, provides, sites, { name: p.name, problems: endpointProblems });
     }
   }
-  // dedup as a safety net in case two mounts ever resolve to the same route
+  // dedup as a safety net in case two mounts ever resolve to the same method and route
   const seen = new Set();
   const dedupedProvides = [];
-  for (const p of provides) { const k = p.owner + '|' + p.key; if (seen.has(k)) continue; seen.add(k); dedupedProvides.push(p); }
+  for (const p of provides) { const k = p.owner + '|' + p.method + '|' + p.key; if (seen.has(k)) continue; seen.add(k); dedupedProvides.push(p); }
 
   const calls = await jsCalls.scan(ctx, pkgDefs.map(p => ({ key: p.key, name: p.name, dir: p.dir, kind: p.kind, deps: p.deps, files: p.files })));
+
+  // A library is not an element: what it calls is drawn from the apps that use it, and from none if no app does.
+  const ownersOf = key => {
+    const lib = pkgDefs.find(p => p.key === key && p.kind === 'library');
+    return lib ? pkgDefs.filter(d => d.kind !== 'library' && depClosure(d).has(lib)).map(d => d.key) : [key];
+  };
+  const fromApps = list => list.flatMap(x => ownersOf(x.owner).map(owner => ({ ...x, owner })));
+  const callEdges = [];
+  for (const e of calls.edges) for (const from of ownersOf(e.from)) {
+    const dup = callEdges.find(x => x.from === from && x.to === e.to && x.kind === e.kind);
+    if (dup) dup.evidence.push(...e.evidence); else callEdges.push({ ...e, from, evidence: [...e.evidence] });
+  }
+
+  // A library no app depends on has nowhere to be drawn from: say so once per package, not per call.
+  const dropped = [];
+  for (const lib of pkgDefs.filter(p => p.kind === 'library' && !ownersOf(p.key).length)) {
+    const mine = [...calls.consumes.filter(c => c.owner === lib.key), ...calls.edges.filter(e => e.from === lib.key).flatMap(e => e.evidence.map(ev => ({ evidence: ev })))];
+    if (!mine.length) continue;
+    const first = mine.map(c => c.evidence).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line))[0];
+    dropped.push({ where: lib.name, what: `package "${lib.name}" makes ${mine.length} call${mine.length === 1 ? '' : 's'} to other services, but it is not recognised as an app and no app depends on it, so they are not on the map`, ...first });
+  }
 
   return {
     projects,
     elements: [...elements.values(), ...calls.elements],
-    edges: [...calls.edges],
-    consumes: [...calls.consumes],
-    provides: [...dedupedProvides, ...calls.provides],
+    edges: callEdges,
+    consumes: fromApps(calls.consumes),
+    provides: [...dedupedProvides, ...fromApps(calls.provides)],
     endpoints: sites,
     endpointProblems,
     units,
     tests,
-    unresolved: [...calls.unresolved],
+    unresolved: [...calls.unresolved, ...dropped],
   };
 }
 

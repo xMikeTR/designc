@@ -30,6 +30,61 @@ const RefMap = (() => {
     };
   }
 
+  // What get_code_map answers for the codebase itself (renderer/agent.js and headless/index.js both call this). `base` is what it
+  // always returned (elements, dependencies, drift, code areas, unresolved); this adds the codebase's endpoints (the shape a
+  // reference map uses) and its data model, kept compact: per node kind, schema, name, column names and file:line, the
+  // code-to-procedure links and data.unresolved. Whatever room the base leaves goes to the four sections, each taking what it
+  // needs up to an equal share of what is left (a small section gives its unused share to the others). What does not fit is
+  // counted in `leftOut`, the first key, so the cap never cuts it, and it says how to ask for the rest: args.section
+  // ("endpoints" or "data") and args.match (case-insensitive text on a route, or on a schema, table or column name) answer
+  // only that section, filtered. Without them nothing already returned is pushed out.
+  function codebaseAnswer(base, facts, args, cap) {
+    cap = cap || 24000; args = args || {};
+    const list = v => (Array.isArray(v) ? v : []);
+    const at = v => (v ? `${v.file}:${v.line}` : null);
+    const data = facts && facts.data;
+    const want = args.match == null || args.match === '' ? null : String(args.match).toLowerCase();
+    const has = (...parts) => !want || parts.some(x => x != null && String(x).toLowerCase().includes(want));
+    const sections = [
+      ['endpoints', list(facts && facts.endpoints).filter(p => has(p.route)).map(p => ({ node: p.node, method: p.method, route: p.route, at: at(p.evidence), handler: p.handler ? p.handler.node : null }))],
+      ['nodes', data ? list(data.nodes).filter(n => has(n.schema, n.name, ...list(n.columns).map(c => c.name))).map(n => ({ kind: n.kind, schema: n.schema || null, name: n.name, columns: list(n.columns).map(c => c.name), at: at(n.evidence) })) : []],
+      ['links', data ? list(data.links).filter(l => has(l.to, l.from.container, l.from.component)).map(l => ({ from: l.from.component ? `${l.from.container}/${l.from.component}` : l.from.container, to: l.to, at: at(l.evidence) })) : []],
+      ['unresolved', data ? list(data.unresolved).map(u => `${u.why} (${u.file}:${u.line})`).filter(t => has(t)) : []],
+    ];
+    const one = args.section === 'endpoints' || args.section === 'data' ? args.section : null;
+    const asked = !!(one || want);
+    const use = sections.filter(([n]) => !one || (one === 'endpoints' ? n === 'endpoints' : n !== 'endpoints'));
+    const NOTE = 420; // room kept for leftOut, which is written first and so never cut
+    let rest = Math.max(0, asked ? cap - NOTE - 200 : cap - JSON.stringify(base).length - NOTE);
+    const size = items => items.reduce((n, it) => n + JSON.stringify(it).length + 1, 2);
+    const kept = {}, left = {};
+    // smallest first, so a section that needs less than an equal share leaves the rest to the others
+    [...use].sort((x, y) => size(x[1]) - size(y[1])).forEach(([name, items], i, all) => {
+      const share = rest / (all.length - i), out = [];
+      let used = 2;
+      for (const it of items) { const n = JSON.stringify(it).length + 1; if (used + n > share) break; out.push(it); used += n; }
+      rest -= used;
+      kept[name] = out;
+      if (out.length < items.length) left[name] = items.length - out.length;
+    });
+    const label = { endpoints: 'endpoints', nodes: 'data nodes', links: 'code-to-data links', unresolved: 'data scanner problems' };
+    const how = 'call get_code_map with section "endpoints" or "data" and match (text on a route, or on a schema, table or column name) to read them, or open asbuilt/facts.json';
+    const total = n => use.find(([k]) => k === n)[1].length;
+    const leftOut = Object.keys(left).length
+      ? `${Object.entries(left).map(([k, n]) => `${n} ${label[k]}`).join(', ')} left out to fit; ${how}; it has them all`
+      : null;
+    const put = Object.fromEntries(use.map(([k]) => [k, kept[k]]));
+    const dataOut = data ? { nodes: put.nodes, links: put.links, unresolved: put.unresolved } : 'no data model found by the data scanner';
+    const head = leftOut ? { leftOut } : {};
+    if (asked) {
+      const o = { ...head, section: one || 'endpoints and data', ...(want ? { match: args.match, matched: use.reduce((n, [k]) => n + total(k), 0) } : {}) };
+      if (!one || one === 'endpoints') o.endpoints = put.endpoints;
+      if (!one || one === 'data') o.data = dataOut;
+      return JSON.stringify(o);
+    }
+    return JSON.stringify({ ...head, ...base, endpoints: put.endpoints, data: dataOut });
+  }
+
   // The text get_code_map answers for {reference: key}. refs: Dispatch.references(designc.json references);
   // text: the file as read (null when missing). Returns {text} for a map, {msg} for anything else (still a plain answer).
   function answer({ refs, key, text }) {
@@ -47,6 +102,6 @@ const RefMap = (() => {
   // The keys a person can extract, with whether each has a map on disk (`have`: Set of keys read at load).
   const rows = (refs, have = new Set()) => (refs && refs.refs ? refs.refs.map(r => ({ key: r.key, label: r.label, extracted: have.has(r.key) })) : []);
 
-  return { SCHEMA, pathOf, document, summary, answer, rows };
+  return { SCHEMA, pathOf, document, summary, codebaseAnswer, answer, rows };
 })();
 if (typeof module !== 'undefined') module.exports = RefMap;
