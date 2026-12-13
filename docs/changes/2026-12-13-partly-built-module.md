@@ -15,3 +15,7 @@ Limits: a call whose method cannot be read still links on the route alone; a rou
 G2 get_code_map shows this codebase's endpoints and data
 - `RefMap.codebaseExtras(facts, room)` (`renderer/refmap.js`) builds `endpoints` (the reference-map shape) and a compact `data` (nodes with kind, schema, name, column names, file:line; links; unresolved). `renderer/agent.js` and `headless/index.js` call it with what is left under the 24000-character cap after the existing keys; a cut says how many were left out (`leftOut`) and that `asbuilt/facts.json` has them all. Reference maps are unchanged.
 - Tests: `test/code-map-own.test.js`.
+
+G3 Say when SQL files are skipped
+- `extract/data/index.js`: with `auto` and `dbt-files` chosen, one row in `data.unresolved` when `.sql` files with CREATE TABLE/VIEW/PROCEDURE sit outside every dbt project (count, first three paths, the Settings pointer). `extract/data/sql-ddl.js` exports `declaring(ctx)`, the same check `detect` makes, so roots and skipped folders agree. An explicit `dbt-files` choice adds nothing; reading both at once is out of scope.
+- Tests: `test/data-skipped-sql.test.js`.

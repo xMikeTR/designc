@@ -143,6 +143,8 @@ The default reader, `dbt-files`, follows dbt's documented conventions. It finds 
 - **Config:** `materialized` and `schema` from `{{ config(...) }}`, then the property file, then the `models:` tree in `dbt_project.yml` by folder.
 - **Procedures:** `CREATE [OR REPLACE] [SECURE] PROCEDURE` in `.sql` and macro files (`$$` and quoted bodies). A procedure whose body names a model or table that resolves to exactly one node gets a `calls` edge; an ambiguous name is listed under Unresolved, never guessed.
 
+With `auto` and a dbt project found, `.sql` files that declare a `CREATE TABLE`, `VIEW` or `PROCEDURE` outside every dbt project are not read (the two readers do not run together). One row in `data.unresolved` says how many, names the first three and points at **Settings, Data scanner, Loose SQL files**, which reads them instead. `data.roots` and `extract.exclude` are respected, so a file you excluded is not counted.
+
 Bad YAML or SQL never stops the scan: the file is listed under `data.unresolved` with its line and why. Every node and edge carries the file and line it came from.
 
 To choose the reader or limit where it looks, use **Help, Open settings** and the **Data scanner** section (no hand editing needed). It writes `designc.json`:

@@ -31,6 +31,17 @@ function config(raw) {
 const empty = unresolved => ({ sources: [], nodes: [], edges: [], unresolved });
 const note = (text, why) => ({ file: 'designc.json', line: 1, text, why });
 
+// `auto` chose dbt: .sql files that declare a table, view or procedure outside every dbt project are not read. Say so once.
+const SHOWN = 3;
+async function skippedSql(ctx, cfg, sources) {
+  let rels; try { rels = await sqlDdl.declaring({ ...ctx, cfg }); } catch { return null; }
+  const dirs = sources.map(s => dbtFiles.norm(s.root));
+  const out = rels.filter(r => !dirs.some(d => d === '' || d === '.' || r === d || r.startsWith(`${d}/`)));
+  if (!out.length) return null;
+  const first = out.slice(0, SHOWN).join(', ');
+  return { file: out[0], line: 1, text: out[0], why: `${out.length} .sql file${out.length === 1 ? '' : 's'} with CREATE TABLE, VIEW or PROCEDURE sit outside every dbt project and were not read (${first}${out.length > SHOWN ? ', ...' : ''}). Settings > Data scanner > "Loose SQL files" (sql-ddl) reads them instead.` };
+}
+
 // Data facts for one tree, or null when there is nothing to report (adapter off, or auto found no data model). Never throws.
 async function scan(ctx, raw) {
   const { cfg, problems } = config(raw);
@@ -43,7 +54,13 @@ async function scan(ctx, raw) {
     } catch (e) { return empty([...bad, note(a.name, `the ${a.name} adapter failed: ${String(e && e.message || e).split('\n')[0]}`)]); }
   };
   if (cfg.adapter === 'auto') {
-    for (const a of AUTO) { let hit = false; try { hit = await a.detect({ ...ctx, cfg }); } catch { hit = false; } if (hit) return run(a); }
+    for (const a of AUTO) {
+      let hit = false; try { hit = await a.detect({ ...ctx, cfg }); } catch { hit = false; }
+      if (!hit) continue;
+      const r = await run(a);
+      if (a === dbtFiles) { const row = await skippedSql(ctx, cfg, r.sources); if (row) r.unresolved.push(row); }
+      return r;
+    }
     return bad.length ? empty(bad) : null;
   }
   const a = ADAPTERS.find(x => x.name === cfg.adapter);

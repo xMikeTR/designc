@@ -37,6 +37,16 @@ async function detect(ctx) {
   return false;
 }
 
+// The repo-relative paths of the .sql files that declare a table, view or procedure (what detect looks for), in path order.
+async function declaring(ctx) {
+  const out = [];
+  for (const e of sqlEntries(ctx)) {
+    let r; try { r = await ctx.readText(e.abs, MAX_BYTES); } catch { r = null; }
+    if (r && r.text && !r.truncated && new RegExp(CREATE_RE.source, 'i').test(Sql.stripSqlComments(r.text))) out.push(e.rel);
+  }
+  return out;
+}
+
 // Splits on commas that are not inside parentheses or quotes.
 function topSplit(s) {
   const out = []; let depth = 0, cur = '', q = null;
@@ -235,4 +245,4 @@ async function scan(ctx) {
   };
 }
 
-module.exports = { name: NAME, detect, scan };
+module.exports = { name: NAME, detect, declaring, scan };
