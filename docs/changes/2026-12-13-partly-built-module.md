@@ -11,3 +11,7 @@ G1 Calls match on method and full route
 - Tests: `test/link.test.js`, `test/js-calls.test.js`, `test/js-packages.test.js`, `test/csharp.test.js`.
 
 Limits: a call whose method cannot be read still links on the route alone; a route with no endpoint at all is the old "no provider found".
+
+G2 get_code_map shows this codebase's endpoints and data
+- `RefMap.codebaseExtras(facts, room)` (`renderer/refmap.js`) builds `endpoints` (the reference-map shape) and a compact `data` (nodes with kind, schema, name, column names, file:line; links; unresolved). `renderer/agent.js` and `headless/index.js` call it with what is left under the 24000-character cap after the existing keys; a cut says how many were left out (`leftOut`) and that `asbuilt/facts.json` has them all. Reference maps are unchanged.
+- Tests: `test/code-map-own.test.js`.

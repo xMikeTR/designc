@@ -30,6 +30,39 @@ const RefMap = (() => {
     };
   }
 
+  // What get_code_map adds for the codebase itself: its endpoints (the shape a reference map uses) and its data model, kept
+  // compact: per node kind, schema, name, column names and file:line, the code-to-procedure links and data.unresolved.
+  // `room` is how many characters are left under get_code_map's cap once everything else is written. Each section takes
+  // what it needs up to an equal share of what is left; a section that does not fit says how many it left out and that
+  // asbuilt/facts.json has them all, so nothing is cut silently and nothing already returned is pushed out.
+  function codebaseExtras(facts, room) {
+    const list = v => (Array.isArray(v) ? v : []);
+    const at = v => (v ? `${v.file}:${v.line}` : null);
+    const data = facts && facts.data;
+    const sections = [
+      ['endpoints', list(facts && facts.endpoints).map(p => ({ node: p.node, method: p.method, route: p.route, at: at(p.evidence), handler: p.handler ? p.handler.node : null }))],
+      ['nodes', data ? list(data.nodes).map(n => ({ kind: n.kind, schema: n.schema || null, name: n.name, columns: list(n.columns).map(c => c.name), at: at(n.evidence) })) : []],
+      ['links', data ? list(data.links).map(l => ({ from: l.from.component ? `${l.from.container}/${l.from.component}` : l.from.container, to: l.to, at: at(l.evidence) })) : []],
+      ['unresolved', data ? list(data.unresolved).map(u => `${u.why} (${u.file}:${u.line})`) : []],
+    ];
+    const out = {}, left = {};
+    let rest = Math.max(0, room);
+    sections.forEach(([name, items], i) => {
+      const share = rest / (sections.length - i), kept = [];
+      let used = 2;
+      for (const it of items) { const n = JSON.stringify(it).length + 1; if (used + n > share) break; kept.push(it); used += n; }
+      rest -= used;
+      out[name] = kept;
+      if (kept.length < items.length) left[name] = items.length - kept.length;
+    });
+    const note = Object.keys(left).length ? `${Object.entries(left).map(([k, n]) => `${n} ${k}`).join(', ')} left out to fit; asbuilt/facts.json has them all` : null;
+    return {
+      endpoints: out.endpoints,
+      data: data ? { nodes: out.nodes, links: out.links, unresolved: out.unresolved } : 'no data model found by the data scanner',
+      ...(note ? { leftOut: note } : {}),
+    };
+  }
+
   // The text get_code_map answers for {reference: key}. refs: Dispatch.references(designc.json references);
   // text: the file as read (null when missing). Returns {text} for a map, {msg} for anything else (still a plain answer).
   function answer({ refs, key, text }) {
@@ -47,6 +80,6 @@ const RefMap = (() => {
   // The keys a person can extract, with whether each has a map on disk (`have`: Set of keys read at load).
   const rows = (refs, have = new Set()) => (refs && refs.refs ? refs.refs.map(r => ({ key: r.key, label: r.label, extracted: have.has(r.key) })) : []);
 
-  return { SCHEMA, pathOf, document, summary, answer, rows };
+  return { SCHEMA, pathOf, document, summary, codebaseExtras, answer, rows };
 })();
 if (typeof module !== 'undefined') module.exports = RefMap;

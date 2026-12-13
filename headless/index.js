@@ -326,7 +326,7 @@ const MCP_TOOLS = {
   read_model: { d: 'Read the design model (Structurizr DSL) with line numbers. Optional line range.', p: mcpObj({ from: { type: 'integer' }, to: { type: 'integer' } }) },
   get_findings: { d: 'Current lint findings on the model (code, severity, location, line, message, hint, suppressed).', p: mcpObj({}) },
   get_gate: { d: 'Definition-of-ready verdict, every blocking clause, and the warnings worth a look (not blocking).', p: mcpObj({}) },
-  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: mcpObj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
+  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items, the HTTP endpoints of this codebase (method, route, file:line, handler) and its data model (per table, view, model and procedure: schema, name, column names, file:line; the code-to-procedure links; what the data scanner could not read). Anything that did not fit is counted in leftOut, and asbuilt/facts.json has it all. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: mcpObj({ reference: { type: 'string', description: 'a references key; omit for the codebase' } }) },
 };
 const mcpCap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
 const mcpNumbered = (text, from = 1, to = Infinity) => text.split('\n').map((l, i) => [i + 1, l]).filter(([n]) => n >= from && n <= to).map(([n, l]) => `${String(n).padStart(4)}  ${l}`).join('\n');
@@ -344,7 +344,7 @@ function mcpCodeMap(dir, s) {
   const d = asbuilt && hasModel ? Core.driftModels(Core.atLevel(s.model, 'container'), asbuilt) : null;
   const areas = Core.codeAreaDrift(s.model, facts.files), intent = Core.intentDrift(s.model, facts.intent);
   const designNameFor = name => { if (!name || !s.model) return null; const e = Core.resolveElement(s.model, name); return e ? e.name : null; };
-  return mcpCap(JSON.stringify({
+  const base = {
     repo: facts.repo, extractedAt: facts.extractedAt,
     elements: facts.elements.map(e => ({ name: e.name, kind: e.kind, tech: e.tech, inDesign: d ? d.toDesign.has('e_' + e.key) || !!designNameFor(e.name) : null })),
     dependencies: facts.edges.map(e => ({ from: e.from, to: e.to, kind: e.kind, label: e.label, evidence: e.evidence.slice(0, 2).map(v => `${v.file}:${v.line}`) })),
@@ -352,7 +352,8 @@ function mcpCodeMap(dir, s) {
     declaredIntent: intent ? (intent.error ? `${intent.file}: ${intent.error}` : { file: intent.file, declared: intent.declared, missingFromDesign: intent.missing }) : 'none configured (designc.json extract.intent)',
     codeAreas: areas ? { areas: areas.areas.map(a => ({ element: a.name, pattern: a.pattern, files: a.matched, ...(a.hint ? { hint: a.hint } : {}) })), filesInCodebase: areas.files, inNoArea: areas.unclaimed.length, inNoAreaFirst: areas.unclaimed.slice(0, 50), ...(areas.areas.length ? {} : { note: 'no areas defined, drift is container-level only' }) } : 're-extract to see code areas',
     unresolved: facts.unresolved.map(u => `${u.where}: ${u.what} (${u.file}:${u.line})`),
-  }));
+  };
+  return mcpCap(JSON.stringify({ ...base, ...RefMap.codebaseExtras(facts, 24000 - JSON.stringify(base).length - 200) }));
 }
 // callTool(dir, name, args): {text, isError}. Reads the registry fresh; no state between calls.
 function callTool(dir, name, args = {}) {
