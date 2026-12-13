@@ -186,12 +186,24 @@ async function scan(ctx) {
 
   const calls = await jsCalls.scan(ctx, pkgDefs.map(p => ({ key: p.key, name: p.name, dir: p.dir, kind: p.kind, deps: p.deps, files: p.files })));
 
+  // A library is not an element: what it calls is drawn from the apps that use it, and from none if no app does.
+  const ownersOf = key => {
+    const lib = pkgDefs.find(p => p.key === key && p.kind === 'library');
+    return lib ? pkgDefs.filter(d => d.kind !== 'library' && depClosure(d).has(lib)).map(d => d.key) : [key];
+  };
+  const fromApps = list => list.flatMap(x => ownersOf(x.owner).map(owner => ({ ...x, owner })));
+  const callEdges = [];
+  for (const e of calls.edges) for (const from of ownersOf(e.from)) {
+    const dup = callEdges.find(x => x.from === from && x.to === e.to && x.kind === e.kind);
+    if (dup) dup.evidence.push(...e.evidence); else callEdges.push({ ...e, from, evidence: [...e.evidence] });
+  }
+
   return {
     projects,
     elements: [...elements.values(), ...calls.elements],
-    edges: [...calls.edges],
-    consumes: [...calls.consumes],
-    provides: [...dedupedProvides, ...calls.provides],
+    edges: callEdges,
+    consumes: fromApps(calls.consumes),
+    provides: [...dedupedProvides, ...fromApps(calls.provides)],
     endpoints: sites,
     endpointProblems,
     units,

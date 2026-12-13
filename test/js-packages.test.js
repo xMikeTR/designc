@@ -80,3 +80,26 @@ test('express provides carry the verb; app.all is any method; the same route wit
   const p = r.provides.filter(x => x.kind === 'http' && x.owner === owner);
   assert.deepEqual(p.map(x => `${x.method} ${x.key}`).sort(), ['GET /api/v2/invoices/{}', 'POST /api/v2/invoices']);
 });
+
+// A library has no element of its own: what it calls is drawn from the apps that use it, so a call in a library
+// that no app uses is not drawn at all (and never leaves an edge from a package that is not on the map).
+test('calls made in a library belong to the apps that depend on it; a library no app uses has none', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-libcall-'));
+  const w = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  try {
+    w('api/Api.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>');
+    w('api/Program.cs', 'var app = WebApplication.Create();\napp.MapGet("/api/widgets", () => 1);\napp.Run();\n');
+    w('lib/package.json', '{"name":"widgetlib","dependencies":{"axios":"1"}}');
+    w('lib/src/a.ts', "import axios from 'axios';\nexport const a = () => axios.get('/api/widgets');\n");
+    w('site/package.json', '{"name":"site","dependencies":{"vite":"5","widgetlib":"1"}}');
+    w('site/src/m.ts', "export const x = 1;\n");
+    w('orphan/package.json', '{"name":"orphanlib","dependencies":{"axios":"1"}}');
+    w('orphan/src/b.ts', "import axios from 'axios';\nexport const b = () => axios.get('https://example.org/x');\n");
+    const r = await require('../extract').extract(dir);
+    assert.equal('error' in r, false, r.error);
+    const edges = r.facts.edges.map(e => `${e.from}->${e.to}`);
+    assert.ok(edges.includes('site->Api'), edges.join());
+    assert.ok(!edges.some(e => /orphan|widgetlib/.test(e)), edges.join());
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -19,3 +19,7 @@ G2 get_code_map shows this codebase's endpoints and data
 G3 Say when SQL files are skipped
 - `extract/data/index.js`: with `auto` and `dbt-files` chosen, one row in `data.unresolved` when `.sql` files with CREATE TABLE/VIEW/PROCEDURE sit outside every dbt project (count, first three paths, the Settings pointer). `extract/data/sql-ddl.js` exports `declaring(ctx)`, the same check `detect` makes, so roots and skipped folders agree. An explicit `dbt-files` choice adds nothing; reading both at once is out of scope.
 - Tests: `test/data-skipped-sql.test.js`.
+
+## Crash: calls made in a library
+
+`extract()` threw `Cannot read properties of undefined (reading 'name')` (extract/dsl.js) when a library package made an HTTP call. The call was owned by the library, which is not an element, so the edge started at nothing. A library's calls (consumes, provides, outbound edges) are now owned by the apps that depend on it, and by none when no app does (`extract/js.js`).
