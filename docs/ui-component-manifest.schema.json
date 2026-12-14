@@ -28,6 +28,13 @@
       "type": "string",
       "description": "Module to import from, e.g. '@your-org/ui'."
     },
+    "export": {
+      "enum": [
+        "default",
+        "named"
+      ],
+      "description": "How the module exports the component; absent means a named export with the manifest's name."
+    },
     "category": {
       "$ref": "#/$defs/category"
     },

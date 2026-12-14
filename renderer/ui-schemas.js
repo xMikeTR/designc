@@ -30,6 +30,13 @@ const UiSchemas = {
     "type": "string",
     "description": "Module to import from, e.g. '@your-org/ui'."
    },
+   "export": {
+    "enum": [
+     "default",
+     "named"
+    ],
+    "description": "How the module exports the component; absent means a named export with the manifest's name."
+   },
    "category": {
     "$ref": "#/$defs/category"
    },
@@ -280,6 +287,27 @@ const UiSchemas = {
     "minProperties": 1,
     "additionalProperties": {
      "$ref": "#/$defs/slot"
+    }
+   },
+   "layout": {
+    "type": "object",
+    "description": "The app's real layout component, taking one prop per top-level slot; absent means the slots are stacked as plain blocks in template order.",
+    "required": [
+     "import",
+     "export"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "import": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Module the layout component is imported from."
+     },
+     "export": {
+      "type": "string",
+      "pattern": "^(default|[A-Za-z_$][A-Za-z0-9_$]*)$",
+      "description": "The exported name (a JS identifier), or \"default\"."
+     }
     }
    },
    "status": {

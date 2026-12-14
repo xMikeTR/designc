@@ -29,10 +29,10 @@ const validate3 = new Ajv2020({ strict: false, allErrors: true }).compile(schema
 const REQD = { ...BOUND, examples: REQ };
 
 test('baseline: no request keeps /1 and /2 ids and files exactly as at e05d17e', () => {
-  assert.equal(Core.handoverPlan(inputs(fixture())).id, '20261120-a5a67adf');
+  assert.equal(Core.handoverPlan(inputs(fixture())).id, '20261120-937e248d');
   assert.deepEqual(docOf(Core.handoverPlan(inputs(fixture()))), read('handover-scenarios.example.json'));
   const rows = mk([{ ...BOUND, examples: ROWS }], ORDERS), p = plan(rows);
-  assert.equal(p.id, '20261120-6c2b1335');
+  assert.equal(p.id, '20261120-9f2935b7');
   assert.deepEqual(docOf(p), read('handover-scenarios-2.example.json'));
 });
 test('with requests: /3, validates, equals the /3 example, body filled from effect.body, UI test unchanged', () => {

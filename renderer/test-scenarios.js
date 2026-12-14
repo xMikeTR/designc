@@ -333,7 +333,7 @@ const TestScenarios = (() => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    await render(<div data-testid="ui-root"><Page /></div>);
+    await render(<Setup><div data-testid="ui-root"><Page /></div></Setup>);
     await expect.element(page.getByTestId("ui-root")).toBeInTheDocument();
 ${k.steps.map(x => `    ${act(x)}`).join('\n')}
     await expect.poll(() => sent, { message: ${lit(`${k.title}: ${r.method} ${r.path} body`)} }).toEqual(${lit(r.body)});
@@ -347,8 +347,12 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { http, HttpResponse } from "msw";
 import spec from "../specs/${screen}.json";
-import { ${c0.component} as Page } from "../../${noExt}";
+import * as PageModule from "../../${noExt}";
 import { handlersFor, useWorker } from "../preview/vitest-ui";
+
+const Page = ((PageModule as any)[${lit(c0.component)}] ?? (PageModule as any).default) as React.ComponentType;
+const setups = import.meta.glob("../setup.{tsx,jsx}", { eager: true }) as Record<string, { default?: React.ComponentType<{ children: React.ReactNode }> }>;
+const Setup = Object.values(setups)[0]?.default ?? (({ children }: { children: React.ReactNode }) => <>{children}</>);
 
 describe(${lit(`${screen} scenarios`)}, () => {
   const worker = useWorker();
