@@ -102,6 +102,7 @@ async function drConvert(it, fid) {
   const f = drFindings(it).find(x => x.id === fid); if (!f) return;
   const set = v => { (DRV.judged[it.id] = DRV.judged[it.id] || {})[fid] = v; renderAll({ keepEditor: true }); };
   if (f.convert.tool) {
+    if (!designChat()) return;
     toggleAgent(true);
     const r = await runTool(agentScope(), f.convert.tool, f.convert.args, chat(), { person: true });
     toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning');

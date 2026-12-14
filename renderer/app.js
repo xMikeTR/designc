@@ -407,7 +407,9 @@ async function pinUi(hint) {
 // of add_pack_component / add_pack_template and by Bind in the project's UI list. `files` are [{path, text}] as they should be on disk,
 // `before` is {path: text|null} as the person saw it. Reads the disk again first and refuses if a source file changed or ui/pack has
 // unsaved edits, so nothing is written on a stale card. Throws with what WAS written when a later step fails.
-async function writeSourceAndRepin(registry, files, before) {
+// `shown` is pinKey of the plan the person was shown: a pack that moved on since then (a pull, another edit) is refused too.
+const pinKey = plan => JSON.stringify([Ui.packHash(plan.files, Core._shared.hash16), plan.d, plan.tk.copy == null ? null : plan.tk.copy]);
+async function writeSourceAndRepin(registry, files, before, shown) {
   const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
   if (dirty) throw new Error(`${dirty[0]} has unsaved edits. Save or close it, then ask again. Nothing was written.`);
   for (const f of files) {
@@ -416,12 +418,14 @@ async function writeSourceAndRepin(registry, files, before) {
   }
   const check = await uiPinPlan(registry, files);
   if (check.error) throw new Error(`${check.error} Nothing was written.`);
+  if (pinKey(check) !== shown) throw new Error(`The ${registry} pack changed since this was shown, so the re-pin would bring changes you have not seen. Nothing was written; ask again.`);
   const wrote = [];
   try { for (const f of files) { await host.registryWrite(registry, f.path, f.text); wrote.push(f.path); } }
   catch (e) { throw new Error(`Could not write ${registry}/${files[wrote.length].path}: ${e.message}.${wrote.length ? ` Already written in ${registry}: ${wrote.join(', ')}.` : ' Nothing was written.'} The pack was not re-pinned.`); }
   const plan = await uiPinPlan(registry);
   const said = `Written in the ${registry} pack folder: ${wrote.join(', ')}.`;
   if (plan.error) throw new Error(`${said} The re-pin did not happen: ${plan.error} Press Re-pin once that is fixed.`);
+  if (pinKey(plan) !== shown) throw new Error(`${said} The pack changed while it was being written, so it was not re-pinned. Press Re-pin to see what it brings.`);
   try { await uiPinApply(plan); }
   catch (e) { throw new Error(`${said} The re-pin stopped: ${e.message}. Written here: ${plan.written.join(', ') || 'nothing'}; no ui_pinned event was recorded, so press Re-pin.`); }
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
@@ -443,10 +447,12 @@ async function packEditPlan(kind, doc) {
   const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
   if (dirty) return { error: `${dirty[0]} has unsaved edits. Save or close it, then ask again.` };
   const edit = Ui.planPackEdit({ kind, doc, source, pack: A.ui ? A.ui.pack : { components: [], templates: [] }, sourceTokens, projectTokens: A.tokens, registry });
-  return edit.error ? { error: edit.error } : { registry, pack: pin.pack, edit };
+  if (edit.error) return { error: edit.error };
+  const plan = await uiPinPlan(registry, [{ path: edit.path, text: edit.text }]);
+  return plan.error ? { error: plan.error } : { registry, pack: pin.pack, edit, shown: pinKey(plan) };
 }
 const packEditApply = async plan => {
-  const { registry, edit } = plan, r = await writeSourceAndRepin(registry, [{ path: edit.path, text: edit.text }], { [edit.path]: edit.before });
+  const { registry, edit, shown } = plan, r = await writeSourceAndRepin(registry, [{ path: edit.path, text: edit.text }], { [edit.path]: edit.before }, shown);
   return `Wrote ${edit.path} in the ${registry} pack folder as bound and re-pinned the pack here (ui_pinned recorded).${r.plan.tk.copy != null ? ' design-tokens/tokens.json was copied into this project.' : ''} Carry on with the screen: read_ui_pack now shows it. Tell the person the pack folder is a separate repo with this change to commit there.`;
 };
 // What a spec changed from the legacy spec it was copied from (Ui.specDiff), as a list the person can read.
@@ -504,7 +510,7 @@ async function bindFromProject(which) {
   if (!confirm(`${Ui.bindConfirmText(first, A.user)}\nThey are written in the ${registry} pack folder, then this project re-pins the pack.${others.length ? `\nThe re-pin also brings: ${others.map(([t, xs]) => `${t}: ${xs.join(', ')}`).join('; ')}` : ''}`)) return;
   const before = Object.fromEntries([...lib.components, ...lib.templates].map(f => [f.path, f.text]));
   try {
-    const r = await writeSourceAndRepin(registry, first.bind.map(b => ({ path: b.path, text: b.text })), before);
+    const r = await writeSourceAndRepin(registry, first.bind.map(b => ({ path: b.path, text: b.text })), before, pinKey(pp));
     toast(`Bound ${r.wrote.join(', ')} in ${registry} and re-pinned the pack here.${first.skipped.length ? ` Not bound: ${first.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : ''} The pack folder is a separate repo: commit the change there.`, 'info');
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -3316,7 +3322,7 @@ function system3Html(L) {
 }
 function improveDash() {
   const L = A.ledger, escapes = L.filter(e => e.kind === 'escape'), fps = L.filter(e => e.kind === 'false_positive'), un = escapes.filter(e => !e.caught_by);
-  let h = `<div class="dash"><h1>Improve</h1><p class="lede">Where problems got past the factory, which stage should have caught them, and what should change in the design compiler or the pipeline. Proposals follow the decision lifecycle: nothing changes until you bind one.</p>`;
+  let h = `<div class="dash"><h1>Improve</h1><p class="lede">Where problems got past the factory, which stage should have caught them, and what should change in the design compiler or the pipeline. Proposals follow the decision lifecycle: nothing changes until you bind one.</p><div class="acts"><button class="btn" data-a="analyst">Ask the Analyst</button></div>`;
   const noSrc = Core.RULES.filter(r => /not yet/.test(r.source)).length;
   h += `<div class="stats"><div class="stat"><div class="v">${escapes.length}</div><div class="l">Escapes recorded</div></div><div class="stat"><div class="v">${un.length}</div><div class="l">Not yet classified</div></div><div class="stat"><div class="v">${A.proposals.filter(p => !['bound', 'rejected', 'superseded'].includes(p.status)).length}</div><div class="l">Open proposals</div></div><div class="stat"><div class="v">${noSrc} of ${Core.RULES.length}</div><div class="l">Rules with no incident behind them</div></div></div>`;
   const rows = STAGES.map(([k, l]) => [l, escapes.filter(e => e.caught_by === k).length]).concat([['Not classified', un.length]]); const max = Math.max(1, ...rows.map(r => r[1]));
@@ -3527,6 +3533,7 @@ document.addEventListener('click', async e => {
   if (a === 'neweval') return newEval();
   if (a === 'runevals') return runEvals();
   if (a === 'grill') return grill();
+  if (a === 'analyst') return openAnalyst();
   if (a === 'lookseen') { keepDesignLook(); return renderSidebar(); }
   if (a === 'draftprops') return draftProposals();
   if (a === 'builddash') return openSpecial('special:build');

@@ -1051,16 +1051,17 @@ const NEEDS_WEB = 'The Researcher needs an agent that can search the web, such a
 async function send(text, skills = []) {
   if (AG.busy || !text.trim() || !A.root) return;
   AG.stick = true;   // a new message follows the log even if it was scrolled up
-  const scope = agentScope(), job = await skillBodies(skills, scope), modelText = Agents.skillMessage(job, text);
-  if (job.length) chat().job = job[0].name;
-  if (isAgui()) return sendAgui(text, modelText);
-  if (AG.agent !== 'builtin') return sendAcp(text, modelText);
-  const c = chat();
-  if (scope === 'study') { c.items.push({ kind: 'user', text }, { kind: 'needsweb', text }); return renderAgent(); }
-  c.messages.push({ role: 'user', content: `${modelText}\n\n[context] ${contextNote()}` });
-  c.items.push({ kind: 'user', text });
+  // Busy from here, before anything is awaited: a second click, or a change of conversation, cannot get in while the skill loads.
+  const scope = agentScope(), c = chat();
   AG.busy = true; renderAgent();
   try {
+    const job = await skillBodies(skills, scope), modelText = Agents.skillMessage(job, text);
+    if (job.length) c.job = job[0].name;
+    if (isAgui()) return await sendAgui(text, modelText);
+    if (AG.agent !== 'builtin') return await sendAcp(text, modelText);
+    if (scope === 'study') { c.items.push({ kind: 'user', text }, { kind: 'needsweb', text }); return; }
+    c.messages.push({ role: 'user', content: `${modelText}\n\n[context] ${contextNote()}` });
+    c.items.push({ kind: 'user', text });
     for (let turn = 0; turn < 12; turn++) {
       const item = { kind: 'assistant', text: '' }; c.items.push(item); renderAgent();
       AG.reqId = 'r' + Date.now() + turn; AG.streamItem = item;
@@ -1536,6 +1537,11 @@ function renderMode() {
 function backToDesign() { if (AG.busy) return toast('The agent is still answering. Stop it or wait, then go back.', 'error'); AG.mode = 'design'; renderAgent(); }
 // Buttons of the design work type into the one design chat, whatever chat was open.
 function toDesign() { AG.mode = 'design'; }
+// The same for a button that only shows a card, which may be pressed while the design agent answers. False, with a toast, while the Analyst does.
+function designChat() {
+  if (AG.busy && AG.mode === 'analyst') { toast('The Analyst is still answering. Stop it or wait, then try again.', 'error'); return false; }
+  toDesign(); return true;
+}
 // Ask the Researcher on a study topic page: never the built-in agent, which cannot search.
 function askResearcher(t) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
@@ -1552,6 +1558,12 @@ function askAnalyst(text) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
   AG.mode = 'analyst';
   toggleAgent(true); send(text, ['review-past-runs']);
+}
+// Improve's own button: opens the Analyst's conversation and sends nothing.
+function openAnalyst() {
+  if (AG.busy && AG.mode !== 'analyst') return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
+  AG.mode = 'analyst';
+  toggleAgent(true); renderAgent();
 }
 const askAnalystToGroup = () => askAnalyst('Group the failed review notes into failure modes (error analysis), reusing the taxonomy where it fits.');
 const askAnalystForTask = (id, name) => askAnalyst(`Draft an eval task for failure mode ${id} (${name}) from its failed reviews.`);
@@ -1668,7 +1680,7 @@ async function draftTestScenarios(id, commit = false, run = 'a', { force = false
   if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // The flow's UI questions, answered by a person with one click. Each shows the same approval card an agent's write does (runTool).
-async function flowCard(name, args) { toggleAgent(true); const r = await runTool(agentScope(), name, args, chat(), { person: true }); toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning'); }
+async function flowCard(name, args) { if (!designChat()) return; toggleAgent(true); const r = await runTool(agentScope(), name, args, chat(), { person: true }); toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning'); }
 function tagUi(id, name) {
   if (modelSpans()) return toast('The model is in several files. Add the UI tag to the element by hand.', 'warning');
   const e = A.model && [...A.model.elements.values()].find(x => x.name === name); if (!e) return;

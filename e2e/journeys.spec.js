@@ -814,6 +814,26 @@ test('Compose adds the missing DataTable to the pack from the project: one card,
   await expect(page.locator('#sbBody .clause', { hasText: 'orders.json' })).toHaveCount(0);
 });
 
+test('a pack that changed while the card was open is refused on Approve: nothing is written or re-pinned', async () => {
+  test.setTimeout(120000);
+  const { reg, packDir } = await oneFlowProject();
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  await askCompose(page);
+  const card = page.locator('#agent .agcard');
+  await expect(card.getByText('Add DataTable to the pack acme-ui')).toBeVisible();
+  const pinned = path.join(reg, 'ui/pack/components/Button.json'), pinnedBefore = fs.readFileSync(pinned, 'utf8');
+  const button = path.join(packDir, 'ui/components/Button.json');   // another person's change arrives, for example with a pull
+  const doc = JSON.parse(fs.readFileSync(button, 'utf8'));
+  fs.writeFileSync(button, JSON.stringify({ ...doc, states: [...(doc.states || [])].reverse(), status: doc.status === 'bound' ? 'minted' : 'bound' }, null, 2) + '\n');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => page.evaluate(() => chat().items.filter(i => i.name === 'add_pack_component').map(i => i.result || '').join('|'))).toMatch(/changes you have not seen\. Nothing was written/);
+  expect(fs.existsSync(path.join(packDir, 'ui/components/DataTable.json'))).toBe(false);
+  expect(fs.readFileSync(pinned, 'utf8')).toBe(pinnedBefore);
+  expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
+});
+
 test('Declining the pack card writes nothing: no source file, no ui/pack file, no new pin', async () => {
   test.setTimeout(120000);
   const { reg, packDir } = await oneFlowProject();
@@ -3236,7 +3256,7 @@ test('user keeps the sidebar open when starting grill-me from Design', async () 
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await page.getByRole('button', { name: 'Start grill-me' }).click();
-  await expect(page.locator('#sbBody').getByText(/Grill-me needs a model/)).toBeVisible();
+  await expect(page.locator('#sbBody').getByText(/The agent needs a model/)).toBeVisible();
   await expect(page.locator('#shell')).not.toHaveClass(/nosidebar/);
   // The activity icon itself still toggles.
   await page.getByRole('button', { name: 'Design', exact: true }).click();
@@ -3441,10 +3461,10 @@ test('user can switch the model from the agent panel picker', async () => {
     await expect.poll(() => cfg().llm).toEqual({ provider: 'claude-code', model: 'my-tuned-model' });
     await expect(chip).toContainText('my-tuned-model');
     expect(Object.values(cfg().llmProviders).flatMap(o => Object.entries(o)).filter(([k]) => k === "apiKeyEnv").every(([, v]) => /^[A-Z_][A-Z0-9_]*$/.test(v))).toBe(true); // names only
-    // A role with its own model says so on the chip.
+    // A model set in designc.json agents says so on the chip.
     fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg(), agents: { architect: { model: 'sonnet' } } }, null, 2));
     await page.evaluate(async () => { await loadSettings(); renderModelChip(); }); // the file watcher is not reliable under e2e, so reload as it would
-    await expect(chip).toContainText('Claude Sonnet (role)');
+    await expect(chip).toContainText('Claude Sonnet (designc.json)');
     // Manage models opens the Set up page.
     await chip.click();
     await pick.getByRole('option', { name: 'Manage models…' }).click();
@@ -4673,6 +4693,32 @@ test('the agent panel has no role to pick, and one conversation goes explain, gr
   expect(sessions.length).toBe(1);
   for (const m of ['Explain the findings on my model', 'Grill me on this design', 'Compose the orders screen']) expect(text).toContain(m);
   await expect(page.locator('#agAgent')).toHaveValue('mock');
+});
+
+test('one click is one turn, design cards stay in the design chat, and Improve always offers the Analyst', async () => {
+  test.setTimeout(120000);
+  const reg = oneAgentRegistry([{ name: 'get_gate', arguments: {} }]);
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  // Two clicks in a row on a button that loads a skill first: the second finds the agent busy.
+  await page.evaluate(() => { askTutor('Explain this twice'); askTutor('Explain this twice'); });
+  await expect(page.locator('#agent')).toContainText(/Done ok in sess_\d+/);
+  await page.waitForFunction(() => !AG.busy);
+  expect(await page.evaluate(() => chat().items.filter(i => i.kind === 'user').length)).toBe(1);
+  // Improve has no failed reviews here, and still opens the Analyst, with nothing sent.
+  await page.evaluate(() => openSpecial('special:improve'));
+  await page.getByRole('button', { name: 'Ask the Analyst' }).click();
+  await expect(page.locator('#agMode')).toBeVisible();
+  expect(await page.evaluate(() => [AG.mode, AG.busy, chat().items.length])).toEqual(['analyst', false, 0]);
+  // A design button pressed now shows its card in the design chat.
+  const req = await page.evaluate(() => A.requirements[0].id);
+  await page.evaluate(id => { noQuality(id); }, req);
+  await expect(page.locator('#agent .agcard')).toBeVisible();
+  await expect(page.locator('#agMode')).toBeHidden();
+  await expect(page.locator('#agLog')).toContainText('Explain this twice');
+  await page.locator('#agent .agcard').getByRole('button', { name: 'Decline' }).click();
 });
 
 test('Improve opens the Analyst chat with a way back; each chat keeps its own agent connection, so the design agent forgets nothing', async () => {
