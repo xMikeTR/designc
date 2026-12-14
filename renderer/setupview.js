@@ -252,7 +252,7 @@ async function setupSave() {
   SU.errors = Setup.validate(d);
   // Each chosen folder must be a UI pack (main reads it): a clear error beside the field, nothing saved.
   if (d.uiPacks) for (const [i, r] of d.uiPacks.rows.entries()) {
-    if (!r.path.trim() || SU.errors.some(e => e.field === `uipacks.${i}.key`)) continue;
+    if (!r.path.trim() || (r.orig && r.path === r.origPath) || SU.errors.some(e => e.field === `uipacks.${i}.key`)) continue; // a listed folder left as it is (not on this machine, say) never stops the other settings
     const why = await host.uiPackCheck(r.path); if (why) SU.errors.push({ field: `uipacks.${i}.path`, msg: why });
   }
   if (SU.errors.length || SU.invalid) {

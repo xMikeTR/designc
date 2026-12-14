@@ -4505,6 +4505,11 @@ test('Set up: a listed UI pack with a wrong folder is a row with the reason, and
   await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../not-there');
   await expect(page.locator('#suSec-uipack .su-row.bad')).toContainText('does not exist');
   await expect(page.locator('#suSec-uipack .su-row')).toHaveCount(1);
+  // The folder may just not be on this machine: other settings still save, and the listed path stays.
+  await page.locator('[data-su="ux.minTextSize"]').fill('10');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().ux).toEqual({ minTextSize: 10 });
+  expect(cfg().registries).toEqual({ 'ui-pack': '../not-there', dom: '../elsewhere' });
   await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(dir, 'my-ui-pack'));
   await page.locator('[data-su-uipick]').click();
   await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../my-ui-pack');
