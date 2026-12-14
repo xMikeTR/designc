@@ -42,6 +42,8 @@ const git = require('./git');
 const testdeps = require('./testdeps');
 const Setup = require('./renderer/setup.js');
 const Llm = require('./renderer/llm.js');
+const Agents = require('./renderer/agents.js');
+const Skills = require('./skills.js');
 const LlmNet = require('./llm-net.js');
 const { Terminals } = require('./terminal.js');
 
@@ -168,7 +170,7 @@ function buildMenu() {
     ] },
     { label: 'Run', submenu: [
       { label: 'Run All Decision Checks', accelerator: 'CmdOrCtrl+Shift+B', click: send('run-checks') },
-      { label: 'Ask Grill-me', accelerator: 'CmdOrCtrl+Shift+G', click: send('grill') },
+      { label: 'Ask the agent', accelerator: 'CmdOrCtrl+Shift+G', click: send('grill') },
       { label: 'Extract Code Map', accelerator: 'CmdOrCtrl+Shift+R', click: send('extract') },
       { label: 'Freeze Handover', click: send('freeze') },
     ] },
@@ -529,12 +531,15 @@ handle('telemetry:trace', async (traceId, spanId) => {
 
 // ---------- agent panel: streaming chat with tools through the OpenAI-compatible gateway ----------
 const streams = new Map();
+// The skills the agent can load: the app's own files, by scope (agents.js); the renderer never names a path.
+handle('skills:list', scope => Skills.list(Agents.SKILLS[scope] ? scope : 'project'));
+handle('skills:load', (scope, name) => Skills.load(Agents.SKILLS[scope] ? scope : 'project', name));
 handle('agent:chat', async (id, payload) => {
   let cfg = {}, agents = {};
   try { const j = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')); cfg = j.llm || {}; agents = j.agents || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
   const key = process.env[cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY'];
-  const model = (agents[payload.role] && agents[payload.role].model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
+  const model = ((Agents.modelOverride(Agents.SCOPES.includes(payload.scope) ? payload.scope : 'project', agents) || {}).model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
   if (prov !== 'openai') {
@@ -667,11 +672,15 @@ handle('lsp:stop', () => { stopLsp(); return true; });
 handle('acp:agents', () => Object.fromEntries(Object.entries(acpSpecs()).map(([k, v]) => [k, { label: v.label || k, command: [v.command, ...(v.args || [])].join(' ') }])));
 let acpRan = false;
 handle('acp:connect', async (key, meta) => {
-  const spec = acpSpecs()[key]; if (!spec) return { error: `No ACP agent "${key}" is configured.` };
+  const spec = acpSpecs()[String(key).split('#')[0]]; if (!spec) return { error: `No ACP agent "${key}" is configured.` };
   acpRan = true;
   try { return { info: await hub.connect(key, spec, meta) }; } catch (e) { hub.disconnect(key); return { error: e.message }; }
 });
-handle('acp:prompt', async (key, text) => { try { return await hub.prompt(key, text); } catch (e) { return { error: e.message }; } });
+// A reply to invoke can overtake messages already sent, so the turn's end follows its updates on the same path (acp:turnend).
+handle('acp:prompt', async (key, text) => {
+  try { return await hub.prompt(key, text); } catch (e) { return { error: e.message }; }
+  finally { if (win && !win.isDestroyed()) win.webContents.send('acp:turnend', key); }
+});
 handle('acp:cancel', key => { hub.cancel(key); return true; });
 handle('acp:disconnect', key => { hub.disconnect(key); return true; });
 app.on('before-quit', () => { stopLsp(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });

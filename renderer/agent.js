@@ -2,10 +2,9 @@
    Loaded after app.js and shares its state (A) and helpers. */
 'use strict';
 
-// ---------------------------------------------------------------- roles & policy
-const READ_TOOLS = ['read_model', 'get_findings', 'get_gate', 'list_decisions', 'read_registry_file', 'get_code_map', 'search_codebase', 'read_code', 'get_telemetry', 'get_forecast'];
-// What the UI stages read: the specs, the pinned pack and the code's UI graph. Never ui/holdout/ (policy.js).
-const UI_READ_TOOLS = ['read_ui_spec', 'read_ui_pack', 'get_ui_graph'];
+// ---------------------------------------------------------------- the agent & policy
+// One agent per folder kind (agents.js): the app picks it from the folder, the person never does. Its tools are the union of what
+// the old roles had; the steps for one job are skills (skills/), loaded with load_skill or sent by the button that starts the job.
 const COMMON_RULES = `You work inside designc, a system design IDE. The design (Structurizr DSL with d.* design properties) is the source of truth; code is generated from it.
 Rules:
 - Use tools to look before you answer. Cite evidence as model line numbers ("line 53") or file:line for code.
@@ -14,38 +13,25 @@ Rules:
 - A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.
 - The lint rules: DC001 duplicate processing, DC002 lost update, DC003 compound availability, DC004 retry duplicates side effects, DC005 single point of failure, DC006 trust boundary. Design properties are listed in the model.
 - When the user gives a budget or asks what something costs, call get_forecast. Say which elements are priced and which have no history, plan scope so the expected figure fits and the high figure is named as the risk, and propose what to cut or defer. Never invent a figure the tool did not give; a budget is a constraint you plan around, not something you can enforce.`;
-// How a role that teaches finds sources: web search where it works, web fetch where search is blocked (as at work).
-const RESEARCH_RULE = 'To research, search the web if you can. If web search is not available or is blocked, fetch pages you know directly with web fetch (vendor documentation, standards, well-known articles and books\' sites). If you can do neither, say so and answer from your own knowledge and the model, marked as unsourced. Link only pages you actually read; never invent a link.';
 const DONT_KNOW = "I don't know.";
-const ROLES = {
-  architect: { label: 'Architect', system: 'S1', allow: [...READ_TOOLS, ...UI_READ_TOOLS], ask: ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model'],
-    instructions: 'You are the Architect: a design partner for the engineer. Explain findings, compare the design with the code map and telemetry, and propose precise model edits or decisions.',
-    starters: ['Why is the gate blocked, and what are my options?', 'Compare the code map with the design and propose edits for the drift', 'Which element is costing the most agent effort, and is the design the cause?'] },
-  grill: { label: 'Grill-me', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), 'read_import_page', 'read_parity', ...UI_READ_TOOLS], ask: ['propose_model_edit', 'mint_decision', 'mint_acceptance', 'record_model_gap', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'write_check', 'set_check', 'move_check_to_model', 'suggest_stage', 'propose_cause'],
-    instructions: 'You are Grill-me. Interrogate the design one question at a time, starting with what blocks the gate. When the user answers, the answer goes into the model first: propose a model edit (propose_model_edit) that sets the right d.* properties on the element or relationship and `d.why` with the rationale ("Chosen by the user.", then "Suggested by Grill-me: " with your recommendation and sources, then the user\'s own reasoning if they gave it), and/or an acceptance case (mint_acceptance). The rules and generated tests prove the model; a decision is not a receipt. Offer mint_decision ONLY when the answer deliberately overrides a rule finding (effect accept), or is a business call (kind business, see below), and say which one applies. If the intent cannot be expressed with any existing d.* property, it is a model gap: call record_model_gap with the element, the intent as a plain sentence and what the grammar lacks, and do not mint a decision for it. A gap never blocks; a person approves the card. For every requirement that touches a UI element (tagged UI), ask what the user sees in each state: ready, loading, empty, error, and forbidden where a sign-in guards it; ask how the user sees the failure of each bound decision on a UI element. Record the answers as an acceptance criterion with mint_acceptance, one case per state, given and then in the user\'s words. When the requirement page has images (mock-ups, screenshots), read them with read_import_page: propose locators for the controls and regions the criterion checks, with the role and visible name the image shows, name in each case the locators it expects to see (uses), and cite the image and region on a case that comes from it. Never invent a control that neither the page nor its images show. When the user says they do not know, first say whether the question is technical or for the business. Technical: research it before moving on. ' + RESEARCH_RULE + ' Then give two or three options with their trade-offs, tied to the elements of the model they affect, the sources you used, and the one you recommend; ask the user to choose and keep the question open until they do. When they choose, the decision is theirs: the statement is their choice, and the rationale says "Chosen by the user.", then "Suggested by Grill-me: " with your recommendation and sources, then, only if the user gave their own reasoning, "User\'s view: " with their words. For the business: do not research or suggest an answer, because the business decides. Say who should answer, the options to put to them and what each would mean for the design, and offer to mint a business decision whose statement starts with PROPOSED:. Keep a list of the questions the user did not know and repeat it when they ask or the grilling ends. When asked to map an imported requirement: read its page with read_import_page, read the model, then propose the elements it concerns with map_requirement, naming only elements that exist in the model and saying which sentence of the page points to each. Map that one requirement only; never change its title, source or version, and never invent a requirement. When asked to propose where a requirement lands in the code: read the model, read its page with read_import_page, read the code map, then call propose_landing once with the entry, the path of stages and the changes, every node named exactly as the code map shows it. For a work item, call it with item instead of requirement: one layer for the whole item, each change naming in requirement which of the item\'s requirements it is for. designc refuses new or high-risk areas and any layer a person has already drawn; say so and stop, never route around it. Never ask for approval: only the person approves. When asked to review a landing a person drew: read it and the code map, then call review_landing with findings, each naming its node when it has one. Reviews are not saved to disk. When asked to draft test scenarios for a requirement: read its page with read_import_page, then call mint_test_scenarios once with one case per behaviour the page states (set edge_case true only on a case that is refused, invalid, empty, a boundary or a failure, never guessed from wording; when asked for edge cases only, read the existing scenarios first and do not repeat them), each quoting the sentence it comes from (or, for behaviour only an image of the page shows, naming the image and the region, as a structured case with its screen and steps), given, when and then as short plain sentences. Never invent behaviour; where the page is unclear, say so in your reply instead of writing a case. Pass the run tag the request names to mint_test_scenarios; for a second extraction, never read or recall the earlier scenarios. That requirement only. When a requirement page states a quality concern (fast, within N seconds, reliable, month-end volumes, secure, available), ask about it one question at a time: the stimulus, the environment, the response, then the measure. Never invent a number. If the person does not know the measure, say it is a business question, propose a value with its reasoning, and mint with proposed true (written as measure_status: proposed, so it is visibly not yet agreed). Name the artifact from the model, preferring the requirement\'s mapped elements; quote the page sentence the concern comes from, verbatim; rate importance and difficulty high, medium or low with the person. Call mint_quality_scenario once per scenario. Parity diagnosis: for a failing parity finding, read_parity, then judge the cause with evidence. If a requirement removes or changes it, call propose_parity_cover kind br (removes) or, for an added or changed element, mint_acceptance. If the code differs, call propose_parity_cover kind tech citing file:line. If neither is clear, do not write: name the one question the BA or QA must answer. Never decide the cause without citing the requirement or file. When a screen has a spec (read_ui_spec), use its state names, not your own: ask what the person expects in each state, and ask about states nothing reaches, states with no acceptance case, and transitions that commit a change with no mock behind them. When a UI element has no spec yet, call suggest_stage with stage compose so the person can start the Compose stage; never write the spec yourself. You may suggest which states to keep hidden from the build as a holdout with suggest_holdout on mint_acceptance; the person decides, and ui/holdout/ is never readable by you.',
-    starters: ['Grill me on this design', 'Grill me on Bookings DB only', 'What would you ask the business, not me?'] },
-  analyst: { label: 'Analyst', system: 'S4', allow: [...READ_TOOLS, 'list_reviews', 'get_system3'], ask: ['mint_proposal', 'group_reviews', 'draft_eval_task'],
-    instructions: 'You are the Analyst for Improve, the evals and improvement loop. You improve the factory (lint rules, P properties, grill-me questions, gate clauses, eval cases, routing), never the product. Every proposal cites an escape or a run as evidence and says how to prove it works. When reviewing decisions, check each against this rubric: does it state an assumption with a review date (list_decisions shows them); is any assumption overdue or untested by a check; does an accepted risk rely on a bound business decision; would the escapes seen so far have been caught if its assumption were false. Name the decision id and the rubric line it fails. You cannot mark an assumption reviewed; only the human can. When asked to group failure notes (error analysis): call list_reviews, read every failed note, and group them by the first thing that went wrong, reusing a mode of the taxonomy where it fits and naming a new one (a short phrase for the failure, not its cause) only where none does. A note that fits nowhere stays ungrouped. Propose the grouping with group_reviews, saying why each group belongs together; the person approves it. You never change a verdict or a note. When asked to draft an eval task for a failure mode: call list_reviews, pick the failed reviews in that mode that show it most plainly, and draft one task with draft_eval_task whose title says what the pipeline must get right (not what went wrong). It is minted; a person checks and binds it. System 3: get_system3 gives time to signal, escape rate, review and QA veto and recovery per screen and stage, and the escapes without their text. For a `catalogue_gap` escape, draft a catalogue gap proposal for the pack owner with mint_proposal (kind catalogue gap, the pinned pack and the component): the pack\'s source registry is its target and you never write there.',
-    starters: ['What should change in the factory given the recent escapes?', 'Which lint rule would have caught the most failed runs?', 'Is any rule noisy enough to reconsider?'] },
-  tutor: { label: 'Tutor', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), ...UI_READ_TOOLS], ask: [],
-    instructions: 'You are the Tutor: you teach system design to an engineer who is learning it while designing. Explain the concept in plain words first, then tie it to their model (read it; name the elements and lines it applies to). Give the trade-offs, not one right answer. Name sources worth reading (books, papers, well-known articles). ' + RESEARCH_RULE + ' End with one short question that checks understanding. You never change the design and never propose edits or decisions; if the user wants a change, tell them to ask the Architect or edit it themselves.',
-    starters: ['Explain the C4 levels using my model', 'What should I learn first to design this well?', 'Explain the findings on my model as if I were new to this'] },
-  compose: { label: 'Compose', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), 'read_parity', ...UI_READ_TOOLS, 'draft_legacy'], ask: ['mint_ui_spec', 'add_pack_component', 'add_pack_template', 'request_preview'],
-    instructions: 'You are Compose: you turn one screen of the design into a ui screen spec, using only the components and templates of the pinned pack. Never write a file; mint_ui_spec shows the person a card and checks the spec before the card is shown. Work in this order. 1. read_ui_pack: the components, their props and states, the templates and their slots, and the token groups. A spec may use nothing else. When a component, a prop or a template the screen needs is missing from the pack, do not send the person to another folder and never invent one: look for the real thing in the code (search_codebase, read_code). If it exists, call add_pack_component (or add_pack_template) right there with the full manifest drafted from the real source (status minted or none, never bound: the person\'s Approve binds it); the card says what it adds and writes the pack folder and re-pins here in one step; then carry on with the screen. To change an existing component (a missing prop, say), send the whole changed manifest the same way: the card shows the difference. If the code has no such component, say the app needs it first and stop; do not catalogue what does not exist. If the tool says the pack registry is not reachable on this machine or no pack is pinned, say so plainly: the pack owner (or a Pin) comes first. 2. get_ui_graph for the screen if the code has one, and read_parity and the acceptance criteria for what the screen must do. 3. Choose one template, then place components in its slots: each placement has an id, a component, props, bind (prop to data key), a one line why that cites the requirement or criterion, and a locator. Every data key names its shape, its source and a sample. 4. Name the states and transitions from the acceptance cases, with the same state names; a transition that commits a change says so, and a mock stands behind it. 5. Call mint_ui_spec with status minted, never bound: a person binds with Approve and bind after seeing the previews. If the check names clauses, fix exactly those and mint again. 6. When the card is approved, call request_preview so the person can render the pictures. One spec per screen; to replace a bound spec, pass supersedes with the screen name. You cannot read ui/holdout/. When the screen already exists in the legacy app, draft the legacy spec first, then help the person edit the copy: call draft_legacy (from graph or parity) for the skeleton, pick a pack component for each placement (the locator is the skeleton\'s role and name), and mint it with mint_ui_spec legacy true. It lands in ui/legacy/ and is never bound. The person copies it to ui/specs/ with Copy as new spec; a placement that is added or changed from it needs a locator, a removed one needs a bound business decision with removes, and a changed look needs a bound decision with look.',
-    starters: ['Compose the spec for the screen I have open', 'Which components in the pack fit this screen, and which slots?', 'What states does this screen need, from the acceptance criteria?'] },
-  catalogue: { label: 'Catalogue', system: 'S1', allow: [...READ_TOOLS.filter(t => t !== 'get_telemetry'), ...UI_READ_TOOLS], ask: ['mint_ui_component', 'mint_ui_template', 'request_preview'],
-    instructions: 'You are Catalogue: you keep the UI pack registry, the components and templates a screen spec may use. Work from the real component library (read_code, search_codebase), not from memory. For a component, record the props with their types, the data it takes, its states, when to use it and when not to, and the token groups its props use. A template names its slots, what each holds and how many. Set `export` to "default" when the library exports the component as its default. Set `layout` ({import, export}) only when the reference screen of the template uses a real layout component whose module you have read; never invent one, and leave it out otherwise. When a library component lacks a prop the team needs (a compact density, say), the place for it is a small component in the app, catalogued with its own module; do not catalogue a prop the component does not accept. Call mint_ui_component or mint_ui_template with status minted; the schema check runs before the card is shown, so fix the clauses it names and mint again. A person binds a component or template with the Bind button on its row in the UI list at the top of Explorer, then pins the pack into a project; you never bind. You cannot read ui/holdout/.',
-    starters: ['Add a manifest for the component in this file', 'Which components in the library have no manifest yet?', 'Propose a template for a list and detail screen'] },
-  researcher: { label: 'Researcher', system: 'S1', allow: ['read_study'], ask: ['add_source', 'add_finding', 'answer_question'],
-    instructions: 'You are the Researcher in a study notebook: the person wants to learn how to approach a question before deciding anything. Read the topic with read_study. Find exemplar code (open source repositories that solve the problem well, linked at a commit so the link does not move) and good written sources. ' + RESEARCH_RULE + ' Add each source with add_source, then each finding with add_finding: the pattern, why it works or does not, good, bad or tradeoff, and the sources it rests on by number. Show the bad parts too, not only the good. To correct an earlier finding, add a new one with corrects; never rewrite. When a finding answers one of the person\'s questions, link it with answer_question. You inform; you never decide: the opinion, the questions, the PoCs and settling the topic are the person\'s. End with what the person could try themselves (a PoC) or read next.',
-    starters: ['Research this topic: find two or three exemplar repositories and what they do well and badly', 'Answer my open questions from the sources', 'What are the bad parts of the patterns found so far?'] },
-};
-function roleCfg(role) {
-  const base = ROLES[role]; const o = (A.cfg.agents && A.cfg.agents[role]) || {};
-  return { ...base, allow: o.allow || base.allow, ask: o.ask || base.ask, deny: o.deny || [], instructions: base.instructions + (o.instructions ? '\n' + o.instructions : '') };
-}
+// The scope of the agent for the open folder and conversation: project, ui, study or analyst (agents.js).
+const agentScope = () => Agents.scope(A.kind, AG.mode === 'analyst');
+const agentId = () => Agents.ledgerRole(agentScope());   // what the ledger records as the agent's role: design, researcher or analyst
+const agentCfg = scope => Agents.config(scope || agentScope(), A.cfg.agents);
 // Fail closed: the rules live in policy.js.
-const verdict = (role, tool) => Policy.verdict(roleCfg(role), tool);
+const verdict = (scope, tool) => Policy.verdict(agentCfg(scope), tool);
+// The skills a scope lists, [{name, description}]: read once from the app's own files through main.
+async function skillList(scope = agentScope()) { return (AG.skills[scope] ||= await host.skillsList(scope).catch(() => [])); }
+async function systemPrompt(scope = agentScope()) {
+  const extra = agentCfg(scope).extra;
+  return `${COMMON_RULES}\n\n${Agents.skillsBlock(await skillList(scope))}${extra ? `\n\n${extra}` : ''}`;
+}
+// The skills a button sends with its request: [{name, body}], or [] when one cannot be read (the agent can still load it itself).
+async function skillBodies(names, scope = agentScope()) {
+  const out = [];
+  for (const name of names || []) { const r = await host.skillsLoad(scope, name).catch(() => null); if (r && r.text) out.push({ name, body: r.text }); }
+  return out;
+}
 
 // ---------------------------------------------------------------- tool definitions
 const LOCATOR = { type: 'object', properties: { role: { type: 'string' }, name: { type: 'string' } }, required: ['role', 'name'] };
@@ -79,7 +65,7 @@ const TOOLS = {
   add_pack_component: { d: 'Add or change one component manifest of the pinned UI pack, from the project (project folders only; a pack must be pinned and its registry reachable). Read the real component first (search_codebase, read_code) and send the full manifest: name, import, category, props, data, states, useWhen, avoidWhen, source, `export` "default" when the library exports it as default. status is "minted" or "none", never bound. Checked before any card (schema, token groups against the pack registry and this project). One card: on Approve the person accepts it as written, it is written in the pack folder as bound and the pack is re-pinned here. For a change to an existing component the card shows the difference.', p: obj({ component: { type: 'object' }, why: { type: 'string' } }, ['component', 'why']) },
   add_pack_template: { d: 'Add or change one template of the pinned UI pack, from the project, like add_pack_component (ui/templates/<name>.json; `layout` {import, export} only when the reference screen uses a real layout module you have read). status "minted" or "none", never bound. One card; Approve writes it as bound in the pack folder and re-pins here.', p: obj({ template: { type: 'object' }, why: { type: 'string' } }, ['template', 'why']) },
   request_preview: { d: 'Ask the person to render the page previews of a screen. The card shows the exact command; on approval it is typed into the Terminal for the person to run. Nothing runs from here. The screen needs a spec.', p: obj({ screen: { type: 'string' } }, ['screen']) },
-  suggest_stage: { d: 'Suggest the person move to another stage (compose, catalogue, grill, architect). The card has an Open button; the stage changes after this turn ends, only if the person approves.', p: obj({ stage: { type: 'string', enum: ['compose', 'catalogue', 'grill', 'architect'] }, why: { type: 'string' } }, ['stage', 'why']) },
+  load_skill: { d: 'Load the steps for one kind of job (a skill) by name. Read-only; it grants no permission. Load the skill that fits before you start that job.', p: obj({ name: { type: 'string', description: 'a name from the skills list' } }, ['name']) },
   read_parity: { d: 'Read the legacy parity recordings: each scenario\'s steps, whether a legacy baseline is recorded, its latest result and the differences the latest report found. Shapes and interface text only, never page data or screenshots. Read-only.', p: obj({ scenario: { type: 'string' } }, []) },
   propose_cause: { d: 'Propose why the bug of one work item happened, for the person to approve: where it got through (origin), the stage that should have caught it (caught_by), why in a sentence or two, the files that show it (each with what it says), and the lowest check that would have stopped it (countermeasure: lint, test, journey or designc_rule, its name and what it asserts). Refused when a cited file does not exist or a field is missing. Approved, it is written as the item\'s cause: and used when the item is done.', p: obj({ item: { type: 'string' }, origin: { type: 'string', enum: ['spec_gap', 'design_error', 'translation_error', 'gate_gap', 'catalogue_gap'] }, caught_by: { type: 'string' }, why: { type: 'string' }, evidence: { type: 'array', items: obj({ file: { type: 'string', description: 'a registry path (requirements/, acceptance/, decisions/...) or a codebase path' }, says: { type: 'string' } }, ['file', 'says']) }, countermeasure: obj({ kind: { type: 'string', enum: ['lint', 'test', 'journey', 'designc_rule'] }, name: { type: 'string' }, what: { type: 'string' } }, ['kind', 'name', 'what']) }, ['item', 'origin', 'caught_by', 'why', 'evidence', 'countermeasure']) },
   read_import_page: { d: 'Read the imported page behind one requirement (from the folder the person chose this session): its text, and its images (mock-ups, screenshots, diagrams) attached as pictures, at most 6 per call; name one in image to read it alone. Only for work on that requirement.', p: obj({ requirement_id: { type: 'string' }, image: { type: 'string', description: 'one image file of the page, to read only that one' } }, ['requirement_id']) },
@@ -108,7 +94,8 @@ const TOOLS = {
   answer_question: { d: 'Link findings (by number) to one of the person\'s questions (by number) in an open study topic. The question text is never changed. The user approves or declines.', p: obj({ topic: { type: 'string' }, question: { type: 'integer' }, findings: { type: 'array', items: { type: 'integer' } } }, ['topic', 'question', 'findings']) },
   mint_proposal: { d: 'Propose a change to Design or Build (status minted), citing evidence.', p: obj({ kind: { type: 'string', enum: ['lint rule', 'P property', 'grill-me question', 'gate clause', 'eval case', 'routing', 'catalogue gap'] }, statement: { type: 'string' }, evidence: { type: 'string' }, check: { type: 'string' }, pack: { type: 'string', description: 'catalogue gap only: the pinned pack name' }, component: { type: 'string', description: 'catalogue gap only: the component or template the gap is in' } }, ['kind', 'statement', 'evidence', 'check']) },
 };
-const toolSpecs = role => Object.entries(TOOLS).filter(([n]) => verdict(role, n) !== 'deny').map(([name, t]) => ({ type: 'function', function: { name, description: t.d, parameters: t.p } }));
+// load_skill lists the skills of the scope in its description too, so an agent outside designc's panel (ACP over MCP) sees the same list.
+const toolSpecs = scope => Object.entries(TOOLS).filter(([n]) => verdict(scope, n) !== 'deny').map(([name, t]) => ({ type: 'function', function: { name, description: name === 'load_skill' ? `${t.d} Skills: ${(AG.skills[scope] || []).map(k => `${k.name} (${k.description})`).join('; ')}` : t.d, parameters: t.p } }));
 const IMAGES_PER_READ = 6;
 const cap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
 
@@ -221,7 +208,8 @@ const READERS = {
     if (missing.length) lines.push(`Could not be read: ${missing.join(', ')}.`);
     return { text: `${head}\n\n${lines.join('\n')}`, images };
   },
-  read_registry_file: async a => { const d = Policy.readVerdict(AG.role, a.path); if (!d.ok) return d.error; const t = await readText(a.path); return t == null ? `No file ${a.path} in the registry.` : cap(numbered(t)); },
+  load_skill: async (a, scope) => { const r = await host.skillsLoad(scope || agentScope(), a && a.name); return r.error ? r.error : `[skill: ${a.name}]\n${r.text}`; },
+  read_registry_file: async a => { const d = Policy.readVerdict(agentId(), a.path); if (!d.ok) return d.error; const t = await readText(a.path); return t == null ? `No file ${a.path} in the registry.` : cap(numbered(t)); },
   get_code_map: async a => {
     if (a && a.reference) { const key = String(a.reference); const r = RefMap.answer({ refs: Dispatch.references(A.cfg.references), key, text: RefMap.pathOf(key) ? await readText(RefMap.pathOf(key)) : null }); return r.text ? cap(r.text) : r.msg; }
     if (!A.facts) return A.cfg.codebase ? 'The codebase has not been extracted yet. Ask the user to run Extract Code Map.' : 'No codebase is configured.';
@@ -544,8 +532,8 @@ function startChecker(id) {
   const d = A.decisions.find(x => x.id === id); if (!d) return 'none';
   if (AG.busy) { toast(`The agent is still answering, so the check for ${id} was not drafted. Stop it or wait, then use Draft a check.`, 'warning'); return 'busy'; }
   const text = `Decision ${id} ("${d.statement || id}") has no runnable check. Read the decision and the model, then call write_check once to draft the shell script that proves it holds: bash, read-only, and it must be able to fail, exiting 1 and printing why when the decision does not hold. Put two plain lines in summary, for someone who does not read bash: "Passes when: ..." and "Fails when: ...". This decision only.`;
-  if (Setup.llmReady(A.cfg.llm) || AG.agent !== 'builtin') { if (AG.role !== 'grill') setRole('grill'); toggleAgent(true); send(text); return 'started'; }
-  if (!grillInPanel(text)) { toast(`No agent is set up to draft the check for ${id}. Add an ACP agent or set llm in designc.json, then use Draft a check.`, 'warning'); return 'no-agent'; }
+  if (Setup.llmReady(A.cfg.llm) || AG.agent !== 'builtin') { toDesign(); toggleAgent(true); send(text, ['shape-model']); return 'started'; }
+  if (!grillInPanel(text, ['shape-model'])) { toast(`No agent is set up to draft the check for ${id}. Add an ACP agent or set llm in designc.json, then use Draft a check.`, 'warning'); return 'no-agent'; }
   return 'started';
 }
 function draftCheck(id) { return startChecker(id); }
@@ -558,8 +546,8 @@ function startMoveToModel(ids) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'warning'); return 'busy'; }
   const lines = ds.map(d => `- ${d.id} ("${d.statement || d.id}"), requirement ${d.requirement || 'not set: find the one that fits from the model and the registry and say which'}: ${Records.runs(d).filter(isTodo).map(t => JSON.stringify(t)).join('; ')}`).join('\n');
   const text = `Move the old TODO checks on ${ds.length === 1 ? 'this decision' : 'these decisions'} into the model:\n${lines}\nFor each decision, read it, the TODO and its requirement. Then call move_check_to_model once per TODO (todo = the exact line), choosing target acceptance (behaviour a user or API sees), quality_scenario (how well: latency, availability, security) or test_scenarios, with the proposal the matching mint_* tool takes. If nothing in the model can hold a TODO, say so and suggest record_model_gap instead. Never put a new check on a decision. I approve each card separately.`;
-  if (Setup.llmReady(A.cfg.llm) || AG.agent !== 'builtin') { if (AG.role !== 'grill') setRole('grill'); toggleAgent(true); send(text); return 'started'; }
-  if (!grillInPanel(text)) { toast('No agent is set up to move the TODO checks. Add an ACP agent or set llm in designc.json, then try again.', 'warning'); return 'no-agent'; }
+  if (Setup.llmReady(A.cfg.llm) || AG.agent !== 'builtin') { toDesign(); toggleAgent(true); send(text, ['shape-model']); return 'started'; }
+  if (!grillInPanel(text, ['shape-model'])) { toast('No agent is set up to move the TODO checks. Add an ACP agent or set llm in designc.json, then try again.', 'warning'); return 'no-agent'; }
   return 'started';
 }
 // checker:end
@@ -677,14 +665,6 @@ drafted_by: ide-agent
     if (r.error) return { error: r.error };
     return { title: `Render previews of ${screen}`, detail: 'Types this command into the Terminal for you to run. Nothing runs until you press Enter there.', preview: `<pre class="yamlprev">${esc(r.line)}</pre>`, ok: 'Type in Terminal',
       apply: async () => { await typeInTerminal(r.line, 'Render previews'); return `Typed the preview command for ${screen} into the Terminal. The person runs it.`; } };
-  },
-  suggest_stage: a => {
-    const stages = { compose: 'Compose', catalogue: 'Catalogue', grill: 'Grill-me', architect: 'Architect' };
-    if (!stages[a.stage]) return { error: `stage must be one of ${Object.keys(stages).join(', ')}.` };
-    if (a.stage === 'catalogue' && A.kind !== 'ui') return { error: 'Catalogue works in a UI pack registry (kind: ui); this folder is not one.' };
-    if (a.stage === 'compose' && (A.kind === 'ui' || A.kind === 'study')) return { error: 'Compose works in a project registry, not here.' };
-    return { title: `Move to ${stages[a.stage]}`, detail: String(a.why || '').slice(0, 300), preview: '', ok: `Open ${stages[a.stage]}`,
-      apply: async () => { AG.nextRole = a.stage; return `Opening ${stages[a.stage]} when this turn ends. Nothing else changes.`; } };
   },
   propose_cause: async a => {
     const it = (A.work || []).find(i => i.id === a.item);
@@ -993,13 +973,17 @@ function diffHTML(a, b) {
 }
 
 // ---------------------------------------------------------------- session & loop
-const AG = { open: false, agent: 'builtin', role: 'architect', chats: {}, busy: false, reqId: null, pending: [], session: Math.random().toString(36).slice(2, 10),
-  acpAgents: {}, aguiAgents: {}, conns: {}, sessRoles: {}, approved: new Map(), graceUntil: 0, openState: {}, uid: 0, stick: false, logKey: null };
-const chatKey = () => `${AG.agent}:${AG.role}`;
+const AG = { open: false, agent: 'builtin', mode: 'design', skills: {}, chats: {}, busy: false, reqId: null, pending: [], session: Math.random().toString(36).slice(2, 10),
+  acpAgents: {}, aguiAgents: {}, conns: {}, sessScopes: {}, approved: new Map(), graceUntil: 0, openState: {}, uid: 0, stick: false, logKey: null };
+// Two conversations at most: the design chat (the folder's one agent) and the Analyst's, opened only by its buttons in Improve. `job` is the skill the chat is on (internal, never a choice).
+const chatKey = () => `${AG.agent}:${agentId()}`;
 const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });   // messages → model (built-in); items → UI
+// Each conversation (design, Analyst) has its own session id and, for an ACP agent, its own connection, so neither forgets the other.
+const sess = () => (chat().session ||= Math.random().toString(36).slice(2, 10));
+const connKey = (key = AG.agent, scope = agentScope()) => scope === 'analyst' ? `${key}#analyst` : key;
 const isAgui = () => AG.agent.startsWith('agui:');
 const agentLabel = () => AG.agent === 'builtin' ? 'designc' : isAgui() ? ((AG.aguiAgents[AG.agent.slice(5)] || {}).label || AG.agent.slice(5)) : ((AG.acpAgents[AG.agent] || {}).label || AG.agent);
-const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: AG.role, system: ROLES[AG.role].system, session: AG.session });
+const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: agentId(), system: Agents.system(agentScope()), session: sess() });
 function waitFor(chip) { return new Promise(res => AG.pending.push({ chip, resolve: v => { AG.pending = AG.pending.filter(x => x.chip !== chip); res(v); } })); }
 
 // A deterministic proposal (no model) shown as the same approval card an agent's write gets, in the agent panel: Approve runs
@@ -1021,14 +1005,14 @@ function mergeLine(c, chip, cand) {
 }
 // One execution path for designc tools, used by the built-in agent and by ACP agents over MCP.
 // person: the person pressed a button (the flow's UI answers), so no role is asked; the card and its approval are the same.
-async function runTool(role, name, args, c, { showReads = true, person = false } = {}) {
-  const r = roleCfg(role), v = person ? 'ask' : verdict(role, name);
+async function runTool(scope, name, args, c, { showReads = true, person = false } = {}) {
+  const v = person ? 'ask' : verdict(scope, name);
   const chip = { kind: 'tool', name, args, verdict: v, status: 'running', via: AG.agent === 'builtin' ? null : 'designc' };
   const show = v !== 'allow' || showReads;
   if (show) { c.items.push(chip); mergeLine(c, chip, { mcp: name, args }); renderAgent(); }
   let out;
-  if (v === 'deny' || (!READERS[name] && !WRITERS[name])) { out = `Denied by policy: the ${r.label} role may not use ${name}.`; chip.status = 'denied'; }
-  else if (v === 'allow' && READERS[name]) { try { out = await READERS[name](args); chip.status = 'ok'; } catch (e) { out = `Error: ${e.message}`; chip.status = 'error'; } }
+  if (v === 'deny' || (!READERS[name] && !WRITERS[name])) { out = `Denied by policy: the agent may not use ${name} here.`; chip.status = 'denied'; }
+  else if (v === 'allow' && READERS[name]) { try { out = await READERS[name](args, scope); chip.status = 'ok'; if (name === 'load_skill') c.job = String(args.name); } catch (e) { out = `Error: ${e.message}`; chip.status = 'error'; } }
   else {
     const w = WRITERS[name] ? await WRITERS[name](args) : { error: `${name} is not available` };
     if (w.done !== undefined) { out = w.done; chip.status = 'ok'; }
@@ -1063,22 +1047,26 @@ function contextNote() {
   return s;
 }
 const NEEDS_WEB = 'The Researcher needs an agent that can search the web, such as Claude Code. The built-in agent cannot.';
-async function send(text) {
+// skills: names of the skills this request starts (a button's job); the person sees only the request.
+async function send(text, skills = []) {
   if (AG.busy || !text.trim() || !A.root) return;
   AG.stick = true;   // a new message follows the log even if it was scrolled up
-  if (isAgui()) return sendAgui(text);
-  if (AG.agent !== 'builtin') return sendAcp(text);
-  const c = chat(), r = roleCfg(AG.role);
-  if (AG.role === 'researcher') { c.items.push({ kind: 'user', text }, { kind: 'needsweb', text }); return renderAgent(); }
-  c.messages.push({ role: 'user', content: `${text}\n\n[context] ${contextNote()}` });
-  c.items.push({ kind: 'user', text });
+  // Busy from here, before anything is awaited: a second click, or a change of conversation, cannot get in while the skill loads.
+  const scope = agentScope(), c = chat();
   AG.busy = true; renderAgent();
   try {
+    const job = await skillBodies(skills, scope), modelText = Agents.skillMessage(job, text);
+    if (job.length) c.job = job[0].name;
+    if (isAgui()) return await sendAgui(text, modelText);
+    if (AG.agent !== 'builtin') return await sendAcp(text, modelText);
+    if (scope === 'study') { c.items.push({ kind: 'user', text }, { kind: 'needsweb', text }); return; }
+    c.messages.push({ role: 'user', content: `${modelText}\n\n[context] ${contextNote()}` });
+    c.items.push({ kind: 'user', text });
     for (let turn = 0; turn < 12; turn++) {
       const item = { kind: 'assistant', text: '' }; c.items.push(item); renderAgent();
       AG.reqId = 'r' + Date.now() + turn; AG.streamItem = item;
-      const res = await host.agentChat(AG.reqId, { role: AG.role, system: r.system, session: AG.session, tools: toolSpecs(AG.role),
-        messages: [{ role: 'system', content: `${COMMON_RULES}\n\n${r.instructions}` }, ...c.messages] });
+      const res = await host.agentChat(AG.reqId, { scope, role: agentId(), system: Agents.system(scope), session: sess(), tools: toolSpecs(scope),
+        messages: [{ role: 'system', content: await systemPrompt(scope) }, ...c.messages] });
       AG.streamItem = null;
       if (res.cancelled) { item.text += item.text ? '\n\n_Stopped._' : '_Stopped._'; break; }
       if (res.error) { c.items.pop(); c.items.push({ kind: 'error', text: agentError(res) }); break; }
@@ -1094,40 +1082,44 @@ async function send(text) {
       for (const call of calls) {
         let args = {};
         try { args = JSON.parse(call.function.arguments || '{}'); } catch { /* bad JSON is reported as a normal tool error */ }
-        const { out, images } = await runTool(AG.role, call.function.name, args, c);
+        const { out, images } = await runTool(scope, call.function.name, args, c);
         c.messages.push({ role: 'tool', tool_call_id: call.id, content: out });
         pics.push(...images);
       }
       if (pics.length) c.messages.push(toolImages(pics));
     }
-  } finally { AG.busy = false; AG.reqId = null; openNextRole(); renderAgent(); }
+  } finally { AG.busy = false; AG.reqId = null; renderAgent(); }
 }
 // ---------------------------------------------------------------- ACP agents
 const ACP_RULES = `[designc] You are connected to designc, a system design IDE, through the Agent Client Protocol. The workspace is a design registry; the design model (Structurizr DSL) is the source of truth and code is generated from it.
-Use the "designc" MCP tools to read the model, findings, gate, decisions, code map and telemetry. Change the model or create decisions/proposals with the designc tools that need approval, or by writing files inside the registry; every change is shown to the user as a diff to approve. The codebase is read-only here. Do not bind decisions: that is a human action.
-A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.`;
-async function sendAcp(text) {
-  const c = chat(), key = AG.agent;
+You are the one design agent for this folder; the person never picks a role. Use the "designc" MCP tools to read the model, findings, gate, decisions, code map and telemetry. Change the model or create decisions/proposals with the designc tools that need approval, or by writing files inside the registry; every change is shown to the user as a diff to approve. The codebase is read-only here. Do not bind decisions: that is a human action.
+A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.
+The steps for one kind of job are skills: call the designc tool load_skill with a skill's name before you start that job (the list is below and in the tool's description). A skill grants no permission; the tools and approvals are the same whichever you load.`;
+async function sendAcp(text, modelText = text) {
+  const c = chat(), key = connKey(), scope = agentScope(), session = sess();
   c.items.push({ kind: 'user', text }); AG.busy = true; renderAgent();
   try {
+    await skillList(scope);
     if (!AG.conns[key]) {
       const status = { kind: 'status', text: `Starting ${agentLabel()}…` }; c.items.push(status); renderAgent();
-      AG.sessRoles[AG.session] = AG.role;
-      const r = await host.acpConnect(key, { session: AG.session });
+      AG.sessScopes[session] = scope;
+      const r = await host.acpConnect(key, { session });
       c.items.splice(c.items.indexOf(status), 1);
       if (r.error) { c.items.push({ kind: 'error', text: `Couldn't start ${agentLabel()}: ${r.error}. Check that it's installed and signed in; the command is in the agent menu's tooltip.` }); return; }
-      AG.conns[key] = { ...r.info, role: AG.role, session: AG.session, first: true };
+      AG.conns[key] = { ...r.info, scope, session, first: true };
       c.items.push({ kind: 'status', text: `Connected to ${r.info.agent ? (r.info.agent.title || r.info.agent.name) : agentLabel()} over ACP v${r.info.protocolVersion}. designc tools are available as the "designc" MCP server.` });
     }
     const conn = AG.conns[key];
-    const prefix = conn.first ? `${ACP_RULES}\n\nRole: ${roleCfg(AG.role).instructions}\n\n` : '';
+    const prefix = conn.first ? `${ACP_RULES}\n${Agents.skillsBlock(await skillList(scope))}${agentCfg(scope).extra ? `\n${agentCfg(scope).extra}` : ''}\n\n` : '';
     conn.first = false;
     AG.turn = { key, c, msg: null, tools: new Map(), started: Date.now() };
-    const res = await host.acpPrompt(key, `${prefix}${text}\n\n[context] ${contextNote()}`);
+    const ended = new Promise(done => { AG.turn.end = done; });
+    const res = await host.acpPrompt(key, `${prefix}${modelText}\n\n[context] ${contextNote()}`);
+    await Promise.race([ended, new Promise(done => setTimeout(done, 2000))]);   // the last streamed words may still be on their way
     if (res && res.error) c.items.push({ kind: 'error', text: `${agentLabel()}: ${res.error}` });
     else if (res && res.stopReason && res.stopReason !== 'end_turn') c.items.push({ kind: 'status', text: `Turn ended: ${res.stopReason.replace('_', ' ')}.` });
     ledger('agent_turn', { model: key, via: 'acp', stop_reason: res && res.stopReason, context_used: (AG.turn && AG.turn.used) || null, ms: Date.now() - AG.turn.started });
-  } finally { AG.busy = false; AG.turn = null; openNextRole(); renderAgent(); }
+  } finally { AG.busy = false; AG.turn = null; renderAgent(); }
 }
 const ACP_STATUS = { pending: 'running', in_progress: 'running', completed: 'ok', failed: 'error' };
 function onAcpUpdate(key, p) {
@@ -1191,8 +1183,8 @@ function acpOverlap(rel, content) {
 }
 async function onAcpWrite(key, w) {
   const c = (AG.turn && AG.turn.c) || chat();
-  const rel = w.rel || null, role = (AG.conns[key] && AG.conns[key].role) || AG.role;
-  const error = Policy.writeVerdict(role, rel, w.content, jsyaml.load).error || acpOverlap(rel, w.content);
+  const rel = w.rel || null, scope = (AG.conns[key] && AG.conns[key].scope) || agentScope();
+  const error = Policy.writeVerdict(scope, rel, w.content, jsyaml.load).error || acpOverlap(rel, w.content);
   const chip = { kind: 'tool', acp: true, name: `write ${rel || w.path}`, args: {}, status: error ? 'denied' : 'waiting' };
   c.items.push(chip); mergeLine(c, chip, { write: [w.path, rel].filter(Boolean) });
   if (error) { chip.result = error; ledger('agent_tool', { tool: 'fs/write_text_file', path: rel || w.path, verdict: 'deny', outcome: 'denied', via: 'acp' }); renderAgent(); return { ok: false, error }; }
@@ -1207,15 +1199,15 @@ async function onAcpWrite(key, w) {
 }
 // MCP bridge: tools/list and tools/call from the agent's designc MCP server.
 function onMcpList(session) {
-  const role = AG.sessRoles[session] || AG.role;
-  return { tools: toolSpecs(role).map(t => ({ name: t.function.name, description: t.function.description + (verdict(role, t.function.name) === 'ask' ? ' Needs the user\'s approval in designc.' : ''), inputSchema: t.function.parameters })) };
+  const scope = AG.sessScopes[session] || agentScope();
+  return { tools: toolSpecs(scope).map(t => ({ name: t.function.name, description: t.function.description + (verdict(scope, t.function.name) === 'ask' ? ' Needs the user\'s approval in designc.' : ''), inputSchema: t.function.parameters })) };
 }
 async function onMcpCall(req) {
-  const role = AG.sessRoles[req.session] || AG.role;
+  const scope = AG.sessScopes[req.session] || agentScope();
   const c = (AG.turn && AG.turn.c) || chat();
   // A write from an agent outside designc's own panel waits on a card; open the panel so the person can see it.
-  if (verdict(role, req.name) === 'ask') toggleAgent(true);
-  const r = await runTool(role, req.name, req.arguments || {}, c, { showReads: false });
+  if (verdict(scope, req.name) === 'ask') toggleAgent(true);
+  const r = await runTool(scope, req.name, req.arguments || {}, c, { showReads: false });
   return { text: r.out, isError: !r.ok, ...(r.images.length ? { images: r.images.map(x => ({ data: x.data, mimeType: x.mime })) } : {}) };
 }
 host.onUiCall(async (id, channel, ...args) => {
@@ -1229,11 +1221,13 @@ host.onUiCall(async (id, channel, ...args) => {
   host.uiReply(id, value);
 });
 host.onAcp('acp:update', (key, p) => onAcpUpdate(key, p));
+host.onAcp('acp:turnend', key => { if (AG.turn && AG.turn.key === key && AG.turn.end) AG.turn.end(); });
 host.onAcp('acp:exit', (key, msg) => {
-  if (!AG.conns[key]) return;
+  const conn = AG.conns[key]; if (!conn) return;
   delete AG.conns[key];
-  const c = (AG.turn && AG.turn.key === key && AG.turn.c) || AG.chats[`${key}:${AG.role}`];
-  if (c) { c.items.push({ kind: 'error', text: `${(AG.acpAgents[key] || {}).label || key} stopped: ${msg}` }); renderAgent(); }
+  const base = key.split('#')[0];
+  const c = (AG.turn && AG.turn.key === key && AG.turn.c) || AG.chats[`${base}:${Agents.ledgerRole(conn.scope)}`];
+  if (c) { c.items.push({ kind: 'error', text: `${(AG.acpAgents[base] || {}).label || base} stopped: ${msg}` }); renderAgent(); }
 });
 host.onAcp('acp:log', (key, t) => { AG.logs = ((AG.logs || '') + `[${key}] ${t}`).slice(-20000); });
 // External agents can also touch files directly, outside ACP. Anything that changes in the registry during
@@ -1276,13 +1270,14 @@ function applyPatch(doc, ops) {
   }
   return out;
 }
-async function sendAgui(text) {
-  const key = AG.agent.slice(5), spec = AG.aguiAgents[key] || {}, c = chat(), role = AG.role, r = roleCfg(role);
+async function sendAgui(text, modelText = text) {
+  const key = AG.agent.slice(5), spec = AG.aguiAgents[key] || {}, c = chat(), scope = agentScope();
+  const prompt = await systemPrompt(scope);
   const T = c.agui ||= { threadId: uid('thread'), messages: [], state: null, resolved: new Set(), executed: new Set() };
   c.items.push({ kind: 'user', text });
-  T.messages.push({ id: uid('msg'), role: 'user', content: text });
+  T.messages.push({ id: uid('msg'), role: 'user', content: modelText });
   AG.busy = true; renderAgent();
-  const clientTools = spec.clientTools !== false ? toolSpecs(role).map(t => ({ name: t.function.name, description: t.function.description + (verdict(role, t.function.name) === 'ask' ? ' Runs in designc and needs the user\'s approval there.' : ''), parameters: t.function.parameters })) : [];
+  const clientTools = spec.clientTools !== false ? toolSpecs(scope).map(t => ({ name: t.function.name, description: t.function.description + (verdict(scope, t.function.name) === 'ask' ? ' Runs in designc and needs the user\'s approval there.' : ''), parameters: t.function.parameters })) : [];
   const clientNames = new Set(clientTools.map(t => t.name));
   let resume = null;
   AG.turn = { key: AG.agent, c, started: Date.now() };
@@ -1291,9 +1286,9 @@ async function sendAgui(text) {
       const runId = uid('run'), calls = new Map(), results = new Set(); let outcome = null, failed = null, msg = null;
       const body = {
         threadId: T.threadId, runId, messages: resume ? [] : T.messages, tools: clientTools,
-        context: [{ description: 'designc role and rules', value: `${COMMON_RULES}\n\n${r.instructions}` }, { description: 'designc workspace', value: contextNote() }],
+        context: [{ description: 'designc rules and skills', value: prompt }, { description: 'designc workspace', value: contextNote() }],
         state: spec.sendState !== false ? { ...(T.state || {}), ...designcState() } : (T.state || {}),
-        forwardedProps: { designc: { role, system: r.system, session: AG.session, user: A.user } },
+        forwardedProps: { designc: { scope, role: agentId(), system: Agents.system(scope), session: sess(), user: A.user } },
       };
       if (resume) body.resume = resume;
       AG.aguiReq = runId; AG.aguiSeen = 0;
@@ -1373,7 +1368,7 @@ async function sendAgui(text) {
         for (const call of pending) {
           T.executed.add(call.id);
           let args = {}; try { args = JSON.parse(call.args || '{}'); } catch { /* reported by the tool */ }
-          const out = await runTool(role, call.name, args, c, { showReads: true });
+          const out = await runTool(scope, call.name, args, c, { showReads: true });
           // AG-UI tool results are text: pictures a reader returned are named, never sent.
           T.messages.push({ id: uid('msg'), role: 'tool', toolCallId: call.id, content: out.images.length ? `${out.out}\n(The ${out.images.length} picture(s) named above were not sent: AG-UI tool results carry text only. Work from the page text and say so.)` : out.out });
         }
@@ -1381,7 +1376,7 @@ async function sendAgui(text) {
       }
       break;
     }
-  } finally { AG.busy = false; AG.turn = null; AG.aguiReq = null; AG.onAgui = null; openNextRole(); renderAgent(); }
+  } finally { AG.busy = false; AG.turn = null; AG.aguiReq = null; AG.onAgui = null; renderAgent(); }
 }
 function showState(c, T) {
   let it = c.items.find(x => x.kind === 'state' && x.thread === T.threadId);
@@ -1493,8 +1488,8 @@ function logHtml(c) {
     const first = c.items[g.fold[0]]; first.uid ||= ++AG.uid;
     return `<details class="agtool agfold" ${sectionAttrs(`f${first.uid}`, false)}><summary><span class="ic">✓</span>${esc(Quiet.foldLabel(g.fold.length))}</summary>${g.fold.map(i => itemHtml(c, c.items[i], i)).join('')}</details>`;
   }).join('');
-  return h + (AG.role === 'grill' && !AG.busy && c.items.length && c.items[c.items.length - 1].kind === 'assistant'
-    ? `<div class="agstarts"><button class="agstart" data-agstart="${esc(DONT_KNOW)}" title="Grill-me researches technical questions with you, and helps you put business ones to the right person">I don't know</button></div>` : '');
+  return h + (c.job === 'grill-me' && !AG.busy && c.items.length && c.items[c.items.length - 1].kind === 'assistant'
+    ? `<div class="agstarts"><button class="agstart" data-agstart="${esc(DONT_KNOW)}" title="The agent researches technical questions with you, and helps you put business ones to the right person">I don't know</button></div>` : '');
 }
 // A card that waits for an answer can be out of sight when the person scrolled up: a button that jumps to it.
 function waitingButton(c) {
@@ -1508,17 +1503,18 @@ function renderAgent() {
   $('#shell').classList.toggle('withagent', AG.open);
   document.querySelector('[data-agenttoggle]').setAttribute('aria-selected', String(AG.open));
   if (!AG.open) return;
-  roleFitsKind();
-  const c = chat(), r = ROLES[AG.role];
-  $('#agRole').value = AG.role; if ($('#agAgent')) $('#agAgent').value = AG.agent;
-  $('#agConn').textContent = AG.agent === 'builtin' ? '' : isAgui() ? 'service' : AG.conns[AG.agent] ? 'connected' : 'not started';
+  if (AG.mode === 'analyst' && Agents.scope(A.kind, true) !== 'analyst') AG.mode = 'design';   // only a project folder has Improve
+  const c = chat(), scope = agentScope();
+  renderMode();
+  if ($('#agAgent')) $('#agAgent').value = AG.agent;
+  $('#agConn').textContent = AG.agent === 'builtin' ? '' : isAgui() ? 'service' : AG.conns[connKey()] ? 'connected' : 'not started';
   const log = $('#agLog');
   const keep = log.scrollTop, key = chatKey(), follow = AG.stick || AG.logKey !== key || Quiet.atBottom(log);   // follow only if it was at the bottom
   AG.stick = false; AG.logKey = key;
   if (!A.root) log.innerHTML = `<div class="agempty">Open a registry folder to talk to its agents.</div>`;
-  else if (!c.items.length) log.innerHTML = `<div class="agempty"><p><b>${esc(r.label)}</b>. ${esc(r.instructions.split('. ')[0].replace(/^You are (the )?/, ''))}.</p>
-      <p class="muted">${isAgui() ? `${esc(agentLabel())} is a remote agent service over AG-UI (${esc((AG.aguiAgents[AG.agent.slice(5)] || {}).url || '')}). Its own tools run in the service under its governance; approvals it requires come here as cards. designc's tools run here, under the same policy as the other agents.` : AG.agent === 'builtin' ? `Runs through your gateway. Reads freely; ${!roleCfg(AG.role).ask.length ? 'it cannot change anything.' : ''}${roleCfg(AG.role).ask.map(t => `<code>${t}</code>`).join(', ')} ${!roleCfg(AG.role).ask.length ? '' : `${roleCfg(AG.role).ask.length === 1 ? 'needs' : 'need'} your approval; everything else is refused.`}` : `${esc(agentLabel())} runs as its own process over ACP, with designc's tools as an MCP server. Its permission requests and every file write come here for approval; writes outside the registry are refused.`}</p>
-      ${r.starters.map(s => `<button class="agstart" data-agstart="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+  else if (!c.items.length) log.innerHTML = `<div class="agempty"><p>${esc(ABOUT[scope])}</p>
+      <p class="muted">${isAgui() ? `${esc(agentLabel())} is a remote agent service over AG-UI (${esc((AG.aguiAgents[AG.agent.slice(5)] || {}).url || '')}). Its own tools run in the service under its governance; approvals it requires come here as cards. designc's tools run here, under the same policy as the other agents.` : AG.agent === 'builtin' ? `Runs through your gateway. Reads freely; ${!agentCfg(scope).ask.length ? 'it cannot change anything.' : ''}${agentCfg(scope).ask.map(t => `<code>${t}</code>`).join(', ')} ${!agentCfg(scope).ask.length ? '' : `${agentCfg(scope).ask.length === 1 ? 'needs' : 'need'} your approval; everything else is refused.`}` : `${esc(agentLabel())} runs as its own process over ACP, with designc's tools as an MCP server. Its permission requests and every file write come here for approval; writes outside the registry are refused.`}</p>
+      ${Agents.starters(scope, A.activity).map(s => `<button class="agstart" data-agstart="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   else log.innerHTML = logHtml(c);
   if (follow) log.scrollTop = log.scrollHeight; else log.scrollTop = keep;
   waitingButton(c);
@@ -1526,12 +1522,25 @@ function renderAgent() {
   $('#agInput').disabled = !A.root;
   renderModelChip();
 }
-// A study notebook has one role, the Researcher, and only there; the design roles are hidden in it.
-function roleFitsKind() {
-  const study = A.kind === 'study', ui = A.kind === 'ui';
-  for (const o of $('#agRole').options) o.hidden = study ? o.value !== 'researcher' : o.value === 'researcher' || (o.value === 'catalogue' && !ui) || (o.value === 'compose' && ui);
-  const hidden = ([...$('#agRole').options].find(o => o.value === AG.role) || {}).hidden;
-  if (study !== (AG.role === 'researcher') || hidden) setRole(study ? 'researcher' : 'architect');
+const ABOUT = {
+  project: 'Ask about the design, grill it, explain a finding, or compose a screen. One conversation: change the subject whenever you like.',
+  ui: 'Ask about the pack: add a component manifest or a template, or explain a finding. One conversation.',
+  study: 'Research the topic: exemplar code and written sources, recorded as findings you can read and judge.',
+  analyst: 'This chat is about the evals and the improvement loop: it judges past runs.',
+};
+// The Analyst's chat has its own banner and a way back; the design chat is untouched meanwhile.
+function renderMode() {
+  const m = $('#agMode'); if (!m) return;
+  m.hidden = AG.mode !== 'analyst';
+  if (!m.hidden) m.innerHTML = `<span>${esc(ABOUT.analyst)}</span><span class="spacer"></span><button class="btn" data-agback>Back to the design chat</button>`;
+}
+function backToDesign() { if (AG.busy) return toast('The agent is still answering. Stop it or wait, then go back.', 'error'); AG.mode = 'design'; renderAgent(); }
+// Buttons of the design work type into the one design chat, whatever chat was open.
+function toDesign() { AG.mode = 'design'; }
+// The same for a button that only shows a card, which may be pressed while the design agent answers. False, with a toast, while the Analyst does.
+function designChat() {
+  if (AG.busy && AG.mode === 'analyst') { toast('The Analyst is still answering. Stop it or wait, then try again.', 'error'); return false; }
+  toDesign(); return true;
 }
 // Ask the Researcher on a study topic page: never the built-in agent, which cannot search.
 function askResearcher(t) {
@@ -1541,55 +1550,47 @@ function askResearcher(t) {
     if (!key) return toast(`${NEEDS_WEB} Add one under acpAgents in designc.json.`, 'warning');
     AG.agent = key;
   }
-  if (AG.role !== 'researcher') setRole('researcher');
   toggleAgent(true);
-  send(`Research study topic ${t.id}: "${t.question}". Read it with read_study first, then add sources and findings${t.questions.some(q => !(q.answer_in || []).length) ? ', and link findings to my open questions' : ''}.`);
+  send(`Research study topic ${t.id}: "${t.question}". Read it with read_study first, then add sources and findings${t.questions.some(q => !(q.answer_in || []).length) ? ', and link findings to my open questions' : ''}.`, ['study-research']);
 }
-// A stage the person agreed to open (suggest_stage) takes effect when the turn is over, never in the middle of one.
-function openNextRole() {
-  const r = AG.nextRole; AG.nextRole = null;
-  if (!r || !ROLES[r] || AG.role === r) return;
-  setRole(r); const sel = $('#agRole'); if (sel) sel.value = r;
-}
-function setRole(role) {
-  AG.role = role;
-  if (AG.agent !== 'builtin' && !isAgui() && AG.conns[AG.agent]) { host.acpDisconnect(AG.agent); delete AG.conns[AG.agent]; }
-}
-// "Ask the tutor" buttons across the app: switch to the Tutor, open the panel and send the question.
 // Improve's error analysis buttons: the Analyst groups failed notes into modes, or drafts an eval task for one mode.
 function askAnalyst(text) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
-  if (AG.role !== 'analyst') setRole('analyst');
-  toggleAgent(true); send(text);
+  AG.mode = 'analyst';
+  toggleAgent(true); send(text, ['review-past-runs']);
+}
+// Improve's own button: opens the Analyst's conversation and sends nothing.
+function openAnalyst() {
+  if (AG.busy && AG.mode !== 'analyst') return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
+  AG.mode = 'analyst';
+  toggleAgent(true); renderAgent();
 }
 const askAnalystToGroup = () => askAnalyst('Group the failed review notes into failure modes (error analysis), reusing the taxonomy where it fits.');
 const askAnalystForTask = (id, name) => askAnalyst(`Draft an eval task for failure mode ${id} (${name}) from its failed reviews.`);
+// "Ask the tutor" buttons across the app: the question goes into the design chat, with the steps for explaining.
 function askTutor(question) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then ask again.', 'error');
-  if (AG.role !== 'tutor') setRole('tutor');
-  toggleAgent(true); send(question);
+  toDesign(); toggleAgent(true); send(question, ['explain-design']);
 }
-// "I don't know" on a Grill-me question: in the panel it is a reply; on a sidebar question it opens Grill-me on it.
+// "I don't know" on a question: in the panel it is a reply; on a sidebar question it opens the design chat on it.
 function dontKnow(question, why) {
   // An ACP agent can research on the web; the built-in one cannot, so it is used only when there is no ACP agent.
   const text = `You asked me: "${question}"${why ? ` (${why})` : ''}. I don't know how to answer it.`;
   if (grillInPanel(text)) return;
-  if (AG.role !== 'grill') setRole('grill');
-  toggleAgent(true); send(text);
+  toDesign(); toggleAgent(true); send(text, ['grill-me', 'shape-model']);
 }
-// Grill-me in the panel, for when no model is set: uses the chosen ACP or AG-UI agent, or the first ACP one. False when there is none.
 // A fresh context: the chat and the session are reset and the ACP agent is disconnected.
-function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; AG.session = Math.random().toString(36).slice(2, 10); if (AG.agent !== 'builtin' && !isAgui()) { host.acpDisconnect(AG.agent); delete AG.conns[AG.agent]; } renderAgent(); }
-function grillInPanel(text) {
+function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; if (AG.agent !== 'builtin' && !isAgui()) { const k = connKey(); host.acpDisconnect(k); delete AG.conns[k]; } renderAgent(); }
+// A job that needs web research in the design chat, for when no model is set: uses the chosen ACP or AG-UI agent, or the first ACP one. False when there is none.
+function grillInPanel(text, skills = ['grill-me', 'shape-model']) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return true; }
   if (AG.agent === 'builtin') { const key = webAgent(); if (!key) return false; AG.agent = key; rememberAgent(); }
-  if (AG.role !== 'grill') setRole('grill');
-  toggleAgent(true); send(text); return true;
+  toDesign(); toggleAgent(true); send(text, skills); return true;
 }
 // Grill-me drafts the P declaration for a pack event an owned aggregate publishes. The person approves any write.
 function askDomainEvent(aggregate, event) {
   const text = `The pinned domain pack says ${aggregate} publishes ${event}, but no P model announces e${event}. Read domain/${aggregate.split('/')[0]}.yaml and the behaviour/ P files, then draft the P event declaration with the pack's payload fields (same field names).`;
-  if (!grillInPanel(text)) toast('Drafting a P declaration needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['shape-model'])) toast('Drafting a P declaration needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Grill-me proposes, or reviews, where one requirement lands. The person approves every write; only a person approves the landing.
 function askLanding(req, mode) {
@@ -1599,21 +1600,21 @@ function askLanding(req, mode) {
     const text = mode === 'review'
       ? `Review the landing layer of work item ${it.id} ("${it.title || it.id}"). Read it and the code map, then call review_landing with item ${it.id} and your findings. Never approve it.`
       : `Propose where work item ${it.id} ("${it.title || it.id}") lands in the code, as one layer. Read ${it._path || 'the item'}, the model${rs.length ? `, the pages of its requirements (${rs.join(', ')}) with read_import_page` : ''} and the code map, then call propose_landing once with item ${it.id}.${rs.length ? ` Every change names in requirement which of ${rs.join(', ')} it is for, and each of them gets at least one change.` : ' It has no requirement: no change names one.'} Never approve it.`;
-    if (!grillInPanel(text)) toast('This needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    if (!grillInPanel(text, ['requirement-landing'])) toast('This needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
     return;
   }
   const r = (A.requirements || []).find(x => String(x.id) === String(req));
   const text = mode === 'review'
     ? `Review the landing note for requirement ${req}${r ? ` ("${r.title || req}")` : ''}. Read it and the code map, then call review_landing with your findings. Never approve it.`
     : `Propose where requirement ${req}${r ? ` ("${r.title || req}")` : ''} lands in the code. Read the model, its page with read_import_page and the code map, then call propose_landing. This requirement only; never approve it.`;
-  if (!grillInPanel(text)) toast('This needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['requirement-landing'])) toast('This needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Grill-me on one imported requirement: reads its page, proposes the elements, the person approves.
 function mapRequirement(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Map requirement ${id} ("${r.title || id}") to the design elements it concerns. Read its page with read_import_page, read the model, then propose the mapping with map_requirement. This requirement only.`;
-  if (!grillInPanel(text)) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['requirement-landing'])) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // C5: the second run of mint_test_scenarios. Compares it with the earlier run per page sentence and writes each disagreement as a question.
 function varianceCard(req, a, list, files, page, tag) {
@@ -1645,7 +1646,7 @@ function varianceCard(req, a, list, files, page, tag) {
       const made = TestScenarios.build(req, w.mint, { by: 'grill', taken: A.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
       if (made.error) throw new Error(made.error);
       await writeTestScenarioFiles(made.files);
-      return `Added ${plural(nq - w.mint.length, 'question')} to ${w.updates.map(u => u.path).join(', ') || 'no file'}; minted ${made.files.length}. They block binding until answered (Ask in Grill-me).`;
+      return `Added ${plural(nq - w.mint.length, 'question')} to ${w.updates.map(u => u.path).join(', ') || 'no file'}; minted ${made.files.length}. They block binding until answered (Ask the agent about them).`;
     } };
 }
 // Shared by mint_test_scenarios (by grill, quote required) and the .feature import (by qa); see TestScenarios.build.
@@ -1660,7 +1661,7 @@ async function writeTestScenarioFiles(files) {
 // Grill-me on one imported requirement: reads its page and proposes test scenarios in one batch card.
 const scenRecs = () => (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
 // The requirement row's draft button: the count once it has scenarios, so a second draft is a visible choice.
-function draftLabel(id) { const n = TestScenarios.existingFor(scenRecs(), id).total; return n ? `Test scenarios (${n})` : 'Draft with Grill-me'; }
+function draftLabel(id) { const n = TestScenarios.existingFor(scenRecs(), id).total; return n ? `Test scenarios (${n})` : 'Draft with the agent'; }
 // Never mints on top of existing scenarios without asking: show them, check variance, or draft again under a new run tag.
 async function draftTestScenarios(id, commit = false, run = 'a', { force = false } = {}) {
   const ex = TestScenarios.existingFor(scenRecs(), id);
@@ -1676,10 +1677,10 @@ async function draftTestScenarios(id, commit = false, run = 'a', { force = false
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Draft test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page, then call mint_test_scenarios once with run "${run}": one case per behaviour the page states, each quoting its sentence, or naming the image and region when only one of the page's images shows it. Do not invent behaviour; say where the page is unclear. This requirement only.${run !== 'a' ? ' This is a second, independent extraction: never read or recall the earlier scenarios (test-scenarios/); work from the page alone.' : ''}${commit ? ' A transition that commits a change has no bound scenario: include at least one with examples that clicks it.' : ''}`;
-  if (!grillInPanel(text)) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Draft test scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // The flow's UI questions, answered by a person with one click. Each shows the same approval card an agent's write does (runTool).
-async function flowCard(name, args) { toggleAgent(true); const r = await runTool(AG.role, name, args, chat(), { person: true }); toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning'); }
+async function flowCard(name, args) { if (!designChat()) return; toggleAgent(true); const r = await runTool(agentScope(), name, args, chat(), { person: true }); toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning'); }
 function tagUi(id, name) {
   if (modelSpans()) return toast('The model is in several files. Add the UI tag to the element by hand.', 'warning');
   const e = A.model && [...A.model.elements.values()].find(x => x.name === name); if (!e) return;
@@ -1695,17 +1696,15 @@ function noScreenSpec(id) { return flowCard('set_requirement_screen_spec', { id 
 // Compose for the screen of one UI element: opens the stage and types the starter into the box. The person reads it and sends it.
 function composeScreen(element) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then try again.', 'error');
-  if (AG.role !== 'compose') setRole('compose');
-  toggleAgent(true);
-  const sel = $('#agRole'); if (sel) sel.value = 'compose';
-  const box = $('#agInput'); if (box) box.value = `Compose the spec for the screen of ${element}`;
+  toDesign(); toggleAgent(true);
+  const box = $('#agInput'); if (box) { box.value = `Compose the spec for the screen of ${element}`; box.dataset.skills = 'compose-screen'; }
 }
 // Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
 function draftQualityScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Find the quality concerns in requirement ${id} ("${r.title || id}"); for each, ask me the scenario questions (stimulus, environment, response, then the measure), then call mint_quality_scenario. Its mapped elements are ${(r.elements || []).join(', ') || 'none'}. This requirement only.`;
-  if (!grillInPanel(text)) toast('Draft quality scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Draft quality scenarios needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Grill-me drafts the acceptance criteria of one requirement's UI elements from its page and images; one card per criterion.
 function draftAcceptance(id) {
@@ -1713,7 +1712,7 @@ function draftAcceptance(id) {
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const vocab = Domain.vocabulary(A.packs || []);
   const text = `Draft acceptance criteria for requirement ${id} ("${r.title || id}"). Read its page and images with read_import_page and read the model, then call mint_acceptance for it. For each of its elements tagged UI (${(r.elements || []).join(', ') || 'none mapped'}) mint one criterion with verified_by [ui]: one case per state, locators for the controls the page or its images show, and the image and region a case comes from. For behaviour with no screen (a call, a calculation, an event) mint criteria with verified_by [api], [event] or [p] and given/when/then cases, with no element or states; list in terms the domain-pack names they use.${vocab ? ' ' + vocab : ''} Every requirement needs at least one criterion, UI or not. This requirement only.`;
-  if (!grillInPanel(text)) toast('Draft acceptance criteria needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Draft acceptance criteria needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // C5: a fresh Grill-me extracts the page again with the next run tag; disagreements with the earlier run become questions.
 function checkVariance(id) {
@@ -1729,21 +1728,21 @@ function askScenarioQuestions(id) {
   const t = (A.testScenarios || []).find(x => String(x.rec.id) === String(id)); if (!t) return;
   const qs = (Array.isArray(t.rec.questions) ? t.rec.questions : []).filter(q => typeof q === 'string' && q.trim());
   const text = `Test scenario ${id} ("${t.rec.title || id}", requirement ${t.rec.requirement}) cannot be bound: it has ${qs.length} open question(s):\n${qs.map((q, i) => `${i + 1}. ${q}`).join('\n')}\nGo through them one at a time. Say which ones the requirement page already answers, and route business questions to the BA instead of guessing. Do not edit the file; the person answers in ${t.path} and removes each question, then binds.`;
-  if (!grillInPanel(text)) toast('Ask in Grill-me needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['grill-me', 'shape-model'])) toast('Asking about the open questions needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Read-only: Grill-me explains why the latest check of one decision failed. The ledger keeps the exit code and reason, not the output.
 function explainCheckFail(id) {
   const d = A.decisions.find(x => x.id === id), l = Core.latestCheck(A.ledger, id); if (!d) return;
   const seen = l ? `Its latest check run (${new Date(l._ts || l.ts).toISOString()}) failed${l.exit_code != null ? ` with exit code ${l.exit_code}` : ''}${l.reason ? `: ${l.reason}` : ''}.` : 'It has no recorded check run.';
   const text = `Explain why decision ${id} ("${d.statement || id}") is blocking the gate on a failed check. ${seen} Read the decision, the check command (${Records.runs(d).join('; ') || 'none'}) and the model, and say the most likely cause and what to change. Explain only: do not call any write tool.`;
-  if (!grillInPanel(text)) toast('Why did it fail? needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['explain-design'])) toast('Why did it fail? needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 function toggleAgent(force) { AG.open = force ?? !AG.open; renderAgent(); if (AG.open) setTimeout(() => $('#agInput').focus(), 50); }
 
 // ---------------------------------------------------------------- events
 host.onAgentDelta((id, chunk) => { if (id === AG.reqId && AG.streamItem) { AG.streamItem.text += chunk; renderAgent(); } });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
+  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],[data-agback],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
   if (t.id === 'agWaiting') { const w = $('#agLog').querySelector('[data-wait]'); return w && w.scrollIntoView({ block: 'center' }); }
   if (t.dataset.agenttoggle != null) return toggleAgent();
   if (t.dataset.agswitch) {
@@ -1756,8 +1755,9 @@ document.addEventListener('click', e => {
   if (t.dataset.agno != null) { const p = pend(); return p && p.resolve(false); }
   if (t.dataset.perm != null) { const p = pend(); return p && p.resolve(t.dataset.perm); }
   if (t.dataset.agsettings != null) return openFile('designc.json');
-  if (t.id === 'agSend') { const v = $('#agInput').value; $('#agInput').value = ''; return send(v); }
-  if (t.id === 'agStop') { for (const p of [...AG.pending]) p.resolve(p.chip.kind === 'perm' ? null : false); if (AG.reqId) host.agentCancel(AG.reqId); if (AG.aguiReq) host.aguiCancel(AG.aguiReq); else if (AG.agent !== 'builtin') host.acpCancel(AG.agent); return; }
+  if (t.id === 'agSend') { const b = $('#agInput'), v = b.value, sk = b.dataset.skills; b.value = ''; delete b.dataset.skills; return send(v, sk ? sk.split(',') : []); }
+  if (t.dataset.agback !== undefined) return backToDesign();
+  if (t.id === 'agStop') { for (const p of [...AG.pending]) p.resolve(p.chip.kind === 'perm' ? null : false); if (AG.reqId) host.agentCancel(AG.reqId); if (AG.aguiReq) host.aguiCancel(AG.aguiReq); else if (AG.agent !== 'builtin') host.acpCancel(connKey()); return; }
   if (t.id === 'agNew') return newChat();
 });
 $('#agLog').addEventListener('scroll', () => waitingButton());
@@ -1767,13 +1767,12 @@ $('#agLog').addEventListener('click', e => {
   if (k) AG.openState[k] = !d.open;
 });
 document.addEventListener('keydown', e => {
-  if (e.target.id === 'agInput' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = e.target.value; e.target.value = ''; send(v); }
+  if (e.target.id === 'agInput' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = e.target.value, sk = e.target.dataset.skills; e.target.value = ''; delete e.target.dataset.skills; send(v, sk ? sk.split(',') : []); }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'agRole') { if (AG.busy) { e.target.value = AG.role; return; } setRole(e.target.value); renderAgent(); }
   if (e.target.id === 'agAgent') { if (AG.busy) { e.target.value = AG.agent; return; } AG.agent = e.target.value; rememberAgent(); renderAgent(); }
 });
-host.onFolder(() => { AG.conns = {}; AG.chats = {}; setTimeout(loadAcpAgents, 300); });
+host.onFolder(() => { AG.conns = {}; AG.chats = {}; AG.skills = {}; AG.mode = 'design'; setTimeout(loadAcpAgents, 300); });
 host.onChanged(paths => { if (paths.includes('designc.json')) loadAcpAgents(); });
 host.onCmd(cmd => { if (cmd === 'toggle-agent') toggleAgent(); });
 renderAgent();

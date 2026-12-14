@@ -46,8 +46,8 @@ function world({ decisions, files = {}, agent = 'builtin', acp = {}, llm = false
     loadRegistry: reload, loadLedger: async () => { A.ledger = A.ledger.map(r => ({ ...r })); },  // like the real one: fresh objects every time
     WRITERS: writers, jsyaml: require('js-yaml'), recompile() {}, renderAll() {}, runChecks,
     toast: (m, k) => w.toasts.push(m), Setup: { llmReady: () => llm },
-    setRole: r => { AG.role = r; w.role = r; }, toggleAgent: () => { w.panel = true; }, send: t => { w.sent.push(t); },
-    grillInPanel(t) { if (AG.busy) { w.toasts.push('busy'); return true; } if (AG.agent === 'builtin') { const k = Object.keys(AG.acpAgents)[0]; if (!k) return false; AG.agent = k; } w.sent.push(t); return true; },
+    toDesign: () => { w.design = true; }, toggleAgent: () => { w.panel = true; }, send: (t, skills) => { w.sent.push(t); w.skills = skills; },
+    grillInPanel(t, sk) { if (AG.busy) { w.toasts.push('busy'); return true; } if (AG.agent === 'builtin') { const k = Object.keys(AG.acpAgents)[0]; if (!k) return false; AG.agent = k; } w.sent.push(t); w.skills = sk; return true; },
   };
   const names = Object.keys(env);
   const api = new Function(...names, `${block()}\nreturn { offerChecker, scriptProblem, writeCheck, startChecker, draftCheck, approveCard, replaceCheck, removeCheck, moveCheckToModel, whenLines };`)(...names.map(n => env[n]));
@@ -237,7 +237,7 @@ test('a run that did not happen (not trusted, busy) is said, not reported as a p
 test('startChecker uses the selected agent, or the llm, or the first agent, and says why when there is none', () => {
   const sel = world({ decisions: [dec('D-1', [])], agent: 'mock', acp: { claude: {}, mock: {} } });
   assert.equal(sel.api.startChecker('D-1'), 'started'); assert.equal(sel.AG.agent, 'mock'); assert.equal(sel.w.sent.length, 1);
-  assert.equal(sel.w.role, 'grill');
+  assert.deepEqual(sel.w.skills, ['shape-model']); assert.equal(sel.w.design, true);
   const llm = world({ decisions: [dec('D-1', [])], llm: true });
   assert.equal(llm.api.startChecker('D-1'), 'started'); assert.equal(llm.AG.agent, 'builtin');
   const first = world({ decisions: [dec('D-1', [])], acp: { claude: {} } });
@@ -316,7 +316,7 @@ function tool(card, approve) {
   const a = SRC.indexOf('async function runTool'), b = SRC.indexOf('function contextNote');
   const chips = []; let statusDuringRun = null, chip = null;
   const pend = new Promise(r => { tool.resolve = r; });
-  const env = { roleCfg: () => ({ label: 'x' }), verdict: () => 'ask', AG: { agent: 'builtin' }, READERS: {}, renderAgent() {}, ledger() {}, mergeLine() {},
+  const env = { verdict: () => 'ask', AG: { agent: 'builtin' }, READERS: {}, renderAgent() {}, ledger() {}, mergeLine() {},
     WRITERS: { write_check: async () => card }, approveCard: world({ decisions: [] }).api.approveCard, waitFor: c => { chip = c; return pend; } };
   const names = Object.keys(env);
   const runTool = new Function(...names, `${SRC.slice(a, b)}\nreturn runTool;`)(...names.map(n => env[n]));

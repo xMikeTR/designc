@@ -40,7 +40,7 @@ test('a decision that is not bound is not judged for assumptions', () => {
 
 test('agents cannot write review records on an assumption', () => {
   const yaml = a => `id: D-9\nstatus: minted\nassumptions: ${JSON.stringify(a)}\n`;
-  const w = a => Policy.writeVerdict('grill', 'decisions/D-9.yaml', yaml(a), jsyaml.load);
+  const w = a => Policy.writeVerdict('project', 'decisions/D-9.yaml', yaml(a), jsyaml.load);
   assert.equal(w([{ text: 'x', review_by: '2027-01-01' }]).ok, true);
   assert.equal(w([{ text: 'x', review_by: '2027-01-01', reviewed_by: 'me' }]).ok, false);
   assert.equal(w([{ text: 'x', review_by: '2027-01-01', reviewed_at: '2026-10-03' }]).ok, false);

@@ -64,9 +64,9 @@ test('handover copies of a manifest and a template carry export and layout uncha
   assert.deepEqual(JSON.parse(at('ui/pack/templates/list-detail.json').text).layout, { import: '@/AppLayout', export: 'default' });
 });
 
-test('Catalogue knows export, layout, never inventing a layout, and the small-component rule', () => {
+test('the ui-pack skill knows export, layout, never inventing a layout, and the small-component rule', () => {
   const src = fs.readFileSync(path.join(ROOT, 'renderer', 'agent.js'), 'utf8');
-  const line = src.split('\n').find(l => /^\s*catalogue:/.test(l)) + '\n' + src.split('\n')[src.split('\n').findIndex(l => /^\s*catalogue:/.test(l)) + 1];
+  const line = fs.readFileSync(path.join(ROOT, 'skills', 'ui-pack', 'SKILL.md'), 'utf8');
   assert.match(line, /`export`/);
   assert.match(line, /`layout`/);
   assert.match(line, /never invent/i);

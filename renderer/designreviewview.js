@@ -87,7 +87,7 @@ function designReviewHtml(it, state) {
     ${fs.length ? `<ul class="drfindings">${fs.map(row).join('')}</ul>` : '<div class="desc">The model shows nothing to ask about this change. Recording the review says you looked.</div>'}
     ${rec2} ${s.required ? '' : `<button class="btn" data-dr="notneeded" data-id="${id}">Not needed</button> `}<button class="lnk" data-dr="close" data-id="${id}">Close</button></div>`;
 }
-const convertLabel = f => (f.convert.tool === 'mint_quality_scenario' ? 'Propose a quality scenario' : f.convert.tool === 'mint_decision' ? 'Make it a decision' : 'Ask Grill-me');
+const convertLabel = f => (f.convert.tool === 'mint_quality_scenario' ? 'Propose a quality scenario' : f.convert.tool === 'mint_decision' ? 'Make it a decision' : 'Ask the agent');
 
 async function drRecord(it, outcome) {
   const st = drStructure(it), fs = outcome === 'reviewed' ? drFindings(it) : [], judged = DRV.judged[it.id] || {};
@@ -102,8 +102,9 @@ async function drConvert(it, fid) {
   const f = drFindings(it).find(x => x.id === fid); if (!f) return;
   const set = v => { (DRV.judged[it.id] = DRV.judged[it.id] || {})[fid] = v; renderAll({ keepEditor: true }); };
   if (f.convert.tool) {
+    if (!designChat()) return;
     toggleAgent(true);
-    const r = await runTool(AG.role, f.convert.tool, f.convert.args, chat(), { person: true });
+    const r = await runTool(agentScope(), f.convert.tool, f.convert.args, chat(), { person: true });
     toast(r.ok ? r.out : r.out.replace(/^Rejected before asking the user: /, ''), r.ok ? 'info' : 'warning');
     if (r.ok) set({ verdict: 'converted' });
   } else if (grillInPanel(f.convert.grill)) set({ verdict: 'converted' });

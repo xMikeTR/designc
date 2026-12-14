@@ -1635,7 +1635,7 @@ const Ledger = (() => {
     return { dimensions, problems, threshold, maxAgeDays };
   }
 
-  // Telemetry runs: Designc's own agents are tagged with these systems (ROLES[*].system in agent.js);
+  // Telemetry runs: Designc's own agents are tagged with these systems (Agents.system in renderer/agents.js);
   // every other run, tagged or not, comes from a coding agent or pipeline and is what the cost views show.
   const OWN_SYSTEMS = ['S1', 'S4'];
   const pipelineRuns = runs => runs.filter(r => !OWN_SYSTEMS.includes(r.system));

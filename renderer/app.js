@@ -407,7 +407,9 @@ async function pinUi(hint) {
 // of add_pack_component / add_pack_template and by Bind in the project's UI list. `files` are [{path, text}] as they should be on disk,
 // `before` is {path: text|null} as the person saw it. Reads the disk again first and refuses if a source file changed or ui/pack has
 // unsaved edits, so nothing is written on a stale card. Throws with what WAS written when a later step fails.
-async function writeSourceAndRepin(registry, files, before) {
+// `shown` is pinKey of the plan the person was shown: a pack that moved on since then (a pull, another edit) is refused too.
+const pinKey = plan => JSON.stringify([Ui.packHash(plan.files, Core._shared.hash16), plan.d, plan.tk.copy == null ? null : plan.tk.copy]);
+async function writeSourceAndRepin(registry, files, before, shown) {
   const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
   if (dirty) throw new Error(`${dirty[0]} has unsaved edits. Save or close it, then ask again. Nothing was written.`);
   for (const f of files) {
@@ -416,12 +418,14 @@ async function writeSourceAndRepin(registry, files, before) {
   }
   const check = await uiPinPlan(registry, files);
   if (check.error) throw new Error(`${check.error} Nothing was written.`);
+  if (pinKey(check) !== shown) throw new Error(`The ${registry} pack changed since this was shown, so the re-pin would bring changes you have not seen. Nothing was written; ask again.`);
   const wrote = [];
   try { for (const f of files) { await host.registryWrite(registry, f.path, f.text); wrote.push(f.path); } }
   catch (e) { throw new Error(`Could not write ${registry}/${files[wrote.length].path}: ${e.message}.${wrote.length ? ` Already written in ${registry}: ${wrote.join(', ')}.` : ' Nothing was written.'} The pack was not re-pinned.`); }
   const plan = await uiPinPlan(registry);
   const said = `Written in the ${registry} pack folder: ${wrote.join(', ')}.`;
   if (plan.error) throw new Error(`${said} The re-pin did not happen: ${plan.error} Press Re-pin once that is fixed.`);
+  if (pinKey(plan) !== shown) throw new Error(`${said} The pack changed while it was being written, so it was not re-pinned. Press Re-pin to see what it brings.`);
   try { await uiPinApply(plan); }
   catch (e) { throw new Error(`${said} The re-pin stopped: ${e.message}. Written here: ${plan.written.join(', ') || 'nothing'}; no ui_pinned event was recorded, so press Re-pin.`); }
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
@@ -443,10 +447,12 @@ async function packEditPlan(kind, doc) {
   const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
   if (dirty) return { error: `${dirty[0]} has unsaved edits. Save or close it, then ask again.` };
   const edit = Ui.planPackEdit({ kind, doc, source, pack: A.ui ? A.ui.pack : { components: [], templates: [] }, sourceTokens, projectTokens: A.tokens, registry });
-  return edit.error ? { error: edit.error } : { registry, pack: pin.pack, edit };
+  if (edit.error) return { error: edit.error };
+  const plan = await uiPinPlan(registry, [{ path: edit.path, text: edit.text }]);
+  return plan.error ? { error: plan.error } : { registry, pack: pin.pack, edit, shown: pinKey(plan) };
 }
 const packEditApply = async plan => {
-  const { registry, edit } = plan, r = await writeSourceAndRepin(registry, [{ path: edit.path, text: edit.text }], { [edit.path]: edit.before });
+  const { registry, edit, shown } = plan, r = await writeSourceAndRepin(registry, [{ path: edit.path, text: edit.text }], { [edit.path]: edit.before }, shown);
   return `Wrote ${edit.path} in the ${registry} pack folder as bound and re-pinned the pack here (ui_pinned recorded).${r.plan.tk.copy != null ? ' design-tokens/tokens.json was copied into this project.' : ''} Carry on with the screen: read_ui_pack now shows it. Tell the person the pack folder is a separate repo with this change to commit there.`;
 };
 // What a spec changed from the legacy spec it was copied from (Ui.specDiff), as a list the person can read.
@@ -504,7 +510,7 @@ async function bindFromProject(which) {
   if (!confirm(`${Ui.bindConfirmText(first, A.user)}\nThey are written in the ${registry} pack folder, then this project re-pins the pack.${others.length ? `\nThe re-pin also brings: ${others.map(([t, xs]) => `${t}: ${xs.join(', ')}`).join('; ')}` : ''}`)) return;
   const before = Object.fromEntries([...lib.components, ...lib.templates].map(f => [f.path, f.text]));
   try {
-    const r = await writeSourceAndRepin(registry, first.bind.map(b => ({ path: b.path, text: b.text })), before);
+    const r = await writeSourceAndRepin(registry, first.bind.map(b => ({ path: b.path, text: b.text })), before, pinKey(pp));
     toast(`Bound ${r.wrote.join(', ')} in ${registry} and re-pinned the pack here.${first.skipped.length ? ` Not bound: ${first.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : ''} The pack folder is a separate repo: commit the change there.`, 'info');
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -517,7 +523,7 @@ function libraryBody() {
     + (minted.length > 1 ? `<div class="acts"><button class="lnk" data-uibind="*" title="Binds every minted file below that has no problem, and names the ones it skips">Bind all minted (${minted.length})</button></div>` : '')
     + rows.map(r => `<div class="item"><div class="l1" data-open="${esc(r.path)}"><span class="id">${esc(r.name)}</span><span class="tag">${esc(r.kind)}</span><span class="tag ${r.status === 'bound' ? 'bound' : r.status ? 'minted' : 'open'}">${esc(r.status || (r.readable ? 'no status' : 'unreadable'))}</span>${r.category ? `<span class="desc">${esc(r.category)}</span>` : ''}</div>
       ${r.problems.map(t => `<div class="hint" style="color:var(--warn)">${esc(t)}</div>`).join('')}
-      ${r.readable && !r.status ? '<div class="hint">Ask Catalogue to mint it again (same name) so the missing fields are filled.</div>' : ''}
+      ${r.readable && !r.status ? '<div class="hint">Ask the agent to mint it again (same name) so the missing fields are filled.</div>' : ''}
       ${r.status === 'minted' ? `<div class="acts"><button class="lnk" data-uibind="${esc(r.path)}" ${r.problems.length ? 'disabled' : ''} title="${esc(r.problems.length ? 'Fix the problem above first' : 'You accept this file as it is written: status becomes bound')}">Bind</button></div>` : ''}</div>`).join('');
 }
 // The project's view of its pack's source registry (read at loadUi, so only when it can be read): how the source differs from ui/pack,
@@ -937,9 +943,9 @@ async function openCode(rel, line, ref) {
 // "Write the check": Grill-me reads the decision and the model and drafts the script; the person approves it in the panel.
 function writeCheckFor(id) {
   if (AG.busy) return toast('The agent is still answering. Stop it or wait, then try again.', 'error');
-  if (AG.role !== 'grill') setRole('grill');
+  toDesign();
   toggleAgent(true);
-  send(`Decision ${id} has a check that is still a TODO. Read the decision and the model, then use write_check to draft the script it describes. Keep it read-only and make it fail with a clear reason.`);
+  send(`Decision ${id} has a check that is still a TODO. Read the decision and the model, then use write_check to draft the script it describes. Keep it read-only and make it fail with a clear reason.`, ['shape-model']);
 }
 function revealInCanvas(line, file) {
   if (modelSpans()) return openFile(file || A.cfg.model, line || undefined);
@@ -1588,7 +1594,7 @@ async function newAcceptance(reqId) {
   const text = AddSnippets.todoAcceptance({ id: id.trim(), requirement: req ? req.id : null, element: el ? yamlStr(elPath(el)) : null });
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
 }
-// The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with Grill-me is the other way.
+// The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with the agent is the other way.
 async function writeTestScenario(reqId, { edge = false } = {}) {
   const used = new Set((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
   let n = 1; while (used.has(`${reqId}-ts-${String(n).padStart(2, '0')}`)) n++;
@@ -1615,7 +1621,7 @@ function draftEdgeScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
   const text = `Draft edge-case test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page and the existing scenarios in test-scenarios/, then call mint_test_scenarios once, with no run tag: only cases that are not the normal path (refused, invalid, empty, boundary or failure), each with edge_case true and quoting the sentence it comes from. Do not repeat an existing scenario, and do not invent behaviour: where the page states no edge case, say so in your reply instead of writing one. This requirement only.`;
-  if (!grillInPanel(text)) toast('Draft with Grill-me needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+  if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Drafting needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Map a requirement to elements by hand: a tick list of the model's elements, likely matches first (MapSuggest, no model call), what is
 // mapped already ticked. The person ticking and pressing Apply is the approval, as in workPickRequirements: the summary line says what
@@ -2103,7 +2109,7 @@ async function runChecks(list, pIds, idemIds) {
 // ---------------------------------------------------------------- LLM (grill-me, proposal drafting)
 function parseJson(text) { const t = String(text || '').replace(/^[\s\S]*?```(?:json)?\s*/i, m => (m.includes('```') ? '' : m)).replace(/```[\s\S]*$/, ''); const s = t.indexOf('{'), e = t.lastIndexOf('}'); return JSON.parse(t.slice(s, e + 1)); }
 function llmError(r) {
-  if (r.error === 'not_configured') return ['Grill-me needs a model. Use Set up this folder to choose a model provider, or set llm in designc.json.', [{ label: 'Open designc.json', run: () => openFile('designc.json') }]];
+  if (r.error === 'not_configured') return ['The agent needs a model. Use Set up this folder to choose a model provider, or set llm in designc.json.', [{ label: 'Open designc.json', run: () => openFile('designc.json') }]];
   if (r.error === 'no_key') return [`Set the ${r.env} environment variable to your model key, then restart designc.`, []];
   if (r.error === 'no_gcloud' || r.error === 'no_adc') return [`${r.error === 'no_gcloud' ? 'gcloud is not installed.' : 'Google credentials are not set up.'} ${r.hint}`, []];
   if (r.error === 'no_project') return ['Set llm.project in designc.json (Set up this folder has a field for it), or GOOGLE_CLOUD_PROJECT in your environment.', []];
@@ -2346,7 +2352,7 @@ function clauseActions(c) {
     const todo = offerChecker(d), real = runs.some(x => x && !/^TODO/.test(x));
     const run = b('data-run', c.decision, 'Run check');
     const write = b('data-wcheck', c.decision, 'Write the check', 'The agent drafts the check script; you read it before it is saved');
-    if (/last check failed$/.test(c.text)) return run + b('data-whyfail', c.decision, 'Why did it fail?', 'Grill-me explains the failure; it writes nothing');
+    if (/last check failed$/.test(c.text)) return run + b('data-whyfail', c.decision, 'Why did it fail?', 'The agent explains the failure; it writes nothing');
     if (todo) return (real ? run : '') + write;
     return real || !d ? run : b('data-file', d._path, 'Open decision', 'The check is a TODO with no script to write: replace it with a command');
   }
@@ -2354,9 +2360,9 @@ function clauseActions(c) {
   if (c.kind === 'evidence' && evidenceHost(c)) return b('data-allowhost', evidenceHost(c), `Allow ${evidenceHost(c)}`, 'Adds the host to evidenceHosts in designc.json');
   if (c.kind === 'evidence' && / without evidence$/.test(c.text)) return b('data-addevidence', c.decision, 'Add evidence', 'Link to where the business agreed this') + b('data-owner', c.decision, "I'm the business", `Adds ${A.user} to businessOwners in designc.json, so a business decision you bind needs no link`);
   if (c.kind === 'decision' && / accepts a risk without a bound business decision$/.test(c.text)) return b('data-relyon', c.decision, 'Choose business decision', 'Pick or draft the business decision this accepted risk rests on');
-  if (c.kind === 'requirement' && c.requirement) return b('data-mapreq', c.requirement, 'Map to elements', 'Tick the elements yourself; likely matches are listed first') + b('data-mapgrill', c.requirement, 'Suggest with Grill-me', 'Grill-me reads the imported page and proposes the elements; you approve');
-  if (c.kind === 'scenario' && c.scenario) return b('data-grillscen', c.scenario, 'Ask in Grill-me', 'Grill-me takes the open questions; business questions go to the BA') + (c.path ? b('data-file', c.path, 'Open scenario') : '');
-  if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-gapwrite', `scenarios|${c.requirement}`, 'Write test scenarios', 'Opens a new test scenario file for this requirement') + b('data-draftscen', c.requirement, 'Draft with Grill-me', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
+  if (c.kind === 'requirement' && c.requirement) return b('data-mapreq', c.requirement, 'Map to elements', 'Tick the elements yourself; likely matches are listed first') + b('data-mapgrill', c.requirement, 'Suggest with the agent', 'Grill-me reads the imported page and proposes the elements; you approve');
+  if (c.kind === 'scenario' && c.scenario) return b('data-grillscen', c.scenario, 'Ask the agent about them', 'Grill-me takes the open questions; business questions go to the BA') + (c.path ? b('data-file', c.path, 'Open scenario') : '');
+  if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-gapwrite', `scenarios|${c.requirement}`, 'Write test scenarios', 'Opens a new test scenario file for this requirement') + b('data-draftscen', c.requirement, 'Draft with the agent', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
   if (c.kind === 'code' && c.el) return `<button class="lnk" data-a="suggestcode" data-el="${esc(c.el)}" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
   if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file') + (/below the minimum text size/.test(c.text) ? b('data-a', 'setupux', 'Set up', 'Change the smallest text allowed') : '');
   if (c.kind === 'contracts') return b('data-a', 'compilecontracts', 'Compile contracts', 'Writes the design\'s agents and runs your contracts command');
@@ -2630,7 +2636,7 @@ function worthALookHtml(g) {
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.todo && c.path ? `<button class="lnk" data-file="${esc(c.path)}" title="Open the criterion and replace the TODO">Finish ${esc(c.criterion)}</button>` : c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with Grill-me</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.todo && c.path ? `<button class="lnk" data-file="${esc(c.path)}" title="Open the criterion and replace the TODO">Finish ${esc(c.criterion)}</button>` : c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with the agent</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 // Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
 function wholeFreezeHint() {
@@ -2708,9 +2714,9 @@ function designSidebar() {
       <div class="acts">${overdueAssumptions(d).length ? `<button class="lnk" data-review="${esc(d.id)}">Mark reviewed</button>` : ''}${d.status !== 'bound' ? `<button class="lnk" data-bind="${esc(d.id)}">Bind</button>` : Core.rebindable(A.gate).includes(d.id) ? `<button class="lnk" data-bind="${esc(d.id)}">Re-bind</button>` : ''}${Records.runs(d).some(c => c && !/^TODO/.test(c)) ? `<button class="lnk" data-run="${esc(d.id)}">Run check</button>` : ''}${offerChecker(d) ? (Records.runs(d).length ? `<button class="lnk" data-wcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Write the check</button>` : `<button class="lnk" data-draftcheck="${esc(d.id)}" title="The agent drafts the check script; you read it before it is saved">Draft a check</button>`) : ''}${movable(d) ? `<button class="lnk" data-movecheck="${esc(d.id)}" title="The agent drafts an acceptance case or scenario for this TODO; you approve it, and only then is the TODO removed from the decision">Move to the model</button>` : ''}${d.status === 'minted' || d.status === 'checked' ? `<button class="lnk" data-delfile="${esc(d._path)}" title="Delete this decision file. A bound decision is superseded instead.">Delete</button>` : ''}${d.status === 'bound' ? `<button class="lnk" data-supersede="${esc(d.id)}" title="Stop counting this decision. Its file stays as the record.">Supersede</button>` : ''}</div></div>`;
   const decs = artifactBody('decision', rowsOf('decision'), r => decItem(recOf(A.decisions, r)), 'No decisions yet. Use the lightbulb on a problem in the model, or the + above.',
     (() => { const cv = Decisions.coverable(A.decisions), n = cv.length, ok = cv.filter(d => coverOf(d).covered).length, m = A.decisions.filter(movable).length; return (m ? `<button class="btn block" data-a="movetodos" title="The agent proposes an acceptance case or scenario for each old TODO check; you approve each card, and only then is that TODO removed">Move TODO checks to the model (${m})</button>` : '') + (n ? `<button class="btn block" data-a="modelcovers" title="Retire the technical fix and build decisions the model and its rules already cover; you see what is written first">The model covers these (${ok} verified of ${n})</button>` : ''); })());
-  const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Tick the elements yourself; likely matches are listed first">Map to elements</button><button class="lnk gapalt" data-mapgrill="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Suggest with Grill-me</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button>${(() => { const uf = unfinishedFor(r.id).scenarios, n = TestScenarios.existingFor(scenRecs(), r.id).total, none = n - uf.length <= 0; // a template nobody filled in is not a scenario: Finish it, Draft second
+  const reqItem = r => `<div class="item" data-open="${esc(r._path)}"><div class="l1"><span class="id">${esc(r.id)}</span>${(r.elements || []).length ? '' : `<button class="lnk" data-mapreq="${esc(r.id)}" title="Tick the elements yourself; likely matches are listed first">Map to elements</button><button class="lnk gapalt" data-mapgrill="${esc(r.id)}" title="Grill-me reads the imported page and proposes the elements; you approve">Suggest with the agent</button>`}</div><div class="l2">${esc(r.title || '')}${(r.elements || []).length ? ` → ${esc(r.elements.join(', '))}` : ''}</div>${chainHtml(r.id)}<div class="acts"><button class="lnk" data-addimg="${esc(r.id)}" title="Pick image files (mock-ups, screenshots); they are copied beside the imported page so Grill-me can see them">Add images</button><button class="lnk" data-addreq="${esc(r.id)}" title="Open a pre-filled acceptance criterion, test scenario or quality scenario; Tab walks the blanks, Ctrl+S saves">+ Add &#9662;</button>${(() => { const uf = unfinishedFor(r.id).scenarios, n = TestScenarios.existingFor(scenRecs(), r.id).total, none = n - uf.length <= 0; // a template nobody filled in is not a scenario: Finish it, Draft second
       return (none ? (uf.length ? `<button class="lnk" data-flow="finishscn" data-req="${esc(r.id)}" title="This test scenario file is still the template: open it and fill it in">Finish ${esc(uf[0].id)}</button>` : `<button class="lnk" data-gapwrite="${esc(`scenarios|${r.id}`)}" title="Opens a new test scenario file for this requirement">Write test scenarios</button>`) : '')
-        + `<button class="lnk${none ? ' gapalt' : ''}" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${none ? 'Draft with Grill-me' : draftLabel(r.id)}</button>`; })()}${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
+        + `<button class="lnk${none ? ' gapalt' : ''}" data-draftts="${esc(r.id)}" title="Grill-me reads the imported page and proposes BDD test scenarios; you approve">${none ? 'Draft with the agent' : draftLabel(r.id)}</button>`; })()}${TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), r.id, '').tag ? `<button class="lnk" data-variance="${esc(r.id)}" title="A fresh Grill-me extracts the page again; disagreements become questions">Check variance</button>` : ''}${typeof changeButton === 'function' ? changeButton('requirement', r.id) : ''}<button class="lnk" data-delreq="${esc(r.id)}" title="Delete this requirement file">Delete</button></div></div>`;
   const reqs = artifactBody('requirement', rowsOf('requirement'), r => reqItem(recOf(A.requirements, r)), 'No requirements yet. Add the Jira keys this design answers.');
   const rows = Core.scenarioReport({ model: A.model, scenarios: A.scenarios, ledger: A.ledger });
   rows.forEach((r, i) => { r._path = A.scenarios[i]._path; });
@@ -2790,7 +2796,7 @@ function domainBody() {
       <div class="acts"><button class="lnk" data-pin="${esc(k)}">${have ? 'Re-pin' : 'Pin'}</button>${have ? `<button class="lnk" data-open="domain/${esc(k)}.yaml">Open</button>` : ''}</div></div>`; }).join('');
   const owned = g.owned.map(o => `<div class="item"><div class="l1"><span class="id">${esc(o.aggregate)}</span><span class="desc">owned by ${esc(o.owner)}</span></div></div>`).join('');
   const gd = g.guides.map(x => x.kind === 'event'
-    ? `<div class="item"><div class="l2">${esc(x.aggregate)} publishes ${esc(x.event)}, but no P model announces e${esc(x.event)}.</div><div class="acts"><button class="lnk" data-dguide="event" data-agg="${esc(x.aggregate)}" data-name="${esc(x.event)}">Ask Grill-me to draft it</button></div></div>`
+    ? `<div class="item"><div class="l2">${esc(x.aggregate)} publishes ${esc(x.event)}, but no P model announces e${esc(x.event)}.</div><div class="acts"><button class="lnk" data-dguide="event" data-agg="${esc(x.aggregate)}" data-name="${esc(x.event)}">Ask the agent to draft it</button></div></div>`
     : `<div class="item"><div class="l2">${esc(x.aggregate)}: ${esc(x.invariant)}</div><div class="acts"><button class="lnk" data-dguide="invariant" data-agg="${esc(x.aggregate)}" data-name="${esc(x.invariant)}">Draft a check</button></div></div>`).join('');
   return (packs || '<div class="hint">No packs listed. Add the registry that holds a team\'s domain under registries, and list its packs in domains.</div>')
     + (owned ? `<div class="hint">Aggregates owned in the design</div>${owned}` : '') + (gd ? `<div class="hint">Next</div>${gd}` : '')
@@ -3316,7 +3322,7 @@ function system3Html(L) {
 }
 function improveDash() {
   const L = A.ledger, escapes = L.filter(e => e.kind === 'escape'), fps = L.filter(e => e.kind === 'false_positive'), un = escapes.filter(e => !e.caught_by);
-  let h = `<div class="dash"><h1>Improve</h1><p class="lede">Where problems got past the factory, which stage should have caught them, and what should change in the design compiler or the pipeline. Proposals follow the decision lifecycle: nothing changes until you bind one.</p>`;
+  let h = `<div class="dash"><h1>Improve</h1><p class="lede">Where problems got past the factory, which stage should have caught them, and what should change in the design compiler or the pipeline. Proposals follow the decision lifecycle: nothing changes until you bind one.</p><div class="acts"><button class="btn" data-a="analyst">Ask the Analyst</button></div>`;
   const noSrc = Core.RULES.filter(r => /not yet/.test(r.source)).length;
   h += `<div class="stats"><div class="stat"><div class="v">${escapes.length}</div><div class="l">Escapes recorded</div></div><div class="stat"><div class="v">${un.length}</div><div class="l">Not yet classified</div></div><div class="stat"><div class="v">${A.proposals.filter(p => !['bound', 'rejected', 'superseded'].includes(p.status)).length}</div><div class="l">Open proposals</div></div><div class="stat"><div class="v">${noSrc} of ${Core.RULES.length}</div><div class="l">Rules with no incident behind them</div></div></div>`;
   const rows = STAGES.map(([k, l]) => [l, escapes.filter(e => e.caught_by === k).length]).concat([['Not classified', un.length]]); const max = Math.max(1, ...rows.map(r => r[1]));
@@ -3406,7 +3412,7 @@ document.addEventListener('click', async e => {
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
   if (d.proveidem) { e.stopPropagation(); return runChecks([], [], [d.proveidem]); }
-  if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; const text = `The user answered a Grill-me question${q.element ? ` about ${q.element}` : ''}${/^DC\d{3}$/.test(q.code || '') ? ` (${q.code})` : ''}.\nQuestion: ${q.question || ''}\nAnswer: ${q.answer || ''}\n${q.suggested_edit ? `Suggested edit: ${q.suggested_edit}\n` : ''}Put the answer into the model: call propose_model_edit to set the right d.* properties and d.why (the rationale) on ${q.element || 'the element it concerns'}. Do not mint a decision unless the answer deliberately overrides a rule finding or is a business call.`; if (!grillInPanel(text)) toast('Grill-me needs a model. Use Set up this folder to choose a provider.', 'warning'); return; }
+  if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; const text = `The user answered a Grill-me question${q.element ? ` about ${q.element}` : ''}${/^DC\d{3}$/.test(q.code || '') ? ` (${q.code})` : ''}.\nQuestion: ${q.question || ''}\nAnswer: ${q.answer || ''}\n${q.suggested_edit ? `Suggested edit: ${q.suggested_edit}\n` : ''}Put the answer into the model: call propose_model_edit to set the right d.* properties and d.why (the rationale) on ${q.element || 'the element it concerns'}. Do not mint a decision unless the answer deliberately overrides a rule finding or is a business call.`; if (!grillInPanel(text)) toast('The agent needs a model. Use Set up this folder to choose a provider.', 'warning'); return; }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
   if (d.ndans) return answerNeedsDecision(A.ledger.find(x => x.kind === 'needs_decision' && x.id === d.ndans));
@@ -3527,6 +3533,7 @@ document.addEventListener('click', async e => {
   if (a === 'neweval') return newEval();
   if (a === 'runevals') return runEvals();
   if (a === 'grill') return grill();
+  if (a === 'analyst') return openAnalyst();
   if (a === 'lookseen') { keepDesignLook(); return renderSidebar(); }
   if (a === 'draftprops') return draftProposals();
   if (a === 'builddash') return openSpecial('special:build');

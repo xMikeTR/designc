@@ -16,9 +16,9 @@ test('runTotals sums tokens and cost over the same runs it is given', () => {
   assert.deepEqual(Ledger.runTotals(runs), { runs: 2, tokens: 30, cost: 0.75, failed: 1 });
 });
 
-test('OWN_SYSTEMS equals the systems of agent.js ROLES', () => {
-  const src = fs.readFileSync(path.join(__dirname, '../renderer/agent.js'), 'utf8');
-  const systems = [...new Set([...src.matchAll(/system: '([A-Za-z0-9]+)', allow:/g)].map(m => m[1]))].sort();
+test('OWN_SYSTEMS equals the systems of the agent scopes (renderer/agents.js)', () => {
+  const Agents = require('../renderer/agents.js');
+  const systems = [...new Set(Agents.SCOPES.map(k => Agents.system(k)))].sort();
   assert.ok(systems.length > 0);
   assert.deepEqual([...Ledger.OWN_SYSTEMS].sort(), systems);
 });

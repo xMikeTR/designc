@@ -78,5 +78,5 @@ test('the Analyst may write factory/tasks yaml but a task is never written as bo
   assert.equal(Policy.writeVerdict('analyst', 'factory/tasks/S2-0001.yaml', '{"id":"S2-0001","status":"minted","bound_by":"x"}', yaml).ok, false);
   assert.equal(Policy.writeVerdict('analyst', 'factory/tasks/x.txt', '{}', yaml).ok, false);
   assert.equal(Policy.writeVerdict('analyst', 'factory/taxonomy.yaml', '{}', yaml).ok, false, 'the taxonomy is a human file');
-  assert.equal(Policy.writeVerdict('architect', 'factory/tasks/S2-0001.yaml', '{"id":"x"}', yaml).ok, false);
+  assert.equal(Policy.writeVerdict('project', 'factory/tasks/S2-0001.yaml', '{"id":"x"}', yaml).ok, false);
 });

@@ -123,7 +123,7 @@ const Flow = (() => {
     const open = items.find(i => !i.frozen && i.state !== 'done') || items.find(i => i.state !== 'done');
     const NO_UI = { action: 'noui', label: 'No UI here' };
     // By hand first: the person writes it. The agent draft is a clearly secondary action, never the default (secondary: true).
-    const GRILL = (action, label = 'Draft with Grill-me') => ({ action, label, secondary: true });
+    const GRILL = (action, label = 'Draft with the agent') => ({ action, label, secondary: true });
     // A registry that requires a screen spec (ui.required) offers no "Not for this one"; an answer already recorded is said not to count.
     const NOT_FOR_THIS = sc.required ? null : { action: 'noscreen', label: 'Not for this one', secondary: true };
     const REQUIRED_NOTE = 'This registry requires a screen spec for every UI element, so "Not for this one" does not count.';
@@ -139,7 +139,7 @@ const Flow = (() => {
       return { action: 'uiapprove', label: el.spec === 'minted' ? `Approve and bind ${scr}` : `Approve the previews of ${scr}`, element: scr, alts: [NOT_FOR_THIS].filter(Boolean) };
     };
     const NEXT = {
-      mapped: { action: 'map', label: 'Map to elements', alts: [GRILL('mapgrill', 'Suggest with Grill-me')] },
+      mapped: { action: 'map', label: 'Map to elements', alts: [GRILL('mapgrill', 'Suggest with the agent')] },
       landed: !s.codeMap ? { action: 'extract', label: 'Extract the code map, to say where it lands' }
         : { ...(s.landing === 'proposed' ? { action: 'reviewland', label: `Review where ${open ? open.id : 'it'} lands` } : { action: 'land', label: `Propose where ${open ? open.id : 'it'} lands` }), item: open ? open.id : null },
       described: finish('scenarios', 'finishscn') ? { ...finish('scenarios', 'finishscn'), alts: [GRILL('scenarios')] } : { action: 'writescn', label: 'Write test scenarios', alts: [GRILL('scenarios')] },
@@ -150,7 +150,7 @@ const Flow = (() => {
         : { action: 'writeqas', label: 'Write quality scenarios', alts: [GRILL('quality')] },
       specified: ui === 'maybe'
         ? (u.likely.length ? { action: 'tagui', label: `Tag ${u.likely[0]} as UI?`, element: u.likely[0], alt: NO_UI }
-          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alts: [NO_UI, GRILL('mapgrill', 'Suggest with Grill-me')] })
+          : { action: 'map', label: 'The page has mock-ups but no UI element is mapped. Map one?', alts: [NO_UI, GRILL('mapgrill', 'Suggest with the agent')] })
         : finish('acceptance', 'finishacc') ? { ...finish('acceptance', 'finishacc'), alts: [GRILL('acceptance')] } : { action: 'writeacc', label: 'Write acceptance criteria', alts: [GRILL('acceptance')] },
       screened: ui === 'yes' ? screenNext() : undefined,
       itemised: { action: 'item', label: 'New work item' },
@@ -217,7 +217,7 @@ const Flow = (() => {
     if (!dp || !dp.risk) return { text: null, actions: [{ action: 'setrisk', label: 'Set the risk' }] };
     const s = dp.sources[0] || {}, from = s.requirement ? 'the requirement' : s.via ? `${s.element}, inherited from ${s.via}` : s.element, more = dp.sources.length > 1 ? ` and ${dp.sources.length - 1} more` : '';
     const n = dp.nudge, risk = `${dp.risk[0].toUpperCase()}${dp.risk.slice(1)} risk (from ${from}${more})`;
-    const actions = !n ? [] : n.key === 'edge' ? [{ action: 'writeedge', label: 'Write an edge-case scenario' }, { action: 'edgegrill', label: 'Draft with Grill-me', secondary: true }]
+    const actions = !n ? [] : n.key === 'edge' ? [{ action: 'writeedge', label: 'Write an edge-case scenario' }, { action: 'edgegrill', label: 'Draft with the agent', secondary: true }]
       : n.state === 'absent' ? [{ action: 'addprop', label: 'Add a property check' }] : [{ action: 'runprop', label: 'Run the property check', id: n.id }];
     return { text: dp.enough ? `Enough for ${dp.risk} risk (from ${from}${more})` : n ? `${risk}: ${n.text}` : risk, actions: [...actions, { action: 'setrisk', label: 'Change the risk', secondary: true }] };
   }

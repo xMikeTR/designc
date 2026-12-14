@@ -73,7 +73,7 @@ test('a kind other than business or technical blocks; no kind means technical', 
   assert.equal(texts(gate([biz(), tech({ kind: undefined })])).filter(t => /kind/.test(t)).length, 0);
 });
 
-const yl = c => Policy.writeVerdict('grill', 'decisions/a.yaml', c, yaml.load);
+const yl = c => Policy.writeVerdict('project', 'decisions/a.yaml', c, yaml.load);
 test('policy: agents never write agreed_by or evidence on a decision', () => {
   assert.match(yl('id: a\nstatus: minted\nkind: business\nagreed_by: [mike]\n').error || '', /human/);
   assert.match(yl('id: a\nstatus: minted\nkind: business\nevidence: https://x\n').error || '', /human/);

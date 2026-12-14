@@ -91,9 +91,9 @@ test('a minted component or template in a project says where to bind it', () => 
 test('an agent cannot bind: a ui/ catalogue write must stay minted, for components and templates', () => {
   const wv = (role, rel, content) => Policy.writeVerdict(role, rel, content);
   for (const rel of ['ui/components/Button.json', 'ui/templates/list-detail.json']) {
-    assert.deepEqual(wv('catalogue', rel, withStatus(rd(rel), 'minted')), { ok: true });
-    assert.match(wv('catalogue', rel, withStatus(rd(rel), 'bound')).error, /minted/);
-    for (const role of ['compose', 'architect', 'grill', 'analyst']) assert.match(wv(role, rel, withStatus(rd(rel), 'bound')).error, /may not write|minted/, `${role} ${rel}`);
+    assert.deepEqual(wv('ui', rel, withStatus(rd(rel), 'minted')), { ok: true });
+    assert.match(wv('ui', rel, withStatus(rd(rel), 'bound')).error, /minted/);
+    for (const role of ['project', 'study', 'analyst']) assert.match(wv(role, rel, withStatus(rd(rel), 'bound')).error, /may not write|minted/, `${role} ${rel}`);
   }
   assert.match(Ui.mintCatalogue({ kind: 'template', doc: JSON.parse(withStatus(rd('ui/templates/list-detail.json'), 'bound')) }).error, /minted/);
 });

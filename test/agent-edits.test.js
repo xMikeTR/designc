@@ -61,7 +61,7 @@ test('mint_acceptance validates element before writing; every tool path asks', (
   assert.ok(body.includes('AcceptanceDraft.pickElement'));
   assert.ok(body.indexOf('pickElement') < body.indexOf('const el ='));
   // the MCP/ACP bridge runs the same runTool as the built-in agent, which waits for the card for every write tool
-  assert.match(src, /async function onMcpCall[\s\S]*?runTool\(role, req\.name/);
+  assert.match(src, /async function onMcpCall[\s\S]*?runTool\(scope, req\.name/);
   for (const t of Policy.WRITE_TOOLS) assert.equal(Policy.verdict({ allow: [t], ask: [], deny: [] }, t), 'ask');
   assert.equal(Policy.verdict({ allow: [], ask: ['propose_model_edit'], deny: [] }, 'propose_model_edit'), 'ask');
 });

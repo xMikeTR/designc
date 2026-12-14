@@ -54,12 +54,10 @@ test('filtering narrows by label, id or provider name, and never hides the actio
   assert.deepEqual(Llm.menu(CFG, { filter: 'zzz' }).actions.length, 2);
 });
 
-test('the chip shows the model and provider, and says when a role overrides it', () => {
-  assert.deepEqual(Llm.chip(CFG, 'architect'), { label: 'Claude Sonnet 4.5', provider: 'Vertex', id: 'claude-sonnet-4-5@20250929', role: false });
-  const roled = { ...CFG, agents: { grill: { model: 'claude-opus-4-5@20251101' } } };
-  assert.deepEqual(Llm.chip(roled, 'grill'), { label: 'Claude Opus 4.5', provider: 'Vertex', id: 'claude-opus-4-5@20251101', role: true });
-  assert.equal(Llm.chip(roled, 'architect').role, false);
-  assert.equal(Llm.chip({}, 'architect').label, 'No model');
+test('the chip shows the model and provider, and says when designc.json gives the agent its own', () => {
+  assert.deepEqual(Llm.chip(CFG, null), { label: 'Claude Sonnet 4.5', provider: 'Vertex', id: 'claude-sonnet-4-5@20250929', own: false });
+  assert.deepEqual(Llm.chip(CFG, 'claude-opus-4-5@20251101'), { label: 'Claude Opus 4.5', provider: 'Vertex', id: 'claude-opus-4-5@20251101', own: true });
+  assert.equal(Llm.chip({}, null).label, 'No model');
   assert.equal(Llm.chip({ llm: { provider: 'claude-code' } }, null).label, 'Default');
 });
 

@@ -1,0 +1,6 @@
+---
+name: requirement-landing
+description: Use when asked to map an imported requirement to elements of the model, to propose where a requirement or work item lands in the code, or to review a landing a person drew.
+---
+
+When asked to map an imported requirement: read its page with read_import_page, read the model, then propose the elements it concerns with map_requirement, naming only elements that exist in the model and saying which sentence of the page points to each. Map that one requirement only; never change its title, source or version, and never invent a requirement. When asked to propose where a requirement lands in the code: read the model, read its page with read_import_page, read the code map, then call propose_landing once with the entry, the path of stages and the changes, every node named exactly as the code map shows it. For a work item, call it with item instead of requirement: one layer for the whole item, each change naming in requirement which of the item's requirements it is for. designc refuses new or high-risk areas and any layer a person has already drawn; say so and stop, never route around it. Never ask for approval: only the person approves. When asked to review a landing a person drew: read it and the code map, then call review_landing with findings, each naming its node when it has one. Reviews are not saved to disk.

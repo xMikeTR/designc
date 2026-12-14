@@ -223,12 +223,12 @@ const Llm = (() => {
     if ((prov === 'vertex' || prov === 'anthropic') && !SAFE.model.test(s)) return 'That is not a valid model id.';
     return null;
   }
-  // What the chip shows: the model the next turn will use. `role` is the current role: agents.<role>.model wins over llm.model.
-  function chip(cfg, role) {
-    const llm = (cfg && cfg.llm) || {}, prov = provider(llm), ov = cfg && cfg.agents && role && cfg.agents[role] && cfg.agents[role].model;
+  // What the chip shows: the model the next turn will use. `override` is the model id the agent's scope reads from designc.json `agents` (agents.js modelOverride), or null; it wins over llm.model.
+  function chip(cfg, override) {
+    const llm = (cfg && cfg.llm) || {}, prov = provider(llm), ov = override || null;
     const id = ov || llm.model || '';
-    if (!prov || (!id && prov !== 'claude-code')) return { label: 'No model', provider: prov ? PROVIDER_LABELS[prov] : '', id: '', role: false };
-    return { label: id ? labelOf(prov, id) : 'Default', provider: PROVIDER_LABELS[prov], id, role: !!ov };
+    if (!prov || (!id && prov !== 'claude-code')) return { label: 'No model', provider: prov ? PROVIDER_LABELS[prov] : '', id: '', own: false };
+    return { label: id ? labelOf(prov, id) : 'Default', provider: PROVIDER_LABELS[prov], id, own: !!ov };
   }
   // The quick-pick: groups of {provider, label, items: [{id, label, current}]} for the configured providers, filtered by `filter`
   // (every word must appear in the label, id or provider name). `fetched` is {openai: [ids]} from the gateway. The current model is

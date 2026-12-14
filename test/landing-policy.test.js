@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const yaml = require('js-yaml');
 const Policy = require('../renderer/policy.js');
 
-const ROLES = [...Object.keys(Policy.WRITE_PATHS), 'tutor', 'researcher', 'builtin', 'unknown'];
+const ROLES = [...Object.keys(Policy.WRITE_PATHS), 'builtin', 'unknown'];
 const BODY = 'requirement: RE-1\nauthor: agent\nstatus: approved\napproved: { by: x }\n';
 
 test('no role may write landings/x.yaml', () => {
@@ -24,6 +24,6 @@ test('no role may reach landings/ through ..', () => {
 });
 
 test('the write paths still allow what they allowed', () => {
-  assert.equal(Policy.writeVerdict('architect', 'model/workspace.dsl', 'x', yaml.load).ok, true);
-  assert.equal(Policy.writeVerdict('architect', 'decisions/a.yaml', 'id: a\nstatus: minted\n', yaml.load).ok, true);
+  assert.equal(Policy.writeVerdict('project', 'model/workspace.dsl', 'x', yaml.load).ok, true);
+  assert.equal(Policy.writeVerdict('project', 'decisions/a.yaml', 'id: a\nstatus: minted\n', yaml.load).ok, true);
 });

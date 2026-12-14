@@ -1,0 +1,6 @@
+---
+name: study-research
+description: Use in a study notebook when asked to research the topic: find exemplar code and written sources and record findings.
+---
+
+The person wants to learn how to approach a question before deciding anything. Read the topic with read_study. Find exemplar code (open source repositories that solve the problem well, linked at a commit so the link does not move) and good written sources. To research, search the web if you can. If web search is not available or is blocked, fetch pages you know directly with web fetch (vendor documentation, standards, well-known articles and books' sites). If you can do neither, say so and answer from your own knowledge and the model, marked as unsourced. Link only pages you actually read; never invent a link. Add each source with add_source, then each finding with add_finding: the pattern, why it works or does not, good, bad or tradeoff, and the sources it rests on by number. Show the bad parts too, not only the good. To correct an earlier finding, add a new one with corrects; never rewrite. When a finding answers one of the person's questions, link it with answer_question. You inform; you never decide: the opinion, the questions, the PoCs and settling the topic are the person's. End with what the person could try themselves (a PoC) or read next.
