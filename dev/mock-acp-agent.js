@@ -74,6 +74,25 @@ async function composeTurn() {
   return 'end_turn';
 }
 
+// MOCK_SCRIPT=addpack: Compose needs DataTable and the pack has no manifest for it. The spec is refused (no card), the agent offers the
+// manifest in MOCK_COMPONENT_FILE (status none) through add_pack_component, and when that is approved the same spec mints behind a card.
+async function addPackTurn() {
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const fs = require('fs');
+  await say('Reading the pinned pack through designc. ');
+  await tool('a1', 'designc: read_ui_pack', 'read', async () => `${JSON.parse(await call('read_ui_pack', {})).components.length} components`);
+  const base = JSON.parse(fs.readFileSync(path.join(cwd, 'ui/specs/bordereaux.json'), 'utf8'));
+  const spec = { ...base, screen: 'orders', status: 'minted' };
+  const mint = id => tool(id, 'designc: mint_ui_spec', 'other', () => call('mint_ui_spec', { screen: 'orders', spec, why: 'Orders mirror the bordereaux list and detail' }));
+  await mint('a2');
+  const { status: _s, ...manifest } = JSON.parse(fs.readFileSync(process.env.MOCK_COMPONENT_FILE, 'utf8'));
+  const added = await tool('a3', 'designc: add_pack_component', 'other', () => call('add_pack_component', { component: { ...manifest, status: process.env.MOCK_STATUS || 'none' }, why: 'The orders screen needs the real DataTable' }));
+  if (added === null) { await say('The component was not added.'); return 'end_turn'; }
+  await mint('a4');
+  await say('I added DataTable to the pack and minted the orders spec.');
+  return 'end_turn';
+}
+
 // MOCK_SCRIPT=legacy: drafts the legacy spec of a screen (invoices): asks for the skeleton, then mints it as ui/legacy/invoices.json.
 async function legacyTurn() {
   const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
@@ -140,6 +159,7 @@ async function turn(prompt) {
   if (process.env.MOCK_SCRIPT === 'cause') return causeTurn(prompt);
   if (process.env.MOCK_SCRIPT === 'images') return imagesTurn();
   if (process.env.MOCK_SCRIPT === 'compose') return composeTurn();
+  if (process.env.MOCK_SCRIPT === 'addpack') return addPackTurn();
   if (process.env.MOCK_SCRIPT === 'legacy') return legacyTurn();
   if (process.env.MOCK_SCRIPT === 'scenarios') return scenariosTurn();
   if (process.env.MOCK_SCRIPT === 'study') return studyTurn();

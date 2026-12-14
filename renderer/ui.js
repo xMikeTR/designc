@@ -162,7 +162,12 @@ const Ui = (() => {
     try { return JSON.parse(f.text); } catch { out.push(`${f.path} does not parse as JSON`); return null; }
   }
   const baseName = p => p.split('/').pop().replace(/\.json$/, '');
+  // Where a missing or minted component is fixed. With the pack's registry reachable from this project it is all here: Bind in the UI
+  // list (which re-pins) and Compose's add_pack_component; otherwise only the pack registry can do it.
   const BIND_FIRST = 'Bind it in the pack registry (UI list, Bind), then Re-pin here';
+  const BIND_HERE = 'Bind it in the UI list here (Bind), which also re-pins';
+  const NOT_IN_PACK = 'Use a catalogued component, or have the catalogue stage mint a manifest and get it bound';
+  const NOT_IN_PACK_HERE = 'Use a catalogued component, or ask Compose to add the real component to the pack (add_pack_component): it shows one card here';
   // readPack({components: [{path, text}], templates: [...]}, groups): {components: Map, templates: Map, problems: [text]}.
   // `where` names the folder the token-file problem is reported against ('ui/pack' in a project, 'ui/components' in a kind: ui registry).
   function readPack({ components = [], templates = [] }, groups, where = 'ui/pack') {
@@ -255,19 +260,20 @@ const Ui = (() => {
     }
     return out;
   }
-  // checkSpec(file, text, ctx): problems (clause texts) and notes for one spec. ctx: {pack, groups}. Returns
+  // checkSpec(file, text, ctx): problems (clause texts) and notes for one spec. ctx: {pack, groups, reach (the pack's registry can be read from this project: the words say where to fix it)}. Returns
   // {problems, notes, spec} (spec is null when it does not parse).
-  function checkSpec(file, text, { pack, groups }) {
+  function checkSpec(file, text, { pack, groups, reach = false }) {
     const problems = [], notes = [];
     const err = (at, msg, fix) => problems.push(fmt(file, at, msg, fix));
     const note = (at, msg, fix) => notes.push(fmt(file, at, msg, fix));
+    const BIND = reach ? BIND_HERE : BIND_FIRST;
     let spec; try { spec = JSON.parse(text); } catch { return { problems: [`${file} does not parse as JSON`], notes, spec: null }; }
     for (const e of validate('ui-screen-spec', spec)) err(e.at, `schema: ${e.msg}`);
     if (!isMap(spec)) return { problems, notes, spec: null };
     if (!pack) { err('/template', 'No UI pack is pinned, so the template and components cannot be checked', 'Pin the pack from its kind: ui registry'); return { problems, notes, spec }; }
     const tpl = pack.templates.get(spec.template);
     if (!tpl) { err('/template', `Unknown template '${show(spec.template)}'`, `Use one of: ${[...pack.templates.keys()].join(', ')}`); return { problems, notes, spec }; }
-    if (tpl.t.status !== 'bound') err('/template', `Template '${spec.template}' is ${show(tpl.t.status)}, not bound`, BIND_FIRST);
+    if (tpl.t.status !== 'bound') err('/template', `Template '${spec.template}' is ${show(tpl.t.status)}, not bound`, BIND);
     const slots = flattenSlots(tpl.t.slots);
     const data = isMap(spec.data) ? spec.data : {};
     const usedData = new Set(), ids = new Set();
@@ -282,9 +288,9 @@ const Ui = (() => {
         if (pl.id) { if (ids.has(pl.id)) err(`${at}/id`, `Duplicate id '${show(pl.id)}'`); ids.add(pl.id); }
         else note(at, 'No id: the visual check cannot map this element back to the spec');
         const entry = pack.components.get(pl.component);
-        if (!entry) { err(`${at}/component`, `'${show(pl.component)}' is not in the catalogue`, 'Use a catalogued component, or have the catalogue stage mint a manifest and get it bound'); return; }
+        if (!entry) { err(`${at}/component`, `'${show(pl.component)}' is not in the catalogue`, reach ? NOT_IN_PACK_HERE : NOT_IN_PACK); return; }
         const m = entry.m;
-        if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`, BIND_FIRST);
+        if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`, BIND);
         const accepts = Array.isArray(slot.accepts) ? slot.accepts : [];
         if (!accepts.includes(m.category)) err(`${at}/component`, `'${m.name}' is a ${show(m.category)}; slot '${path}' accepts ${accepts.join(' | ')}`);
         const props = isMap(pl.props) ? pl.props : {};
@@ -427,7 +433,7 @@ const Ui = (() => {
     const push = (text, extra = {}) => out.push({ kind: 'ui', text, ...extra });
     const groups = tokenGroups(tokens);
     const pinned = pins(ledger);
-    let readP = null;
+    let readP = null, reach = false;
     if (hasPack) {
       const files = packFiles(pack, 'ui/pack/');
       const h = packHash(files, hash);
@@ -443,10 +449,11 @@ const Ui = (() => {
       }
       readP = readPack({ components: [...pack.components].sort(byPath), templates: [...pack.templates].sort(byPath) }, groups);
       for (const p of readP.problems) push(p);
+      reach = !!cur && Object.prototype.hasOwnProperty.call(sources, cur.pack) && sources[cur.pack] != null;
     }
     const parsed = new Map();
     for (const f of [...specs].sort(byPath)) {
-      const r = checkSpec(f.path, f.text, { pack: readP, groups });
+      const r = checkSpec(f.path, f.text, { pack: readP, groups, reach });
       for (const p of r.problems) push(p, { path: f.path, ...(r.spec && typeof r.spec.screen === 'string' ? { screen: r.spec.screen } : {}) });
       notes.push(...r.notes);
       if (r.spec) parsed.set(baseName(f.path), { path: f.path, spec: r.spec });
@@ -641,7 +648,7 @@ const Ui = (() => {
   // mintSpec({screen, spec (object or JSON text), supersedes, existing (the file's text now, or null), pack (readPack result or null),
   //   groups}): {error} (what the agent is told, before any card) or {path, text, spec}. A spec is minted, never bound; one spec per
   //   screen, so a bound spec at the path is replaced only when `supersedes` names its screen.
-  function mintSpec({ screen, spec, supersedes, existing = null, pack = null, groups = null, legacy = false }) {
+  function mintSpec({ screen, spec, supersedes, existing = null, pack = null, groups = null, legacy = false, reach = false }) {
     let doc = spec;
     if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return { error: 'spec does not parse as JSON.' }; } }
     if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
@@ -649,7 +656,7 @@ const Ui = (() => {
     if (doc.screen !== screen) return { error: `spec.screen is ${show(doc.screen)} but screen is ${screen}; the file is ui/${legacy ? 'legacy' : 'specs'}/${screen}.json.` };
     if (doc.status !== 'minted') return { error: `status must be "minted" (it is ${show(doc.status)}). A person binds a spec with Approve and bind; an agent never does.` };
     const path = `ui/${legacy ? 'legacy' : 'specs'}/${screen}.json`, text = JSON.stringify(doc, null, 2) + '\n';
-    const r = checkSpec(path, text, { pack, groups });
+    const r = checkSpec(path, text, { pack, groups, reach });
     if (r.problems.length) return { error: `The spec fails its checks, so no card was shown. Fix these and mint again:\n${r.problems.map(p => `- ${p}`).join('\n')}` };
     // A legacy draft is never bound and is replaced freely: it is the record of what the old screen was, redrafted until right.
     if (legacy) return supersedes != null ? { error: 'supersedes does not apply to a legacy draft; mint it again to replace it.' } : { path, text, spec: doc, notes: r.notes, supersedes: false };
@@ -674,6 +681,47 @@ const Ui = (() => {
     const path = `ui/${kind === 'component' ? 'components' : 'templates'}/${d.name}.json`;
     if (existing != null) { let old = null; try { old = JSON.parse(existing); } catch { /* replaced */ } if (isMap(old) && old.status && old.status !== 'minted') return { error: `${path} is ${old.status}; a person changes it. Mint under a new name, or ask them.` }; }
     return { path, text: JSON.stringify(d, null, 2) + '\n', doc: d };
+  }
+  // planPackEdit: add or change one component or template of the pinned pack's source registry from a project (the one-flow card).
+  // {kind, doc, source: {components, templates} (the registry as it is now), pack: {components, templates} (this project's ui/pack/),
+  //  sourceTokens, projectTokens, registry}. The agent supplies status minted or none; the file is written as bound because the
+  // person's Approve is the binding, and an agent that passes bound is refused. Same schema and token rules as Catalogue, plus the
+  // project's own tokens. -> {error} | {path, rel, text, before, doc, replacesMinted, notes, other: {added, removed, changed}, copyTokens}
+  function planPackEdit({ kind, doc, source = {}, pack = {}, sourceTokens = null, projectTokens = null, registry = 'the pack registry' }) {
+    if (kind !== 'component' && kind !== 'template') return { error: 'kind must be component or template.' };
+    let d = doc;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return { error: `${kind} does not parse as JSON.` }; } }
+    if (!isMap(d)) return { error: `${kind} must be a JSON object.` };
+    if (d.status !== undefined && d.status !== 'minted' && d.status !== 'none') return { error: `status must be "minted" or "none" (it is ${show(d.status)}). The person's Approve binds it, so an agent never passes bound.` };
+    if (typeof d.name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d.name)) return { error: 'name must be letters, digits, dots, hyphens and underscores, so it can name the file.' };
+    const bound = { ...d, status: 'bound' };
+    const bad = validate(kind === 'component' ? 'ui-component-manifest' : 'ui-template', bound);
+    if (bad.length) return { error: `The ${kind} fails its schema, so no card was shown. Fix these and ask again:\n${bad.map(e => `- ${e.at || '/'}: ${e.msg}`).join('\n')}` };
+    const dir = kind === 'component' ? 'components' : 'templates', path = `ui/${dir}/${d.name}.json`;
+    const text = JSON.stringify(bound, null, 2) + '\n';
+    const hit = (source[dir] || []).find(f => f.path === path);
+    let before = null, replacesMinted = false;
+    if (hit) {
+      let old = null; try { old = JSON.parse(hit.text); } catch { /* reported next */ }
+      if (!isMap(old)) return { error: `${path} in ${registry} does not parse. Fix it in the pack folder first, then ask again.` };
+      replacesMinted = old.status === 'minted';
+      before = hit.text;
+      if (normal(before) === normal(text)) return { error: `${path} in ${registry} is already exactly this and bound. Nothing to change.` };
+    }
+    const notes = [];
+    if (kind === 'component') {
+      const tk = catalogueTokens(bound, sourceTokens);
+      if (tk.error) return { error: tk.error };
+      if (tk.note) notes.push(tk.note);
+    }
+    const next = { components: [...(source.components || [])], templates: [...(source.templates || [])] };
+    next[dir] = [...next[dir].filter(f => f.path !== path), { path, text }];
+    const pt = pinTokens({ src: next, projectTokens, sourceTokens, registry });
+    if (pt.error) return { error: pt.error.replace(/, then pin\.$/, ', then ask again.') };
+    const rel = `${dir}/${d.name}.json`;
+    const diff = packDiff(packFiles(pack, 'ui/pack/'), packFiles(next, 'ui/'));
+    const other = Object.fromEntries(Object.entries(diff).map(([k, v]) => [k, v.filter(x => x !== rel)]));
+    return { path, rel, text, before, doc: bound, replacesMinted, notes, other, copyTokens: pt.copy != null };
   }
   const about = (texts, path) => texts.filter(t => t.startsWith(path + ' ') || t.startsWith(path + ':'));
   // A kind: ui registry's UI list: one row per catalogue file, with the gate problems that name it.
@@ -827,6 +875,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

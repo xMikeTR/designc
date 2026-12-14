@@ -60,7 +60,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -275,8 +275,8 @@ async function listDir(base, relDir, ext) {
   return out;
 }
 handle('fs:list', async (relDir, ext) => { if (!root) throw new Error('No folder is open'); return listDir(root, relDir, ext); });
-// Sibling registries named in designc.json `registries`: read-only, each confined to its own folder. There is no
-// write handler and no agent tool reaches these.
+// Sibling registries named in designc.json `registries`: read-only, each confined to its own folder, except the one narrow write
+// below. No agent tool reaches these: the write is called only from a person's Approve or Bind in the renderer.
 const regDir = key => { if (!root) throw new Error('No folder is open'); return registryDir(root, readSettings().registries, key); };
 handle('registry:keys', async () => Object.entries(readSettings().registries || {}).filter(([, v]) => typeof v === 'string').map(([key, p]) => {
   let exists = true; try { regDir(key); } catch { exists = false; } return { key, path: p, exists };
@@ -292,6 +292,14 @@ handle('uipack:choose', async () => {
 handle('uipack:check', async p => { if (!root) throw new Error('No folder is open'); return uiPackProblem(path.resolve(root, String(p || '').trim())); });
 handle('registry:read', async (key, rel) => fsp.readFile(confine(regDir(key), rel), 'utf8'));
 handle('registry:list', async (key, relDir, ext) => listDir(regDir(key), relDir, ext));
+// The one write: a component or template file of a listed registry that is itself kind: ui (paths.js registryCatalogueFile checks all of it).
+handle('registry:writeCatalogue', async (key, rel, text) => {
+  if (!root) throw new Error('No folder is open');
+  const abs = registryCatalogueFile(root, readSettings().registries, key, rel, text);
+  await fsp.mkdir(path.dirname(abs), { recursive: true });
+  await writeAtomic(abs, text);
+  return true;
+});
 // The single validated append path for both ledger envelopes (renderer/ledger.js). See
 // R-5: every other write goes through here or is legacy above.
 handle('ledger:event', async event => ledgerStore.appendEvent(root, event));
