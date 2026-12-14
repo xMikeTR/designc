@@ -41,6 +41,7 @@ async function openSetup() {
     references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '' })),
     dispatch: setupDispatchDraft(c.dispatch),
     uiRequired: Ui.requiredSetting(c).on, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
+    ux: { minTextSize: c.ux && typeof c.ux === 'object' && c.ux.minTextSize != null ? String(c.ux.minTextSize) : '' }, uxOk: c.ux === undefined || (!!c.ux && typeof c.ux === 'object' && !Array.isArray(c.ux)),
     data: { adapter: (c.data && c.data.adapter) || 'auto', roots: Setup.dataRoots(c.data && c.data.roots).join('\n'), manifest: (c.data && c.data.manifest) || '' } };
   SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.errors = []; SU.busy = '';
   await setupCheckModel();
@@ -62,7 +63,7 @@ async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
-const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null });
+const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
 
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
@@ -160,6 +161,13 @@ function setupUiHtml() {
     <div class="su-body"><label class="su-check"><input type="checkbox" data-su-uireq ${SU.draft.uiRequired ? 'checked' : ''}> Require a screen spec for every UI element</label>
     <small>A work item that changes a UI element cannot be frozen until a screen spec with approved previews covers it.</small></div></div>`;
 }
+// Smallest text allowed: designc.json ux.minTextSize, the minimum the gate judges text size tokens against.
+function setupUxHtml() {
+  if (!SU.draft.uxOk) return '<div class="block su-sec" id="suSec-ux"><h3>Smallest text</h3><div class="note">designc.json <code>ux</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
+  const err = SU.errors.find(e => e.field === 'ux.minTextSize');
+  return `<div class="block su-sec" id="suSec-ux"><h3>Smallest text</h3><div class="note">The gate blocks a text size in design-tokens/tokens.json below this.</div>
+    <div class="su-body"><label class="su-row${err ? ' bad' : ''}"><span>Smallest text allowed (px)</span><input type="number" min="1" max="100" step="any" data-su="ux.minTextSize" ${err ? 'aria-invalid="true"' : ''} value="${esc(SU.draft.ux.minTextSize)}" placeholder="12" inputmode="decimal"><small>${esc(err ? err.msg : 'Blank means the default of 12 px.')}</small></label></div></div>`;
+}
 function setupDispatchHtml() {
   const d = SU.draft.dispatch;
   if (!d) return '<div class="block su-sec"><h3>Dispatch</h3><div class="note">designc.json names several dispatch targets. Edit them in the file; this page leaves them as they are. <button class="l" data-su-open>Open designc.json</button></div></div>';
@@ -191,6 +199,7 @@ function renderSetup() {
     ${SU.draft.kind === 'design' ? setupDispatchHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDataHtml() : ''}
     ${SU.draft.kind === 'design' ? setupUiHtml() : ''}
+    ${['design', 'ui'].includes(SU.draft.kind) ? setupUxHtml() : ''}
     ${setupSection('llm', 'Model provider (LLM)', 'Used by grill-me, drafting and the built-in agent. The model must support tool calling.')}
     ${setupSection('langfuse', 'Langfuse', 'Where Build reads agent runs from. designc only reads; it needs a project\'s public and secret key.')}
     <div class="su-save"><button class="btn primary" data-su-save ${SU.invalid || SU.busy ? 'disabled' : ''}>${SU.exists ? 'Save designc.json' : 'Create designc.json'}</button>
@@ -202,6 +211,7 @@ function setupFieldLabel(field) {
   const [kind, f, g] = field.split('.');
   if (kind === 'model') return 'Model file';
   if (kind === 'data') return `Data scanner ${f === 'adapter' ? 'reader' : f === 'roots' ? 'folders' : 'manifest'}`;
+  if (kind === 'ux') return 'Smallest text allowed';
   if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : f === 'check' ? 'Factory check command' : 'label'}`;
   if (kind === 'references') return `Reference ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (f === 'provider') return 'Model provider';
@@ -263,7 +273,7 @@ document.addEventListener('change', async e => {
   if (!t.matches('[data-su]') || !SU.draft) return;
   const kind = t.dataset.su.split('.')[0];
   if (kind === 'data') return t.dataset.su === 'data.adapter' ? renderSetup() : undefined;
-  if (kind === 'references' || kind === 'dispatch') return;
+  if (kind === 'references' || kind === 'dispatch' || kind === 'ux') return;
   if (kind === 'model') { await setupCheckModel(); return renderSetup(); }
   if (t.dataset.su === 'llm.provider') { SU.results.llm = null; await setupRefreshEnv(); return renderSetup(); }
   await setupRefreshEnv();

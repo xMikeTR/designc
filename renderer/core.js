@@ -871,7 +871,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -1024,6 +1024,8 @@ const Core = (() => {
     // B4: structured test scenarios (ui specs name the commits transitions, testScenarios are the parsed test-scenarios/*.yaml with _path).
     clauses.push(...TS().clauses({ specs: ui ? ui.specs : [], testScenarios }));
     if (domains) { const dc = domainClauses({ model, ledger, ...domains }); clauses.push(...dc.clauses); notes.push(...dc.notes); notes.push(...termNotes(acceptance, domains.packs || [])); }
+    // A kind: ui registry judges its own ui/components and ui/templates against its own tokens file (null in a project).
+    if (uiLibrary) clauses.push(...UI.libraryClauses(uiLibrary, tokens));
     if (!ui) return { ready: clauses.length === 0, clauses, warnings, notes, scopedOnly };
     // ui: {pack: {components, templates}, specs, holdouts, tokens, sources, scenarios (parsed parity/scenarios)}. Opt-in: nothing runs without a pack or a spec.
     // A criterion joins a spec by its element's component name: the last segment of its elements.json id.
@@ -1110,7 +1112,7 @@ const Core = (() => {
         const px = tokenSizePx(node.$value);
         const name = path.join('.');
         if (px == null) out.push(say(`${name} is a text size but its value is not px or rem. Write it as "16px" or "1rem"`));
-        else if (px < minTextSize) out.push(say(`${name} is ${px}px, below the minimum text size of ${minTextSize}px. Raise it, or lower ux.minTextSize in designc.json if that is intended`));
+        else if (px < minTextSize) out.push(say(`${name} is ${px}px, below the minimum text size of ${minTextSize}px. Raise it, or lower Smallest text allowed in Set up if that is intended`));
         return;
       }
       for (const [k, v] of Object.entries(node)) if (!k.startsWith('$')) walk(v, [...path, k]);

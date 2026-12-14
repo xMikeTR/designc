@@ -233,6 +233,13 @@ async function loadRegistry() {
   A.apiContractPaths = A.apiContractFiles.map(f => f.path);
   A.tokens = await host.exists(TOKENS) ? await host.read(TOKENS) : null;
   A.contractsText = await readText(Contracts.PATHS.result);
+  // A kind: ui registry's own ui/components and ui/templates, judged by the gate against its own tokens file.
+  A.uiLibrary = null;
+  if (A.kind === 'ui') {
+    const files = async d => (await host.list(d, ['.json'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
+    const components = await files('ui/components'), templates = await files('ui/templates');
+    if (components.length || templates.length) A.uiLibrary = { components, templates };
+  }
   // Folder handovers (handovers/<id>/handover.yaml) sit beside the older flat files.
   const hv = ((Array.isArray(A.tree) ? A.tree : []).find(n => n.dir && n.name === 'handovers')) || { children: [] };
   for (const c of hv.children.filter(n => n.dir)) A.handovers.push(...await loadYamlDir(`handovers/${c.name}`));
@@ -363,12 +370,15 @@ async function pinUi(hint) {
   if (dirty) return toast(`${dirty[0]} has unsaved edits. Save or close it first.`, 'warning');
   const src = await uiSource(registry);
   if (!src) return toast(`No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in designc.json registries.`, 'error');
-  const read = Ui.readPack(src, Ui.tokenGroups(A.tokens));
-  if (read.problems.length) return toast(`The pack in ${registry} has problems: ${read.problems[0]}${read.problems.length > 1 ? ` (and ${read.problems.length - 1} more)` : ''}. Fix it there, then pin.`, 'error');
+  // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
+  let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
+  const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
+  if (tk.error) return toast(tk.error, 'error');
   const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(A.ui ? A.ui.pack : { components: [], templates: [] }, 'ui/pack/');
   const d = Ui.packDiff(now, files), same = !d.added.length && !d.removed.length && !d.changed.length;
   const list = (t, xs) => (xs.length ? `\n${t}: ${xs.join(', ')}` : '');
-  if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
+  if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${tk.copy != null ? `\nIt will also copy design-tokens/tokens.json from ${registry} into this project (it has none), because the pack's token props need it.` : ''}${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
+  if (tk.copy != null) { await host.write(TOKENS, tk.copy); A.tokens = tk.copy; }
   for (const f of files) await host.write(`ui/pack/${f.path}`, f.text);
   for (const p of d.removed) await host.remove(`ui/pack/${p}`);
   await recordEvent('ui_pinned', { pack: registry, registry, hash: Ui.packHash(files, Core._shared.hash16) });
@@ -632,7 +642,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -2164,7 +2174,7 @@ function clauseHelp(c) {
   if (c.kind === 'evidence' && / without evidence$/.test(c.text)) return 'A business decision is agreed by whoever owns the business. If that is someone else, link to where they agreed it: a ticket, an issue or meeting notes. If it is you, say so and your bind is the record.';
   if (c.kind === 'decision' && / accepts a risk without a bound business decision$/.test(c.text)) return 'Keeping a risk is a business call, not a technical one. Point this decision at the business decision that agreed the risk, or draft one and get it agreed.';
   if (c.kind === 'acceptance' && / is a UI element with no acceptance criterion$/.test(c.text)) return 'A UI element needs a criterion with one case per state: ready, loading, empty and error (and forbidden behind a sign-in). Use New criterion in the Acceptance section.';
-  if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or set ux.minTextSize in designc.json to a lower minimum if that is intended.';
+  if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or lower Smallest text allowed in Set up if that is intended.';
   if (c.kind === 'acceptance' && /: no case for state /.test(c.text)) return 'Add a case for that state to the criterion file: what the user sees (given, then).';
   if (c.kind === 'parse') return 'Fix the model first: the errors are underlined in the editor and listed in Problems. Nothing else can be judged until it parses.';
   if (c.kind === 'registry') return 'Open the file and fix the YAML (indentation, a missing colon or an unclosed quote). Until it parses, the gate cannot read it.';
@@ -2214,7 +2224,7 @@ function clauseActions(c) {
   if (c.kind === 'scenario' && c.scenario) return b('data-grillscen', c.scenario, 'Ask in Grill-me', 'Grill-me takes the open questions; business questions go to the BA') + (c.path ? b('data-file', c.path, 'Open scenario') : '');
   if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-gapwrite', `scenarios|${c.requirement}`, 'Write test scenarios', 'Opens a new test scenario file for this requirement') + b('data-draftscen', c.requirement, 'Draft with Grill-me', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
   if (c.kind === 'code' && c.el) return `<button class="lnk" data-a="suggestcode" data-el="${esc(c.el)}" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
-  if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file');
+  if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file') + (/below the minimum text size/.test(c.text) ? b('data-a', 'setupux', 'Set up', 'Change the smallest text allowed') : '');
   if (c.kind === 'contracts') return b('data-a', 'compilecontracts', 'Compile contracts', 'Writes the design\'s agents and runs your contracts command');
   if (c.kind === 'acceptance' && c.todo && c.path) return b('data-file', c.path, `Finish ${c.criterion}`, 'Open the criterion and replace the TODO');
   if (c.kind === 'acceptance') return b('data-a', 'newacc', 'New criterion', 'Write an acceptance criterion for a UI element: one case per state');
@@ -3356,6 +3366,7 @@ document.addEventListener('click', async e => {
   if (a === 'freeze') return freezeHandover();
   if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas(d.el);
+  if (a === 'setupux') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-ux'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (a === 'factoryrefs') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-references'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();

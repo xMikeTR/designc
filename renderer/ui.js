@@ -163,7 +163,8 @@ const Ui = (() => {
   }
   const baseName = p => p.split('/').pop().replace(/\.json$/, '');
   // readPack({components: [{path, text}], templates: [...]}, groups): {components: Map, templates: Map, problems: [text]}.
-  function readPack({ components = [], templates = [] }, groups) {
+  // `where` names the folder the token-file problem is reported against ('ui/pack' in a project, 'ui/components' in a kind: ui registry).
+  function readPack({ components = [], templates = [] }, groups, where = 'ui/pack') {
     const problems = [], comps = new Map(), tpls = new Map();
     const tokenNames = Object.keys(groups || {}).filter(g => CLOSED_TOKEN_GROUPS.includes(g));
     let needTokens = false;
@@ -181,7 +182,7 @@ const Ui = (() => {
       }
       if (typeof m.name === 'string' && !comps.has(m.name)) comps.set(m.name, { file: f.path, m });
     }
-    if (needTokens) problems.push('ui/pack: a component has a token prop, but design-tokens/tokens.json is missing or does not parse. Add it, with the groups space, color, density and tone');
+    if (needTokens) problems.push(`${where}: a component has a token prop, but design-tokens/tokens.json is missing or does not parse${where === 'ui/pack' ? '' : ' in this registry'}. Add it, with the groups space, color, density and tone`);
     for (const f of templates) {
       const t = parseJson(f, problems);
       if (t === null) continue;
@@ -189,6 +190,57 @@ const Ui = (() => {
       if (isMap(t) && typeof t.name === 'string') tpls.set(t.name, { file: f.path, t });
     }
     return { components: comps, templates: tpls, problems };
+  }
+
+  // The token groups the components of a pack name (token-typed props), sorted.
+  function tokenNeeds({ components = [] }) {
+    const out = new Set();
+    for (const f of components) {
+      let m; try { m = JSON.parse(f.text); } catch { continue; }
+      if (isMap(m) && isMap(m.props)) for (const def of Object.values(m.props)) if (isMap(def) && def.type === 'token' && typeof def.token === 'string') out.add(def.token);
+    }
+    return [...out].sort();
+  }
+  // In a kind: ui registry the gate reads ui/components and ui/templates against the registry's own tokens file.
+  // libraryClauses({components, templates}, tokensText): gate clauses of kind `ui`; none when the registry has no pack files.
+  function libraryClauses(lib, tokens) {
+    const { components = [], templates = [] } = lib || {};
+    if (!components.length && !templates.length) return [];
+    const r = readPack({ components: [...components].sort(byPath2), templates: [...templates].sort(byPath2) }, tokenGroups(tokens), 'ui/components');
+    return r.problems.map(text => ({ kind: 'ui', text }));
+  }
+  // mint_ui_component: does the registry's tokens file carry the groups the component names? {error} refuses before the card;
+  // {note} is shown on the card (no tokens file yet); {} when there is nothing to say.
+  function catalogueTokens(doc, tokensText) {
+    const need = tokenNeeds({ components: [{ text: JSON.stringify(doc) }] });
+    if (!need.length) return {};
+    if (tokensText == null) return { note: `design-tokens/tokens.json is still needed in this registry for the token prop${need.length > 1 ? 's' : ''} naming ${need.join(', ')}: add it, with those groups, before the pack can be pinned.` };
+    const groups = tokenGroups(tokensText);
+    if (!groups) return { error: 'design-tokens/tokens.json in this registry does not parse as a W3C tokens file, so the token props cannot be checked. Fix it, then mint again.' };
+    const missing = need.filter(g => !groups[g]), have = Object.keys(groups).filter(g => CLOSED_TOKEN_GROUPS.includes(g));
+    return missing.length ? { error: `The token group ${missing.map(g => `'${g}'`).join(', ')} is not in this registry's design-tokens/tokens.json. Available groups: ${have.join(', ') || 'none'}. Use one of them, or add the group to the file first.` } : {};
+  }
+  // pinTokens({src, projectTokens, sourceTokens, registry}): what Pin does about tokens. The pack itself broken is {error, where: 'pack'};
+  // the project's tokens file short of a group is {error, where: 'project'}; a project with no file takes the pack registry's when it
+  // satisfies the pack ({copy: text}). A pack with no token props is {} and never mentions tokens.
+  function pinTokens({ src, projectTokens, sourceTokens, registry }) {
+    const need = tokenNeeds(src);
+    const own = readPack(src, Object.fromEntries(need.map(g => [g, []])));
+    if (own.problems.length) return { error: `The pack in ${registry} has problems: ${own.problems[0]}${own.problems.length > 1 ? ` (and ${own.problems.length - 1} more)` : ''}. Fix it there, then pin.`, where: 'pack' };
+    if (!need.length) return {};
+    const list = g => g.map(x => `'${x}'`).join(', ');
+    if (projectTokens != null) {
+      const groups = tokenGroups(projectTokens);
+      if (!groups) return { error: "This project's design-tokens/tokens.json does not parse, and the pack's token props need it. Fix the file in this project, then pin.", where: 'project' };
+      const missing = need.filter(g => !groups[g]);
+      return missing.length ? { error: `This project's design-tokens/tokens.json lacks the token group ${list(missing)} that the pack needs. Add ${missing.length > 1 ? 'them' : 'it'} to this project's file (it is not overwritten), then pin.`, where: 'project' } : {};
+    }
+    if (sourceTokens == null) return { error: `This project has no design-tokens/tokens.json, and neither has the pack registry. The pack registry ${registry} needs one with the group${need.length > 1 ? 's' : ''} ${list(need)}: add it there, then pin.`, where: 'pack' };
+    const sg = tokenGroups(sourceTokens);
+    if (!sg) return { error: `design-tokens/tokens.json in ${registry} does not parse. Fix it there, then pin.`, where: 'pack' };
+    const sm = need.filter(g => !sg[g]);
+    if (sm.length) return { error: `design-tokens/tokens.json in ${registry} lacks the token group ${list(sm)} the pack names. Fix it there, then pin.`, where: 'pack' };
+    return { copy: sourceTokens };
   }
 
   // ---------- checking a spec ----------
@@ -734,6 +786,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

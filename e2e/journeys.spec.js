@@ -615,6 +615,27 @@ test('user can pin a domain pack and see it checked @critical', async () => {
   await expect(sidebar.getByText('fares/Booking', { exact: true })).toBeVisible();
 });
 
+test('Pin copies the pack registry tokens file into a project that has none', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const projTokens = path.join(reg, 'design-tokens/tokens.json');
+  fs.mkdirSync(path.join(dir, 'ui-pack-registry/design-tokens'), { recursive: true });
+  fs.copyFileSync(projTokens, path.join(dir, 'ui-pack-registry/design-tokens/tokens.json'));
+  fs.rmSync(projTokens);
+  session = await launch(reg);
+  const { page } = session;
+  const asked = [];
+  page.on('dialog', d => asked.push(d.message()));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const sidebar = page.locator('#sbBody');
+  await sidebar.locator('.clause').getByRole('button', { name: 'Pin' }).first().click();
+  await expect.poll(() => asked.some(m => /Pin the UI pack from acme-ui\?.*also copy design-tokens\/tokens\.json from acme-ui into this project/s.test(m))).toBe(true);
+  await expect.poll(() => fs.existsSync(projTokens) && fs.readFileSync(projTokens, 'utf8')).toBe(fs.readFileSync(path.join(dir, 'ui-pack-registry/design-tokens/tokens.json'), 'utf8'));
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/MetricCard.json'))).toBe(true);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
+});
+
 test('user can pin a UI pack and see a screen spec checked against it @critical', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
@@ -2126,6 +2147,42 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await expect(flow.locator('[data-flow="writescn"]')).toHaveText('Next: Write test scenarios');
   await expect(flow.locator('[data-flow="uipack"]')).toHaveCount(0);
   await expect(gaps.locator('[data-gap="uipack"]')).toHaveCount(0);
+});
+
+// designc.json ux.minTextSize, from Set up: Smallest text allowed (px).
+test('Set up: Smallest text allowed saves ux.minTextSize, keeps other keys, refuses nonsense, and blank removes it', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), ux: { other: 1 }, tags: ['keep'] }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  const field = page.getByLabel('Smallest text allowed (px)');
+  await page.evaluate(() => openSetup());
+  await expect(field).toHaveValue('');
+  await field.fill('0');
+  await page.locator('[data-su-save]').click();
+  await expect(page.locator('#special .su-row.bad')).toContainText('a number from 1 to 100');
+  expect(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1 });
+  await field.fill('14');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1, minTextSize: 14 });
+  expect(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).tags).toEqual(['keep']);
+  await page.evaluate(() => openSetup());
+  await expect(field).toHaveValue('14');
+  await field.fill('');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1 });
+});
+
+test('Set up: a UI pack registry has Smallest text allowed too', async () => {
+  const { reg } = copyRegistry('fixtures/ui-pack-registry');
+  session = await launch(reg, { ready: page => page.locator('#shell.kind-ui') });
+  const { page } = session;
+  await page.waitForTimeout(1500); // the registry finishes loading before Set up opens
+  await page.evaluate(() => openSetup());
+  await page.getByLabel('Smallest text allowed (px)').fill('10');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8'))).toEqual({ kind: 'ui', ux: { minTextSize: 10 } });
 });
 
 // U2: designc.json ui.required, switched on and off from Set up this folder.
