@@ -846,6 +846,19 @@ test('an agent that passes bound is refused before any card', async () => {
   expect(fs.existsSync(path.join(packDir, 'ui/components/DataTable.json'))).toBe(false);
 });
 
+test('reloading the window opens the project whole: the pinned pack is still pinned', async () => {
+  test.setTimeout(120000);
+  const { reg } = await oneFlowProject({ script: 'none' });
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!(A.ledger && Ui.latestPin(A.ledger)))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('Bind all minted from the project binds in the pack folder and re-pins in one confirm', async () => {
   test.setTimeout(120000);
   const { reg, packDir } = await oneFlowProject({ script: 'none', mintedFiles: ['ui/components/Button.json', 'ui/components/DataTable.json'] });

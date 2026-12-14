@@ -14,3 +14,5 @@ A missing pack component used to mean leaving the project: open the pack registr
 - Docs: README.md; docs/ui-contract.md changed the read-only rule (one exception, a person's Approve or Bind) and the agents table.
 - Tests: `test/ui-one-flow.test.js`; e2e in e2e/journeys.spec.js (`MOCK_SCRIPT=addpack`): Approve, Decline, bound refused, Bind all from the project.
 - Not done: the pack registry's own git commit (a person's), a catalogue_gap proposal tool for the unreachable case beyond the existing proposal.
+
+Also fixed: opening a folder could start before all of the app's scripts had loaded (seen on a window reload), which stopped halfway with no ledger and no pinned pack. The app now waits for them.

@@ -373,7 +373,7 @@ async function uiPinPlan(registry, over = []) {
     const put = (xs, f) => [...xs.filter(x => x.path !== f.path), f];
     for (const f of over) src = f.path.startsWith('ui/components/') ? { ...src, components: put(src.components, f) } : { ...src, templates: put(src.templates, f) };
   }
-  if (!src) return { error: `No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in Set up this folder, UI pack.` };
+  if (!src) return { error: `No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in Set up this folder, UI pack.`, setup: true };
   // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
   let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
   const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
@@ -396,7 +396,7 @@ async function pinUi(hint) {
   const registry = hint && regs.includes(hint) ? hint : pin ? pin.registry : candidates.length > 1 ? await askChoice('Pin the UI pack from which registry?', candidates.map(r => ({ value: r, label: r }))) : candidates[0];
   if (!registry) return toast('No UI pack is listed yet. Choose its folder in Set up this folder, UI pack, then pin.', 'warning', [{ label: 'Set up', run: setupUiPackOpen }]);
   const plan = await uiPinPlan(registry);
-  if (plan.error) return toast(plan.error, plan.warn ? 'warning' : 'error');
+  if (plan.error) return toast(plan.error, plan.warn ? 'warning' : 'error', plan.setup ? [{ label: 'Set up', run: setupUiPackOpen }] : undefined);
   const { tk, d, now, same } = plan;
   const list = (t, xs) => (xs.length ? `\n${t}: ${xs.join(', ')}` : '');
   if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${tk.copy != null ? `\nIt will also copy design-tokens/tokens.json from ${registry} into this project (it has none), because the pack's token props need it.` : ''}${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
@@ -3662,6 +3662,8 @@ async function onFolder(info) {
 window.MonacoEnvironment = { getWorkerUrl: () => '../node_modules/monaco-editor/min/vs/base/worker/workerMain.js' };
 require.config({ paths: { vs: '../node_modules/monaco-editor/min/vs' } });
 require(['vs/editor/editor.main'], async () => {
+  // The views and the agent load after this file: opening a folder before they are all there stops halfway, with no ledger and no pin.
+  if (document.readyState === 'loading') await new Promise(done => document.addEventListener('DOMContentLoaded', done, { once: true }));
   setupMonaco(window.monaco);
   const info = await host.boot();
   A.user = info.user; A.recent = info.recent; A.platform = info.platform;
