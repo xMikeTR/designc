@@ -329,6 +329,7 @@ function chgPanel() {
 async function chgTouch() {
   const node = ($('[data-chg="touch"]') || {}).dataset && $('[data-chg="touch"]').dataset.chgNode, sel = $('[data-chg-pick]'), what = (($('[data-chg-what]') || {}).value || '').trim() || 'changes here';
   if (!node || !sel) return;
+  if (/^ref:/.test(node)) return toast('That table belongs to a read-only data source. This repo cannot change it, so it cannot be added to a work unit.', 'warning');
   const unit = Change.unitsOf(CH.current.rec).find(u => Change.unitKey(u) === sel.value); if (!unit) return;
   const t = Landing.unitTarget(A.landings, unit, A.work || []);
   if (!Landing.editable(t.rec)) return toast(`${t.existing.path} was written by an agent. Correct it in the wizard before adding to it.`, 'warning');

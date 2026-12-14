@@ -60,7 +60,10 @@ const Dispatch = (() => {
   // `designc.json` `references`: read-only folders the build may read and never write, such as the legacy app a
   // migration is judged against. Each is `{kind: 'legacy', path, label?}` under a key that is a plain name. The
   // handover records the key and kind only; the path stays on this machine and reaches the build through {legacy}.
-  const KINDS = ['legacy'];
+  // A `data` reference is a repo owned by another team (dbt or SQL): its tables may be read, never changed. It may carry
+  // `data: {adapter, roots}` (the shape of designc.json data): which reader, and which folders to read; absent means automatic, whole folder.
+  const KINDS = ['legacy', 'data'];
+  const REF_ADAPTERS = ['auto', 'dbt-files', 'sql-ddl', 'off'];
   function references(d) {
     if (d === undefined || d === null) return null;
     if (typeof d !== 'object' || Array.isArray(d)) return { error: 'designc.json references must be an object, for example {"wpf": {"kind": "legacy", "path": "../legacy-wpf"}}.' };
@@ -68,20 +71,28 @@ const Dispatch = (() => {
     for (const key of Object.keys(d)) {
       const r = d[key];
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(key)) return { error: `designc.json references.${key}: a key is a plain name of letters, digits, dots, dashes and underscores.` };
-      if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: `designc.json references.${key} must be {"kind": "legacy", "path": "..."}.` };
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: `designc.json references.${key} must be {"kind": "legacy" or "data", "path": "..."}.` };
       if (!KINDS.includes(r.kind)) return { error: `designc.json references.${key}.kind must be ${KINDS.join(' or ')}.` };
       const path = typeof r.path === 'string' ? r.path.trim() : '';
       if (!path) return { error: `designc.json references.${key} needs a path to the folder.` };
       if (/[\r\n]/.test(path)) return { error: `designc.json references.${key}.path must be on one line.` };
       const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim() : key;
-      refs.push({ key, kind: r.kind, label, path });
+      const ref = { key, kind: r.kind, label, path };
+      if (r.kind === 'data' && r.data !== undefined && r.data !== null) {
+        const dd = r.data;
+        if (typeof dd !== 'object' || Array.isArray(dd)) return { error: `designc.json references.${key}.data must be an object like {"adapter": "auto", "roots": ["models"]}.` };
+        if (dd.adapter != null && !REF_ADAPTERS.includes(dd.adapter)) return { error: `designc.json references.${key}.data.adapter must be ${REF_ADAPTERS.join(', ')}.` };
+        if (dd.roots != null && (!Array.isArray(dd.roots) || dd.roots.some(x => typeof x !== 'string'))) return { error: `designc.json references.${key}.data.roots must be a list of folders inside the reference.` };
+        ref.data = { adapter: dd.adapter || 'auto', roots: (dd.roots || []).map(x => String(x).trim()).filter(Boolean) };
+      }
+      refs.push(ref);
     }
     return { refs };
   }
 
   // The path {legacy} stands for: the one legacy reference, `{error}` naming the keys when there are several, null when none.
   function legacy(refs) {
-    const l = (refs || []).filter(r => r.kind === 'legacy');
+    const l = (refs || []).filter(r => r.kind === 'legacy');   // a data source never counts here
     if (!l.length) return null;
     if (l.length > 1) return { error: `{legacy} is ambiguous: ${l.map(r => r.key).join(', ')} are all legacy references. Keep one, or give the others another kind.` };
     return { path: l[0].path };
@@ -136,6 +147,6 @@ const Dispatch = (() => {
     return parts.map((p, i) => (i === 0 || /^(preview|--[a-z-]+)$/.test(String(p)) ? String(p) : quote(String(p)))).join(' ');
   }
 
-  return { VARS, settings, command, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
+  return { VARS, REF_ADAPTERS, settings, command, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
 })();
 if (typeof module !== 'undefined') module.exports = Dispatch;

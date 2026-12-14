@@ -68,3 +68,15 @@ With a change open, **Touches** on a data node writes it into the unit's landing
 - **The API does not link to a procedure:** the string must contain `CALL ops.proc` or a schema-qualified name; a bare word never links. Test files are skipped.
 - **Large warehouse:** past 150 nodes the biggest groups collapse into one box with a count; click a group to open it.
 - **Windows paths:** both `\` and `/` work in settings and in `designc.json`; paths in the output always use `/`.
+
+## A data repo owned by another team (data source reference)
+
+When the dbt or SQL files live in a repo you do not own, add it under **Set up, Read-only references, Add a data source** (`designc.json` `references: {warehouse: {kind: "data", path: "../data-platform", data: {adapter, roots}}}`).
+
+- **Extract warehouse code map** (Code map sidebar, References) runs only this data scanner on that folder. App code in the same repo (.NET, JS) is never read, so a repo that mixes app code and data engineering code works, and so does a folder of loose `.sql` files.
+- `data` has the same shape as the codebase setting: `adapter` (`auto`, `dbt-files`, `sql-ddl`, `off`) and `roots` (folders inside it, "Only these folders" in Set up; empty means the whole folder). The default is automatic.
+- Choose the folder that holds `dbt_project.yml`. If you choose its `models` folder by mistake, Extract says so and names the parent folder to choose; it reads nothing outside the folder you chose.
+- With no dbt project and no `.sql` file that has CREATE TABLE, VIEW or PROCEDURE, Extract says so plainly and reads nothing.
+- The Data tab then shows these tables beside the codebase's, grouped as `<key> (read-only) · <schema>`; it appears even when the codebase has no map. A table from a data source cannot be touched by a work unit, and blast radius and impact stay on the codebase. The source's nodes are never written to `asbuilt/facts.json`: they live in `asbuilt/facts-<key>.json`.
+- Agents read it with `get_code_map {reference: "warehouse"}` (`match` and `section` work; a long answer says what it left out). A legacy reference never shows tables.
+- Not done: linking code in this repo to a table of the data source.

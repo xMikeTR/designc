@@ -27,7 +27,7 @@ const os = require('os');
 const net = require('net');
 const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
-const { extract, extractUi } = require('./extract');
+const { extract, extractUi, extractData } = require('./extract');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
@@ -417,13 +417,13 @@ handle('codebase:extract', async p => {
   const repos = repoRoots();
   if (repos) {
     for (const [k, d] of Object.entries(repos)) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) return { error: `Repo ${k} folder not found: ${d}. Check repos.${k} in designc.json.` };
-    const s = readSettings(), refs = Dispatch.references(s.references), uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
+    const s = readSettings(), refs = Dispatch.references(s.references), uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
     try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   }
   const dir = codebaseDir(p);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Codebase folder not found: ${dir}` };
   const s = readSettings(), refs = Dispatch.references(s.references);
-  const uiKeys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
+  const uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
   try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
 // Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
@@ -436,7 +436,7 @@ handle('screens:find', async () => {
   if (split) Object.assign(dirs, split);
   else if (s.codebase) { const d = codebaseDir(s.codebase); if (fs.existsSync(d) && fs.statSync(d).isDirectory()) dirs.codebase = d; }
   const refs = Dispatch.references(s.references);
-  for (const r of refs && refs.refs ? refs.refs : []) { const d = path.resolve(root, r.path); if (fs.existsSync(d) && fs.statSync(d).isDirectory()) dirs[r.key] = d; }
+  for (const r of refs && refs.refs ? refs.refs.filter(x => x.kind !== 'data') : []) { const d = path.resolve(root, r.path); if (fs.existsSync(d) && fs.statSync(d).isDirectory()) dirs[r.key] = d; }
   if (!Object.keys(dirs).length) return { error: 'No repo folder was found. Set codebase, repos or references in designc.json.' };
   try { return { repos: await UiFind.find(dirs), known: Object.keys(dirs).filter(k => k !== 'codebase') }; } catch (e) { return { error: `Find screens failed: ${e.message}` }; }
 });
@@ -449,10 +449,11 @@ handle('reference:extractUi', async key => {
   if (refs.error) return { error: refs.error };
   const ref = refs.refs.find(r => r.key === key);
   if (!ref) return { error: `${key} is not listed in designc.json references` };
+  if (ref.kind === 'data') return { error: `${key} is a data source, so it has no screens to read.` };
   const dir = path.resolve(root, ref.path);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Reference ${key} folder not found: ${dir}. Check its path in designc.json references.` };
   let r;
-  try { r = await extractUi(dir, { ui: s.ui || {}, key, keys: refs.refs.map(x => x.key) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+  try { r = await extractUi(dir, { ui: s.ui || {}, key, keys: refs.refs.filter(x => x.kind !== 'data').map(x => x.key) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   if (r.error) return r;
   const rel = `asbuilt/ui-${key}.json`, abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
@@ -472,6 +473,15 @@ handle('reference:extract', async key => {
   const dir = path.resolve(root, ref.path);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Reference ${key} folder not found: ${dir}. Check its path in designc.json references.` };
   let r;
+  // A data source runs only the data scanner (extractData), with the reference's own `data` setting: its app code, if any, is not read.
+  if (ref.kind === 'data') {
+    try { r = await extractData(dir, ref.data); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+    if (r.error) return r;
+    const rel = RefMap.pathOf(key), abs = inside(rel);
+    await fsp.mkdir(path.dirname(abs), { recursive: true });
+    await writeAtomic(abs, JSON.stringify(RefMap.document(key, r.facts, 'data'), null, 2) + '\n');
+    return { stats: r.stats, path: rel, kind: 'data' };
+  }
   // extract.coverage and extract.intent describe the codebase, never a reference, so none of designc.json extract applies.
   try { r = await extract(dir, {}); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   if (r.error) return { error: String(r.error).replace(/set "codebase" in designc\.json/, `set references.${key}.path in designc.json`) };

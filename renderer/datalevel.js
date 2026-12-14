@@ -12,15 +12,16 @@ const DataLevel = (() => {
   // single group is not drawn at all. A big warehouse collapses: groups, largest first, become one box each (with the node count) until
   // at most `cap` boxes remain; `collapsed` (a Set of group ids the user toggled) overrides the automatic choice either way.
   const CAP = 150;
+  // A node of a data source (a `data` reference) carries `ref: <key>`: it is read-only here, and groups under the key.
   const projectOf = id => String(id).replace(/^data:/, '').split('.')[0];
-  const groupOf = (n, multi) => { const sch = n.schema || '(no schema)', proj = projectOf(n.id); return { id: `grp:${multi ? proj + '/' : ''}${sch}`, name: multi ? `${proj} · ${sch}` : sch }; };
+  const groupOf = (n, multi) => { if (n.ref) { const sc = n.schema || '(no schema)'; return { id: `grp:ref:${n.ref}/${sc}`, name: `${n.ref} (read-only) · ${sc}` }; } const sch = n.schema || '(no schema)', proj = projectOf(n.id); return { id: `grp:${multi ? proj + '/' : ''}${sch}`, name: multi ? `${proj} · ${sch}` : sch }; };
   function groups(data, opts = {}) {
     const nodes = (data && data.nodes) || [], cap = opts.cap || CAP;
-    const multi = new Set(nodes.map(n => projectOf(n.id))).size > 1;
+    const multi = new Set(nodes.filter(n => !n.ref).map(n => projectOf(n.id))).size > 1;
     const by = new Map();
     for (const n of nodes) { const g = groupOf(n, multi); if (!by.has(g.id)) by.set(g.id, { ...g, members: [] }); by.get(g.id).members.push(n.id); }
     const list = [...by.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const drawn = list.length > 1;
+    const drawn = list.length > 1 || nodes.some(n => n.ref);
     const auto = new Set(); let visible = nodes.length;
     if (drawn) for (const g of [...list].sort((a, b) => b.members.length - a.members.length || (a.id < b.id ? -1 : 1))) { if (visible <= cap) break; if (g.members.length > 1) { auto.add(g.id); visible -= g.members.length - 1; } }
     const toggled = opts.toggled || new Set();
@@ -43,7 +44,7 @@ const DataLevel = (() => {
       const cols = (n.columns || []).length;
       elements.set(n.id, { id: n.id, kind: 'component', kindLabel: LABEL[n.kind] || 'Data', name: n.name,
         technology: [n.materialized, n.kind === 'procedure' ? null : plural(cols, 'column')].filter(Boolean).join(', '),
-        parent: G.drawn ? gid : null, tags: new Set(), props: {}, dataKind: n.kind, schema: n.schema || '' });
+        parent: G.drawn ? gid : null, tags: new Set(), props: {}, dataKind: n.kind, schema: n.schema || '', ...(n.ref ? { ref: n.ref } : {}) });
       shown.set(n.id, n.id);
     }
     // calls runs from the procedure to what it names; the arrow is drawn the other way so every arrow reads upstream to downstream.
@@ -60,6 +61,23 @@ const DataLevel = (() => {
     return { elements, rels, relById: new Map(rels.map(r => [r.id, r])), isAncestor, errors: [], grouped: G.drawn, groupInfo: G };
   }
 
+  // The code's data facts plus the nodes of the data sources, as one view. Pure: nothing passed in is changed, and the codebase's
+  // facts.data is never written to. refs: [{key, kind, data}]. Only kind `data` counts: a legacy reference never contributes, even
+  // if its facts hold data. A source node's id is `ref:<key>:<id>` (so an equal id in the codebase and in a source stay two nodes),
+  // it carries `ref` and `readOnly`, and its evidence names the key so a click opens the file in that repo. Links stay the
+  // codebase's (no code-to-table linking across repos). null when neither side has data.
+  function withReferences(code, refs) {
+    const src = (refs || []).filter(r => r && r.kind === 'data' && has(r.data));
+    if (!src.length) return has(code) ? code : null;
+    const base = code || {}, tag = (key, ev) => (ev ? { ...ev, ref: key } : ev), ns = (key, id) => `ref:${key}:${id}`;
+    const nodes = [...((base.nodes) || [])], edges = [...((base.edges) || [])], unresolved = [...((base.unresolved) || [])];
+    for (const r of src) {
+      for (const n of r.data.nodes) nodes.push({ ...n, id: ns(r.key, n.id), ref: r.key, readOnly: true, evidence: tag(r.key, n.evidence) });
+      for (const e of r.data.edges || []) edges.push({ ...e, from: ns(r.key, e.from), to: ns(r.key, e.to), ref: r.key, evidence: tag(r.key, e.evidence) });
+    }
+    return { ...base, nodes, edges, links: base.links, unresolved };
+  }
+
   const nodeOf = (data, id) => ((data && data.nodes) || []).find(n => n.id === id) || null;
   // The code elements that call a procedure: [{container, component?, evidence}].
   const callersOf = (data, id) => ((data && data.links) || []).filter(l => l.to === id);
@@ -69,6 +87,6 @@ const DataLevel = (() => {
     downstream: ((data && data.edges) || []).filter(e => (e.kind === 'calls' ? e.to : e.from) === id).map(e => ({ id: e.kind === 'calls' ? e.from : e.to, kind: e.kind, evidence: e.evidence })),
   });
 
-  return { has, model, groups, nodeOf, callersOf, edgesOf, LABEL, CAP };
+  return { has, model, groups, withReferences, nodeOf, callersOf, edgesOf, LABEL, CAP };
 })();
 if (typeof module !== 'undefined') module.exports = DataLevel;

@@ -39,7 +39,7 @@ async function skippedSql(ctx, cfg, sources) {
   const out = rels.filter(r => !dirs.some(d => d === '' || d === '.' || r === d || r.startsWith(`${d}/`)));
   if (!out.length) return null;
   const first = out.slice(0, SHOWN).join(', ');
-  return { file: out[0], line: 1, text: out[0], why: `${out.length} .sql file${out.length === 1 ? '' : 's'} with CREATE TABLE, VIEW or PROCEDURE sit outside every dbt project and were not read (${first}${out.length > SHOWN ? ', ...' : ''}). Settings > Data scanner > "Loose SQL files" (sql-ddl) reads them instead.` };
+  return { file: out[0], line: 1, text: out[0], why: `${out.length} .sql file${out.length === 1 ? '' : 's'} with CREATE TABLE, VIEW or PROCEDURE sit outside every dbt project and were not read (${first}${out.length > SHOWN ? ', ...' : ''}). ${ctx.hint ? `Choose "Loose SQL files" (sql-ddl) in ${ctx.hint} to read them instead.` : 'Settings > Data scanner > "Loose SQL files" (sql-ddl) reads them instead.'}` };
 }
 
 // Data facts for one tree, or null when there is nothing to report (adapter off, or auto found no data model). Never throws.

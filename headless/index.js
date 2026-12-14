@@ -326,7 +326,7 @@ const MCP_TOOLS = {
   read_model: { d: 'Read the design model (Structurizr DSL) with line numbers. Optional line range.', p: mcpObj({ from: { type: 'integer' }, to: { type: 'integer' } }) },
   get_findings: { d: 'Current lint findings on the model (code, severity, location, line, message, hint, suppressed).', p: mcpObj({}) },
   get_gate: { d: 'Definition-of-ready verdict, every blocking clause, and the warnings worth a look (not blocking).', p: mcpObj({}) },
-  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items, the HTTP endpoints of this codebase (method, route, file:line, handler) and its data model (per table, view, model and procedure: schema, name, column names, file:line; the code-to-procedure links; what the data scanner could not read). Anything that did not fit is counted in leftOut (the first key), and asbuilt/facts.json has it all. With section (endpoints or data) and match (text on a route, or on a schema, table or column name) only that section comes back, filtered: use them to read what leftOut says was left out. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design.', p: mcpObj({ reference: { type: 'string', description: 'a references key; omit for the codebase' }, section: { type: 'string', description: 'endpoints or data: only that section of the codebase map' }, match: { type: 'string', description: 'case-insensitive text on a route, or on a schema, table or column name; filters the endpoints and data' } }) },
+  get_code_map: { d: 'The as-built map extracted from the codebase: elements, dependencies with evidence, drift against the design, d.code areas against the files in the codebase, unresolved items, the HTTP endpoints of this codebase (method, route, file:line, handler) and its data model (per table, view, model and procedure: schema, name, column names, file:line; the code-to-procedure links; what the data scanner could not read). Anything that did not fit is counted in leftOut (the first key), and asbuilt/facts.json has it all. With section (endpoints or data) and match (text on a route, or on a schema, table or column name) only that section comes back, filtered: use them to read what leftOut says was left out. With reference (a key of designc.json references, e.g. legacy): that read-only repo\'s map instead (elements, dependencies, endpoints, unresolved), as parity evidence, never compared with the design. A reference of kind data is a data source owned by another team: its tables (schema, name, columns, file:line, what the scanner could not read) may be read, never changed, and section data and match filter them like the codebase\'s. Without reference, the answer names the data sources there are, if any.', p: mcpObj({ reference: { type: 'string', description: 'a references key; omit for the codebase' }, section: { type: 'string', description: 'endpoints or data: only that section of the codebase map' }, match: { type: 'string', description: 'case-insensitive text on a route, or on a schema, table or column name; filters the endpoints and data' } }) },
 };
 const mcpCap = (s, n = 24000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
 const mcpNumbered = (text, from = 1, to = Infinity) => text.split('\n').map((l, i) => [i + 1, l]).filter(([n]) => n >= from && n <= to).map(([n, l]) => `${String(n).padStart(4)}  ${l}`).join('\n');
@@ -337,7 +337,8 @@ function mcpTools() {
 function mcpCodeMap(dir, s, args) {
   const dsl = mcpRead(dir, 'asbuilt/workspace.dsl'), factsRaw = mcpRead(dir, 'asbuilt/facts.json');
   let facts = null; try { facts = factsRaw ? JSON.parse(factsRaw) : null; } catch { facts = null; }
-  if (!facts) return s.cfg.codebase ? 'The codebase has not been extracted yet. Ask the user to run Extract Code Map.' : 'No codebase is configured.';
+  const ds = RefMap.dataSources(Dispatch.references(s.cfg.references));
+  if (!facts) return (s.cfg.codebase ? 'The codebase has not been extracted yet. Ask the user to run Extract Code Map.' : 'No codebase is configured.') + (ds.dataSources ? ` Data sources: ${ds.dataSources}.` : '');
   const asbuiltFull = dsl ? Core.parse(dsl) : null;
   const asbuilt = asbuiltFull ? Core.atLevel(asbuiltFull, 'container') : null;
   const hasModel = s.model && s.model.elements.size;
@@ -345,6 +346,7 @@ function mcpCodeMap(dir, s, args) {
   const areas = Core.codeAreaDrift(s.model, facts.files), intent = Core.intentDrift(s.model, facts.intent);
   const designNameFor = name => { if (!name || !s.model) return null; const e = Core.resolveElement(s.model, name); return e ? e.name : null; };
   const base = {
+    ...ds,
     repo: facts.repo, extractedAt: facts.extractedAt,
     elements: facts.elements.map(e => ({ name: e.name, kind: e.kind, tech: e.tech, inDesign: d ? d.toDesign.has('e_' + e.key) || !!designNameFor(e.name) : null })),
     dependencies: facts.edges.map(e => ({ from: e.from, to: e.to, kind: e.kind, label: e.label, evidence: e.evidence.slice(0, 2).map(v => `${v.file}:${v.line}`) })),
@@ -365,7 +367,7 @@ function callTool(dir, name, args = {}) {
   if (name === 'get_gate') return { isError: false, text: JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (s.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) }) };
   if (args.reference) {
     const key = String(args.reference), rel = RefMap.pathOf(key);
-    const r = RefMap.answer({ refs: Dispatch.references(s.cfg.references), key, text: rel ? mcpRead(dir, rel) : null });
+    const r = RefMap.answer({ refs: Dispatch.references(s.cfg.references), key, text: rel ? mcpRead(dir, rel) : null, args });
     return { isError: false, text: r.text ? mcpCap(r.text) : r.msg };
   }
   return { isError: false, text: mcpCodeMap(dir, s, args) };

@@ -131,7 +131,7 @@ const AddSnippets = (() => {
     if (text == null) return { error: 'designc.json could not be read.' };
     let cfg; try { cfg = JSON.parse(text); } catch (e) { return { error: `designc.json is not valid JSON (${e.message}). Fix it first.` }; }
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { error: 'designc.json is not an object.' };
-    const known = [...new Set([...Object.keys(cfg.repos || {}), ...Object.keys(cfg.references || {})])];
+    const known = [...new Set([...Object.keys(cfg.repos || {}), ...Object.entries(cfg.references || {}).filter(([, r]) => !(r && r.kind === 'data')).map(([k]) => k)])];
     const sc = cfg.ui && typeof cfg.ui === 'object' ? cfg.ui.screens : undefined;
     if (cfg.ui !== undefined && (!cfg.ui || typeof cfg.ui !== 'object' || Array.isArray(cfg.ui))) return { error: 'designc.json ui is not an object; edit it by hand.' };
     if (sc !== undefined && (!sc || typeof sc !== 'object' || Array.isArray(sc))) return { error: 'designc.json ui.screens is not an object; edit it by hand.' };

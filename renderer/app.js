@@ -751,9 +751,7 @@ async function loadAsbuilt() {
     try { if (t) A.uiRefs[key] = JSON.parse(t); } catch { /* unreadable: shown as not read yet */ }
   }
   // Code maps of references repos (legacy), read only to say which are extracted; agents read them through get_code_map.
-  A.refMaps = new Set();
-  const refs = Dispatch.references(A.cfg.references);
-  for (const r of refs && refs.refs ? refs.refs : []) if (await readText(RefMap.pathOf(r.key)) != null) A.refMaps.add(r.key);
+  await loadRefMaps();
   if (A.cmSel && (!A.asbuilt || !A.asbuilt.elements.has(A.cmSel))) A.cmSel = null;
   if (A.cmScope && !(A.asbuiltFull && A.asbuiltFull.elements.has(A.cmScope))) A.cmScope = null;
   if (A.cmLevel === 'component' && !cmHasComponents()) { A.cmLevel = 'container'; A.cmScope = null; }
@@ -924,6 +922,19 @@ async function openFile(path, line) {
   if (!A.tabs.includes(path)) A.tabs.push(path);
   activate(path);
   if (line) revealLine(line);
+}
+// Which references have a map on disk (A.refMaps), and the data model of each data source (kind data), which goes to the Data
+// tab beside the codebase's. A legacy reference's data never does.
+async function loadRefMaps() {
+  A.refMaps = new Set(); A.refData = {};
+  const refs = Dispatch.references(A.cfg.references);
+  for (const r of refs && refs.refs ? refs.refs : []) {
+    const t = await readText(RefMap.pathOf(r.key));
+    if (t == null) continue;
+    A.refMaps.add(r.key);
+    if (r.kind !== 'data') continue;
+    try { const d = JSON.parse(t); if (d && d.schema === RefMap.SCHEMA && d.reference === r.key && RefMap.fits(d, 'data') && d.data) A.refData[r.key] = { kind: 'data', data: d.data }; } catch { /* unreadable: no tables from it */ }
+  }
 }
 // A codebase file, read-only; with `ref` (a designc.json references key) a file of that repo instead.
 async function openCode(rel, line, ref) {
@@ -1916,7 +1927,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   const referenceMaps = {};
   for (const r of refs && refs.refs ? refs.refs : []) {
     const t = await readText(RefMap.pathOf(r.key));
-    try { const d = t ? JSON.parse(t) : null; if (d && d.schema === RefMap.SCHEMA && d.reference === r.key) referenceMaps[r.key] = RefMap.summary(d); } catch { /* unreadable: treated as no map */ }
+    try { const d = t ? JSON.parse(t) : null; if (d && d.schema === RefMap.SCHEMA && d.reference === r.key && RefMap.fits(d, r.kind)) referenceMaps[r.key] = RefMap.summary(d, r.kind); } catch { /* unreadable: treated as no map */ }
   }
   // A settled item with a required-screen refusal waiting: compare with an earlier handover of the design itself (ui_required is in the id, so the
   // switch would hide "already frozen"). Not already frozen: refuseScreen below refuses, so a plan built this way is never written.
@@ -2196,6 +2207,7 @@ function applyActivity(a) {
 function showPanel(p) { A.panel = p; A.panelOpen = true; $('#workbench').classList.remove('nopanel'); renderPanel(); }
 function renderAll() {
   renderTabs(); renderCrumbs(); renderSidebar(); renderSheet(); renderPanel(); renderStatus(); renderBadges();
+  if (typeof renderComposeNotice === 'function') renderComposeNotice();   // goes once a UI pack is pinned
   if (A.active && A.active.startsWith('special:')) renderSpecial();
   if (!A.active) renderWelcome();
 }

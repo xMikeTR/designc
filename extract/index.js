@@ -236,4 +236,31 @@ async function extractUi(repo, opts = {}) {
   return { ui: { ...ui.build({ repo, files: files.map(rel), ui: opts.ui, key, keys: opts.keys || [] }), extractedAt: new Date().toISOString() } };
 }
 
-module.exports = { extract, extractUi };
+/* The data model of one repo and nothing else: a `data` reference (a repo owned by the data engineers) is read for its dbt
+   project or SQL files only. No .NET or JS scanner runs, so a repo that also holds app code, or only .sql files, is a valid
+   source. raw: the reference's `data` setting ({adapter, roots}, the shape of designc.json data). {facts: {repo, extractedAt,
+   data}, stats} or {error} saying what was looked for. Reads only inside `repo`; when nothing is found it checks (exists only,
+   reads nothing) whether a parent folder holds dbt_project.yml, because a dbt `models` folder was chosen by mistake. */
+const LOOKED_FOR = 'a dbt_project.yml, or .sql files with CREATE TABLE, VIEW or PROCEDURE';
+async function extractData(repo, raw) {
+  const all = [];
+  await walk(repo, [], all);
+  const readText = async (f, max) => {
+    let fh;
+    try { fh = await fsp.open(f, 'r'); const { size } = await fh.stat(), n = Math.min(size, max), buf = Buffer.alloc(n); await fh.read(buf, 0, n, 0); return { text: buf.toString('utf8'), truncated: size > max }; }
+    catch { return { text: '', truncated: false }; } finally { if (fh) await fh.close().catch(() => {}); }
+  };
+  const rel = f => path.relative(repo, f).split(path.sep).join('/');
+  const d = await data.scan({ repo, files: all, rel, readText, hint: 'Set up > Read-only references > this data source > Reader' }, raw);
+  if (!d || !d.nodes.length) {
+    let up = null, dir = repo;
+    for (let i = 0; i < 3 && !up; i++) { const parent = path.dirname(dir); if (parent === dir) break; dir = parent; if (fs.existsSync(path.join(dir, 'dbt_project.yml'))) up = dir; }
+    const why = d && d.unresolved && d.unresolved.length ? ` ${d.unresolved.slice(0, 2).map(u => u.why).join('; ')}.` : '';
+    return { error: up
+      ? `No data model found in ${repo}. It looks like a folder inside a dbt project: ${up} holds dbt_project.yml. Choose ${up} as this data source's folder in Set up.${why}`
+      : `No data model found in ${repo}. designc looks for ${LOOKED_FOR}. If the repo holds several projects, check the folders and reader in Set up > Read-only references.${why}` };
+  }
+  return { facts: { repo: path.basename(repo), extractedAt: new Date().toISOString(), data: d }, stats: { nodes: d.nodes.length, edges: d.edges.length, unresolved: d.unresolved.length } };
+}
+
+module.exports = { extract, extractUi, extractData };
