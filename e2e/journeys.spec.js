@@ -757,7 +757,7 @@ test('the Compose stage mints a spec behind a card, and a spec that fails its ch
 
 // One flow from the project: the pack has no DataTable. Compose offers it from the project, one card, Approve writes the pack folder as
 // bound, re-pins here and the spec then passes. The pack registry is a sibling folder that is never opened.
-async function oneFlowProject({ script = 'addpack', mintedFiles = [] } = {}) {
+async function oneFlowProject({ script = 'addpack', mintedFiles = [], status } = {}) {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   const packDir = path.join(dir, 'ui-pack-registry');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), packDir, { recursive: true });
@@ -767,7 +767,7 @@ async function oneFlowProject({ script = 'addpack', mintedFiles = [] } = {}) {
   for (const rel of mintedFiles) { const f = path.join(packDir, rel), d = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...d, status: 'minted' }, null, 2) + '\n'); }
   fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: script, MOCK_COMPONENT_FILE: manifest } } } }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: script, MOCK_COMPONENT_FILE: manifest, ...(status ? { MOCK_STATUS: status } : {}) } } } }, null, 2));
   return { reg, dir, packDir };
 }
 const pinFromSidebar = async (page, reg) => {
@@ -836,15 +836,10 @@ test('Declining the pack card writes nothing: no source file, no ui/pack file, n
 
 test('an agent that passes bound is refused before any card', async () => {
   test.setTimeout(120000);
-  const { reg, packDir } = await oneFlowProject();
+  const { reg, packDir } = await oneFlowProject({ status: 'bound' });
   session = await launch(reg);
   const { page } = session;
   await pinFromSidebar(page, reg);
-  const cfgFile = path.join(reg, 'designc.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
-  cfg.acpAgents.mock.env.MOCK_STATUS = 'bound';
-  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
-  await page.reload();
-  await page.getByRole('button', { name: 'Design', exact: true }).click();
   await askCompose(page);
   await expect(page.locator('#agent')).toContainText('an agent never passes bound');
   await expect(page.locator('#agent .agcard:has-text("DataTable to the pack")')).toHaveCount(0);
