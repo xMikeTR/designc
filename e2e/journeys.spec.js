@@ -1541,7 +1541,7 @@ test('user can approve an agent landing proposal after correcting it', async () 
   await wizardAt(page, 'W-fare', 'Where it lands');
   await page.getByRole('button', { name: 'Extract the code map' }).click();
   await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible();
-  const ask = (name, args) => page.evaluate(([n, a]) => { toggleAgent(true); runTool('grill', n, a, chat()); }, [name, args]);
+  const ask = (name, args) => page.evaluate(([n, a]) => { toggleAgent(true); runTool(agentScope(), n, a, chat()); }, [name, args]);
   const card = page.locator('#agent .agcard');
   // A high-risk area is refused with no card and no file.
   await ask('propose_landing', { requirement: 'FARE-2', entry: { kind: 'action', node: 'ui' }, path: [{ stage: 'ui', node: 'ui' }], changes: [{ node: 'ui', what: 'show it' }] });
