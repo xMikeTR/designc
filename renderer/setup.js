@@ -97,6 +97,19 @@ const Setup = (() => {
         if (got && got.error) errs.push({ field: `references.${i}.${blank(r.path) ? 'path' : 'key'}`, msg: blank(k) ? 'Give this reference a short name, like wpf.' : blank(r.path) ? 'Choose the folder, or remove this row.' : got.error });
       });
     }
+    // UI pack (registries): rows [{key, path, orig}] with the other registries' keys in `others`. Whether the folder is a pack is main's to say.
+    if (draft.uiPacks && Array.isArray(draft.uiPacks.rows)) {
+      const seen = new Set(), others = new Set(draft.uiPacks.others || []);
+      draft.uiPacks.rows.forEach((r, i) => {
+        if (blank(r.path)) return;
+        const k = blank(r.key) ? '' : String(r.key).trim();
+        if (!k) errs.push({ field: `uipacks.${i}.key`, msg: 'Give the UI pack a short name, like ui-pack.' });
+        else if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(k)) errs.push({ field: `uipacks.${i}.key`, msg: 'Use letters, digits, dots, dashes and underscores for the name.' });
+        else if (others.has(k)) errs.push({ field: `uipacks.${i}.key`, msg: `${k} is already the name of a different registry in designc.json. Choose another name.` });
+        else if (seen.has(k)) errs.push({ field: `uipacks.${i}.key`, msg: `Two UI packs are named ${k}. Give each its own name.` });
+        seen.add(k);
+      });
+    }
     // Dispatch (one target): a command typed into the Terminal for a frozen handover. All blank means none. Judged by the one
     // reader of the placeholders, with every value filled in, so only an unknown name or a second line is reported.
     if (draft.dispatch && typeof draft.dispatch === 'object') {
@@ -169,6 +182,19 @@ const Setup = (() => {
       }
       if (Object.keys(next).length) out.references = next; else delete out.references;
     }
+    // The UI pack folder: registries.<name> only. A path is written with forward slashes; a row that was already listed and
+    // is unchanged is left byte for byte; clearing the folder removes that key, and `registries` when it ends up empty.
+    if (draft.uiPacks && Array.isArray(draft.uiPacks.rows) && (out.registries === undefined || (out.registries && typeof out.registries === 'object' && !Array.isArray(out.registries)))) {
+      const reg = { ...(out.registries || {}) };
+      let changed = false;
+      for (const r of draft.uiPacks.rows) {
+        const k = blank(r.key) ? '' : String(r.key).trim(); if (!k) continue;
+        if (blank(r.path)) { if (r.orig && k in reg) { delete reg[k]; changed = true; } continue; }
+        if (r.orig && r.path === r.origPath) continue;
+        reg[k] = String(r.path).trim().replace(/\\/g, '/'); changed = true;
+      }
+      if (changed) { if (Object.keys(reg).length) out.registries = reg; else delete out.registries; }
+    }
     // The data scanner: automatic with no folders and no manifest is the default and leaves no `data` key; anything else is written.
     if (draft.data && typeof draft.data === 'object') {
       const d = draft.data, old = out.data && typeof out.data === 'object' && !Array.isArray(out.data) ? out.data : {};
@@ -198,6 +224,17 @@ const Setup = (() => {
       if (next.command || next.check) out.dispatch = next; else if (!out.dispatch || 'command' in (out.dispatch || {}) || typeof (out.dispatch || {}).check === 'string') delete out.dispatch;
     }
     return out;
+  }
+
+  // The UI pack rows for Set up: one per listed registry that is a UI pack (packKeys), else one empty row with a free name.
+  // `others` are the keys of every other registry, which a new name must not take.
+  function uiPackRows(registries, packKeys) {
+    const reg = registries && typeof registries === 'object' && !Array.isArray(registries) ? registries : {};
+    const packs = new Set(packKeys || []);
+    const rows = Object.keys(reg).filter(k => packs.has(k) && typeof reg[k] === 'string').map(k => ({ key: k, path: reg[k], orig: true, origPath: reg[k] }));
+    const others = Object.keys(reg).filter(k => !rows.some(r => r.key === k));
+    if (!rows.length) { let k = 'ui-pack', n = 1; while (others.includes(k)) k = `ui-pack-${++n}`; rows.push({ key: k, path: '', orig: false, origPath: '' }); }
+    return { rows, others };
   }
 
   const b64 = s => (typeof Buffer !== 'undefined' ? Buffer.from(s).toString('base64') : btoa(s));
@@ -296,7 +333,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { DATA_ADAPTERS, dataRoots, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, dataRoots, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

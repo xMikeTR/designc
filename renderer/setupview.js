@@ -31,6 +31,12 @@ function setupDispatchDraft(d) {
   return { label: o.label || '', command: o.command || '', resume: o.resume || '', check: typeof o.check === 'string' ? o.check : '' };
 }
 
+// The UI pack rows: each listed registry whose folder is a UI pack (main says), or one empty row (Setup.uiPackRows).
+async function setupUiPackDraft(c) {
+  const packs = [];
+  try { for (const r of await host.registries()) if (r.exists && !(await host.uiPackCheck(r.path))) packs.push(r.key); } catch { /* none listed */ }
+  return Setup.uiPackRows(c.registries, packs);
+}
 async function openSetup() {
   if (!A.root) return;
   const t = await readText('designc.json');
@@ -42,12 +48,17 @@ async function openSetup() {
     dispatch: setupDispatchDraft(c.dispatch),
     uiRequired: Ui.requiredSetting(c).on, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
     ux: { minTextSize: c.ux && typeof c.ux === 'object' && c.ux.minTextSize != null ? String(c.ux.minTextSize) : '' }, uxOk: c.ux === undefined || (!!c.ux && typeof c.ux === 'object' && !Array.isArray(c.ux)),
+    uiPacks: null,
     data: { adapter: (c.data && c.data.adapter) || 'auto', roots: Setup.dataRoots(c.data && c.data.roots).join('\n'), manifest: (c.data && c.data.manifest) || '' } };
+  SU.draft.uiPacks = c.registries === undefined || (c.registries && typeof c.registries === 'object' && !Array.isArray(c.registries)) ? await setupUiPackDraft(c) : null;
   SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.errors = []; SU.busy = '';
   await setupCheckModel();
   await setupRefreshEnv();
   openSpecial('special:setup');
 }
+
+// Set up opened at the UI pack section (the Pin toast and the screen-spec step lead here).
+const setupUiPackOpen = () => openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-uipack'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
 
 async function setupCheckModel() {
   SU.modelExists = !!SU.draft.model && Setup.validate({ model: SU.draft.model }).length === 0 && await host.exists(SU.draft.model.trim());
@@ -63,7 +74,7 @@ async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
-const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
+const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
 
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
@@ -131,6 +142,21 @@ function setupReferencesHtml() {
   return `<div class="block su-sec" id="suSec-references"><h3>Read-only references</h3><div class="note">Folders a build may read to learn what correct behaviour is, such as a legacy app being replaced. They are never written, and a handover records only the name and kind, not the path. designc does not check that the folder exists or which commit it is at.</div>
     <div class="su-body">${rows}<div class="su-act"><button class="btn" data-su-refadd>Add a legacy reference</button></div></div></div>`;
 }
+// UI pack: the folder of the pack this project pins from, saved as one key under registries in designc.json. Nothing in the pack
+// folder is written. With several listed packs every one is a row; a listed pack's name is fixed (a pin records it).
+function setupUiPackHtml() {
+  const u = SU.draft.uiPacks;
+  if (!u) return '<div class="block su-sec" id="suSec-uipack"><h3>UI pack</h3><div class="note">designc.json <code>registries</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
+  const errs = new Map(SU.errors.map(e => [e.field, e.msg]));
+  const rows = u.rows.map((r, i) => { const e = errs.get(`uipacks.${i}.key`) || errs.get(`uipacks.${i}.path`);
+    return `<div class="su-row${e ? ' bad' : ''}"><span>${u.rows.length > 1 ? `UI pack ${i + 1}` : 'UI pack folder'}</span>
+    <input data-su="uipacks.${i}.key" value="${esc(r.key)}" placeholder="ui-pack" spellcheck="false" aria-label="UI pack ${i + 1} name" ${r.orig ? 'readonly' : ''}>
+    <input data-su="uipacks.${i}.path" value="${esc(r.path)}" placeholder="../my-ui-pack" spellcheck="false" aria-label="UI pack ${i + 1} folder" ${e ? 'aria-invalid="true"' : ''}>
+    <button class="btn" data-su-uipick="${i}">Choose folder</button>
+    <small>${esc(e || (r.orig ? 'Listed in registries. Change the folder, or clear it to stop listing this pack.' : 'The folder that holds ui/components or ui/templates. Leave blank for none.'))}</small></div>`; }).join('');
+  return `<div class="block su-sec" id="suSec-uipack"><h3>UI pack</h3><div class="note">The shared UI library this project pins its screens to: a separate folder with a <code>kind: ui</code> registry. Saving lists it under <code>registries</code> in designc.json, then <b>Pin</b> appears in the Design sidebar. designc only reads it.</div>
+    <div class="su-body">${rows}</div></div>`;
+}
 // Dispatch: the person's own build command, typed into the Terminal for a frozen handover; never run by designc.
 // What Check command found: the program on PATH, and the --project folder when the line names one. Nothing is run.
 function setupCommandHtml() {
@@ -197,6 +223,7 @@ function renderSetup() {
     ${['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : setupModelHtml(modelErr)}
     ${SU.draft.kind === 'design' ? setupReferencesHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDispatchHtml() : ''}
+    ${SU.draft.kind === 'design' ? setupUiPackHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDataHtml() : ''}
     ${SU.draft.kind === 'design' ? setupUiHtml() : ''}
     ${['design', 'ui'].includes(SU.draft.kind) ? setupUxHtml() : ''}
@@ -213,6 +240,7 @@ function setupFieldLabel(field) {
   if (kind === 'data') return `Data scanner ${f === 'adapter' ? 'reader' : f === 'roots' ? 'folders' : 'manifest'}`;
   if (kind === 'ux') return 'Smallest text allowed';
   if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : f === 'check' ? 'Factory check command' : 'label'}`;
+  if (kind === 'uipacks') return `UI pack ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (kind === 'references') return `Reference ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (f === 'provider') return 'Model provider';
   const row = (SU_FIELDS[kind] || []).find(r => r[0] === f);
@@ -222,6 +250,11 @@ function setupFieldLabel(field) {
 async function setupSave() {
   const d = setupDraft();
   SU.errors = Setup.validate(d);
+  // Each chosen folder must be a UI pack (main reads it): a clear error beside the field, nothing saved.
+  if (d.uiPacks) for (const [i, r] of d.uiPacks.rows.entries()) {
+    if (!r.path.trim() || SU.errors.some(e => e.field === `uipacks.${i}.key`)) continue;
+    const why = await host.uiPackCheck(r.path); if (why) SU.errors.push({ field: `uipacks.${i}.path`, msg: why });
+  }
   if (SU.errors.length || SU.invalid) {
     renderSetup();
     const bad = document.querySelector('#special .su-row.bad input, #special .su-row.bad select');
@@ -238,6 +271,7 @@ async function setupSave() {
     if (lay && lay.create.some(f => f.path.startsWith('pages/'))) A.importDir = (await host.importUse('pages')) || A.importDir;
     await host.write('designc.json', JSON.stringify(merged, null, 2) + '\n');
     SU.current = merged; SU.exists = true; SU.busy = '';
+    if (SU.draft.uiPacks) SU.draft.uiPacks = await setupUiPackDraft(merged);
     A.tree = await host.tree();
     await reloadAll();
     await setupCheckModel();
@@ -257,6 +291,7 @@ document.addEventListener('input', e => {
   const t = e.target.closest('[data-su]'); if (!t || !SU.draft) return;
   const [kind, f, g] = t.dataset.su.split('.');
   if (kind === 'references') SU.draft.references[+f][g] = t.value;
+  else if (kind === 'uipacks') SU.draft.uiPacks.rows[+f][g] = t.value;
   else if (kind === 'data') SU.draft.data[f] = t.value;
   else if (kind === 'dispatch') { SU.draft.dispatch[f] = t.value; if (f === 'command') SU.cmdCheck = null; }
   else if (f) SU.draft[kind][f] = t.value; else SU.draft.model = t.value;
@@ -273,7 +308,7 @@ document.addEventListener('change', async e => {
   if (!t.matches('[data-su]') || !SU.draft) return;
   const kind = t.dataset.su.split('.')[0];
   if (kind === 'data') return t.dataset.su === 'data.adapter' ? renderSetup() : undefined;
-  if (kind === 'references' || kind === 'dispatch' || kind === 'ux') return;
+  if (kind === 'references' || kind === 'dispatch' || kind === 'ux' || kind === 'uipacks') return;
   if (kind === 'model') { await setupCheckModel(); return renderSetup(); }
   if (t.dataset.su === 'llm.provider') { SU.results.llm = null; await setupRefreshEnv(); return renderSetup(); }
   await setupRefreshEnv();
@@ -281,10 +316,15 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
-  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
+  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
   if (t.matches('[data-su-refadd]')) { SU.draft.references.push({ key: SU.draft.references.length ? '' : 'wpf', path: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
+  if (t.matches('[data-su-uipick]')) return host.chooseUiPack().then(async p => {
+    if (!p) return;
+    const i = +t.dataset.suUipick; SU.draft.uiPacks.rows[i].path = p;
+    const why = await host.uiPackCheck(p); SU.errors = why ? [{ field: `uipacks.${i}.path`, msg: why }] : []; renderSetup();
+  });
   if (t.matches('[data-su-refpick]')) return host.chooseCodebase().then(p => { if (p) { SU.draft.references[+t.dataset.suRefpick].path = p; renderSetup(); } });
   if (t.matches('[data-su-s2]')) return host.chooseCodebase().then(async p => {
     if (!p) return;

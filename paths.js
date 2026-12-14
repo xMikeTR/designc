@@ -199,6 +199,27 @@ function registryDir(root, registries, key) {
   return dir;
 }
 
+// A folder as designc.json should write it: relative to the project with forward slashes (also on Windows), or the
+// absolute path (forward slashes) when no relative one exists, such as another drive. flavor 'win32' or 'posix' lets a
+// test judge the other platform's paths.
+function relativeFolder(root, target, flavor) {
+  const p = flavor === 'win32' ? path.win32 : flavor === 'posix' ? path.posix : path;
+  const rel = p.relative(root, target);
+  if (!rel) return '.';
+  if (p.isAbsolute(rel)) return String(target).replace(/\\/g, '/');
+  return rel.split(p.sep).join('/');
+}
+// Why a folder cannot be attached as a UI pack, or null when it can: it holds ui/components or ui/templates, or its
+// designc.json says kind ui. The inner ui folder gets its own message. Reads only.
+function uiPackProblem(dir, fsx = fs) {
+  const isDir = p => { try { return fsx.statSync(p).isDirectory(); } catch { return false; } };
+  if (!isDir(dir)) return 'That folder does not exist.';
+  if (isDir(path.join(dir, 'ui', 'components')) || isDir(path.join(dir, 'ui', 'templates'))) return null;
+  try { if (JSON.parse(fsx.readFileSync(path.join(dir, 'designc.json'), 'utf8')).kind === 'ui') return null; } catch { /* none */ }
+  if (isDir(path.join(dir, 'components')) || isDir(path.join(dir, 'templates'))) return 'That is the ui folder inside a pack. Choose its parent folder, the one that holds ui/.';
+  return 'That folder is not a UI pack: it has no ui/components or ui/templates, and no designc.json with kind ui. Choose the pack folder.';
+}
+
 // What Set up's Check command can say about a dispatch command without running it: is its program on PATH (or at the
 // path it names), and does the folder after `--project` exist. Read-only (stat only); placeholders are left as written.
 function words(cmd) {
@@ -287,4 +308,4 @@ async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
   }
 }
 
-module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage };
+module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };

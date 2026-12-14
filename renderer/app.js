@@ -365,11 +365,11 @@ async function pinUi(hint) {
   const pin = Ui.latestPin(A.ledger || []), regs = Object.keys(A.cfg.registries || {});
   const candidates = A.uiRegistries && A.uiRegistries.length ? A.uiRegistries : regs;
   const registry = hint && regs.includes(hint) ? hint : pin ? pin.registry : candidates.length > 1 ? await askChoice('Pin the UI pack from which registry?', candidates.map(r => ({ value: r, label: r }))) : candidates[0];
-  if (!registry) return toast('No registry is listed in designc.json registries. Add the registry that holds the UI pack, then pin.', 'warning');
+  if (!registry) return toast('No UI pack is listed yet. Choose its folder in Set up this folder, UI pack, then pin.', 'warning', [{ label: 'Set up', run: setupUiPackOpen }]);
   const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
   if (dirty) return toast(`${dirty[0]} has unsaved edits. Save or close it first.`, 'warning');
   const src = await uiSource(registry);
-  if (!src) return toast(`No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in designc.json registries.`, 'error');
+  if (!src) return toast(`No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in Set up this folder, UI pack.`, 'error', [{ label: 'Set up', run: setupUiPackOpen }]);
   // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
   let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
   const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
@@ -1352,7 +1352,10 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'freeze' || action === 'work') { showActivity('work'); if (item) setTimeout(() => { const n = document.querySelector(`[data-workitem="${CSS.escape(item)}"]`); if (n) n.scrollIntoView({ block: 'center' }); }, 50); }
 }
 // Cataloguing the shared library works only inside a kind: ui registry, a folder of its own: say so before leaving the project.
-function setUpUiPack() {
+async function setUpUiPack() {
+  const how = await askChoice('Set up a UI pack: attach a pack folder that exists, or open a folder to create one?', [{ value: 'attach', label: 'Attach an existing pack folder', primary: true }, { value: 'create', label: 'Create one (leaves this project)' }]);
+  if (how === 'attach') return setupUiPackOpen();
+  if (how !== 'create') return;
   if (!confirm('Cataloguing the shared UI library works inside its own UI pack registry (a folder with kind "ui"), so this leaves the current project.\n\nOpen that folder now? If it does not exist yet, create it and choose "UI pack registry" in Set up. Come back and pin the pack afterwards.')) return;
   return host.openFolder();
 }
