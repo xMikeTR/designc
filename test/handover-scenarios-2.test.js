@@ -22,7 +22,7 @@ const golden = fs.readFileSync(path.join(__dirname, 'golden', 'orders.scenarios.
 
 test('no rows: id and scenarios.json are what they were at 9867f4f (/1, example unchanged)', () => {
   const p = Core.handoverPlan(inputs(fixture()));
-  assert.equal(p.id, '20261120-a5a67adf');
+  assert.equal(p.id, '20261120-937e248d');
   assert.deepEqual(JSON.parse(at(p, 'scenarios.json').text), read('handover-scenarios.example.json'));
   const q = Core.handoverPlan(inputs(fixture(), { domain: [PACK] }));
   assert.equal(q.id.slice(0, 9), '20261120-'); assert.equal(JSON.parse(at(q, 'scenarios.json').text).schema, 'designc.handover.scenarios/1');

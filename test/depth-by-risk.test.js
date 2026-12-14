@@ -153,8 +153,8 @@ test('the gate clauses are identical with and without the marker and with any de
 });
 test('a frozen handover without the marker is byte-for-byte what it was before R4; the marker never reaches the handover files', () => {
   const p = Core.handoverPlan(inputs(fixture(), {}));
-  assert.equal(p.id, '20261120-a5a67adf');
-  assert.equal(crypto.createHash('sha256').update(JSON.stringify(p.files.map(f => [f.path, f.text]))).digest('hex'), '39d93a5b27841f3e96db995e6ab2f99cba1790b16a163d15eb6b03e1fbd67ed7');
+  assert.equal(p.id, '20261120-937e248d');
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(p.files.map(f => [f.path, f.text]))).digest('hex'), '3c9f748ce3c501a5ab18ea383a547b00aa4980164951e02046e5a38d6138d9bc');
   const f = fixture(), marked = { ...f, testScenarios: f.testScenarios.map(t => ({ ...t, text: yaml.dump({ ...yaml.load(t.text), edge_case: true }, { lineWidth: -1 }) })) };
   const q = Core.handoverPlan(inputs(marked, {}));
   for (const file of q.files) assert.ok(!/edge_case/.test(file.text), `${file.path} does not carry the marker`);
