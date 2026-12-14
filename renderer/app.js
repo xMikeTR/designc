@@ -401,8 +401,42 @@ async function copyLegacySpec(screen) {
   toast(`Copied ${from} to ${to}. Edit the copy; the gate compares it with the legacy spec.`, 'info');
   await loadUi(); renderAll();
 }
+// A kind: ui registry: bind its minted components and templates. A person only (no agent tool reaches this). It reads the disk
+// again after the confirm and changes nothing but status; files that are unsaved, do not parse, fail their schema or have a gate
+// problem are named and left alone. The project then Pins or Re-pins.
+async function bindCatalogue(which) {
+  if (A.kind !== 'ui') return;
+  const disk = async d => (await host.list(d, ['.json'])).map(f => ({ path: f.path, text: f.text }));
+  const plan = async paths => {
+    const lib = { components: await disk('ui/components'), templates: await disk('ui/templates') };
+    const dirty = [...A.buffers].filter(([, b]) => b.dirty).map(([p]) => p);
+    const asked = paths || Ui.libraryRows(lib, []).filter(r => r.status === 'minted').map(r => r.path);
+    return Ui.planBind({ lib, tokensText: await host.exists(TOKENS) ? await host.read(TOKENS) : null, paths: asked, dirty });
+  };
+  const first = await plan(which === '*' ? null : [which]);
+  if (!first.bind.length) return toast(first.skipped.length ? `Not bound: ${first.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : 'Nothing minted to bind.', 'warning');
+  if (!confirm(Ui.bindConfirmText(first, A.user))) return;
+  const again = await plan(first.bind.map(b => b.path));
+  const done = { bind: again.bind, skipped: [...first.skipped, ...again.skipped] };
+  for (const b of done.bind) await host.write(b.path, b.text);
+  A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll();
+  toast(done.bind.length ? Ui.bindResultText(done) : `Not bound: ${done.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.`, done.bind.length ? 'info' : 'warning');
+}
+// The UI list of a kind: ui registry: its own components and templates, a problem the gate names against each, and Bind.
+function libraryBody() {
+  const texts = ((A.gate && A.gate.clauses) || []).filter(c => c.kind === 'ui').map(c => c.text);
+  const rows = Ui.libraryRows(A.uiLibrary, texts), minted = rows.filter(r => r.status === 'minted');
+  if (!rows.length) return '<div class="hint">No components or templates yet. Catalogue mints them as <code>ui/components/&lt;Name&gt;.json</code> and <code>ui/templates/&lt;name&gt;.json</code>; they are listed here, and you bind them here.</div>';
+  return `<div class="hint">Bind means you accept a component or template as it is written. Then open the project that uses this pack and press Pin (or Re-pin) in its UI list.</div>`
+    + (minted.length > 1 ? `<div class="acts"><button class="lnk" data-uibind="*" title="Binds every minted file below that has no problem, and names the ones it skips">Bind all minted (${minted.length})</button></div>` : '')
+    + rows.map(r => `<div class="item"><div class="l1" data-open="${esc(r.path)}"><span class="id">${esc(r.name)}</span><span class="tag">${esc(r.kind)}</span><span class="tag ${r.status === 'bound' ? 'bound' : r.status ? 'minted' : 'open'}">${esc(r.status || (r.readable ? 'no status' : 'unreadable'))}</span>${r.category ? `<span class="desc">${esc(r.category)}</span>` : ''}</div>
+      ${r.problems.map(t => `<div class="hint" style="color:var(--warn)">${esc(t)}</div>`).join('')}
+      ${r.readable && !r.status ? '<div class="hint">Ask Catalogue to mint it again (same name) so the missing fields are filled.</div>' : ''}
+      ${r.status === 'minted' ? `<div class="acts"><button class="lnk" data-uibind="${esc(r.path)}" ${r.problems.length ? 'disabled' : ''} title="${esc(r.problems.length ? 'Fix the problem above first' : 'You accept this file as it is written: status becomes bound')}">Bind</button></div>` : ''}</div>`).join('');
+}
 // UI: the pinned pack, and each screen spec with whether it has a holdout. Notes never block the gate.
 function uiBody() {
+  if (A.kind === 'ui') return libraryBody();
   const pin = Ui.latestPin(A.ledger || []), have = A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length);
   const pack = `<div class="item"><div class="l1"><span class="id">${esc(pin ? pin.pack : 'UI pack')}</span><span class="tag ${pin && have ? 'bound' : 'open'}">${pin && have ? 'pinned' : 'not pinned'}</span>${pin ? `<span class="desc">from ${esc(pin.registry)}</span>` : ''}</div>
     <div class="acts"><button class="lnk" data-pinui="${esc(pin ? pin.registry : '*')}">${pin && have ? 'Re-pin' : 'Pin'}</button></div></div>`;
@@ -2123,7 +2157,7 @@ function renderSidebar() {
   $('#sbTitle').textContent = titles[A.activity];
   const body = $('#sbBody');
   if (!A.root) { body.innerHTML = `<div class="hint">You have not opened a folder yet.</div><button class="btn primary block" data-a="open">Open design folder</button><button class="btn block" data-a="sample">Try the sample project</button><button class="btn block" data-a="tour">Take the tour</button>`; return; }
-  if (A.activity === 'explorer') body.innerHTML = section('files', A.root.name, treeHTML(A.tree, 0) || '<div class="hint">This folder is empty.</div>');
+  if (A.activity === 'explorer') body.innerHTML = (A.kind === 'ui' ? section('ui', 'UI', uiBody()) : '') + section('files', A.root.name, treeHTML(A.tree, 0) || '<div class="hint">This folder is empty.</div>');
   else if (A.activity === 'design') body.innerHTML = designSidebar();
   else if (A.activity === 'build') body.innerHTML = buildSidebar();
   else if (A.activity === 'codemap') body.innerHTML = codemapSidebar();
@@ -2627,7 +2661,7 @@ function designSidebar() {
     + section('evals', ArtifactIndex.headerText('Evals', rowsOf('eval')), evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
     + contractsSection()
     + (domainsInput() || A.kind === 'domain' ? section('domain', 'Domain', domainBody()) : '')
-    + (A.ui || (A.uiRegistries || []).length ? section('ui', 'UI', uiBody()) : '')
+    + (A.ui || A.kind === 'ui' || (A.uiRegistries || []).length ? section('ui', 'UI', uiBody()) : '')
     + section('grill', 'Grill-me', grillBody);
 }
 // Model gaps: intent the grammar cannot say. A list for the grammar to-do, never a gate input; folded by default, never under Needs you.
@@ -3289,6 +3323,7 @@ document.addEventListener('click', async e => {
   if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
   if (d.uiapprove) { e.stopPropagation(); return approveUiPreviews(d.uiapprove); }
+  if (d.uibind) { e.stopPropagation(); return bindCatalogue(d.uibind); }
   if (d.pinui) { e.stopPropagation(); return pinUi(d.pinui === '*' ? null : d.pinui); }
   if (d.dguide) { e.stopPropagation(); return domainGuide(d.dguide, d.agg, d.name); }
   if (d.bindtask) { e.stopPropagation(); return bindFactoryTask(d.bindtask); }
