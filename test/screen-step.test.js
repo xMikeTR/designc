@@ -38,7 +38,7 @@ test('screened a: no pack: Pin when a kind: ui registry is listed, else Set up a
   assert.equal(pin.next.alts[0].label, 'Not for this one');
   assert.equal(pin.next.alts[0].secondary, true);
   const setup = of({ screen: screen({ pack: false, registry: false }) });
-  assert.deepEqual(labels(setup.next), ['uipack', 'Set up a UI pack (leaves this project)', null, ['noscreen']]);
+  assert.deepEqual(labels(setup.next), ['uipack', 'Set up a UI pack', null, ['noscreen']]);
   assert.equal(step(setup).state, 'open');
 });
 

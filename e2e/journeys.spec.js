@@ -2127,7 +2127,7 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
   // Acceptance criteria are written; with no pack and no UI pack registry listed the first action is to set one up, said plainly.
-  await expect(flow.locator('[data-flow="uipack"]')).toHaveText('Next: Set up a UI pack (leaves this project)');
+  await expect(flow.locator('[data-flow="uipack"]')).toHaveText('Next: Set up a UI pack');
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveClass(/gapalt/);
   await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('○');
@@ -4488,4 +4488,30 @@ test('no UI pack listed: the screen-spec step offers to attach an existing pack 
   await page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="uipack"]').click();
   await page.locator('.askcard').getByRole('button', { name: 'Attach an existing pack folder' }).click();
   await expect(page.locator('#suSec-uipack')).toBeVisible();
+});
+
+test('Set up: a listed UI pack with a wrong folder is a row with the reason, and fixing it changes the same key', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'my-ui-pack'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ model: 'model/workspace.dsl', registries: { 'ui-pack': '../not-there', dom: '../elsewhere' } }, null, 2));
+  session = await launch(reg);
+  const { app, page } = session;
+  const cfg = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.evaluate(() => openSetup());
+  await expect(page.getByLabel('UI pack 1 name')).toHaveValue('ui-pack');
+  await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../not-there');
+  await expect(page.locator('#suSec-uipack .su-row.bad')).toContainText('does not exist');
+  await expect(page.locator('#suSec-uipack .su-row')).toHaveCount(1);
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(dir, 'my-ui-pack'));
+  await page.locator('[data-su-uipick]').click();
+  await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../my-ui-pack');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().registries).toEqual({ 'ui-pack': '../my-ui-pack', dom: '../elsewhere' });
+  const pin = page.locator('#sbBody .clause').getByRole('button', { name: 'Pin' }).first();
+  await expect(pin).toBeVisible();
+  await pin.click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
 });

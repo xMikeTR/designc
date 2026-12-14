@@ -88,3 +88,14 @@ test('uiPackProblem: ui/components, ui/templates or kind ui are packs; the inner
     assert.equal(fs.readdirSync(path.join(dir, 'a')).join(), 'ui', 'nothing was written');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('uiPackKeys: a broken registry shows only when it is the latest pin or named ui-pack', () => {
+  const reg = { 'ui-pack': '../gone', acme: '../acme-gone', study: '../s', ok: '../ok', n: 3 };
+  const problems = { 'ui-pack': 'missing', acme: 'missing', study: 'not a pack', ok: null };
+  assert.deepEqual(Setup.uiPackKeys(reg, problems, null), ['ui-pack', 'ok']);
+  assert.deepEqual(Setup.uiPackKeys(reg, problems, 'acme'), ['ui-pack', 'acme', 'ok']);
+  assert.deepEqual(Setup.uiPackKeys(undefined, {}, null), []);
+  const rows = Setup.uiPackRows(reg, Setup.uiPackKeys(reg, problems, 'acme'), problems).rows;
+  assert.deepEqual(rows.map(r => [r.key, r.problem]), [['ui-pack', 'missing'], ['acme', 'missing'], ['ok', '']]);
+  assert.deepEqual(Setup.uiPackRows(reg, [], problems).rows.map(r => r.key), ['ui-pack-2'], 'no row, so a free name');
+});

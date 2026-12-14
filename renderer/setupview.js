@@ -33,9 +33,9 @@ function setupDispatchDraft(d) {
 
 // The UI pack rows: each listed registry whose folder is a UI pack (main says), or one empty row (Setup.uiPackRows).
 async function setupUiPackDraft(c) {
-  const packs = [];
-  try { for (const r of await host.registries()) if (r.exists && !(await host.uiPackCheck(r.path))) packs.push(r.key); } catch { /* none listed */ }
-  return Setup.uiPackRows(c.registries, packs);
+  const problems = {}, pin = Ui.latestPin(A.ledger || []);
+  try { for (const r of await host.registries()) problems[r.key] = (await host.uiPackCheck(r.path)) || null; } catch { /* none listed */ }
+  return Setup.uiPackRows(c.registries, Setup.uiPackKeys(c.registries, problems, pin && pin.registry), problems);
 }
 async function openSetup() {
   if (!A.root) return;
@@ -148,7 +148,7 @@ function setupUiPackHtml() {
   const u = SU.draft.uiPacks;
   if (!u) return '<div class="block su-sec" id="suSec-uipack"><h3>UI pack</h3><div class="note">designc.json <code>registries</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
   const errs = new Map(SU.errors.map(e => [e.field, e.msg]));
-  const rows = u.rows.map((r, i) => { const e = errs.get(`uipacks.${i}.key`) || errs.get(`uipacks.${i}.path`);
+  const rows = u.rows.map((r, i) => { const e = errs.get(`uipacks.${i}.key`) || errs.get(`uipacks.${i}.path`) || r.problem;
     return `<div class="su-row${e ? ' bad' : ''}"><span>${u.rows.length > 1 ? `UI pack ${i + 1}` : 'UI pack folder'}</span>
     <input data-su="uipacks.${i}.key" value="${esc(r.key)}" placeholder="ui-pack" spellcheck="false" aria-label="UI pack ${i + 1} name" ${r.orig ? 'readonly' : ''}>
     <input data-su="uipacks.${i}.path" value="${esc(r.path)}" placeholder="../my-ui-pack" spellcheck="false" aria-label="UI pack ${i + 1} folder" ${e ? 'aria-invalid="true"' : ''}>
@@ -291,7 +291,7 @@ document.addEventListener('input', e => {
   const t = e.target.closest('[data-su]'); if (!t || !SU.draft) return;
   const [kind, f, g] = t.dataset.su.split('.');
   if (kind === 'references') SU.draft.references[+f][g] = t.value;
-  else if (kind === 'uipacks') SU.draft.uiPacks.rows[+f][g] = t.value;
+  else if (kind === 'uipacks') { SU.draft.uiPacks.rows[+f][g] = t.value; if (g === 'path') SU.draft.uiPacks.rows[+f].problem = ''; }
   else if (kind === 'data') SU.draft.data[f] = t.value;
   else if (kind === 'dispatch') { SU.draft.dispatch[f] = t.value; if (f === 'command') SU.cmdCheck = null; }
   else if (f) SU.draft[kind][f] = t.value; else SU.draft.model = t.value;
@@ -322,7 +322,7 @@ document.addEventListener('click', e => {
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
   if (t.matches('[data-su-uipick]')) return host.chooseUiPack().then(async p => {
     if (!p) return;
-    const i = +t.dataset.suUipick; SU.draft.uiPacks.rows[i].path = p;
+    const i = +t.dataset.suUipick; SU.draft.uiPacks.rows[i].path = p; SU.draft.uiPacks.rows[i].problem = '';
     const why = await host.uiPackCheck(p); SU.errors = why ? [{ field: `uipacks.${i}.path`, msg: why }] : []; renderSetup();
   });
   if (t.matches('[data-su-refpick]')) return host.chooseCodebase().then(p => { if (p) { SU.draft.references[+t.dataset.suRefpick].path = p; renderSetup(); } });

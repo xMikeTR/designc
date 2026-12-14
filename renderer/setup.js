@@ -228,10 +228,17 @@ const Setup = (() => {
 
   // The UI pack rows for Set up: one per listed registry that is a UI pack (packKeys), else one empty row with a free name.
   // `others` are the keys of every other registry, which a new name must not take.
-  function uiPackRows(registries, packKeys) {
+  // Which listed registries are shown as UI pack rows. problems = {key: why not a pack, or null when it is one} for each listed
+  // string path. A pack is shown; so is one that is not right (folder missing or wrong) when it is the registry of the latest pin
+  // or has the default name ui-pack, so the Pin message leads to a row. Other broken ones may be study or domain registries.
+  function uiPackKeys(registries, problems, pinned) {
+    const reg = registries && typeof registries === 'object' && !Array.isArray(registries) ? registries : {};
+    return Object.keys(reg).filter(k => typeof reg[k] === 'string' && k in (problems || {}) && (!problems[k] || k === pinned || k === 'ui-pack'));
+  }
+  function uiPackRows(registries, packKeys, problems) {
     const reg = registries && typeof registries === 'object' && !Array.isArray(registries) ? registries : {};
     const packs = new Set(packKeys || []);
-    const rows = Object.keys(reg).filter(k => packs.has(k) && typeof reg[k] === 'string').map(k => ({ key: k, path: reg[k], orig: true, origPath: reg[k] }));
+    const rows = Object.keys(reg).filter(k => packs.has(k) && typeof reg[k] === 'string').map(k => ({ key: k, path: reg[k], orig: true, origPath: reg[k], problem: (problems && problems[k]) || '' }));
     const others = Object.keys(reg).filter(k => !rows.some(r => r.key === k));
     if (!rows.length) { let k = 'ui-pack', n = 1; while (others.includes(k)) k = `ui-pack-${++n}`; rows.push({ key: k, path: '', orig: false, origPath: '' }); }
     return { rows, others };
@@ -333,7 +340,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { DATA_ADAPTERS, dataRoots, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

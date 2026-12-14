@@ -131,7 +131,7 @@ const Flow = (() => {
     const screenStep = () => {
       const el = scOpen || {}, name = el.element, scr = el.screen || name;
       if (!sc.pack) return sc.registry ? { action: 'pinui', label: 'Pin the UI pack', alts: [NOT_FOR_THIS].filter(Boolean) }
-        : { action: 'uipack', label: 'Set up a UI pack (leaves this project)', alts: [NOT_FOR_THIS].filter(Boolean) };
+        : { action: 'uipack', label: 'Set up a UI pack', alts: [NOT_FOR_THIS].filter(Boolean) };
       if (el.spec === 'none') return { action: 'compose', label: `Compose the screen spec for ${name}`, element: name, alts: [...(el.legacy ? [{ action: 'uicopy', label: `Start from legacy spec ${el.legacy}`, element: el.legacy }] : []), ...(NOT_FOR_THIS ? [NOT_FOR_THIS] : [])] };
       // Another UI clause first: rendering again does not clear it, so the fix comes before render and before approve.
       if (el.previews === 'blocked') { const b = el.block || {}; return { action: b.pin ? 'pinui' : 'openspec', label: b.pin ? 'Re-pin the UI pack' : `Fix the spec of ${scr}`, element: scr, note: b.text, alts: [NOT_FOR_THIS].filter(Boolean) }; }
