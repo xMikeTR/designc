@@ -49,7 +49,7 @@ test('feature: nothing added; a missing criterion is the Next', () => {
   assert.deepEqual(Work.kindGate(f, {}).clauses, []);
   const n = Work.nextFor(f, [{ kind: 'acceptance', requirement: 'DEMO-1', text: 'DEMO-1 has no acceptance criteria' }]);
   assert.deepEqual([n.action, n.requirement], ['writeacc', 'DEMO-1'], 'write by hand first');
-  assert.deepEqual(n.alts.map(a => [a.action, a.label, a.requirement]), [['acceptance', 'Draft with Grill-me', 'DEMO-1']]);
+  assert.deepEqual(n.alts.map(a => [a.action, a.label, a.requirement]), [['acceptance', 'Draft with the agent', 'DEMO-1']]);
 });
 
 const bug = (o = {}) => item({ kind: 'bug', evidence: [{ bug: 'Total is wrong', expected: '10', actual: '9' }], ...o });
@@ -164,12 +164,12 @@ test('removeRequirement: takes one id out of requirement:, whatever its shape, a
   assert.equal(rm('id: W-1\nrequirement: >\n  RE-9\n', 'RE-9'), null, 'a shape it cannot edit safely');
 });
 
-test('nextFor: an unfinished template is finished (opened), not created again; Draft with Grill-me stays second', () => {
+test('nextFor: an unfinished template is finished (opened), not created again; Draft with the agent stays second', () => {
   const f = item({ kind: 'feature', requirement: 'DEMO-1' });
   const u = [{ kind: 'acceptance', requirement: 'DEMO-1', id: 'AC-9', path: 'acceptance/AC-9.yaml' }];
   const n = Work.nextFor(f, [{ kind: 'acceptance', requirement: 'DEMO-1', text: 'DEMO-1 has no acceptance criteria' }], u);
   assert.deepEqual([n.action, n.label, n.path], ['open', 'Finish AC-9', 'acceptance/AC-9.yaml']);
-  assert.deepEqual(n.alts.map(a => [a.action, a.label]), [['acceptance', 'Draft with Grill-me']]);
+  assert.deepEqual(n.alts.map(a => [a.action, a.label]), [['acceptance', 'Draft with the agent']]);
   // the gate sees a template as a criterion (no clause), and the step still stays open
   assert.equal(Work.nextFor(f, [], u).action, 'open');
   assert.equal(Work.nextFor(f, [], []), null);

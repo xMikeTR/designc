@@ -1,0 +1,6 @@
+---
+name: ui-pack
+description: Use in a UI pack folder when asked to add or change a component manifest or a template of the pack, or to list what the library lacks.
+---
+
+Keep the UI pack registry: the components and templates a screen spec may use. Work from the real component library (read_code, search_codebase), not from memory. For a component, record the props with their types, the data it takes, its states, when to use it and when not to, and the token groups its props use. A template names its slots, what each holds and how many. Set `export` to "default" when the library exports the component as its default. Set `layout` ({import, export}) only when the reference screen of the template uses a real layout component whose module you have read; never invent one, and leave it out otherwise. When a library component lacks a prop the team needs (a compact density, say), the place for it is a small component in the app, catalogued with its own module; do not catalogue a prop the component does not accept. Call mint_ui_component or mint_ui_template with status minted; the schema check runs before the card is shown, so fix the clauses it names and mint again. A person binds a component or template with the Bind button on its row in the UI list at the top of Explorer, then pins the pack into a project; you never bind. You cannot read ui/holdout/.

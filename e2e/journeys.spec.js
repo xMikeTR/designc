@@ -741,7 +741,6 @@ test('the Compose stage mints a spec behind a card, and a spec that fails its ch
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
-  await page.locator('#agRole').selectOption('compose');
   await page.locator('#agInput').fill('Compose the orders screen');
   await page.locator('#agSend').click();
   // The spec that fails its checks is refused with its clauses: no card, nothing written.
@@ -779,7 +778,6 @@ const pinFromSidebar = async (page, reg) => {
 const askCompose = async page => {
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
-  await page.locator('#agRole').selectOption('compose');
   await page.locator('#agInput').fill('Compose the orders screen');
   await page.locator('#agSend').click();
 };
@@ -795,7 +793,7 @@ test('Compose adds the missing DataTable to the pack from the project: one card,
   await askCompose(page);
   // The spec that needs DataTable is refused first, and the words say it is all here.
   await expect(page.locator('#agent')).toContainText("'DataTable' is not in the catalogue");
-  await expect(page.locator('#agent')).toContainText('ask Compose to add the real component to the pack');
+  await expect(page.locator('#agent')).toContainText('ask the agent to add the real component to the pack');
   const card = page.locator('#agent .agcard');
   await expect(card.getByText('Add DataTable to the pack acme-ui')).toBeVisible();
   await expect(card).toContainText('Approve means you');
@@ -898,7 +896,6 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
-  await page.locator('#agRole').selectOption('grill');
   await page.locator('#agInput').fill('Draft test scenarios for ORD-1');
   await page.locator('#agSend').click();
   // A quote the page does not contain is refused with its reason: no card, nothing written.
@@ -920,10 +917,10 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await expect(row.getByRole('button', { name: 'Bind' })).toBeDisabled();
   // B4: the gate says so. The open question is a clause routed to Grill-me, the committing Apply has no bound scenario, and BR coverage shows without gating.
   const questionClause = page.locator('.clause').filter({ hasText: 'ORD-1-ts-01: 1 open question(s) block binding' });
-  await expect(questionClause.getByRole('button', { name: 'Ask in Grill-me' })).toBeVisible();
+  await expect(questionClause.getByRole('button', { name: 'Ask the agent about them' })).toBeVisible();
   await expect(questionClause.getByRole('button', { name: 'Open scenario' })).toBeVisible();
   const commitClause = page.locator('.clause').filter({ hasText: 'committing "Apply"' });
-  await expect(commitClause.getByRole('button')).toHaveText(['Write test scenarios', 'Draft with Grill-me']);
+  await expect(commitClause.getByRole('button')).toHaveText(['Write test scenarios', 'Draft with the agent']);
   await expect(page.locator('#sbBody .brcov')).toContainText(/BR coverage: \d+\/\d+ sentences/);
   // Redraft guard: the requirement row now shows the count, and clicking it offers a choice instead of minting again.
   const reqRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-draftts="ORD-1"]') });
@@ -963,7 +960,6 @@ test('Grill-me reads a requirement\'s mock-up and drafts an acceptance criterion
   await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
-  await page.locator('#agRole').selectOption('grill');
   await page.locator('#agInput').fill('Draft acceptance for ORD-1 from its mock-up');
   await page.locator('#agSend').click();
   // The picture reached the agent as MCP image content; a role outside the closed list is refused with no card.
@@ -1038,10 +1034,10 @@ test('a requirement shows where it is and its one next step; New work item is de
   // An unmapped requirement: step 0, next is mapping. A new module shows no parity line.
   await expect(flow('FARE-3')).toContainText('0 of 9');
   await expect(flow('FARE-3').locator('[data-flow="map"]')).toHaveText('Next: Map to elements');
-  await expect(flow('FARE-3').locator('[data-flow="mapgrill"]')).toHaveText('Suggest with Grill-me');
+  await expect(flow('FARE-3').locator('[data-flow="mapgrill"]')).toHaveText('Suggest with the agent');
   await expect(page.locator('#sbBody .reqstage')).toHaveCount(0);
   // A mapped one: next is its acceptance criteria, the second step for every requirement (the change is drawn later, for the work item).
-  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with Grill-me']);
+  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with the agent']);
   // New work item runs from the model: requirement, elements, writes from d.code, the repo from d.repo, the gate from designc.json.
   await page.evaluate(() => { workFromRequirement('FARE-1'); }); // what the tracker's Next: New work item runs
   const ask = page.locator('.askcard');
@@ -1055,7 +1051,7 @@ test('a requirement shows where it is and its one next step; New work item is de
   fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'acceptance/FARE-1-ac-01.yaml'), 'id: FARE-1-ac-01\nrequirement: FARE-1\nverified_by: [api]\ncases:\n  - given: fares exist\n    when: a code is sent\n    then: only discounted fares return\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
-  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write test scenarios', 'Draft with Grill-me']);
+  await expect(flow('FARE-1').getByRole('button')).toHaveText(['Next: Write test scenarios', 'Draft with the agent']);
   fs.mkdirSync(path.join(reg, 'test-scenarios'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'id: FARE-1-ts-01\nrequirement: FARE-1\ntitle: Filtered\ngiven:\n  - fares exist\nwhen:\n  - the user filters by a code\nthen:\n  - only discounted fares show\nby: qa\n');
   await page.evaluate(async () => { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); });
@@ -1159,7 +1155,6 @@ test('a legacy spec is drafted by the agent and copied as a new spec by the pers
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
-  await page.locator('#agRole').selectOption('compose');
   await page.locator('#agInput').fill('Draft the legacy invoices screen');
   await page.locator('#agSend').click();
   const card = page.locator('#agent .agcard');
@@ -2333,7 +2328,7 @@ test('a UI pack registry lists its minted components and templates; Bind and Bin
   await expect(row('Broken').locator('.tag')).toHaveText(['component', 'unreadable']);
   await expect(row('Select').locator('.tag').last()).toHaveText('no status');
   await expect(row('Select')).toContainText('schema');
-  await expect(row('Select')).toContainText('Ask Catalogue to mint it again (same name)');
+  await expect(row('Select')).toContainText('Ask the agent to mint it again (same name)');
   await expect(row('Select').getByRole('button', { name: 'Bind' })).toHaveCount(0);
   await expect(side.getByRole('button', { name: 'Bind all minted (4)' })).toBeVisible();
   await row('Button').getByRole('button', { name: 'Bind' }).click();
@@ -2685,7 +2680,7 @@ test('an item that adds a container shows "Review the design", cannot freeze unt
   await expect(item.getByRole('button', { name: 'Record the review' })).toBeDisabled();
 
   // A boundary finding is no longer made into a decision (decisions are exceptions): it offers Grill-me, which proposes a model edit. Not clicked here, so no agent starts.
-  await expect(findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Ask Grill-me' })).toBeVisible();
+  await expect(findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Ask the agent' })).toBeVisible();
   await expect(findings.filter({ hasText: 'Spoofing' }).getByRole('button', { name: 'Make it a decision' })).toHaveCount(0);
 
   // Dismissing needs a reason; the last finding is accepted with one. Nothing here starts an agent.
@@ -4124,9 +4119,9 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   const card = page.locator('#sbBody [data-gaps="FARE-1"]');
   // The PO / tester lens: what is missing from the requirement, each with the existing button for it.
   await expect(card).toContainText('Critical gaps');
-  await expect(card.locator('[data-gap="acceptance"] button')).toHaveText(['Write', 'Draft with Grill-me']);
-  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Write', 'Draft with Grill-me']);
-  await expect(card.locator('[data-gap="acceptance"] button.gapalt')).toHaveText('Draft with Grill-me');
+  await expect(card.locator('[data-gap="acceptance"] button')).toHaveText(['Write', 'Draft with the agent']);
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Write', 'Draft with the agent']);
+  await expect(card.locator('[data-gap="acceptance"] button.gapalt')).toHaveText('Draft with the agent');
   await expect(card.locator('[data-gap="quality"]')).toContainText('Quality not answered');
   await expect(card.locator('[data-gap="landing"]')).toBeVisible();
   // The builder lens waits for the dry run of the real handover build, then names what it would leave the builder guessing.
@@ -4146,7 +4141,7 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await expect.poll(() => fs.existsSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'))).toBe(true);
   expect(fs.readFileSync(path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml'), 'utf8')).toContain('requirement: FARE-1');
   // Still the template of TODOs: the row stays, now asking to finish that file. Filling it in removes the row.
-  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Finish FARE-1-ts-01', 'Draft with Grill-me']);
+  await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Finish FARE-1-ts-01', 'Draft with the agent']);
   const tsFile = path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml');
   fs.writeFileSync(tsFile, fs.readFileSync(tsFile, 'utf8').replace(/TODO/g, 'The fare is shown'));
   await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0, { timeout: 20000 });
@@ -4352,7 +4347,7 @@ test('Map to elements by hand: likely matches first and not ticked, a filter, wh
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const row = page.locator('#sbBody .item').filter({ has: page.locator('[data-mapreq="MAP-1"]') });
   await expect(row.locator('[data-mapreq="MAP-1"]')).toHaveText('Map to elements');
-  await expect(row.locator('[data-mapgrill="MAP-1"]')).toHaveText('Suggest with Grill-me');
+  await expect(row.locator('[data-mapgrill="MAP-1"]')).toHaveText('Suggest with the agent');
   await row.locator('[data-mapreq="MAP-1"]').click();
   const box = page.locator('.askcard');
   await expect(box).toContainText('Likely matches');
@@ -4380,14 +4375,14 @@ test('Map to elements by hand: likely matches first and not ticked, a filter, wh
 });
 
 // B1: the next step is by hand first; the agent draft is a second, secondary button and is never clicked here.
-test('a next step offers Write first and Draft with Grill-me second; Write opens the editor with no agent', async () => {
+test('a next step offers Write first and Draft with the agent second; Write opens the editor with no agent', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.rmSync(path.join(reg, 'acceptance'), { recursive: true, force: true });
   session = await launch(reg);
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
-  await expect(flow.getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with Grill-me']);
+  await expect(flow.getByRole('button')).toHaveText(['Next: Write acceptance criteria', 'Draft with the agent']);
   await expect(flow.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
   await flow.locator('[data-flow="writeacc"]').click();
   const ask = page.locator('.askcard');
@@ -4399,16 +4394,16 @@ test('a next step offers Write first and Draft with Grill-me second; Write opens
   // Pressing Write and walking away is not "written": the file is still the template of TODOs, so the step stays open.
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const again = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
-  await expect(again.getByRole('button')).toHaveText(['Next: Finish AC-QT1-1', 'Draft with Grill-me']);
+  await expect(again.getByRole('button')).toHaveText(['Next: Finish AC-QT1-1', 'Draft with the agent']);
   await expect(again.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
-  await expect(page.locator('#sbBody [data-gap="acceptance"] button')).toHaveText(['Finish AC-QT1-1', 'Draft with Grill-me']);
+  await expect(page.locator('#sbBody [data-gap="acceptance"] button')).toHaveText(['Finish AC-QT1-1', 'Draft with the agent']);
   // The sidebar row of the requirement agrees: a test-scenario template left as is shows Finish, never "Test scenarios (1)".
   const tsFile = path.join(reg, 'test-scenarios/QT-1-ts-01.yaml');
   fs.mkdirSync(path.dirname(tsFile), { recursive: true });
   fs.writeFileSync(tsFile, 'id: QT-1-ts-01\nrequirement: QT-1\ntitle: TODO\ngiven:\n  - TODO\nwhen:\n  - TODO\nthen:\n  - TODO\nby: human\n');
   const rowActs = page.locator('#sbBody .item[data-open="requirements/QT-1.yaml"] .acts');
   await expect(rowActs.locator('[data-flow="finishscn"]')).toHaveText('Finish QT-1-ts-01', { timeout: 20000 });
-  await expect(rowActs.locator('[data-draftts]')).toHaveText('Draft with Grill-me');
+  await expect(rowActs.locator('[data-draftts]')).toHaveText('Draft with the agent');
   // Fill it in: the step is done and the Finish button goes.
   fs.writeFileSync(acFile, fs.readFileSync(acFile, 'utf8').replace(/TODO/g, 'Orders'));
   await expect(page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="finishacc"]')).toHaveCount(0, { timeout: 20000 });
@@ -4517,7 +4512,7 @@ test('a medium requirement nudges for an edge case; Write adds a marked scenario
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const line = () => page.locator('#sbBody .depthline');
   await expect(line()).toContainText('Medium risk (from Bookings API): add an edge-case scenario', { timeout: 20000 });
-  await expect(line().getByRole('button')).toHaveText(['Write an edge-case scenario', 'Draft with Grill-me', 'Change the risk']);
+  await expect(line().getByRole('button')).toHaveText(['Write an edge-case scenario', 'Draft with the agent', 'Change the risk']);
   await expect(line().locator('[data-flow="edgegrill"]')).toHaveClass(/gapalt/);
   await line().locator('[data-flow="writeedge"]').click();
   const ask = page.locator('.askcard');
@@ -4647,4 +4642,58 @@ test('Set up: a listed UI pack with a wrong folder is a row with the reason, and
   await expect(pin).toBeVisible();
   await pin.click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
+});
+
+// One agent, one conversation: no role to pick, buttons keep the chat and an ACP agent stays connected (the sessions in its replies match).
+const oneAgentRegistry = calls => {
+  const { reg } = copyRegistry('sample-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_CALLS: JSON.stringify(calls) } } } }, null, 2));
+  return reg;
+};
+test('the agent panel has no role to pick, and one conversation goes explain, grill, compose without reconnecting', async () => {
+  test.setTimeout(120000);
+  const reg = oneAgentRegistry([{ name: 'get_gate', arguments: {} }, { name: 'load_skill', arguments: { name: 'grill-me' } }, { name: 'load_skill', arguments: { name: 'compose-screen' } }]);
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await expect(page.locator('#agRole')).toHaveCount(0);
+  await expect(page.locator('#agent')).not.toContainText(/Architect|Cataloguer|Catalogue|Composer|Tutor/);
+  const say = async t => { await page.locator('#agInput').fill(t); await page.locator('#agSend').click(); };
+  await say('Explain the findings on my model');
+  await expect(page.locator('#agent')).toContainText(/Done ok in sess_\d+/);
+  await say('Grill me on this design');
+  await expect(page.locator('#agent .agmsg.user, #agent .user').filter({ hasText: 'Grill me on this design' })).toHaveCount(1);
+  await expect(page.locator('#agent')).toContainText('skill: grill-me');
+  await say('Compose the orders screen');
+  await expect(page.locator('#agent')).toContainText('skill: compose-screen');
+  const text = await page.locator('#agLog').innerText();
+  const sessions = [...new Set([...text.matchAll(/Done ok in (sess_\d+)/g)].map(m => m[1]))];
+  expect(sessions.length).toBe(1);
+  for (const m of ['Explain the findings on my model', 'Grill me on this design', 'Compose the orders screen']) expect(text).toContain(m);
+  await expect(page.locator('#agAgent')).toHaveValue('mock');
+});
+
+test('Improve opens the Analyst chat with a way back to the design chat, which is left as it was', async () => {
+  test.setTimeout(120000);
+  const reg = oneAgentRegistry([{ name: 'get_gate', arguments: {} }]);
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agInput').fill('What blocks the gate?');
+  await page.locator('#agSend').click();
+  await expect(page.locator('#agLog')).toContainText(/Done ok in sess_\d+/);
+  await expect(page.locator('#agMode')).toBeHidden();
+  await page.evaluate(() => askAnalyst('Group the failed review notes into failure modes.'));
+  await expect(page.locator('#agMode')).toBeVisible();
+  await expect(page.locator('#agMode')).toContainText('evals and the improvement loop');
+  await expect(page.locator('#agLog')).toContainText('Group the failed review notes');
+  await expect(page.locator('#agLog')).not.toContainText('What blocks the gate?');
+  await expect(page.locator('#agLog')).toContainText(/Done/);
+  await page.getByRole('button', { name: 'Back to the design chat' }).click();
+  await expect(page.locator('#agMode')).toBeHidden();
+  await expect(page.locator('#agLog')).toContainText('What blocks the gate?');
+  await expect(page.locator('#agLog')).not.toContainText('Group the failed review notes');
 });

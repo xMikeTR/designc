@@ -103,12 +103,13 @@ test('the refusals come in the documented order: requirement, person, new node, 
   assert.match(check(ARGS, { world: w }).error, /high-risk/);
 });
 
-test('the tools: propose_landing and review_landing are Grill-me only, behind ask, with no status, author or approved parameter', () => {
+test('the tools: propose_landing and review_landing are the project agent only, behind ask, with no status, author or approved parameter', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'agent.js'), 'utf8').split('\n');
-  const roleLine = key => src.find(l => l.startsWith(`  ${key}: { label:`));
-  for (const k of ['architect', 'analyst', 'tutor']) assert.equal(/propose_landing|review_landing/.test(roleLine(k)), false, k);
-  assert.match(roleLine('grill'), /ask: \[[^\]]*'propose_landing'[^\]]*'review_landing'|ask: \[[^\]]*'review_landing'[^\]]*'propose_landing'/);
-  assert.match(roleLine('grill'), /ask: \[[^\]]*'map_requirement'/, 'map_requirement stays');
+  const Agents = require('../renderer/agents.js');
+  const cfgOf = k => Agents.config(k, {});
+  for (const k of ['ui', 'study', 'analyst']) assert.equal(/propose_landing|review_landing/.test(JSON.stringify(cfgOf(k))), false, k);
+  assert.ok(cfgOf('project').ask.includes('propose_landing') && cfgOf('project').ask.includes('review_landing'));
+  assert.ok(cfgOf('project').ask.includes('map_requirement'), 'map_requirement stays');
   const obj = (props, req = []) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
   const pick = n => src.find(l => l.startsWith(`  ${n}: { d:`));
   const tools = new Function('obj', `return {${pick('propose_landing')}\n${pick('review_landing')}}`)(obj);
@@ -120,7 +121,7 @@ test('the tools: propose_landing and review_landing are Grill-me only, behind as
 
 test('a direct agent write to landings/ is still refused by policy (landing-policy.test.js holds it for every role)', () => {
   const Policy = require('../renderer/policy.js');
-  assert.equal(Policy.writeVerdict('grill', 'landings/R-1.yaml', 'requirement: R-1\nauthor: agent\n', yaml.load).ok, false);
+  assert.equal(Policy.writeVerdict('project', 'landings/R-1.yaml', 'requirement: R-1\nauthor: agent\n', yaml.load).ok, false);
 });
 
 test('review_landing: only for an existing note, with findings that have text; the review is tied to the note\'s hash', () => {

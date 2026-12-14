@@ -322,7 +322,7 @@ function lyPanel() {
     + (cover.length ? `<div data-ly-cover style="color:var(--warn)">${cover.map(p => `<div class="desc">${esc(p)}</div>`).join('')}</div>` : (rec.changes || []).length ? '<div class="desc" data-ly-cover="ok">Every change says what it is for, and every requirement has a change.</div>' : '') : '';
   const head = `<h3>Layer ${esc(L.req)}${L.dirty ? ' <span class="tag warning" data-ly-unsaved>unsaved</span>' : ''}</h3><div class="muted" data-ly-status>${esc(Landing.statusText(rec, A.ledger))}${lyFind(L.req) ? '' : ' · not saved yet'}</div>${itemHead}`;
   const saved = !!lyFind(L.req);
-  const ask = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${saved ? '<button class="btn" data-a="ly-ask-review">Ask Grill-me to review</button>' : '<button class="btn" data-a="ly-ask-propose">Ask Grill-me to propose</button>'}</div>`;
+  const ask = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${saved ? '<button class="btn" data-a="ly-ask-review">Ask the agent to review</button>' : '<button class="btn" data-a="ly-ask-propose">Ask the agent to propose</button>'}</div>`;
   const rv = Landing.reviewFor(A.landingReviews, L.req, rec);
   const review = rv ? `<h4>Agent review</h4><div class="muted">Kept for this session only; it is not saved to disk.</div>${rv.map(f => `<div class="evrow" data-ly-review>${f.node ? `<b>${esc(f.node)}</b>: ` : ''}${esc(f.text)}</div>`).join('')}` : '';
   const fx = Landing.effects(idx, A.asbuiltFull || A.asbuilt, rec);

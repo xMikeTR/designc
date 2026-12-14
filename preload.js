@@ -98,6 +98,8 @@ contextBridge.exposeInMainWorld('host', {
   startLangfuse: runId => ipcRenderer.invoke('langfuse:start', runId),
   telemetryTrace: (traceId, spanId) => ipcRenderer.invoke('telemetry:trace', traceId, spanId),
   agentChat: (id, payload) => ipcRenderer.invoke('agent:chat', id, payload),
+  skillsList: scope => ipcRenderer.invoke('skills:list', scope),
+  skillsLoad: (scope, name) => ipcRenderer.invoke('skills:load', scope, name),
   agentCancel: id => ipcRenderer.invoke('agent:cancel', id),
   searchCode: (p, q, max) => ipcRenderer.invoke('codebase:search', p, q, max),
   onAgentDelta: fn => on('agent:delta', fn),

@@ -2,7 +2,7 @@
 // MOCK_DECISION with the script in MOCK_SCRIPT_BODY and the summary in MOCK_SUMMARY, then says it is done. It talks to
 // designc's MCP server as a real agent does (same protocol as dev/mock-acp-agent.js). It never reaches a model.
 const { spawn } = require('child_process');
-let nextId = 1, sessionId = null, mcp = null;
+let nextId = 1, sessionId = null, mcp = null, turnNo = 0;
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 const update = u => out({ method: 'session/update', params: { sessionId, update: u } });
 function startMcp(spec) {
@@ -17,10 +17,12 @@ async function turn() {
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Drafting the check. ' } });
   update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'designc: tool', kind: 'other', status: 'pending' });
   // MOCK_CALL ({name, arguments} as JSON) makes it call another tool instead (K3: move_check_to_model).
-  const call = process.env.MOCK_CALL ? JSON.parse(process.env.MOCK_CALL) : { name: 'write_check', arguments: { decision: process.env.MOCK_DECISION, script: process.env.MOCK_SCRIPT_BODY, summary: process.env.MOCK_SUMMARY } };
+  // MOCK_CALLS (a JSON list) makes prompt N call the Nth tool in turn (one conversation across several jobs); the reply names the session, so a test can see it was never reconnected.
+  const calls = process.env.MOCK_CALLS ? JSON.parse(process.env.MOCK_CALLS) : null;
+  const call = calls ? calls[turnNo++ % calls.length] : process.env.MOCK_CALL ? JSON.parse(process.env.MOCK_CALL) : { name: 'write_check', arguments: { decision: process.env.MOCK_DECISION, script: process.env.MOCK_SCRIPT_BODY, summary: process.env.MOCK_SUMMARY } };
   const r = await mcp.call('tools/call', call);
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: r.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: r.content[0].text } }] });
-  update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } });
+  update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.MOCK_CALLS ? `Done ${r.isError ? 'with an error' : 'ok'} in ${sessionId}. ${String((r.content[0] || {}).text || '').slice(0, 40).replace(/\W+/g, ' ')}` : 'Done.' } });
   return 'end_turn';
 }
 let buf = '';

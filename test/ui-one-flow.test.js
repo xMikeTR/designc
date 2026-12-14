@@ -90,17 +90,16 @@ test('planPackEdit: lists the OTHER differences the re-pin brings (source versus
   assert.deepEqual(r.other.removed, ['components/Gone.json']);
 });
 
-test('policy: the two tools are Write tools: ask even when allowed, no auto path; only Compose has them', () => {
+test('policy: the two tools are Write tools: ask even when allowed, no auto path; only the project agent has them', () => {
   for (const t of ['add_pack_component', 'add_pack_template']) {
     assert.ok(Policy.WRITE_TOOLS.includes(t));
     assert.equal(Policy.verdict({ allow: [t], ask: [], deny: [] }, t), 'ask');
     assert.equal(Policy.verdict({ allow: [], ask: [], deny: [] }, t), 'deny');
     assert.equal(Policy.verdict({ allow: [t], ask: [t], deny: [t] }, t), 'deny');
   }
-  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer/agent.js'), 'utf8');
-  const role = n => new RegExp(`\\n  ${n}: \\{[^\\n]*\\n`).exec(src)[0];
-  assert.match(role('compose'), /ask: \[[^\]]*'add_pack_component'[^\]]*'add_pack_template'/);
-  for (const r of ['catalogue', 'grill', 'architect', 'analyst']) assert.doesNotMatch(role(r), /add_pack_/, r);
+  const cfgOf = k => require('../renderer/agents.js').config(k, {});
+  assert.ok(cfgOf('project').ask.includes('add_pack_component') && cfgOf('project').ask.includes('add_pack_template'));
+  for (const k of ['ui', 'study', 'analyst']) assert.doesNotMatch(JSON.stringify(cfgOf(k)), /add_pack_/, k);
 });
 
 test('no agent path writes a registry: agent.js, designc-mcp.js and acp.js never name the write', () => {
@@ -167,7 +166,7 @@ test('the words: with the pack registry reachable the fix is here, otherwise onl
   const first = Object.keys(withMissing.slots)[0]; withMissing.slots = { ...withMissing.slots, [first]: [{ id: 'x', component: 'Table', props: {}, bind: {}, why: 'w' }] };
   const text = JSON.stringify(withMissing);
   const full = Ui.readPack({ components: base.pack.components, templates: base.pack.templates }, G);
-  assert.match(Ui.checkSpec(spec.path, text, { pack: full, groups: G, reach: true }).problems.join('\n'), /'Table' is not in the catalogue\. Use a catalogued component, or ask Compose to add the real component to the pack \(add_pack_component\)/);
+  assert.match(Ui.checkSpec(spec.path, text, { pack: full, groups: G, reach: true }).problems.join('\n'), /'Table' is not in the catalogue\. Use a catalogued component, or ask the agent to add the real component to the pack \(add_pack_component\)/);
   assert.match(Ui.checkSpec(spec.path, text, { pack: full, groups: G }).problems.join('\n'), /have the catalogue stage mint a manifest/);
   // clauses(): reachable when the pinned pack's source could be read.
   const clauses = sources => Ui.clauses({ ...base, pack: { components: minted(base.pack.components), templates: minted(base.pack.templates) }, specs: base.specs, sources, hash: base.hash }).clauses.map(c => c.text).filter(t => /not bound/.test(t));

@@ -42,6 +42,8 @@ const git = require('./git');
 const testdeps = require('./testdeps');
 const Setup = require('./renderer/setup.js');
 const Llm = require('./renderer/llm.js');
+const Agents = require('./renderer/agents.js');
+const Skills = require('./skills.js');
 const LlmNet = require('./llm-net.js');
 const { Terminals } = require('./terminal.js');
 
@@ -168,7 +170,7 @@ function buildMenu() {
     ] },
     { label: 'Run', submenu: [
       { label: 'Run All Decision Checks', accelerator: 'CmdOrCtrl+Shift+B', click: send('run-checks') },
-      { label: 'Ask Grill-me', accelerator: 'CmdOrCtrl+Shift+G', click: send('grill') },
+      { label: 'Ask the agent', accelerator: 'CmdOrCtrl+Shift+G', click: send('grill') },
       { label: 'Extract Code Map', accelerator: 'CmdOrCtrl+Shift+R', click: send('extract') },
       { label: 'Freeze Handover', click: send('freeze') },
     ] },
@@ -529,12 +531,15 @@ handle('telemetry:trace', async (traceId, spanId) => {
 
 // ---------- agent panel: streaming chat with tools through the OpenAI-compatible gateway ----------
 const streams = new Map();
+// The skills the agent can load: the app's own files, by scope (agents.js); the renderer never names a path.
+handle('skills:list', scope => Skills.list(Agents.SKILLS[scope] ? scope : 'project'));
+handle('skills:load', (scope, name) => Skills.load(Agents.SKILLS[scope] ? scope : 'project', name));
 handle('agent:chat', async (id, payload) => {
   let cfg = {}, agents = {};
   try { const j = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')); cfg = j.llm || {}; agents = j.agents || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
   const key = process.env[cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY'];
-  const model = (agents[payload.role] && agents[payload.role].model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
+  const model = ((Agents.modelOverride(Agents.SCOPES.includes(payload.scope) ? payload.scope : 'project', agents) || {}).model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
   if (prov !== 'openai') {

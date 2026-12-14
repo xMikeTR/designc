@@ -764,7 +764,7 @@ const Work = (() => {
       const good = onIt.filter(s => hasMeasure(s) && s.measure_status !== 'proposed');
       if (!good.length) {
         const bad = onIt.find(s => !hasMeasure(s)), prop = onIt.find(s => s.measure_status === 'proposed');
-        if (!onIt.length) add(`${id} is a performance item with no quality scenario on its elements (${els.join(', ') || 'none'}). Draft one with a measure.`, reqs(item)[0] != null ? { action: 'writeqas', label: 'Write a quality scenario', requirement: reqs(item)[0], alts: [{ action: 'quality', label: 'Draft with Grill-me', requirement: reqs(item)[0], secondary: true }] } : { action: 'quality', label: 'Draft a quality scenario', requirement: null });
+        if (!onIt.length) add(`${id} is a performance item with no quality scenario on its elements (${els.join(', ') || 'none'}). Draft one with a measure.`, reqs(item)[0] != null ? { action: 'writeqas', label: 'Write a quality scenario', requirement: reqs(item)[0], alts: [{ action: 'quality', label: 'Draft with the agent', requirement: reqs(item)[0], secondary: true }] } : { action: 'quality', label: 'Draft a quality scenario', requirement: null });
         else if (bad) add(`Quality scenario ${bad.id} has no measure. Give it one.`, { action: 'open', label: `Give ${bad.id} a measure`, path: bad._path });
         else add(`Quality scenario ${prop.id} has only a proposed measure (measure_status: proposed). Agree a real one with the business.`, { action: 'open', label: `Agree the measure of ${prop.id}`, path: prop._path });
       }
@@ -808,13 +808,13 @@ const Work = (() => {
   function nextFor(item, clauses, unfinished) {
     if (!kindOf(item)) return null;
     const left = (kind, req) => list(unfinished).find(u => u && u.kind === kind && (req == null || String(u.requirement) === String(req)));
-    const finish = (u, draft) => ({ action: 'open', label: `Finish ${u.id}`, path: u.path, requirement: u.requirement, alts: [{ action: draft, label: 'Draft with Grill-me', requirement: u.requirement, secondary: true }] });
+    const finish = (u, draft) => ({ action: 'open', label: `Finish ${u.id}`, path: u.path, requirement: u.requirement, alts: [{ action: draft, label: 'Draft with the agent', requirement: u.requirement, secondary: true }] });
     const own = list(clauses).find(c => c && c.kind === 'item_kind' && c.next);
     if (own) { const q = own.next.action === 'writeqas' ? left('quality', own.next.requirement) : null; return q ? finish(q, 'quality') : own.next; }
     const fa = left('acceptance'); if (fa) return finish(fa, 'acceptance');
     const ac = list(clauses).find(c => c && c.kind === 'acceptance' && c.requirement != null);
     if (ac && ac.todo) return finish({ id: ac.criterion, path: ac.path, requirement: ac.requirement }, 'acceptance');
-    return ac ? { action: 'writeacc', label: `Write acceptance criteria for ${ac.requirement}`, requirement: ac.requirement, alts: [{ action: 'acceptance', label: 'Draft with Grill-me', requirement: ac.requirement, secondary: true }] } : null;
+    return ac ? { action: 'writeacc', label: `Write acceptance criteria for ${ac.requirement}`, requirement: ac.requirement, alts: [{ action: 'acceptance', label: 'Draft with the agent', requirement: ac.requirement, secondary: true }] } : null;
   }
 
   // ---------- bug lines (F3): text edits that keep every other line of the file ----------

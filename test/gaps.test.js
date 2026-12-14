@@ -37,12 +37,12 @@ test('po lens: a requirement missing each kind of thing gets one row for it, wit
   assert.equal(by('mapped').action.action, 'map');
   // Write is the primary action (opens an editor, no agent); the agent draft is the secondary alt.
   assert.deepEqual([by('acceptance').action.label, by('acceptance').action.attr, by('acceptance').action.value], ['Write', 'data-gapwrite', 'acceptance|ORD-1']);
-  assert.deepEqual([by('acceptance').alt.action, by('acceptance').alt.label, by('acceptance').alt.secondary], ['acceptance', 'Draft with Grill-me', true]);
+  assert.deepEqual([by('acceptance').alt.action, by('acceptance').alt.label, by('acceptance').alt.secondary], ['acceptance', 'Draft with the agent', true]);
   assert.deepEqual([by('scenarios').action.label, by('scenarios').action.value], ['Write', 'scenarios|ORD-1']);
-  assert.deepEqual([by('scenarios').alt.action, by('scenarios').alt.label], ['scenarios', 'Draft with Grill-me']);
+  assert.deepEqual([by('scenarios').alt.action, by('scenarios').alt.label], ['scenarios', 'Draft with the agent']);
   assert.equal(by('quality').action.action, 'qualityno');
   assert.deepEqual(by('quality').alts.map(a => a.action), ['writeqas', 'quality'], 'Yes: write one by hand; Grill-me second');
-  assert.deepEqual([by('mapped').alt.action, by('mapped').alt.label], ['mapgrill', 'Suggest with Grill-me']);
+  assert.deepEqual([by('mapped').alt.action, by('mapped').alt.label], ['mapgrill', 'Suggest with the agent']);
   assert.equal(by('landing').action.action, 'land');
   assert.equal(by('screen:OrdersList').action, null, 'no editor creates a screen spec: shown with no button');
   assert.ok(rows.every(r => r.lens === 'po'));
@@ -203,11 +203,11 @@ test('po lens: the gate\'s own "no acceptance criteria" and "not mapped" clauses
   assert.deepEqual(k.filter(x => x.startsWith('gate:')), []);
 });
 
-test('po lens: a template nobody filled in is not a record; the row says Finish and opens it, Draft with Grill-me second', () => {
+test('po lens: a template nobody filled in is not a record; the row says Finish and opens it, Draft with the agent second', () => {
   const unfinished = { acceptance: [{ id: 'AC-1', path: 'acceptance/AC-1.yaml' }], scenarios: [{ id: 'ORD-1-ts-02', path: 'test-scenarios/ORD-1-ts-02.yaml' }] };
   const rows = Gaps.forRequirement(ctxOf({ scenarioRecs: [] }, { acceptance: 0, scenarios: 0, unfinished }), 'ORD-1');
   const ac = rows.find(r => r.key === 'acceptance'), ts = rows.find(r => r.key === 'scenarios');
-  assert.deepEqual([ac.action.action, ac.action.label, ac.alt.label], ['finishacc', 'Finish AC-1', 'Draft with Grill-me']);
-  assert.deepEqual([ts.action.action, ts.action.label, ts.alt.label], ['finishscn', 'Finish ORD-1-ts-02', 'Draft with Grill-me']);
+  assert.deepEqual([ac.action.action, ac.action.label, ac.alt.label], ['finishacc', 'Finish AC-1', 'Draft with the agent']);
+  assert.deepEqual([ts.action.action, ts.action.label, ts.alt.label], ['finishscn', 'Finish ORD-1-ts-02', 'Draft with the agent']);
   assert.equal(ac.label, 'Acceptance criteria not finished');
 });

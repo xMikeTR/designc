@@ -85,6 +85,6 @@ const yaml = require('js-yaml');
 const Policy = require('../renderer/policy.js');
 test('policy: agents may not write promoted_against, promoted_by or promoted_at', () => {
   for (const f of ['promoted_against: []', 'promoted_by: mike', 'promoted_at: 2026-10-02'])
-    assert.match(Policy.writeVerdict('architect', 'decisions/a.yaml', `id: a\nstatus: minted\n${f}\n`, yaml.load).error || '', /human/, f);
-  assert.deepEqual(Policy.writeVerdict('architect', 'decisions/a.yaml', 'id: a\nstatus: minted\n', yaml.load), { ok: true });
+    assert.match(Policy.writeVerdict('project', 'decisions/a.yaml', `id: a\nstatus: minted\n${f}\n`, yaml.load).error || '', /human/, f);
+  assert.deepEqual(Policy.writeVerdict('project', 'decisions/a.yaml', 'id: a\nstatus: minted\n', yaml.load), { ok: true });
 });

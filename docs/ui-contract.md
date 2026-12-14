@@ -168,7 +168,7 @@ examples:
 
 ### Scenario gate clauses (B4)
 
-Two clauses of kind `scenario` (shown as "Test scenario"), from the gate input `testScenarios` (the parsed `test-scenarios/*.yaml`, each with `_path`; both `Core` assembly paths pass it, `renderer/gate-inputs.js` and the app's `recompile`). `TestScenarios.clauses` makes them. (1) A `commits: true` click transition has no **bound structured** scenario with at least one example that renders on the transition's screen (its host's, for an overlay) and clicks that locator: "`<screen>: committing "<locator>" (<from> -> <to>) has no bound test scenario with examples`", button "Draft test scenarios". (2) A structured scenario with `questions`: "`<id>: N open question(s) block binding`", buttons "Ask in Grill-me" and "Open scenario". Both carry `requirement` (the spec's `ticket`, the scenario's `requirement`), so an item's gate keeps only its own. Flat scenarios never count (D5). BR coverage (`TestScenarios.coverage(pageText, scenarios)`: covered/total sentences of the requirement page that a structured scenario's `source` quotes) shows on the requirement and is not a clause (D6).
+Two clauses of kind `scenario` (shown as "Test scenario"), from the gate input `testScenarios` (the parsed `test-scenarios/*.yaml`, each with `_path`; both `Core` assembly paths pass it, `renderer/gate-inputs.js` and the app's `recompile`). `TestScenarios.clauses` makes them. (1) A `commits: true` click transition has no **bound structured** scenario with at least one example that renders on the transition's screen (its host's, for an overlay) and clicks that locator: "`<screen>: committing "<locator>" (<from> -> <to>) has no bound test scenario with examples`", button "Draft test scenarios". (2) A structured scenario with `questions`: "`<id>: N open question(s) block binding`", buttons "Ask the agent about them" and "Open scenario". Both carry `requirement` (the spec's `ticket`, the scenario's `requirement`), so an item's gate keeps only its own. Flat scenarios never count (D5). BR coverage (`TestScenarios.coverage(pageText, scenarios)`: covered/total sentences of the requirement page that a structured scenario's `source` quotes) shows on the requirement and is not a clause (D6).
 
 ## Checks
 
@@ -262,7 +262,7 @@ Metrics (computed by `Ledger.system3` in D7 part 2; `ui-spec`, `ui-preview` and 
 
 ## Agents (built, D4)
 
-The UI contract adds no new agent. It adds `compose` and `catalogue` as new `ROLES` entries in `renderer/agent.js`. The two kit skills are these stages outside designc; designc has them now (D4): the skill text, cut to what applies inside designc, is the stage brief. `suggest_stage` is the one tool added beyond this table: a card with an Open button that switches the stage after the turn. `ui/holdout/` is unreadable to every stage (`Policy.readVerdict`, no settings override), and acceptance `holdout` is set only by a person.
+The UI contract adds no new agent. There is one agent per folder kind (`renderer/agents.js`); its tool lists are the union of what the old per-job roles had, and the steps for each job are skills (`skills/compose-screen`, `skills/ui-pack`). The names `compose` and `catalogue` below are those jobs; they are never a choice in the panel. The two kit skills are these stages outside designc; designc has them now (D4): the skill text, cut to what applies inside designc, is the stage brief. `suggest_stage` is the one tool added beyond this table: a card with an Open button that switches the stage after the turn. `ui/holdout/` is unreadable to every stage (`Policy.readVerdict`, no settings override), and acceptance `holdout` is set only by a person.
 
 | Stage | Where | Does | Reads | Proposes (all ask) |
 | --- | --- | --- | --- | --- |
@@ -283,8 +283,7 @@ Tools:
 | `mint_ui_spec` | Write, ask | `ui/specs/<screen>.json`, status `minted`; refused if it fails the spec checks, with the clauses; supersedes a bound spec only by listing it |
 | `request_preview` | Card | Asks for a Factory preview run. The card shows the command; approving it types the command into the Terminal for the person to run. The agent never runs app code |
 | `mint_ui_component`, `mint_ui_template` | Write, ask | Only in a `kind: ui` registry, status `minted` |
-| `add_pack_component`, `add_pack_template` | Write, ask | Compose only, project folders only, with the pack pinned and its registry reachable. The agent sends the full manifest (status `minted` or `none`; `bound` is refused). The card, "Add Table to the pack acme-ui" (or "Change ..." with a diff against the registry's file), is validated first (schema, token groups against the pack registry's tokens and the project's). Approve alone writes the file as `bound` into the pack folder and re-pins here (`ui_pinned`) |
-| `suggest_stage` | Card | Never changes stage itself |
+| `add_pack_component`, `add_pack_template` | Write, ask | The project agent only, project folders only, with the pack pinned and its registry reachable. The agent sends the full manifest (status `minted` or `none`; `bound` is refused). The card, "Add Table to the pack acme-ui" (or "Change ..." with a diff against the registry's file), is validated first (schema, token groups against the pack registry's tokens and the project's). Approve alone writes the file as `bound` into the pack folder and re-pins here (`ui_pinned`) |
 
 Policy rows (`renderer/policy.js`):
 
@@ -330,10 +329,10 @@ Each slice names the repo it lands in. Factory slices are detailed in its `docs/
 
 ## One flow from the project
 
-Compose in a project finds the pack lacks a component, a prop or a template. Without leaving the project:
+The agent, composing in a project, finds the pack lacks a component, a prop or a template. Without leaving the project:
 
-1. Compose looks for the real component in the code (`search_codebase`, `read_code`) and calls `add_pack_component` or `add_pack_template` with the full manifest. If the code has none, it says the app needs it first and stops. With no pack pinned, or the pack registry not reachable on this machine, it says so plainly and offers a `catalogue_gap` proposal instead.
-2. The tool validates before any card, by the same rules as Catalogue: the schema, and the token groups against the pack registry's tokens and the project's. An existing component changes only with the whole manifest, and the card shows a diff. A file already minted under that name is replaced, and the card says so.
+1. The agent looks for the real component in the code (`search_codebase`, `read_code`) and calls `add_pack_component` or `add_pack_template` with the full manifest. If the code has none, it says the app needs it first and stops. With no pack pinned, or the pack registry not reachable on this machine, it says so plainly and offers a `catalogue_gap` proposal instead.
+2. The tool validates before any card, by the same rules as the pack folder's minting: the schema, and the token groups against the pack registry's tokens and the project's. An existing component changes only with the whole manifest, and the card shows a diff. A file already minted under that name is replaced, and the card says so.
 3. One card: Approve means you accept the file as written. It is written to the pack folder as `bound` and the pack is re-pinned here. Any other differences the re-pin brings are listed.
 4. Approve re-reads the disk, refuses if the source file changed since the card or `ui/pack` has unsaved edits, writes the source file, re-pins by the same code as Pin (`ui_pinned` is the last write, so a failed step never leaves a false event; the error says what was written), then refreshes so the next `read_ui_pack` sees it. The result tells the person that the pack folder is a separate repo with a change to commit there.
 

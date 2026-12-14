@@ -167,7 +167,7 @@ const Ui = (() => {
   const BIND_FIRST = 'Bind it in the pack registry (UI list, Bind), then Re-pin here';
   const BIND_HERE = 'Bind it in the UI list here (Bind), which also re-pins';
   const NOT_IN_PACK = 'Use a catalogued component, or have the catalogue stage mint a manifest and get it bound';
-  const NOT_IN_PACK_HERE = 'Use a catalogued component, or ask Compose to add the real component to the pack (add_pack_component): it shows one card here';
+  const NOT_IN_PACK_HERE = 'Use a catalogued component, or ask the agent to add the real component to the pack (add_pack_component): it shows one card here';
   // readPack({components: [{path, text}], templates: [...]}, groups): {components: Map, templates: Map, problems: [text]}.
   // `where` names the folder the token-file problem is reported against ('ui/pack' in a project, 'ui/components' in a kind: ui registry).
   function readPack({ components = [], templates = [] }, groups, where = 'ui/pack') {

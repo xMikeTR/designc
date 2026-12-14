@@ -162,7 +162,7 @@ test('gate: object checks count by their command; retired is skipped', () => {
 
 test('policy judges the command of an {id, run} check', () => {
   const yaml = require('js-yaml');
-  const v = Policy.writeVerdict('architect', 'decisions/x.yaml', 'id: x\nstatus: minted\nchecks:\n  - id: m\n    run: "Model: it holds"\n', yaml.load);
+  const v = Policy.writeVerdict('project', 'decisions/x.yaml', 'id: x\nstatus: minted\nchecks:\n  - id: m\n    run: "Model: it holds"\n', yaml.load);
   assert.equal(v.ok, false);
   assert.match(v.reason || v.error || JSON.stringify(v), /Model: it holds/);
 });

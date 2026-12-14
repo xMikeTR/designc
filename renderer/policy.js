@@ -1,11 +1,15 @@
 /* designc desktop: agent policy. Pure, no I/O, no dependencies.
    Dual-load like renderer/ledger.js: <script src="policy.js"> in the renderer, require('./renderer/policy.js')
-   from tests. agent.js owns roles and tools; the decisions about what an agent may do live here. */
+   from tests. agent.js owns the tools, agents.js which agent a folder gets; the decisions about what an agent may do live here. */
 const Policy = (() => {
-  // Folders each role may write through ACP fs/write_text_file.
-  const WRITE_PATHS = { architect: [/^model\//, /^decisions\//], grill: [/^decisions\//, /^acceptance\//], analyst: [/^proposals\//, /^factory\/tasks\//],
-    // The UI stages. compose also drafts ui/legacy/ (D8, never bound). Nothing writes ui/pack/ (a person pins it), ui/previews/ (a render writes it) or ui/holdout/ (a person writes it).
-    compose: [/^ui\/specs\/[a-z][a-z0-9-]*\.json$/, /^ui\/legacy\/[a-z][a-z0-9-]*\.json$/], catalogue: [/^ui\/(components|templates)\/[A-Za-z0-9][A-Za-z0-9._-]*\.json$/] };
+  // Folders the agent of each scope may write through ACP fs/write_text_file (agents.js scopes). A project folder's agent is the union of the
+  // paths its old roles had (architect, grill, compose); a UI pack folder's is the old catalogue's; the Analyst's own conversation has its own; a study has none.
+  // Nothing writes ui/pack/ (a person pins it), ui/previews/ (a render writes it) or ui/holdout/ (a person writes it); ui/legacy/ is drafted, never bound.
+  const WRITE_PATHS = {
+    project: [/^model\//, /^decisions\//, /^acceptance\//, /^ui\/specs\/[a-z][a-z0-9-]*\.json$/, /^ui\/legacy\/[a-z][a-z0-9-]*\.json$/],
+    ui: [/^ui\/(components|templates)\/[A-Za-z0-9][A-Za-z0-9._-]*\.json$/],
+    analyst: [/^proposals\//, /^factory\/tasks\//],
+    study: [] };
 
   // Written only by a human binding a decision (bindDecision), never by an agent.
   const PROMOTION_FIELDS = ['promoted_against', 'promoted_by', 'promoted_at'];
@@ -17,7 +21,7 @@ const Policy = (() => {
   const REVIEW_FIELDS = ['reviewed_by', 'reviewed_at'];
 
   // Tools that change the registry. Settings can deny them or leave them out, never make them silent.
-  const WRITE_TOOLS = ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model', 'mint_acceptance', 'mint_proposal', 'map_requirement', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'group_reviews', 'draft_eval_task', 'add_source', 'add_finding', 'answer_question', 'mint_ui_spec', 'add_pack_component', 'add_pack_template', 'mint_ui_component', 'mint_ui_template', 'request_preview', 'suggest_stage', 'propose_cause', 'record_model_gap'];
+  const WRITE_TOOLS = ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model', 'mint_acceptance', 'mint_proposal', 'map_requirement', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'group_reviews', 'draft_eval_task', 'add_source', 'add_finding', 'answer_question', 'mint_ui_spec', 'add_pack_component', 'add_pack_template', 'mint_ui_component', 'mint_ui_template', 'request_preview', 'propose_cause', 'record_model_gap'];
 
   // Read deny, for every role, no settings override: the holdout sample is written by a person and never shown to a stage.
   const HOLDOUT_DENIED = 'ui/holdout/ is never shown to an agent stage; a person writes it.';
@@ -29,7 +33,7 @@ const Policy = (() => {
   }
   const isHidden = rel => !readVerdict(null, rel).ok;
 
-  // Fail closed: a tool is usable only if the role lists it, and deny always wins.
+  // Fail closed: a tool is usable only if the agent lists it, and deny always wins.
   function verdict(cfg, tool) {
     if (cfg.deny.includes(tool)) return 'deny';
     if (cfg.ask.includes(tool)) return 'ask';
@@ -37,14 +41,14 @@ const Policy = (() => {
     return 'deny';
   }
 
-  // May this role write this registry file with this content? `rel` is the path relative to the
+  // May the agent of this scope (project, ui, study, analyst) write this registry file with this content? `rel` is the path relative to the
   // registry, or null when the path is outside it. `parseYaml` is injected (js-yaml's load).
-  function writeVerdict(role, rel, content, parseYaml) {
+  function writeVerdict(scope, rel, content, parseYaml) {
     const no = error => ({ ok: false, error });
     if (!rel) return no('designc only lets agents write inside the registry. The codebase is read-only here; code changes go through the coding pipeline.');
     // landings/ is a person's record of a change; however the path is spelled (dot segments, backslashes, case), no agent writes it.
     if (typeof rel === 'string' && /^landings(\/|$)/.test(rel.replace(/\\/g, '/').split('/').reduce((acc, seg) => { if (seg === '..') acc.pop(); else if (seg && seg !== '.') acc.push(seg); return acc; }, []).join('/').toLowerCase())) return no('landings/ is written by a person in designc; an agent may not write it.');
-    if (!(WRITE_PATHS[role] || []).some(re => re.test(rel))) return no(`The ${role} role may not write ${rel}.`);
+    if (!(WRITE_PATHS[scope] || []).some(re => re.test(rel))) return no(`The agent may not write ${rel} in this folder.`);
     const dir = /^(decisions|proposals|factory\/tasks|acceptance)\//.exec(rel);
     if (dir) {
       if (!/\.yaml$/.test(rel)) return no(`Agents may only write .yaml files in ${dir[1]}/.`);

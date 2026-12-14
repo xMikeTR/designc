@@ -3,14 +3,15 @@
    designc.json through host.write, as the Set up page does, and applies to the next turn. designc.json holds env var names only. */
 const MP = { open: false, items: [], at: 0, filter: '', mode: 'list', fetched: {}, note: '', busy: false };
 
-const mpRoleKey = () => (typeof AG !== 'undefined' && AG.role) || null;
+// The model designc.json `agents` sets for the current agent, if any (agents.js modelOverride); the picker itself sets llm.model.
+const mpOverride = () => (typeof AG !== 'undefined' && typeof agentScope === 'function' && (Agents.modelOverride(agentScope(), A.cfg.agents) || {}).model) || null;
 function renderModelChip() {
   const b = $('#agModel'); if (!b) return;
   const show = !!A.root && (typeof AG === 'undefined' || AG.agent === 'builtin');
   b.style.display = show ? '' : 'none';
-  const c = Llm.chip(A.cfg, mpRoleKey());
-  b.innerHTML = `<span class="mname">${esc(c.label)}${c.role ? ' (role)' : ''}</span>${c.provider ? `<span class="mprov"> · ${esc(c.provider)}</span>` : ''}<span class="mcaret"> ▾</span>`;
-  b.title = c.role ? 'This role has its own model in designc.json agents. Choose a model for everything else here.' : 'Choose the model for the next turn';
+  const c = Llm.chip(A.cfg, mpOverride());
+  b.innerHTML = `<span class="mname">${esc(c.label)}${c.own ? ' (designc.json)' : ''}</span>${c.provider ? `<span class="mprov"> · ${esc(c.provider)}</span>` : ''}<span class="mcaret"> ▾</span>`;
+  b.title = c.own ? 'designc.json agents sets a model for this agent. Choosing one here applies where agents sets none.' : 'Choose the model for the next turn';
   if (!show) mpClose();
 }
 

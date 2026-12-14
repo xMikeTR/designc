@@ -43,6 +43,8 @@
       "acp.js",
       "paths.js",
       "designc-mcp.js",
+      "skills.js",
+      "skills/**",
       "ledger-store.js",
       "git.js",
       "testdeps.js",

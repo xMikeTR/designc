@@ -170,7 +170,7 @@ function wzDiagram(it, w, step) {
 const WZ_ABOUT = {
   scope: 'The item, its kind and what it is for. The diagram shows the elements it changes.',
   map: 'Each requirement is mapped to the design elements it changes. The diagram shows the current requirement\'s elements.',
-  behaviour: 'Acceptance criteria, test scenarios and quality scenarios for each requirement, drafted by Grill-me and approved by you.',
+  behaviour: 'Acceptance criteria, test scenarios and quality scenarios for each requirement, drafted by the agent and approved by you.',
   lands: 'Where in the code each requirement changes. Click a box on the code map, say what changes there, and approve once every requirement has a change.',
   review: 'A design review of the change before it is handed over. The diagram shows who is hurt if the changed elements misbehave.',
   handover: 'The handover: what an agent builds from. Freeze writes it, once.',
