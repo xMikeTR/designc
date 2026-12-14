@@ -2127,7 +2127,7 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
   // Acceptance criteria are written; with no pack and no UI pack registry listed the first action is to set one up, said plainly.
-  await expect(flow.locator('[data-flow="uipack"]')).toHaveText('Next: Set up a UI pack (leaves this project)');
+  await expect(flow.locator('[data-flow="uipack"]')).toHaveText('Next: Set up a UI pack');
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveClass(/gapalt/);
   await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('○');
@@ -4414,4 +4414,109 @@ test('a low requirement says enough and skips the quality question when the page
   await expect(page.locator('#sbBody .depthline')).toContainText('Enough for low risk (from Bookings API)', { timeout: 20000 });
   await expect(flow.locator('[data-flow="qualityno"]')).toHaveCount(0);
   await expect(flow).toContainText('low risk, and the page states no quality need');
+});
+
+// Set up, UI pack: the registries key for a pack folder, chosen with a dialog instead of edited by hand.
+test('Set up: choosing a UI pack folder lists it under registries, the Design sidebar offers Pin without reopening, and Pin works @critical', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'my-ui-pack'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ model: 'model/workspace.dsl', tags: ['keep'], registries: { dom: '../elsewhere' } }, null, 2));
+  const packBefore = fs.readdirSync(path.join(dir, 'my-ui-pack/ui/components')).sort();
+  session = await launch(reg);
+  const { app, page } = session;
+  const cfg = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const sidebar = page.locator('#sbBody');
+  // With no pack listed, Pin says where to set one up (not "edit designc.json").
+  await sidebar.locator('.clause').getByRole('button', { name: 'Pin' }).first().click();
+  await expect(page.locator('#toasts, .toast').first()).toContainText('Set up this folder, UI pack');
+  await page.evaluate(() => openSetup());
+  const folder = page.getByLabel('UI pack 1 folder'), name = page.getByLabel('UI pack 1 name');
+  await expect(name).toHaveValue('ui-pack');
+  // A folder that is not a pack, and the inner ui folder, are refused with a plain message; nothing is saved.
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'model'));
+  await page.locator('[data-su-uipick]').click();
+  await expect(page.locator('#special .su-row.bad')).toContainText('not a UI pack');
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(dir, 'my-ui-pack/ui'));
+  await page.locator('[data-su-uipick]').click();
+  await expect(page.locator('#special .su-row.bad')).toContainText('Choose its parent folder');
+  await page.locator('[data-su-save]').click();
+  await expect(page.locator('#special .su-row.bad')).toContainText('Choose its parent folder');
+  expect(cfg().registries).toEqual({ dom: '../elsewhere' });
+  // The right folder is written relative to the project, beside the other registry and the other keys.
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(dir, 'my-ui-pack'));
+  await page.locator('[data-su-uipick]').click();
+  await expect(folder).toHaveValue('../my-ui-pack');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().registries).toEqual({ dom: '../elsewhere', 'ui-pack': '../my-ui-pack' });
+  expect(cfg().tags).toEqual(['keep']);
+  // Without reopening the folder the Design sidebar's UI section offers Pin, and Pin copies the pack and records it.
+  const pin = sidebar.locator('.clause').getByRole('button', { name: 'Pin' }).first();
+  await expect(pin).toBeVisible();
+  await pin.click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').map(e => e.registry)).toEqual(['ui-pack']);
+  expect(fs.readdirSync(path.join(dir, 'my-ui-pack/ui/components')).sort()).toEqual(packBefore);
+  // Reopening shows the listed pack with its key; clearing the folder removes only that key.
+  await page.evaluate(() => openSetup());
+  await expect(name).toHaveValue('ui-pack');
+  await expect(folder).toHaveValue('../my-ui-pack');
+  await folder.fill('');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().registries).toEqual({ dom: '../elsewhere' });
+  expect(cfg().tags).toEqual(['keep']);
+});
+
+test('Set up: the UI pack section is not offered for a UI pack registry', async () => {
+  const pack = copyRegistry('fixtures/ui-pack-registry');
+  session = await launch(pack.reg, { ready: page => page.locator('#shell.kind-ui') });
+  await session.page.waitForTimeout(1500);
+  await session.page.evaluate(() => openSetup());
+  await expect(session.page.locator('#suSec-references')).toHaveCount(0);
+  await expect(session.page.locator('#suSec-uipack')).toHaveCount(0);
+});
+
+test('no UI pack listed: the screen-spec step offers to attach an existing pack folder in Set up', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core" {', '"ASP.NET Core" "UI" {'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .reqflow:has([data-req="QT-1"]) [data-flow="uipack"]').click();
+  await page.locator('.askcard').getByRole('button', { name: 'Attach an existing pack folder' }).click();
+  await expect(page.locator('#suSec-uipack')).toBeVisible();
+});
+
+test('Set up: a listed UI pack with a wrong folder is a row with the reason, and fixing it changes the same key', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'my-ui-pack'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ model: 'model/workspace.dsl', registries: { 'ui-pack': '../not-there', dom: '../elsewhere' } }, null, 2));
+  session = await launch(reg);
+  const { app, page } = session;
+  const cfg = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.evaluate(() => openSetup());
+  await expect(page.getByLabel('UI pack 1 name')).toHaveValue('ui-pack');
+  await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../not-there');
+  await expect(page.locator('#suSec-uipack .su-row.bad')).toContainText('does not exist');
+  await expect(page.locator('#suSec-uipack .su-row')).toHaveCount(1);
+  // The folder may just not be on this machine: other settings still save, and the listed path stays.
+  await page.locator('[data-su="ux.minTextSize"]').fill('10');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().ux).toEqual({ minTextSize: 10 });
+  expect(cfg().registries).toEqual({ 'ui-pack': '../not-there', dom: '../elsewhere' });
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(dir, 'my-ui-pack'));
+  await page.locator('[data-su-uipick]').click();
+  await expect(page.getByLabel('UI pack 1 folder')).toHaveValue('../my-ui-pack');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().registries).toEqual({ 'ui-pack': '../my-ui-pack', dom: '../elsewhere' });
+  const pin = page.locator('#sbBody .clause').getByRole('button', { name: 'Pin' }).first();
+  await expect(pin).toBeVisible();
+  await pin.click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
 });

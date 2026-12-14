@@ -70,6 +70,8 @@ contextBridge.exposeInMainWorld('host', {
   setupAdc: () => ipcRenderer.invoke('setup:adc'),
   llmModels: () => ipcRenderer.invoke('llm:models'),
   setupTest: (kind, draft) => ipcRenderer.invoke('setup:test', kind, draft),
+  chooseUiPack: () => ipcRenderer.invoke('uipack:choose'),
+  uiPackCheck: p => ipcRenderer.invoke('uipack:check', p),
   registries: () => ipcRenderer.invoke('registry:keys'),
   registryRead: (key, rel) => ipcRenderer.invoke('registry:read', key, rel),
   registryList: (key, dir, ext) => ipcRenderer.invoke('registry:list', key, dir, ext),

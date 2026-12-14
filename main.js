@@ -60,7 +60,7 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -281,6 +281,15 @@ const regDir = key => { if (!root) throw new Error('No folder is open'); return 
 handle('registry:keys', async () => Object.entries(readSettings().registries || {}).filter(([, v]) => typeof v === 'string').map(([key, p]) => {
   let exists = true; try { regDir(key); } catch { exists = false; } return { key, path: p, exists };
 }));
+// Set up, UI pack: a folder dialog answered with a path for designc.json registries (relative, forward slashes), and
+// whether a listed path is a UI pack. Read-only; the only write is Set up's own designc.json save.
+handle('uipack:choose', async () => {
+  if (!root) throw new Error('No folder is open');
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the UI pack folder', properties: ['openDirectory'], defaultPath: path.dirname(root) });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return relativeFolder(root, r.filePaths[0]);
+});
+handle('uipack:check', async p => { if (!root) throw new Error('No folder is open'); return uiPackProblem(path.resolve(root, String(p || '').trim())); });
 handle('registry:read', async (key, rel) => fsp.readFile(confine(regDir(key), rel), 'utf8'));
 handle('registry:list', async (key, relDir, ext) => listDir(regDir(key), relDir, ext));
 // The single validated append path for both ledger envelopes (renderer/ledger.js). See
