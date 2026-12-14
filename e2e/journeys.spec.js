@@ -4689,6 +4689,7 @@ test('Improve opens the Analyst chat with a way back; each chat keeps its own ag
   await expect.poll(async () => (await replies()).length).toBe(1);
   const [first] = await replies();
   expect(first.rules).toBe('yes');
+  await page.waitForFunction(() => !AG.busy);
   await expect(page.locator('#agMode')).toBeHidden();
   await page.evaluate(() => askAnalyst('Group the failed review notes into failure modes.'));
   await expect(page.locator('#agMode')).toBeVisible();
@@ -4699,6 +4700,7 @@ test('Improve opens the Analyst chat with a way back; each chat keeps its own ag
   const [analyst] = await replies();
   expect(analyst.sess).not.toBe(first.sess);   // its own agent process and session, with its own rules prefix
   expect(analyst.rules).toBe('yes');
+  await page.waitForFunction(() => !AG.busy);
   // A write that comes in on the Analyst's connection is judged by the Analyst's paths, not the design agent's.
   const denied = await page.evaluate(() => onAcpWrite('mock#analyst', { path: '/x/model/workspace.dsl', rel: 'model/workspace.dsl', content: 'x', old: null }));
   expect(denied.ok).toBe(false);

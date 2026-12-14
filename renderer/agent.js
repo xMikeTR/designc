@@ -1727,7 +1727,7 @@ function toggleAgent(force) { AG.open = force ?? !AG.open; renderAgent(); if (AG
 // ---------------------------------------------------------------- events
 host.onAgentDelta((id, chunk) => { if (id === AG.reqId && AG.streamItem) { AG.streamItem.text += chunk; renderAgent(); } });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
+  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agok],[data-agno],[data-perm],[data-agsettings],[data-agback],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
   if (t.id === 'agWaiting') { const w = $('#agLog').querySelector('[data-wait]'); return w && w.scrollIntoView({ block: 'center' }); }
   if (t.dataset.agenttoggle != null) return toggleAgent();
   if (t.dataset.agswitch) {

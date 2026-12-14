@@ -138,3 +138,9 @@ test('each conversation has its own ACP connection and session; nothing drops th
   assert.match(src, /scope = \(AG\.conns\[key\] && AG\.conns\[key\]\.scope\)/, 'a write is judged by the scope of the connection it came in on');
   assert.match(fs.readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8'), /acpSpecs\(\)\[String\(key\)\.split\('#'\)\[0\]\]/, 'the agent spec is looked up by agent key');
 });
+
+test('the "Back to the design chat" button is wired into the panel click handler', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../renderer/agent.js'), 'utf8');
+  assert.match(src, /e\.target\.closest\('[^']*\[data-agback\][^']*'\)/);
+  assert.match(src, /if \(t\.dataset\.agback !== undefined\) return backToDesign\(\)/);
+});
