@@ -122,3 +122,19 @@ test('every tool a scope can have is a tool agent.js defines', () => {
   assert.deepEqual(Agents.ALL_TOOLS.filter(t => !defined.has(t)), []);
   assert.doesNotMatch(src, /suggest_stage|setRole|openNextRole|roleFitsKind|#agRole|agRole/);
 });
+
+test('each conversation has its own ACP connection and session; nothing drops the other one', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(require('node:path').join(__dirname, '../renderer/agent.js'), 'utf8');
+  assert.match(src, /const connKey = \(key = AG\.agent, scope = agentScope\(\)\) => scope === 'analyst' \? `\$\{key\}#analyst` : key;/);
+  const send = src.slice(src.indexOf('async function sendAcp'), src.indexOf('const ACP_STATUS'));
+  assert.doesNotMatch(send, /acpDisconnect/, 'sending never drops a connection');
+  assert.match(send, /key = connKey\(\)/);
+  assert.match(send, /session = sess\(\)/);
+  assert.doesNotMatch(src, /AG\.session/, 'the session id is per conversation (sess())');
+  assert.match(src, /host\.acpCancel\(connKey\(\)\)/);
+  assert.match(src, /const k = connKey\(\); host\.acpDisconnect\(k\)/, 'New chat drops only its own conversation');
+  assert.match(src, /AG\.chats\[`\$\{base\}:\$\{Agents\.ledgerRole\(conn\.scope\)\}`\]/, 'a lost connection reports in its own chat');
+  assert.match(src, /scope = \(AG\.conns\[key\] && AG\.conns\[key\]\.scope\)/, 'a write is judged by the scope of the connection it came in on');
+  assert.match(fs.readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8'), /acpSpecs\(\)\[String\(key\)\.split\('#'\)\[0\]\]/, 'the agent spec is looked up by agent key');
+});

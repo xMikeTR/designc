@@ -672,7 +672,7 @@ handle('lsp:stop', () => { stopLsp(); return true; });
 handle('acp:agents', () => Object.fromEntries(Object.entries(acpSpecs()).map(([k, v]) => [k, { label: v.label || k, command: [v.command, ...(v.args || [])].join(' ') }])));
 let acpRan = false;
 handle('acp:connect', async (key, meta) => {
-  const spec = acpSpecs()[key]; if (!spec) return { error: `No ACP agent "${key}" is configured.` };
+  const spec = acpSpecs()[String(key).split('#')[0]]; if (!spec) return { error: `No ACP agent "${key}" is configured.` };
   acpRan = true;
   try { return { info: await hub.connect(key, spec, meta) }; } catch (e) { hub.disconnect(key); return { error: e.message }; }
 });

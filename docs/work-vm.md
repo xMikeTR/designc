@@ -24,7 +24,7 @@ npm start -- <design-folder>
 ```
 
 The wizard writes `llm: {provider: "vertex", project, region, model}` into the folder's
-`designc.json`. Region `global` is the default. Without a model, Grill-me still works through
+`designc.json`. Region `global` is the default. Without a model, the agent still works through
 an ACP agent. First launch shows a short tour; Help, Take the Tour shows it again.
 
 ## 3. S2 (factory-s2)

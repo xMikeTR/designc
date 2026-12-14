@@ -977,10 +977,13 @@ const AG = { open: false, agent: 'builtin', mode: 'design', skills: {}, chats: {
   acpAgents: {}, aguiAgents: {}, conns: {}, sessScopes: {}, approved: new Map(), graceUntil: 0, openState: {}, uid: 0, stick: false, logKey: null };
 // Two conversations at most: the design chat (the folder's one agent) and the Analyst's, opened only by its buttons in Improve. `job` is the skill the chat is on (internal, never a choice).
 const chatKey = () => `${AG.agent}:${agentId()}`;
-const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });   // messages → model (built-in); items → UI
+const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });
+// Each conversation (design, Analyst) has its own session id and, for an ACP agent, its own connection, so neither forgets the other.
+const sess = () => (chat().session ||= Math.random().toString(36).slice(2, 10));
+const connKey = (key = AG.agent, scope = agentScope()) => scope === 'analyst' ? `${key}#analyst` : key;   // messages → model (built-in); items → UI
 const isAgui = () => AG.agent.startsWith('agui:');
 const agentLabel = () => AG.agent === 'builtin' ? 'designc' : isAgui() ? ((AG.aguiAgents[AG.agent.slice(5)] || {}).label || AG.agent.slice(5)) : ((AG.acpAgents[AG.agent] || {}).label || AG.agent);
-const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: agentId(), system: Agents.system(agentScope()), session: AG.session });
+const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: agentId(), system: Agents.system(agentScope()), session: sess() });
 function waitFor(chip) { return new Promise(res => AG.pending.push({ chip, resolve: v => { AG.pending = AG.pending.filter(x => x.chip !== chip); res(v); } })); }
 
 // A deterministic proposal (no model) shown as the same approval card an agent's write gets, in the agent panel: Approve runs
@@ -1061,7 +1064,7 @@ async function send(text, skills = []) {
     for (let turn = 0; turn < 12; turn++) {
       const item = { kind: 'assistant', text: '' }; c.items.push(item); renderAgent();
       AG.reqId = 'r' + Date.now() + turn; AG.streamItem = item;
-      const res = await host.agentChat(AG.reqId, { scope, role: agentId(), system: Agents.system(scope), session: AG.session, tools: toolSpecs(scope),
+      const res = await host.agentChat(AG.reqId, { scope, role: agentId(), system: Agents.system(scope), session: sess(), tools: toolSpecs(scope),
         messages: [{ role: 'system', content: await systemPrompt(scope) }, ...c.messages] });
       AG.streamItem = null;
       if (res.cancelled) { item.text += item.text ? '\n\n_Stopped._' : '_Stopped._'; break; }
@@ -1092,19 +1095,17 @@ You are the one design agent for this folder; the person never picks a role. Use
 A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.
 The steps for one kind of job are skills: call the designc tool load_skill with a skill's name before you start that job (the list is below and in the tool's description). A skill grants no permission; the tools and approvals are the same whichever you load.`;
 async function sendAcp(text, modelText = text) {
-  const c = chat(), key = AG.agent, scope = agentScope();
+  const c = chat(), key = connKey(), scope = agentScope(), session = sess();
   c.items.push({ kind: 'user', text }); AG.busy = true; renderAgent();
   try {
-    // The Analyst's conversation has its own tool list, so it has its own connection; the design chat's connection is never dropped for anything else.
-    if (AG.conns[key] && AG.conns[key].scope !== scope) { host.acpDisconnect(key); delete AG.conns[key]; AG.session = Math.random().toString(36).slice(2, 10); }
     await skillList(scope);
     if (!AG.conns[key]) {
       const status = { kind: 'status', text: `Starting ${agentLabel()}…` }; c.items.push(status); renderAgent();
-      AG.sessScopes[AG.session] = scope;
-      const r = await host.acpConnect(key, { session: AG.session });
+      AG.sessScopes[session] = scope;
+      const r = await host.acpConnect(key, { session });
       c.items.splice(c.items.indexOf(status), 1);
       if (r.error) { c.items.push({ kind: 'error', text: `Couldn't start ${agentLabel()}: ${r.error}. Check that it's installed and signed in; the command is in the agent menu's tooltip.` }); return; }
-      AG.conns[key] = { ...r.info, scope, session: AG.session, first: true };
+      AG.conns[key] = { ...r.info, scope, session, first: true };
       c.items.push({ kind: 'status', text: `Connected to ${r.info.agent ? (r.info.agent.title || r.info.agent.name) : agentLabel()} over ACP v${r.info.protocolVersion}. designc tools are available as the "designc" MCP server.` });
     }
     const conn = AG.conns[key];
@@ -1218,10 +1219,11 @@ host.onUiCall(async (id, channel, ...args) => {
 });
 host.onAcp('acp:update', (key, p) => onAcpUpdate(key, p));
 host.onAcp('acp:exit', (key, msg) => {
-  if (!AG.conns[key]) return;
+  const conn = AG.conns[key]; if (!conn) return;
   delete AG.conns[key];
-  const c = (AG.turn && AG.turn.key === key && AG.turn.c) || AG.chats[`${key}:${agentId()}`];
-  if (c) { c.items.push({ kind: 'error', text: `${(AG.acpAgents[key] || {}).label || key} stopped: ${msg}` }); renderAgent(); }
+  const base = key.split('#')[0];
+  const c = (AG.turn && AG.turn.key === key && AG.turn.c) || AG.chats[`${base}:${Agents.ledgerRole(conn.scope)}`];
+  if (c) { c.items.push({ kind: 'error', text: `${(AG.acpAgents[base] || {}).label || base} stopped: ${msg}` }); renderAgent(); }
 });
 host.onAcp('acp:log', (key, t) => { AG.logs = ((AG.logs || '') + `[${key}] ${t}`).slice(-20000); });
 // External agents can also touch files directly, outside ACP. Anything that changes in the registry during
@@ -1282,7 +1284,7 @@ async function sendAgui(text, modelText = text) {
         threadId: T.threadId, runId, messages: resume ? [] : T.messages, tools: clientTools,
         context: [{ description: 'designc rules and skills', value: prompt }, { description: 'designc workspace', value: contextNote() }],
         state: spec.sendState !== false ? { ...(T.state || {}), ...designcState() } : (T.state || {}),
-        forwardedProps: { designc: { scope, role: agentId(), system: Agents.system(scope), session: AG.session, user: A.user } },
+        forwardedProps: { designc: { scope, role: agentId(), system: Agents.system(scope), session: sess(), user: A.user } },
       };
       if (resume) body.resume = resume;
       AG.aguiReq = runId; AG.aguiSeen = 0;
@@ -1501,7 +1503,7 @@ function renderAgent() {
   const c = chat(), scope = agentScope();
   renderMode();
   if ($('#agAgent')) $('#agAgent').value = AG.agent;
-  $('#agConn').textContent = AG.agent === 'builtin' ? '' : isAgui() ? 'service' : AG.conns[AG.agent] ? 'connected' : 'not started';
+  $('#agConn').textContent = AG.agent === 'builtin' ? '' : isAgui() ? 'service' : AG.conns[connKey()] ? 'connected' : 'not started';
   const log = $('#agLog');
   const keep = log.scrollTop, key = chatKey(), follow = AG.stick || AG.logKey !== key || Quiet.atBottom(log);   // follow only if it was at the bottom
   AG.stick = false; AG.logKey = key;
@@ -1563,7 +1565,7 @@ function dontKnow(question, why) {
   toDesign(); toggleAgent(true); send(text, ['grill-me', 'shape-model']);
 }
 // A fresh context: the chat and the session are reset and the ACP agent is disconnected.
-function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; AG.session = Math.random().toString(36).slice(2, 10); if (AG.agent !== 'builtin' && !isAgui()) { host.acpDisconnect(AG.agent); delete AG.conns[AG.agent]; } renderAgent(); }
+function newChat() { if (AG.busy) return; AG.chats[chatKey()] = { messages: [], items: [] }; if (AG.agent !== 'builtin' && !isAgui()) { const k = connKey(); host.acpDisconnect(k); delete AG.conns[k]; } renderAgent(); }
 // A job that needs web research in the design chat, for when no model is set: uses the chosen ACP or AG-UI agent, or the first ACP one. False when there is none.
 function grillInPanel(text, skills = ['grill-me', 'shape-model']) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return true; }
@@ -1740,7 +1742,7 @@ document.addEventListener('click', e => {
   if (t.dataset.agsettings != null) return openFile('designc.json');
   if (t.id === 'agSend') { const b = $('#agInput'), v = b.value, sk = b.dataset.skills; b.value = ''; delete b.dataset.skills; return send(v, sk ? sk.split(',') : []); }
   if (t.dataset.agback !== undefined) return backToDesign();
-  if (t.id === 'agStop') { for (const p of [...AG.pending]) p.resolve(p.chip.kind === 'perm' ? null : false); if (AG.reqId) host.agentCancel(AG.reqId); if (AG.aguiReq) host.aguiCancel(AG.aguiReq); else if (AG.agent !== 'builtin') host.acpCancel(AG.agent); return; }
+  if (t.id === 'agStop') { for (const p of [...AG.pending]) p.resolve(p.chip.kind === 'perm' ? null : false); if (AG.reqId) host.agentCancel(AG.reqId); if (AG.aguiReq) host.aguiCancel(AG.aguiReq); else if (AG.agent !== 'builtin') host.acpCancel(connKey()); return; }
   if (t.id === 'agNew') return newChat();
 });
 $('#agLog').addEventListener('scroll', () => waitingButton());

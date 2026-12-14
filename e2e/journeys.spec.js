@@ -4675,25 +4675,41 @@ test('the agent panel has no role to pick, and one conversation goes explain, gr
   await expect(page.locator('#agAgent')).toHaveValue('mock');
 });
 
-test('Improve opens the Analyst chat with a way back to the design chat, which is left as it was', async () => {
+test('Improve opens the Analyst chat with a way back; each chat keeps its own agent connection, so the design agent forgets nothing', async () => {
   test.setTimeout(120000);
   const reg = oneAgentRegistry([{ name: 'get_gate', arguments: {} }]);
   session = await launch(reg);
   const { page } = session;
+  const DONE = /Done (?:ok|with an error) in (sess_\d+) rules=(yes|no)/g;
+  const replies = async () => [...(await page.locator('#agLog').innerText()).matchAll(DONE)].map(m => ({ sess: m[1], rules: m[2] }));
   await page.locator('[data-agenttoggle]').first().click();
   await page.locator('#agAgent').selectOption('mock');
   await page.locator('#agInput').fill('What blocks the gate?');
   await page.locator('#agSend').click();
-  await expect(page.locator('#agLog')).toContainText(/Done ok in sess_\d+/);
+  await expect.poll(async () => (await replies()).length).toBe(1);
+  const [first] = await replies();
+  expect(first.rules).toBe('yes');
   await expect(page.locator('#agMode')).toBeHidden();
   await page.evaluate(() => askAnalyst('Group the failed review notes into failure modes.'));
   await expect(page.locator('#agMode')).toBeVisible();
   await expect(page.locator('#agMode')).toContainText('evals and the improvement loop');
   await expect(page.locator('#agLog')).toContainText('Group the failed review notes');
   await expect(page.locator('#agLog')).not.toContainText('What blocks the gate?');
-  await expect(page.locator('#agLog')).toContainText(/Done/);
+  await expect.poll(async () => (await replies()).length).toBe(1);
+  const [analyst] = await replies();
+  expect(analyst.sess).not.toBe(first.sess);   // its own agent process and session, with its own rules prefix
+  expect(analyst.rules).toBe('yes');
+  // A write that comes in on the Analyst's connection is judged by the Analyst's paths, not the design agent's.
+  const denied = await page.evaluate(() => onAcpWrite('mock#analyst', { path: '/x/model/workspace.dsl', rel: 'model/workspace.dsl', content: 'x', old: null }));
+  expect(denied.ok).toBe(false);
   await page.getByRole('button', { name: 'Back to the design chat' }).click();
   await expect(page.locator('#agMode')).toBeHidden();
   await expect(page.locator('#agLog')).toContainText('What blocks the gate?');
   await expect(page.locator('#agLog')).not.toContainText('Group the failed review notes');
+  await page.locator('#agInput').fill('And what about the other blockers?');
+  await page.locator('#agSend').click();
+  await expect.poll(async () => (await replies()).length).toBe(2);
+  const [, second] = await replies();
+  expect(second.sess).toBe(first.sess);        // the design agent was never dropped
+  expect(second.rules).toBe('no');             // so it did not get the rules prefix again
 });
