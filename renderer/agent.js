@@ -293,11 +293,13 @@ function uiCatalogueWriter(kind, doc, a) {
   if (A.kind !== 'ui') return { error: 'This folder is not a UI pack registry (kind: ui). Catalogue mints components and templates there.' };
   const m = Ui.mintCatalogue({ kind, doc });
   if (m.error) return { error: m.error };
-  return { title: `Mint ${kind} ${m.doc.name}`, detail: String(a.why || '').slice(0, 300), preview: `<pre class="yamlprev">${esc(m.text)}</pre>`,
+  const tk = kind === 'component' ? Ui.catalogueTokens(m.doc, A.tokens) : {};
+  if (tk.error) return { error: tk.error };
+  return { title: `Mint ${kind} ${m.doc.name}`, detail: String(a.why || '').slice(0, 300), preview: `${tk.note ? `<div class="note" style="color:var(--warn)">${esc(tk.note)}</div>` : ''}<pre class="yamlprev">${esc(m.text)}</pre>`,
     apply: async () => {
       const again = Ui.mintCatalogue({ kind, doc, existing: await readText(m.path) });
       if (again.error) throw new Error(again.error);
-      AG.approved.set(m.path, Date.now()); await host.write(m.path, m.text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Wrote ${m.path} as minted. A person binds it.`;
+      AG.approved.set(m.path, Date.now()); await host.write(m.path, m.text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Wrote ${m.path} as minted. A person binds it.${tk.note ? ` ${tk.note}` : ''}`;
     } };
 }
 // ---------------------------------------------------------------- decision checkers

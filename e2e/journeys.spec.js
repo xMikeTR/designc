@@ -615,6 +615,27 @@ test('user can pin a domain pack and see it checked @critical', async () => {
   await expect(sidebar.getByText('fares/Booking', { exact: true })).toBeVisible();
 });
 
+test('Pin copies the pack registry tokens file into a project that has none', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const projTokens = path.join(reg, 'design-tokens/tokens.json');
+  fs.mkdirSync(path.join(dir, 'ui-pack-registry/design-tokens'), { recursive: true });
+  fs.copyFileSync(projTokens, path.join(dir, 'ui-pack-registry/design-tokens/tokens.json'));
+  fs.rmSync(projTokens);
+  session = await launch(reg);
+  const { page } = session;
+  const asked = [];
+  page.on('dialog', d => asked.push(d.message()));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const sidebar = page.locator('#sbBody');
+  await sidebar.locator('.clause').getByRole('button', { name: 'Pin' }).first().click();
+  await expect.poll(() => asked.some(m => /Pin the UI pack from acme-ui\?.*also copy design-tokens\/tokens\.json from acme-ui into this project/s.test(m))).toBe(true);
+  await expect.poll(() => fs.existsSync(projTokens) && fs.readFileSync(projTokens, 'utf8')).toBe(fs.readFileSync(path.join(dir, 'ui-pack-registry/design-tokens/tokens.json'), 'utf8'));
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/MetricCard.json'))).toBe(true);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
+});
+
 test('user can pin a UI pack and see a screen spec checked against it @critical', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });

@@ -233,6 +233,13 @@ async function loadRegistry() {
   A.apiContractPaths = A.apiContractFiles.map(f => f.path);
   A.tokens = await host.exists(TOKENS) ? await host.read(TOKENS) : null;
   A.contractsText = await readText(Contracts.PATHS.result);
+  // A kind: ui registry's own ui/components and ui/templates, judged by the gate against its own tokens file.
+  A.uiLibrary = null;
+  if (A.kind === 'ui') {
+    const files = async d => (await host.list(d, ['.json'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
+    const components = await files('ui/components'), templates = await files('ui/templates');
+    if (components.length || templates.length) A.uiLibrary = { components, templates };
+  }
   // Folder handovers (handovers/<id>/handover.yaml) sit beside the older flat files.
   const hv = ((Array.isArray(A.tree) ? A.tree : []).find(n => n.dir && n.name === 'handovers')) || { children: [] };
   for (const c of hv.children.filter(n => n.dir)) A.handovers.push(...await loadYamlDir(`handovers/${c.name}`));
@@ -363,12 +370,15 @@ async function pinUi(hint) {
   if (dirty) return toast(`${dirty[0]} has unsaved edits. Save or close it first.`, 'warning');
   const src = await uiSource(registry);
   if (!src) return toast(`No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in designc.json registries.`, 'error');
-  const read = Ui.readPack(src, Ui.tokenGroups(A.tokens));
-  if (read.problems.length) return toast(`The pack in ${registry} has problems: ${read.problems[0]}${read.problems.length > 1 ? ` (and ${read.problems.length - 1} more)` : ''}. Fix it there, then pin.`, 'error');
+  // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
+  let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
+  const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
+  if (tk.error) return toast(tk.error, 'error');
   const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(A.ui ? A.ui.pack : { components: [], templates: [] }, 'ui/pack/');
   const d = Ui.packDiff(now, files), same = !d.added.length && !d.removed.length && !d.changed.length;
   const list = (t, xs) => (xs.length ? `\n${t}: ${xs.join(', ')}` : '');
-  if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
+  if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${tk.copy != null ? `\nIt will also copy design-tokens/tokens.json from ${registry} into this project (it has none), because the pack's token props need it.` : ''}${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
+  if (tk.copy != null) { await host.write(TOKENS, tk.copy); A.tokens = tk.copy; }
   for (const f of files) await host.write(`ui/pack/${f.path}`, f.text);
   for (const p of d.removed) await host.remove(`ui/pack/${p}`);
   await recordEvent('ui_pinned', { pack: registry, registry, hash: Ui.packHash(files, Core._shared.hash16) });
@@ -632,7 +642,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
