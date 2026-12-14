@@ -23,8 +23,6 @@ async function turn(promptText = '') {
   const r = await mcp.call('tools/call', call);
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: r.isError ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: r.content[0].text } }] });
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.MOCK_CALLS ? `Done ${r.isError ? 'with an error' : 'ok'} in ${sessionId} rules=${promptText.includes('[designc] You are connected') ? 'yes' : 'no'}. ${String((r.content[0] || {}).text || '').slice(0, 40).replace(/\W+/g, ' ')}` : 'Done.' } });
-  // The app can see the turn's result before the last streamed chunk (separate IPC paths); a real agent is never this quick, so the mock waits a moment.
-  if (process.env.MOCK_CALLS) await new Promise(res => setTimeout(res, 400));
   return 'end_turn';
 }
 let buf = '';

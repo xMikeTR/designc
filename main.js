@@ -676,7 +676,11 @@ handle('acp:connect', async (key, meta) => {
   acpRan = true;
   try { return { info: await hub.connect(key, spec, meta) }; } catch (e) { hub.disconnect(key); return { error: e.message }; }
 });
-handle('acp:prompt', async (key, text) => { try { return await hub.prompt(key, text); } catch (e) { return { error: e.message }; } });
+// A reply to invoke can overtake messages already sent, so the turn's end follows its updates on the same path (acp:turnend).
+handle('acp:prompt', async (key, text) => {
+  try { return await hub.prompt(key, text); } catch (e) { return { error: e.message }; }
+  finally { if (win && !win.isDestroyed()) win.webContents.send('acp:turnend', key); }
+});
 handle('acp:cancel', key => { hub.cancel(key); return true; });
 handle('acp:disconnect', key => { hub.disconnect(key); return true; });
 app.on('before-quit', () => { stopLsp(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });

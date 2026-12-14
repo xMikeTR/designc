@@ -977,10 +977,10 @@ const AG = { open: false, agent: 'builtin', mode: 'design', skills: {}, chats: {
   acpAgents: {}, aguiAgents: {}, conns: {}, sessScopes: {}, approved: new Map(), graceUntil: 0, openState: {}, uid: 0, stick: false, logKey: null };
 // Two conversations at most: the design chat (the folder's one agent) and the Analyst's, opened only by its buttons in Improve. `job` is the skill the chat is on (internal, never a choice).
 const chatKey = () => `${AG.agent}:${agentId()}`;
-const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });
+const chat = () => (AG.chats[chatKey()] ||= { messages: [], items: [] });   // messages → model (built-in); items → UI
 // Each conversation (design, Analyst) has its own session id and, for an ACP agent, its own connection, so neither forgets the other.
 const sess = () => (chat().session ||= Math.random().toString(36).slice(2, 10));
-const connKey = (key = AG.agent, scope = agentScope()) => scope === 'analyst' ? `${key}#analyst` : key;   // messages → model (built-in); items → UI
+const connKey = (key = AG.agent, scope = agentScope()) => scope === 'analyst' ? `${key}#analyst` : key;
 const isAgui = () => AG.agent.startsWith('agui:');
 const agentLabel = () => AG.agent === 'builtin' ? 'designc' : isAgui() ? ((AG.aguiAgents[AG.agent.slice(5)] || {}).label || AG.agent.slice(5)) : ((AG.acpAgents[AG.agent] || {}).label || AG.agent);
 const ledger = (kind, fields) => recordEvent(kind, { ...fields, agent: AG.agent, role: agentId(), system: Agents.system(agentScope()), session: sess() });
@@ -1112,7 +1112,9 @@ async function sendAcp(text, modelText = text) {
     const prefix = conn.first ? `${ACP_RULES}\n${Agents.skillsBlock(await skillList(scope))}${agentCfg(scope).extra ? `\n${agentCfg(scope).extra}` : ''}\n\n` : '';
     conn.first = false;
     AG.turn = { key, c, msg: null, tools: new Map(), started: Date.now() };
+    const ended = new Promise(done => { AG.turn.end = done; });
     const res = await host.acpPrompt(key, `${prefix}${modelText}\n\n[context] ${contextNote()}`);
+    await Promise.race([ended, new Promise(done => setTimeout(done, 2000))]);   // the last streamed words may still be on their way
     if (res && res.error) c.items.push({ kind: 'error', text: `${agentLabel()}: ${res.error}` });
     else if (res && res.stopReason && res.stopReason !== 'end_turn') c.items.push({ kind: 'status', text: `Turn ended: ${res.stopReason.replace('_', ' ')}.` });
     ledger('agent_turn', { model: key, via: 'acp', stop_reason: res && res.stopReason, context_used: (AG.turn && AG.turn.used) || null, ms: Date.now() - AG.turn.started });
@@ -1218,6 +1220,7 @@ host.onUiCall(async (id, channel, ...args) => {
   host.uiReply(id, value);
 });
 host.onAcp('acp:update', (key, p) => onAcpUpdate(key, p));
+host.onAcp('acp:turnend', key => { if (AG.turn && AG.turn.key === key && AG.turn.end) AG.turn.end(); });
 host.onAcp('acp:exit', (key, msg) => {
   const conn = AG.conns[key]; if (!conn) return;
   delete AG.conns[key];
