@@ -2185,6 +2185,48 @@ test('Set up: a UI pack registry has Smallest text allowed too', async () => {
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8'))).toEqual({ kind: 'ui', ux: { minTextSize: 10 } });
 });
 
+// Bind in a kind: ui registry: minted components and templates are listed in Explorer, bound by a person, one or all.
+test('a UI pack registry lists its minted components and templates; Bind and Bind all change only status', async () => {
+  const { reg } = copyRegistry('fixtures/ui-pack-registry');
+  const file = rel => path.join(reg, rel), json = rel => JSON.parse(fs.readFileSync(file(rel), 'utf8'));
+  const minted = ['ui/components/Button.json', 'ui/components/DataTable.json', 'ui/components/FilterBar.json', 'ui/templates/list-detail.json'];
+  const before = {};
+  for (const rel of minted) { const d = json(rel); before[rel] = d; fs.writeFileSync(file(rel), JSON.stringify({ ...d, status: 'minted' }, null, 2) + '\n'); }
+  fs.writeFileSync(file('ui/components/Broken.json'), '{');
+  const { status: _s, ...noStatus } = json('ui/components/Select.json'); fs.writeFileSync(file('ui/components/Select.json'), JSON.stringify(noStatus, null, 2) + '\n');
+  session = await launch(reg, { ready: page => page.locator('#shell.kind-ui') });
+  const { page } = session;
+  const side = page.locator('#sbBody'), row = name => side.locator('.item', { has: page.locator('.id', { hasText: new RegExp(`^${name}$`) }) });
+  await expect(side.getByText('Bind means you accept')).toBeVisible();
+  await expect(row('Button').locator('.tag.minted')).toHaveText('minted');
+  await expect(row('MetricCard').locator('.tag.bound')).toHaveText('bound');
+  await expect(row('MetricCard').getByRole('button', { name: 'Bind' })).toHaveCount(0);
+  await expect(row('Broken')).toContainText('does not parse');
+  await expect(row('Broken').locator('.tag')).toHaveText(['component', 'unreadable']);
+  await expect(row('Select').locator('.tag').last()).toHaveText('no status');
+  await expect(row('Select')).toContainText('schema');
+  await expect(row('Select')).toContainText('Ask Catalogue to mint it again (same name)');
+  await expect(row('Select').getByRole('button', { name: 'Bind' })).toHaveCount(0);
+  await expect(side.getByRole('button', { name: 'Bind all minted (4)' })).toBeVisible();
+  await row('Button').getByRole('button', { name: 'Bind' }).click();
+  await expect.poll(() => json('ui/components/Button.json').status).toBe('bound');
+  expect(json('ui/components/Button.json')).toEqual({ ...before['ui/components/Button.json'], status: 'bound' });
+  expect(json('ui/components/DataTable.json').status).toBe('minted');
+  await expect(side.getByRole('button', { name: 'Bind all minted (3)' })).toBeVisible();
+  await side.getByRole('button', { name: 'Bind all minted (3)' }).click();
+  await expect.poll(() => minted.map(rel => json(rel).status)).toEqual(['bound', 'bound', 'bound', 'bound']);
+  for (const rel of minted) expect(json(rel)).toEqual({ ...before[rel], status: 'bound' });
+  expect(fs.readFileSync(file('ui/components/Broken.json'), 'utf8')).toBe('{');
+  await expect(side.getByRole('button', { name: /Bind all minted/ })).toHaveCount(0);
+});
+
+test('a UI pack registry with no components yet says so and points at Catalogue', async () => {
+  const { reg } = copyRegistry('fixtures/ui-pack-registry');
+  fs.rmSync(path.join(reg, 'ui'), { recursive: true });
+  session = await launch(reg, { ready: page => page.locator('#shell.kind-ui') });
+  await expect(session.page.locator('#sbBody')).toContainText('No components or templates yet. Catalogue mints them');
+});
+
 // U2: designc.json ui.required, switched on and off from Set up this folder.
 test('Require a screen spec: the switch removes "Not for this one", blocks the UI item with a clear reason, and off puts it back', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');

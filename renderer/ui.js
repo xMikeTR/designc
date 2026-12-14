@@ -162,6 +162,7 @@ const Ui = (() => {
     try { return JSON.parse(f.text); } catch { out.push(`${f.path} does not parse as JSON`); return null; }
   }
   const baseName = p => p.split('/').pop().replace(/\.json$/, '');
+  const BIND_FIRST = 'Bind it in the pack registry (UI list, Bind), then Re-pin here';
   // readPack({components: [{path, text}], templates: [...]}, groups): {components: Map, templates: Map, problems: [text]}.
   // `where` names the folder the token-file problem is reported against ('ui/pack' in a project, 'ui/components' in a kind: ui registry).
   function readPack({ components = [], templates = [] }, groups, where = 'ui/pack') {
@@ -266,7 +267,7 @@ const Ui = (() => {
     if (!pack) { err('/template', 'No UI pack is pinned, so the template and components cannot be checked', 'Pin the pack from its kind: ui registry'); return { problems, notes, spec }; }
     const tpl = pack.templates.get(spec.template);
     if (!tpl) { err('/template', `Unknown template '${show(spec.template)}'`, `Use one of: ${[...pack.templates.keys()].join(', ')}`); return { problems, notes, spec }; }
-    if (tpl.t.status !== 'bound') err('/template', `Template '${spec.template}' is ${show(tpl.t.status)}, not bound`);
+    if (tpl.t.status !== 'bound') err('/template', `Template '${spec.template}' is ${show(tpl.t.status)}, not bound`, BIND_FIRST);
     const slots = flattenSlots(tpl.t.slots);
     const data = isMap(spec.data) ? spec.data : {};
     const usedData = new Set(), ids = new Set();
@@ -283,7 +284,7 @@ const Ui = (() => {
         const entry = pack.components.get(pl.component);
         if (!entry) { err(`${at}/component`, `'${show(pl.component)}' is not in the catalogue`, 'Use a catalogued component, or have the catalogue stage mint a manifest and get it bound'); return; }
         const m = entry.m;
-        if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`);
+        if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`, BIND_FIRST);
         const accepts = Array.isArray(slot.accepts) ? slot.accepts : [];
         if (!accepts.includes(m.category)) err(`${at}/component`, `'${m.name}' is a ${show(m.category)}; slot '${path}' accepts ${accepts.join(' | ')}`);
         const props = isMap(pl.props) ? pl.props : {};
@@ -674,6 +675,46 @@ const Ui = (() => {
     if (existing != null) { let old = null; try { old = JSON.parse(existing); } catch { /* replaced */ } if (isMap(old) && old.status && old.status !== 'minted') return { error: `${path} is ${old.status}; a person changes it. Mint under a new name, or ask them.` }; }
     return { path, text: JSON.stringify(d, null, 2) + '\n', doc: d };
   }
+  const about = (texts, path) => texts.filter(t => t.startsWith(path + ' ') || t.startsWith(path + ':'));
+  // A kind: ui registry's UI list: one row per catalogue file, with the gate problems that name it.
+  // libraryRows({components, templates}, clauseTexts): [{path, kind, readable (parses as a JSON object), name, status (null: none), category, problems, bindable}], components first.
+  function libraryRows(lib, texts = []) {
+    const { components = [], templates = [] } = lib || {};
+    const mine = p => about(texts, p);
+    const row = (kind, f) => {
+      let d = null; try { d = JSON.parse(f.text); } catch { /* the problem says so */ }
+      const ok = isMap(d), status = ok && typeof d.status === 'string' ? d.status : null, problems = mine(f.path);
+      return { path: f.path, kind, readable: ok, name: ok && typeof d.name === 'string' ? d.name : baseName(f.path), status, category: ok && typeof d.category === 'string' ? d.category : null, problems, bindable: status === 'minted' && !problems.length };
+    };
+    return [...[...components].sort(byPath2).map(f => row('component', f)), ...[...templates].sort(byPath2).map(f => row('template', f))];
+  }
+  // planBind({lib, tokensText, paths, dirty}): which of the asked-for catalogue files can be bound, judged on lib as it is on disk now.
+  // Binding only sets status to bound and keeps the rest of the file. {bind: [{path, name, text}], skipped: [{path, reason}]}.
+  function planBind({ lib, tokensText = null, paths = [], dirty = [] }) {
+    const files = new Map([...(lib.components || []), ...(lib.templates || [])].map(f => [f.path, f]));
+    const texts = libraryClauses(lib, tokensText).map(c => c.text), bind = [], skipped = [];
+    for (const path of paths) {
+      const f = files.get(path), skip = reason => skipped.push({ path, reason });
+      if (!f) { skip('it is not in this registry any more'); continue; }
+      if (dirty.includes(path)) { skip('it has unsaved edits: save it first, so what you bind is the file on disk'); continue; }
+      let d = null; try { d = JSON.parse(f.text); } catch { skip('it does not parse as JSON'); continue; }
+      if (!isMap(d)) { skip('it is not a JSON object'); continue; }
+      if (d.status !== 'minted') { skip(`it is ${show(d.status)}, only a minted file is bound`); continue; }
+      const problems = about(texts, path);
+      if (problems.length) { skip(`it has a problem: ${problems.map(t => t.slice(path.length).replace(/^[: ]+/, '')).join('; ')}`); continue; }
+      bind.push({ path, name: typeof d.name === 'string' ? d.name : baseName(path), text: JSON.stringify({ ...d, status: 'bound' }, null, 2) + (/\n$/.test(f.text) ? '\n' : '') });
+    }
+    return { bind, skipped };
+  }
+  // The words around Bind: what the confirm says, and what comes next.
+  function bindConfirmText(plan, user) {
+    const n = plan.bind.length, names = plan.bind.map(b => b.path).join(', ');
+    return `Bind ${n === 1 ? names : `${n} files (${names})`}? You, ${user}, accept ${n === 1 ? 'it' : 'them'} as the contract screen specs are checked against. Only status changes to bound; the rest of the file stays.${plan.skipped.length ? ` Not bound: ${plan.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : ''}`;
+  }
+  function bindResultText(plan) {
+    const n = plan.bind.length;
+    return `Bound ${n === 1 ? plan.bind[0].path : `${n} files`}.${plan.skipped.length ? ` Not bound: ${plan.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : ''} Next: open the project that uses this pack and press Pin (or Re-pin) in its UI list.`;
+  }
   const byPath2 = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   // The project has one pack in ui/pack/, so the latest pin overall is the one that counts.
@@ -786,6 +827,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;
