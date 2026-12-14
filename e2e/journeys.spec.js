@@ -2149,6 +2149,42 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await expect(gaps.locator('[data-gap="uipack"]')).toHaveCount(0);
 });
 
+// designc.json ux.minTextSize, from Set up: Smallest text allowed (px).
+test('Set up: Smallest text allowed saves ux.minTextSize, keeps other keys, refuses nonsense, and blank removes it', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), ux: { other: 1 }, tags: ['keep'] }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  const field = page.getByLabel('Smallest text allowed (px)');
+  await page.evaluate(() => openSetup());
+  await expect(field).toHaveValue('');
+  await field.fill('0');
+  await page.locator('[data-su-save]').click();
+  await expect(page.locator('#special .su-row.bad')).toContainText('a number from 1 to 100');
+  expect(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1 });
+  await field.fill('14');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1, minTextSize: 14 });
+  expect(JSON.parse(fs.readFileSync(cfgFile, 'utf8')).tags).toEqual(['keep']);
+  await page.evaluate(() => openSetup());
+  await expect(field).toHaveValue('14');
+  await field.fill('');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).ux).toEqual({ other: 1 });
+});
+
+test('Set up: a UI pack registry has Smallest text allowed too', async () => {
+  const { reg } = copyRegistry('fixtures/ui-pack-registry');
+  session = await launch(reg, { ready: page => page.locator('#shell.kind-ui') });
+  const { page } = session;
+  await page.waitForTimeout(1500); // the registry finishes loading before Set up opens
+  await page.evaluate(() => openSetup());
+  await page.getByLabel('Smallest text allowed (px)').fill('10');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8'))).toEqual({ kind: 'ui', ux: { minTextSize: 10 } });
+});
+
 // U2: designc.json ui.required, switched on and off from Set up this folder.
 test('Require a screen spec: the switch removes "Not for this one", blocks the UI item with a clear reason, and off puts it back', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');

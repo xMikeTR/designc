@@ -1112,7 +1112,7 @@ const Core = (() => {
         const px = tokenSizePx(node.$value);
         const name = path.join('.');
         if (px == null) out.push(say(`${name} is a text size but its value is not px or rem. Write it as "16px" or "1rem"`));
-        else if (px < minTextSize) out.push(say(`${name} is ${px}px, below the minimum text size of ${minTextSize}px. Raise it, or lower ux.minTextSize in designc.json if that is intended`));
+        else if (px < minTextSize) out.push(say(`${name} is ${px}px, below the minimum text size of ${minTextSize}px. Raise it, or lower Smallest text allowed in Set up if that is intended`));
         return;
       }
       for (const [k, v] of Object.entries(node)) if (!k.startsWith('$')) walk(v, [...path, k]);

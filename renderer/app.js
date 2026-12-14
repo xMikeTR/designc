@@ -2174,7 +2174,7 @@ function clauseHelp(c) {
   if (c.kind === 'evidence' && / without evidence$/.test(c.text)) return 'A business decision is agreed by whoever owns the business. If that is someone else, link to where they agreed it: a ticket, an issue or meeting notes. If it is you, say so and your bind is the record.';
   if (c.kind === 'decision' && / accepts a risk without a bound business decision$/.test(c.text)) return 'Keeping a risk is a business call, not a technical one. Point this decision at the business decision that agreed the risk, or draft one and get it agreed.';
   if (c.kind === 'acceptance' && / is a UI element with no acceptance criterion$/.test(c.text)) return 'A UI element needs a criterion with one case per state: ready, loading, empty and error (and forbidden behind a sign-in). Use New criterion in the Acceptance section.';
-  if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or set ux.minTextSize in designc.json to a lower minimum if that is intended.';
+  if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or lower Smallest text allowed in Set up if that is intended.';
   if (c.kind === 'acceptance' && /: no case for state /.test(c.text)) return 'Add a case for that state to the criterion file: what the user sees (given, then).';
   if (c.kind === 'parse') return 'Fix the model first: the errors are underlined in the editor and listed in Problems. Nothing else can be judged until it parses.';
   if (c.kind === 'registry') return 'Open the file and fix the YAML (indentation, a missing colon or an unclosed quote). Until it parses, the gate cannot read it.';
@@ -2224,7 +2224,7 @@ function clauseActions(c) {
   if (c.kind === 'scenario' && c.scenario) return b('data-grillscen', c.scenario, 'Ask in Grill-me', 'Grill-me takes the open questions; business questions go to the BA') + (c.path ? b('data-file', c.path, 'Open scenario') : '');
   if (c.kind === 'scenario' && c.screen && c.requirement) return b('data-gapwrite', `scenarios|${c.requirement}`, 'Write test scenarios', 'Opens a new test scenario file for this requirement') + b('data-draftscen', c.requirement, 'Draft with Grill-me', 'Grill-me drafts structured scenarios with examples through mint_test_scenarios; you bind them');
   if (c.kind === 'code' && c.el) return `<button class="lnk" data-a="suggestcode" data-el="${esc(c.el)}" title="Matches designed elements to the code map by name; you see every area before anything is written">Suggest code areas</button>`;
-  if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file');
+  if (c.kind === 'tokens') return b('data-file', TOKENS, 'Open tokens file') + (/below the minimum text size/.test(c.text) ? b('data-a', 'setupux', 'Set up', 'Change the smallest text allowed') : '');
   if (c.kind === 'contracts') return b('data-a', 'compilecontracts', 'Compile contracts', 'Writes the design\'s agents and runs your contracts command');
   if (c.kind === 'acceptance' && c.todo && c.path) return b('data-file', c.path, `Finish ${c.criterion}`, 'Open the criterion and replace the TODO');
   if (c.kind === 'acceptance') return b('data-a', 'newacc', 'New criterion', 'Write an acceptance criterion for a UI element: one case per state');
@@ -3366,6 +3366,7 @@ document.addEventListener('click', async e => {
   if (a === 'freeze') return freezeHandover();
   if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas(d.el);
+  if (a === 'setupux') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-ux'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (a === 'factoryrefs') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-references'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();

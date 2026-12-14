@@ -111,6 +111,11 @@ const Setup = (() => {
         if (!blank(d.resume)) { const c = D.command(String(d.resume), full); if (c && c.error) errs.push({ field: 'dispatch.resume', msg: c.error }); }
       }
     }
+    // Smallest text allowed (ux.minTextSize, px): blank is the default; otherwise a number from 1 to 100.
+    if (draft.ux && typeof draft.ux === 'object' && !blank(draft.ux.minTextSize)) {
+      const n = Number(String(draft.ux.minTextSize).trim());
+      if (!Number.isFinite(n) || n < 1 || n > 100) errs.push({ field: 'ux.minTextSize', msg: 'Enter a size in pixels, like 12: a number from 1 to 100. Leave it blank for the default of 12.' });
+    }
     // Data scanner: the adapter, the folders to look in (inside the codebase), and a manifest path for dbt-manifest.
     if (draft.data && typeof draft.data === 'object') {
       const d = draft.data;
@@ -178,6 +183,12 @@ const Setup = (() => {
     if (typeof draft.uiRequired === 'boolean' && (out.ui === undefined || (out.ui && typeof out.ui === 'object' && !Array.isArray(out.ui)))) {
       if (draft.uiRequired) out.ui = { ...(out.ui || {}), required: true };
       else if (out.ui) { const { required, ...rest } = out.ui; if (Object.keys(rest).length) out.ui = rest; else delete out.ui; }
+    }
+    // ux.minTextSize: blank removes the key (the default of 12 applies, and is never written); other ux keys are kept, and `ux` goes when empty.
+    if (draft.ux && typeof draft.ux === 'object' && (out.ux === undefined || (out.ux && typeof out.ux === 'object' && !Array.isArray(out.ux)))) {
+      const ux = { ...(out.ux || {}) };
+      if (blank(draft.ux.minTextSize)) delete ux.minTextSize; else ux.minTextSize = Number(String(draft.ux.minTextSize).trim());
+      if (Object.keys(ux).length) out.ux = ux; else delete out.ux;
     }
     // One dispatch target. A null draft (the file names several targets) leaves the section as it is.
     if (draft.dispatch && typeof draft.dispatch === 'object') {
