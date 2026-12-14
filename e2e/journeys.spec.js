@@ -711,7 +711,7 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   await expect(wi.getByText('Ready to start')).toBeVisible();
   await wi.getByRole('button', { name: 'Freeze item' }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'handovers')) && fs.readdirSync(path.join(reg, 'handovers')).length).toBe(1);
-  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers', fs.readdirSync(path.join(reg, 'handovers'))[0], 'ui.json'))).toBe(true); // the folder exists before its files are all written
+  await expect.poll(() => fs.existsSync(path.join(reg, 'handovers', fs.readdirSync(path.join(reg, 'handovers'))[0], 'ui/specs/bordereaux.json'))).toBe(true); // files are written one at a time; the spec is the last
   const hid = fs.readdirSync(path.join(reg, 'handovers'))[0], hdir = path.join(reg, 'handovers', hid);
   const uij = JSON.parse(fs.readFileSync(path.join(hdir, 'ui.json'), 'utf8'));
   expect(uij.schema).toBe('designc.handover.ui/1');
