@@ -360,30 +360,95 @@ async function approveUiPreviews(screen) {
   toast(binds ? `Bound ${screen} and approved its previews.` : `Approved the previews of ${screen}.`, 'info');
 }
 // Pin or re-pin the UI pack: a person's copy of the registry's ui/components and ui/templates as they are now, shown as a
-// diff first, with the hash of the copy in the ledger. The pack is named after its registry. Nothing else writes ui/pack/.
+// diff first, with the hash of the copy in the ledger. The pack is named after its registry. Nothing else writes ui/pack/
+// except Approve of Compose's add_pack_component / add_pack_template and Bind in the project's UI list, which end in the same
+// two functions: uiPinPlan (what a pin would do) and uiPinApply (do it, the ledger event last).
+// `over` (planning only) is source files as they would be after a write: [{path: 'ui/components/X.json', text}].
+async function uiPinPlan(registry, over = []) {
+  const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
+  if (dirty) return { error: `${dirty[0]} has unsaved edits. Save or close it first.`, warn: true };
+  let src = await uiSource(registry);
+  if (over.length) {
+    src = src || { components: [], templates: [] };
+    const put = (xs, f) => [...xs.filter(x => x.path !== f.path), f];
+    for (const f of over) src = f.path.startsWith('ui/components/') ? { ...src, components: put(src.components, f) } : { ...src, templates: put(src.templates, f) };
+  }
+  if (!src) return { error: `No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in Set up this folder, UI pack.`, setup: true };
+  // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
+  let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
+  const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
+  if (tk.error) return { error: tk.error };
+  const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(A.ui ? A.ui.pack : { components: [], templates: [] }, 'ui/pack/');
+  const d = Ui.packDiff(now, files);
+  return { registry, tk, files, now, d, same: !d.added.length && !d.removed.length && !d.changed.length, written: [] };
+}
+// Writes ui/pack/ (and the tokens copy), then the ledger event, last: a failure before it leaves files but never a false ledger event.
+// plan.written lists what was written, for a message that says so.
+async function uiPinApply(plan) {
+  if (plan.tk.copy != null) { await host.write(TOKENS, plan.tk.copy); plan.written.push(TOKENS); A.tokens = plan.tk.copy; }
+  for (const f of plan.files) { await host.write(`ui/pack/${f.path}`, f.text); plan.written.push(`ui/pack/${f.path}`); }
+  for (const p of plan.d.removed) { await host.remove(`ui/pack/${p}`); plan.written.push(`ui/pack/${p} (removed)`); }
+  await recordEvent('ui_pinned', { pack: plan.registry, registry: plan.registry, hash: Ui.packHash(plan.files, Core._shared.hash16) });
+}
 async function pinUi(hint) {
   const pin = Ui.latestPin(A.ledger || []), regs = Object.keys(A.cfg.registries || {});
   const candidates = A.uiRegistries && A.uiRegistries.length ? A.uiRegistries : regs;
   const registry = hint && regs.includes(hint) ? hint : pin ? pin.registry : candidates.length > 1 ? await askChoice('Pin the UI pack from which registry?', candidates.map(r => ({ value: r, label: r }))) : candidates[0];
   if (!registry) return toast('No UI pack is listed yet. Choose its folder in Set up this folder, UI pack, then pin.', 'warning', [{ label: 'Set up', run: setupUiPackOpen }]);
-  const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
-  if (dirty) return toast(`${dirty[0]} has unsaved edits. Save or close it first.`, 'warning');
-  const src = await uiSource(registry);
-  if (!src) return toast(`No ui/components or ui/templates could be read from the ${registry} registry. Check the folder in Set up this folder, UI pack.`, 'error', [{ label: 'Set up', run: setupUiPackOpen }]);
-  // The pack itself is the pack registry's to fix; the tokens its props name are this project's (copied only when the project has none).
-  let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
-  const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
-  if (tk.error) return toast(tk.error, 'error');
-  const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(A.ui ? A.ui.pack : { components: [], templates: [] }, 'ui/pack/');
-  const d = Ui.packDiff(now, files), same = !d.added.length && !d.removed.length && !d.changed.length;
+  const plan = await uiPinPlan(registry);
+  if (plan.error) return toast(plan.error, plan.warn ? 'warning' : 'error', plan.setup ? [{ label: 'Set up', run: setupUiPackOpen }] : undefined);
+  const { tk, d, now, same } = plan;
   const list = (t, xs) => (xs.length ? `\n${t}: ${xs.join(', ')}` : '');
   if (!confirm(`${now.length ? 'Re-pin' : 'Pin'} the UI pack from ${registry}? Copying it into ui/pack/ means you, ${A.user}, accept this version: the gate checks every screen spec against it.${tk.copy != null ? `\nIt will also copy design-tokens/tokens.json from ${registry} into this project (it has none), because the pack's token props need it.` : ''}${same ? '\nNo file differs from what is here.' : list('Added', d.added) + list('Removed', d.removed) + list('Changed', d.changed)}`)) return;
-  if (tk.copy != null) { await host.write(TOKENS, tk.copy); A.tokens = tk.copy; }
-  for (const f of files) await host.write(`ui/pack/${f.path}`, f.text);
-  for (const p of d.removed) await host.remove(`ui/pack/${p}`);
-  await recordEvent('ui_pinned', { pack: registry, registry, hash: Ui.packHash(files, Core._shared.hash16) });
+  await uiPinApply(plan);
   toast(`Pinned the UI pack from ${registry}.`, 'info');
 }
+// One flow from the project: write files into the pack's source registry (the one narrow registry write), then re-pin here. Used by Approve
+// of add_pack_component / add_pack_template and by Bind in the project's UI list. `files` are [{path, text}] as they should be on disk,
+// `before` is {path: text|null} as the person saw it. Reads the disk again first and refuses if a source file changed or ui/pack has
+// unsaved edits, so nothing is written on a stale card. Throws with what WAS written when a later step fails.
+async function writeSourceAndRepin(registry, files, before) {
+  const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
+  if (dirty) throw new Error(`${dirty[0]} has unsaved edits. Save or close it, then ask again. Nothing was written.`);
+  for (const f of files) {
+    let now = null; try { now = await host.registryRead(registry, f.path); } catch { now = null; }
+    if (String(now == null ? '' : now).replace(/\r\n/g, '\n') !== String(before[f.path] == null ? '' : before[f.path]).replace(/\r\n/g, '\n')) throw new Error(`${f.path} in ${registry} changed since the card was shown. Nothing was written; ask again.`);
+  }
+  const check = await uiPinPlan(registry, files);
+  if (check.error) throw new Error(`${check.error} Nothing was written.`);
+  const wrote = [];
+  try { for (const f of files) { await host.registryWrite(registry, f.path, f.text); wrote.push(f.path); } }
+  catch (e) { throw new Error(`Could not write ${registry}/${files[wrote.length].path}: ${e.message}.${wrote.length ? ` Already written in ${registry}: ${wrote.join(', ')}.` : ' Nothing was written.'} The pack was not re-pinned.`); }
+  const plan = await uiPinPlan(registry);
+  const said = `Written in the ${registry} pack folder: ${wrote.join(', ')}.`;
+  if (plan.error) throw new Error(`${said} The re-pin did not happen: ${plan.error} Press Re-pin once that is fixed.`);
+  try { await uiPinApply(plan); }
+  catch (e) { throw new Error(`${said} The re-pin stopped: ${e.message}. Written here: ${plan.written.join(', ') || 'nothing'}; no ui_pinned event was recorded, so press Re-pin.`); }
+  A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true });
+  return { wrote, plan };
+}
+// Compose's add_pack_component / add_pack_template: everything the card needs, or {error} before any card. Project folders only; a pack
+// must be pinned and its registry reachable on this machine.
+async function packEditPlan(kind, doc) {
+  if (!A.root || A.kind === 'ui' || A.kind === 'study') return { error: 'This works from a project folder that pins a UI pack. In the pack registry itself, Catalogue mints components and templates.' };
+  const pin = Ui.latestPin(A.ledger || []);
+  if (!pin) return { error: 'No UI pack is pinned in this project yet. Press Pin in the UI list first, then ask again.' };
+  const registry = pin.registry;
+  let regOk = false; try { regOk = (await host.registries()).some(r => r.key === registry && r.exists); } catch { regOk = false; }
+  if (!regOk) return { error: `The pack registry ${registry} is not reachable on this machine (designc.json registries). Nothing can be written to it from here. Say plainly that the pack owner has to add this component in their registry, and offer a catalogue gap proposal; do not invent the component in the screen spec.` };
+  let kindOk = false; try { kindOk = JSON.parse(await host.registryRead(registry, 'designc.json')).kind === 'ui'; } catch { kindOk = false; }
+  if (!kindOk) return { error: `The registry ${registry} is not a UI pack registry (its designc.json is not kind: ui), so nothing is written there.` };
+  const source = { components: await host.registryList(registry, 'ui/components', ['.json']).catch(() => []), templates: await host.registryList(registry, 'ui/templates', ['.json']).catch(() => []) };
+  let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
+  const dirty = [...A.buffers].find(([id, b]) => id.startsWith('ui/pack/') && b.dirty);
+  if (dirty) return { error: `${dirty[0]} has unsaved edits. Save or close it, then ask again.` };
+  const edit = Ui.planPackEdit({ kind, doc, source, pack: A.ui ? A.ui.pack : { components: [], templates: [] }, sourceTokens, projectTokens: A.tokens, registry });
+  return edit.error ? { error: edit.error } : { registry, pack: pin.pack, edit };
+}
+const packEditApply = async plan => {
+  const { registry, edit } = plan, r = await writeSourceAndRepin(registry, [{ path: edit.path, text: edit.text }], { [edit.path]: edit.before });
+  return `Wrote ${edit.path} in the ${registry} pack folder as bound and re-pinned the pack here (ui_pinned recorded).${r.plan.tk.copy != null ? ' design-tokens/tokens.json was copied into this project.' : ''} Carry on with the screen: read_ui_pack now shows it. Tell the person the pack folder is a separate repo with this change to commit there.`;
+};
 // What a spec changed from the legacy spec it was copied from (Ui.specDiff), as a list the person can read.
 function uiDiffPanel(d) {
   const L = [];
@@ -422,6 +487,27 @@ async function bindCatalogue(which) {
   A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll();
   toast(done.bind.length ? Ui.bindResultText(done) : `Not bound: ${done.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.`, done.bind.length ? 'info' : 'warning');
 }
+// Bind from the project's UI list: the pack's source registry has minted files; bind them there and re-pin here, one confirm. A person
+// only, like bindCatalogue; the plan is Ui.planBind, the write and the re-pin are writeSourceAndRepin.
+async function bindFromProject(which) {
+  const pin = Ui.latestPin(A.ledger || []);
+  if (!pin || A.kind === 'ui') return;
+  const registry = pin.registry, list = async d => { try { return await host.registryList(registry, d, ['.json']); } catch { return []; } };
+  const lib = { components: await list('ui/components'), templates: await list('ui/templates') };
+  let tokensText = null; try { tokensText = await host.registryRead(registry, TOKENS); } catch { tokensText = null; }
+  const asked = which === '*' ? Ui.libraryRows(lib, []).filter(r => r.status === 'minted').map(r => r.path) : [which];
+  const first = Ui.planBind({ lib, tokensText, paths: asked, dirty: [] });
+  if (!first.bind.length) return toast(first.skipped.length ? `Not bound: ${first.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : 'Nothing minted to bind.', 'warning');
+  const pp = await uiPinPlan(registry, first.bind.map(b => ({ path: b.path, text: b.text })));
+  if (pp.error) return toast(`Not bound: ${pp.error}`, pp.warn ? 'warning' : 'error');
+  const others = [['Added', pp.d.added], ['Removed', pp.d.removed], ['Changed', pp.d.changed]].map(([t, xs]) => [t, xs.filter(x => !first.bind.some(b => b.path === `ui/${x}`))]).filter(([, xs]) => xs.length);
+  if (!confirm(`${Ui.bindConfirmText(first, A.user)}\nThey are written in the ${registry} pack folder, then this project re-pins the pack.${others.length ? `\nThe re-pin also brings: ${others.map(([t, xs]) => `${t}: ${xs.join(', ')}`).join('; ')}` : ''}`)) return;
+  const before = Object.fromEntries([...lib.components, ...lib.templates].map(f => [f.path, f.text]));
+  try {
+    const r = await writeSourceAndRepin(registry, first.bind.map(b => ({ path: b.path, text: b.text })), before);
+    toast(`Bound ${r.wrote.join(', ')} in ${registry} and re-pinned the pack here.${first.skipped.length ? ` Not bound: ${first.skipped.map(s => `${s.path} (${s.reason})`).join('; ')}.` : ''} The pack folder is a separate repo: commit the change there.`, 'info');
+  } catch (e) { toast(e.message, 'error'); }
+}
 // The UI list of a kind: ui registry: its own components and templates, a problem the gate names against each, and Bind.
 function libraryBody() {
   const texts = ((A.gate && A.gate.clauses) || []).filter(c => c.kind === 'ui').map(c => c.text);
@@ -434,12 +520,23 @@ function libraryBody() {
       ${r.readable && !r.status ? '<div class="hint">Ask Catalogue to mint it again (same name) so the missing fields are filled.</div>' : ''}
       ${r.status === 'minted' ? `<div class="acts"><button class="lnk" data-uibind="${esc(r.path)}" ${r.problems.length ? 'disabled' : ''} title="${esc(r.problems.length ? 'Fix the problem above first' : 'You accept this file as it is written: status becomes bound')}">Bind</button></div>` : ''}</div>`).join('');
 }
+// The project's view of its pack's source registry (read at loadUi, so only when it can be read): how the source differs from ui/pack,
+// and the minted files in it, with Bind (bind there and re-pin here, one confirm).
+function packDrift(pin, have) {
+  const src = pin && have && A.ui && A.ui.sources && A.ui.sources[pin.pack];
+  if (!src) return '';
+  const d = Ui.packDiff(Ui.packFiles(A.ui.pack, 'ui/pack/'), Ui.packFiles(src, 'ui/')), minted = Ui.libraryRows(src, []).filter(r => r.status === 'minted');
+  const diff = [['Added', d.added], ['Removed', d.removed], ['Changed', d.changed]].filter(([, xs]) => xs.length).map(([t, xs]) => `${t}: ${xs.join(', ')}`).join('; ');
+  return (diff ? `<div class="hint" style="color:var(--warn)">${esc(pin.registry)} differs from the pinned copy (${esc(diff)}). Re-pin takes it.</div>` : '')
+    + (minted.length ? `<div class="hint">Minted in ${esc(pin.registry)}, not bound yet: bind it here and the pack is re-pinned in the same step.</div>${minted.length > 1 ? `<div class="acts"><button class="lnk" data-uibindp="*" title="Binds every minted file below that has no problem in ${esc(pin.registry)}, then re-pins">Bind all minted (${minted.length})</button></div>` : ''}`
+    + minted.map(r => `<div class="item"><div class="l1"><span class="id">${esc(r.name)}</span><span class="tag">${esc(r.kind)}</span><span class="tag minted">minted</span></div><div class="acts"><button class="lnk" data-uibindp="${esc(r.path)}" title="You accept this file as it is written: it is bound in ${esc(pin.registry)} and the pack is re-pinned here">Bind</button></div></div>`).join('') : '');
+}
 // UI: the pinned pack, and each screen spec with whether it has a holdout. Notes never block the gate.
 function uiBody() {
   if (A.kind === 'ui') return libraryBody();
   const pin = Ui.latestPin(A.ledger || []), have = A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length);
   const pack = `<div class="item"><div class="l1"><span class="id">${esc(pin ? pin.pack : 'UI pack')}</span><span class="tag ${pin && have ? 'bound' : 'open'}">${pin && have ? 'pinned' : 'not pinned'}</span>${pin ? `<span class="desc">from ${esc(pin.registry)}</span>` : ''}</div>
-    <div class="acts"><button class="lnk" data-pinui="${esc(pin ? pin.registry : '*')}">${pin && have ? 'Re-pin' : 'Pin'}</button></div></div>`;
+    <div class="acts"><button class="lnk" data-pinui="${esc(pin ? pin.registry : '*')}">${pin && have ? 'Re-pin' : 'Pin'}</button></div></div>${packDrift(pin, have)}`;
   const held = new Set(((A.ui && A.ui.holdouts) || []).map(f => f.path.split('/').pop().replace(/\.json$/, '')));
   const uiClauses = ((A.gate && A.gate.clauses) || []).filter(c => c.kind === 'ui');
   const specs = ((A.ui && A.ui.specs) || []).map(f => { const n = f.path.split('/').pop().replace(/\.json$/, '');
@@ -3327,6 +3424,7 @@ document.addEventListener('click', async e => {
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
   if (d.uiapprove) { e.stopPropagation(); return approveUiPreviews(d.uiapprove); }
   if (d.uibind) { e.stopPropagation(); return bindCatalogue(d.uibind); }
+  if (d.uibindp) { e.stopPropagation(); return bindFromProject(d.uibindp); }
   if (d.pinui) { e.stopPropagation(); return pinUi(d.pinui === '*' ? null : d.pinui); }
   if (d.dguide) { e.stopPropagation(); return domainGuide(d.dguide, d.agg, d.name); }
   if (d.bindtask) { e.stopPropagation(); return bindFactoryTask(d.bindtask); }
@@ -3564,6 +3662,8 @@ async function onFolder(info) {
 window.MonacoEnvironment = { getWorkerUrl: () => '../node_modules/monaco-editor/min/vs/base/worker/workerMain.js' };
 require.config({ paths: { vs: '../node_modules/monaco-editor/min/vs' } });
 require(['vs/editor/editor.main'], async () => {
+  // The views and the agent load after this file: opening a folder before they are all there stops halfway, with no ledger and no pin.
+  if (document.readyState === 'loading') await new Promise(done => document.addEventListener('DOMContentLoaded', done, { once: true }));
   setupMonaco(window.monaco);
   const info = await host.boot();
   A.user = info.user; A.recent = info.recent; A.platform = info.platform;

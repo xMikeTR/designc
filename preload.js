@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('host', {
   registries: () => ipcRenderer.invoke('registry:keys'),
   registryRead: (key, rel) => ipcRenderer.invoke('registry:read', key, rel),
   registryList: (key, dir, ext) => ipcRenderer.invoke('registry:list', key, dir, ext),
+  registryWrite: (key, rel, text) => ipcRenderer.invoke('registry:writeCatalogue', key, rel, text),
   repoCheck: rel => ipcRenderer.invoke('repo:check', rel),
   createRepo: () => ipcRenderer.invoke('repo:create'),
   chooseCodebase: () => ipcRenderer.invoke('codebase:choose'),

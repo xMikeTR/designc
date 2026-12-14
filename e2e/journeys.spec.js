@@ -755,6 +755,134 @@ test('the Compose stage mints a spec behind a card, and a spec that fails its ch
   await expect.poll(() => fs.existsSync(path.join(reg, 'ui/specs/orders.json')) && JSON.parse(fs.readFileSync(path.join(reg, 'ui/specs/orders.json'), 'utf8')).status).toBe('minted');
 });
 
+// One flow from the project: the pack has no DataTable. Compose offers it from the project, one card, Approve writes the pack folder as
+// bound, re-pins here and the spec then passes. The pack registry is a sibling folder that is never opened.
+async function oneFlowProject({ script = 'addpack', mintedFiles = [], status } = {}) {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  const packDir = path.join(dir, 'ui-pack-registry');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), packDir, { recursive: true });
+  const manifest = path.join(dir, 'DataTable.manifest.json');
+  fs.copyFileSync(path.join(packDir, 'ui/components/DataTable.json'), manifest);
+  if (script === 'addpack') fs.rmSync(path.join(packDir, 'ui/components/DataTable.json'));
+  for (const rel of mintedFiles) { const f = path.join(packDir, rel), d = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...d, status: 'minted' }, null, 2) + '\n'); }
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: script, MOCK_COMPONENT_FILE: manifest, ...(status ? { MOCK_STATUS: status } : {}) } } } }, null, 2));
+  return { reg, dir, packDir };
+}
+const pinFromSidebar = async (page, reg) => {
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody .clause').getByRole('button', { name: 'Pin' }).first().click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/pack/components/Button.json'))).toBe(true);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
+};
+const askCompose = async page => {
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agRole').selectOption('compose');
+  await page.locator('#agInput').fill('Compose the orders screen');
+  await page.locator('#agSend').click();
+};
+
+test('Compose adds the missing DataTable to the pack from the project: one card, Approve writes it bound, re-pins, and the spec passes', async () => {
+  test.setTimeout(120000);
+  const { reg, packDir } = await oneFlowProject();
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  const src = path.join(packDir, 'ui/components/DataTable.json'), pinned = path.join(reg, 'ui/pack/components/DataTable.json');
+  expect(fs.existsSync(pinned)).toBe(false);
+  await askCompose(page);
+  // The spec that needs DataTable is refused first, and the words say it is all here.
+  await expect(page.locator('#agent')).toContainText("'DataTable' is not in the catalogue");
+  await expect(page.locator('#agent')).toContainText('ask Compose to add the real component to the pack');
+  const card = page.locator('#agent .agcard');
+  await expect(card.getByText('Add DataTable to the pack acme-ui')).toBeVisible();
+  await expect(card).toContainText('Approve means you');
+  await expect(card).toContainText('written to the pack folder acme-ui as bound, and the pack is re-pinned here');
+  await expect(card).toContainText('The pack folder is its own repo');
+  expect(fs.existsSync(src)).toBe(false);       // nothing is written until Approve
+  expect(fs.existsSync(pinned)).toBe(false);
+  await card.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.existsSync(src) && JSON.parse(fs.readFileSync(src, 'utf8')).status).toBe('bound');
+  await expect.poll(() => fs.existsSync(pinned) && fs.readFileSync(pinned, 'utf8')).toBe(fs.readFileSync(src, 'utf8'));
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(2);
+  // The next read_ui_pack sees it, so the same spec now mints behind its own card.
+  await expect(page.locator('#agent .agcard table.uispec')).toBeVisible();
+  await expect(page.locator('#agent')).toContainText('commit');
+  await page.locator('#agent .agcard:has(table.uispec)').getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => fs.existsSync(path.join(reg, 'ui/specs/orders.json'))).toBe(true);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(page.locator('#sbBody .clause', { hasText: 'orders.json' })).toHaveCount(0);
+});
+
+test('Declining the pack card writes nothing: no source file, no ui/pack file, no new pin', async () => {
+  test.setTimeout(120000);
+  const { reg, packDir } = await oneFlowProject();
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  const before = fs.readdirSync(path.join(reg, 'ui/pack/components')).sort(), srcBefore = fs.readdirSync(path.join(packDir, 'ui/components')).sort();
+  await askCompose(page);
+  const card = page.locator('#agent .agcard');
+  await expect(card.getByText('Add DataTable to the pack acme-ui')).toBeVisible();
+  await card.getByRole('button', { name: 'Decline' }).click();
+  await expect(page.locator('#agent')).toContainText('The component was not added');
+  expect(fs.readdirSync(path.join(packDir, 'ui/components')).sort()).toEqual(srcBefore);
+  expect(fs.readdirSync(path.join(reg, 'ui/pack/components')).sort()).toEqual(before);
+  expect(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
+  expect(fs.existsSync(path.join(reg, 'ui/specs/orders.json'))).toBe(false);
+});
+
+test('an agent that passes bound is refused before any card', async () => {
+  test.setTimeout(120000);
+  const { reg, packDir } = await oneFlowProject({ status: 'bound' });
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  await askCompose(page);
+  await expect(page.locator('#agent')).toContainText('an agent never passes bound');
+  await expect(page.locator('#agent .agcard:has-text("DataTable to the pack")')).toHaveCount(0);
+  expect(fs.existsSync(path.join(packDir, 'ui/components/DataTable.json'))).toBe(false);
+});
+
+test('reloading the window opens the project whole: the pinned pack is still pinned', async () => {
+  test.setTimeout(120000);
+  const { reg } = await oneFlowProject({ script: 'none' });
+  session = await launch(reg);
+  const { page } = session;
+  await pinFromSidebar(page, reg);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => !!(A.ledger && Ui.latestPin(A.ledger)))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('Bind all minted from the project binds in the pack folder and re-pins in one confirm', async () => {
+  test.setTimeout(120000);
+  const { reg, packDir } = await oneFlowProject({ script: 'none', mintedFiles: ['ui/components/Button.json', 'ui/components/DataTable.json'] });
+  session = await launch(reg);
+  const { page } = session;
+  const asked = [];
+  page.on('dialog', d => asked.push(d.message()));
+  await pinFromSidebar(page, reg);
+  const side = page.locator('#sbBody'), json = rel => JSON.parse(fs.readFileSync(path.join(packDir, rel), 'utf8'));
+  await expect(side.getByText('not bound yet: bind it here')).toBeVisible();
+  await expect(side.getByRole('button', { name: 'Bind all minted (2)' })).toBeVisible();
+  await side.locator('.item', { has: page.locator('.id', { hasText: /^Button$/ }) }).getByRole('button', { name: 'Bind' }).click();
+  await expect.poll(() => json('ui/components/Button.json').status).toBe('bound');
+  expect(json('ui/components/DataTable.json').status).toBe('minted');
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(2);
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'ui/pack/components/Button.json'), 'utf8')).status).toBe('bound');
+  await expect(side.getByRole('button', { name: 'Bind all minted' })).toHaveCount(0);   // one left: its own Bind
+  await side.getByRole('button', { name: 'Bind', exact: true }).first().click();
+  await expect.poll(() => json('ui/components/DataTable.json').status).toBe('bound');
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(3);
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'ui/pack/components/DataTable.json'), 'utf8')).status).toBe('bound');
+  expect(asked.some(m => /re-pins the pack/.test(m))).toBe(true);
+});
+
 test('user can mint a structured test scenario and see it blocked from binding by its open questions @critical', async () => {
   test.setTimeout(90000);
   const yaml = require('js-yaml');

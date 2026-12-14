@@ -186,7 +186,7 @@ function readPages(dir, { maxBytes = 2 * 1024 * 1024, maxFiles = 500 } = {}) {
   return { pages, skipped };
 }
 
-// A sibling registry listed in designc.json `registries` ({key: path relative to the open folder}), read-only.
+// A sibling registry listed in designc.json `registries` ({key: path relative to the open folder}), read-only except for registryCatalogueFile.
 // Only an own string entry counts, so the renderer cannot name `__proto__` or `toString`; the folder must exist.
 // Paths inside it then go through confine(dir, rel) like the open folder's.
 function registryDir(root, registries, key) {
@@ -218,6 +218,22 @@ function uiPackProblem(dir, fsx = fs) {
   try { if (JSON.parse(fsx.readFileSync(path.join(dir, 'designc.json'), 'utf8')).kind === 'ui') return null; } catch { /* none */ }
   if (isDir(path.join(dir, 'components')) || isDir(path.join(dir, 'templates'))) return 'That is the ui folder inside a pack. Choose its parent folder, the one that holds ui/.';
   return 'That folder is not a UI pack: it has no ui/components or ui/templates, and no designc.json with kind ui. Choose the pack folder.';
+}
+// The one write into a listed registry (the "one flow" Approve and Bind): a component manifest or template of a registry whose own
+// designc.json says kind ui. Only `ui/components/<Name>.json` or `ui/templates/<name>.json`, the file named after the `name` inside the
+// JSON object `text`; the path is confined to the registry folder (symlinks included). Returns the absolute path; throws otherwise.
+// It never writes: the caller does (writeAtomic).
+const CATALOGUE_FILE = /^ui\/(components|templates)\/([A-Za-z0-9][A-Za-z0-9._-]*)\.json$/;
+function registryCatalogueFile(root, registries, key, rel, text) {
+  const dir = registryDir(root, registries, key);
+  const m = typeof rel === 'string' ? CATALOGUE_FILE.exec(rel) : null;
+  if (!m) throw new Error('Only ui/components/<Name>.json and ui/templates/<name>.json can be written in a registry');
+  let kind = null; try { kind = JSON.parse(fs.readFileSync(confine(dir, 'designc.json'), 'utf8')).kind; } catch { /* not a registry */ }
+  if (kind !== 'ui') throw new Error(`Registry ${key} is not a UI pack registry (kind: ui), so nothing is written there`);
+  let doc = null; try { doc = JSON.parse(text); } catch { /* refused below */ }
+  if (typeof text !== 'string' || text.length > 1e6 || !doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('The file must be a JSON object');
+  if (doc.name !== m[2]) throw new Error(`The file ${rel} must hold a component or template named ${m[2]}`);
+  return confine(dir, rel);
 }
 
 // What Set up's Check command can say about a dispatch command without running it: is its program on PATH (or at the
@@ -308,4 +324,4 @@ async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
   }
 }
 
-module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };
+module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };
