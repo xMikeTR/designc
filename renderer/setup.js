@@ -11,7 +11,12 @@ const Setup = (() => {
   // designc.json `data` (the data scanner, extract/data/): which adapter reads the data model. auto uses dbt-files when a dbt_project.yml is found.
   const DATA_ADAPTERS = [['auto', 'Automatic (dbt project files if there is a dbt_project.yml, else SQL files with CREATE, else off)'], ['dbt-files', 'dbt project files (no dbt install or connection needed)'],
     ['dbt-manifest', 'A dbt manifest.json you choose (from dbt parse)'], ['sql-ddl', 'Loose SQL files with CREATE TABLE/VIEW/PROCEDURE (Snowflake syntax)'], ['off', 'Off: do not scan for a data model']];
+  // The reference kinds a row can have, and the readers a data source offers (dbt-manifest is for the codebase only: it names a file).
+  const REF_KINDS = [['legacy', 'Legacy app'], ['data', 'Data source']];
+  const REF_READERS = DATA_ADAPTERS.filter(a => D.REF_ADAPTERS.includes(a[0]));
   const dataRoots = v => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/[\r\n,]+/)).map(x => String(x).trim()).filter(Boolean);
+  // One data source row's `data` setting: the reader and the folders inside the source to read (empty = the whole folder).
+  const refData = r => ({ adapter: blank(r.adapter) ? 'auto' : String(r.adapter).trim(), roots: dataRoots(r.roots).map(x => x.replace(/\\/g, '/')) });
   const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
   const STARTER_MODEL = `workspace "New design" {
@@ -93,7 +98,9 @@ const Setup = (() => {
         const k = blank(r.key) ? '' : String(r.key).trim();
         if (seen.has(k)) errs.push({ field: `references.${i}.key`, msg: `Two references are named ${k}. Give each its own name.` });
         seen.add(k);
-        const got = D.references({ [k || '_']: { kind: 'legacy', path: blank(r.path) ? '' : String(r.path).trim() } });
+        const kind = r.kind === 'data' ? 'data' : 'legacy';
+        const got = D.references({ [k || '_']: { kind, path: blank(r.path) ? '' : String(r.path).trim(), ...(kind === 'data' ? { data: refData(r) } : {}) } });
+        for (const x of dataRoots(r.roots)) { const n = x.replace(/\\/g, '/'); if (kind === 'data' && (/^([A-Za-z]:|\/)/.test(n) || n.split('/').includes('..'))) { errs.push({ field: `references.${i}.roots`, msg: `${x} is outside the data source. Enter folders inside it, like models or analytics/dbt.` }); break; } }
         if (got && got.error) errs.push({ field: `references.${i}.${blank(r.path) ? 'path' : 'key'}`, msg: blank(k) ? 'Give this reference a short name, like wpf.' : blank(r.path) ? 'Choose the folder, or remove this row.' : got.error });
       });
     }
@@ -178,7 +185,9 @@ const Setup = (() => {
       for (const r of draft.references) {
         if (blank(r.key) || blank(r.path)) continue;
         const k = String(r.key).trim();
-        next[k] = { ...(old[k] || {}), kind: 'legacy', path: String(r.path).trim() };
+        const kind = r.kind === 'data' ? 'data' : 'legacy', { data: oldData, ...keep } = old[k] || {};
+        next[k] = { ...(kind === 'data' ? { ...keep, ...(oldData !== undefined ? { data: oldData } : {}) } : keep), kind, path: String(r.path).trim() };
+        if (kind === 'data') { const d = refData(r); if (d.adapter === 'auto' && !d.roots.length) delete next[k].data; else next[k].data = { ...(oldData && typeof oldData === 'object' && !Array.isArray(oldData) ? oldData : {}), adapter: d.adapter, roots: d.roots }; if (next[k].data && !next[k].data.roots.length) delete next[k].data.roots; }
       }
       if (Object.keys(next).length) out.references = next; else delete out.references;
     }
@@ -340,7 +349,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { DATA_ADAPTERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, REF_KINDS, REF_READERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

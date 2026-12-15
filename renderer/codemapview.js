@@ -98,9 +98,9 @@ function codemapSidebar() {
     : `<div class="hint">Point designc at a repository to map what exists today. It only reads the folder.</div><button class="btn primary block" data-a="choosecode">Choose codebase folder</button>
        <div style="padding:6px 20px 8px"><button class="lnk" data-a="addrepo">Or add several repos (for example Api and Ui)</button></div>`);
   const refRows = RefMap.rows(Dispatch.references(A.cfg.references), A.refMaps);
-  if (refRows.length) h += section('cbrefs', 'References', `<div class="hint">Read-only legacy repos. Their map is for agents doing parity (get_code_map with a reference), never compared with the design.</div>${refRows.map(r => {
+  if (refRows.length) h += section('cbrefs', 'References', `<div class="hint">Read-only repos. A legacy app's map is for agents doing parity (get_code_map with a reference), never compared with the design. A data source's tables show on the Data tab, marked read-only.</div>${refRows.map(r => {
     const busy = A.extractingRefMap === r.key;
-    return `<div style="padding:0 20px 6px" data-ref-row="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="note">${r.extracted ? 'extracted' : 'not extracted'}</span> <button class="lnk" data-a="extractref" data-key="${esc(r.key)}" ${busy ? 'disabled' : ''} aria-label="Extract ${esc(r.key)} code map">${busy ? 'Extracting…' : `${r.extracted ? 'Re-extract' : 'Extract'} ${esc(r.key)} code map`}</button></div>`;
+    return `<div style="padding:0 20px 6px" data-ref-row="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="note">${r.kind === 'data' ? 'data source, ' : ''}${r.extracted ? 'extracted' : 'not extracted'}</span> <button class="lnk" data-a="extractref" data-key="${esc(r.key)}" ${busy ? 'disabled' : ''} aria-label="Extract ${esc(r.key)} code map">${busy ? 'Extracting…' : `${r.extracted ? 'Re-extract' : 'Extract'} ${esc(r.key)} code map`}</button></div>`;
   }).join('')}`);
   if (f) h += section('cbstats', 'Found', `<div class="hint">${plural(f.projects.length, 'project')}: ${plural(f.projects.filter(p => ['web', 'worker', 'app'].includes(p.kind)).length, 'deployable')}, ${plural(f.projects.filter(p => p.kind === 'library').length, 'library')}, ${plural(f.projects.filter(p => p.kind === 'test').length, 'test project')} (not mapped). ${plural(f.edges.length, 'dependency', )} with evidence.</div>`);
   if (A.asbuilt && !A.model.elements.size) h += `<button class="btn primary block" data-a="adopt">Start the design from this map</button>`;
@@ -179,7 +179,7 @@ function cmAdoptBtn(builtId) {
 function cmHasComponents() { return !!A.asbuiltFull && [...A.asbuiltFull.elements.values()].some(e => e.kind === 'component'); }
 // The UI level's repos (7e): the codebase, then each designc.json references key that a ui.screens entry names.
 function cmUiRepos() {
-  const refs = Dispatch.references(A.cfg.references), keys = refs && refs.refs ? refs.refs.map(r => r.key) : [];
+  const refs = Dispatch.references(A.cfg.references), keys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
   const named = UiScreens.reposNamed(A.cfg.ui && A.cfg.ui.screens, keys);
   return ['codebase', ...keys.filter(k => named.has(k))];
 }
@@ -194,7 +194,14 @@ function cmBarHead(f) {
 function cmUiGraph() { return A.cmRepo && A.cmRepo !== 'codebase' ? (A.uiRefs || {})[A.cmRepo] || null : A.facts && A.facts.ui; }
 function cmHasUi() { return cmUiHasScreens(A.facts && A.facts.ui) || cmUiRepos().length > 1; }
 // The Data level (C7b): facts.data, the dbt-style data model. A folder with only a data model has just this level.
-function cmHasData() { return typeof DataLevel !== 'undefined' && DataLevel.has(A.facts && A.facts.data); }
+// The view is the codebase's data plus the nodes of each extracted `data` reference (DataLevel.withReferences; read-only, ids
+// namespaced). A.facts is never changed; legacy references never contribute. Kept until either input changes.
+function cmData() {
+  if (typeof DataLevel === 'undefined') return null;
+  if (!A._cmData || A._cmData.facts !== A.facts || A._cmData.refs !== A.refData) A._cmData = { facts: A.facts, refs: A.refData, view: DataLevel.withReferences(A.facts && A.facts.data, Object.entries(A.refData || {}).map(([key, r]) => ({ key, kind: r.kind, data: r.data }))) };
+  return A._cmData.view;
+}
+function cmHasData() { return typeof DataLevel !== 'undefined' && DataLevel.has(cmData()); }
 function cmHasCode() { return !!(A.facts && A.facts.code && A.facts.code.types && A.facts.code.types.length); }
 // The component the Code level opens on: the scope if it is one, else the selected component, else the first with types.
 function cmCodeScope() {
@@ -204,11 +211,12 @@ function cmCodeScope() {
   const t = A.facts.code.types[0]; return t ? t.component : null;
 }
 function cmModel() {
-  if (A.cmLevel === 'data') return cmHasData() ? DataLevel.model(A.facts.data, { toggled: A.cmDataToggled }) : A.asbuilt;
+  if (A.cmLevel === 'data') return cmHasData() ? DataLevel.model(cmData(), { toggled: A.cmDataToggled }) : A.asbuilt;
   if (A.cmLevel === 'code') return cmHasCode() ? CodeLevel.model(A.facts.code, A.cmScope) : A.asbuilt;
   return A.asbuiltFull ? Core.view(A.asbuiltFull, { level: A.cmLevel, scope: A.cmScope }) : A.asbuilt;
 }
 function cmGo(level, scope) {
+  if (!A.asbuilt && level !== 'data') return;
   if (level === 'component' && !cmHasComponents()) return;
   if (level === 'ui') {
     if (!cmHasUi()) return; A.cmSel = null; A.cmLevel = 'ui';
@@ -236,13 +244,16 @@ function cmSeg() {
   const sc = A.cmScope && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope);
   const cc = A.cmLevel === 'code' && A.asbuiltFull && A.asbuiltFull.elements.get(A.cmScope), cp = cc && A.asbuiltFull.elements.get(cc.parent);
   const crumb = A.cmLevel === 'code' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${cp ? ` ▸ <button class="cm-all" data-a="cmcontainer" data-id="${esc(cp.id)}">${esc(cp.name)}</button>` : ''}${cc ? ` ▸ <b>${esc(cc.name)}</b>` : ''}</span>` : A.cmLevel === 'component' ? `<span class="cm-crumb"><button class="cm-all" data-a="cmscope">All</button>${sc ? ` ▸ <b>${esc(sc.name)}</b>` : ''}</span>` : '';
+  if (!A.asbuilt) return `<span class="cm-seg">${b('data', 'Data')}</span>`;
   return `<span class="cm-seg">${b('context', 'Context')}${b('container', 'Containers')}${b('component', 'Components')}${b('code', 'Code')}${b('ui', 'UI')}${cmHasData() ? b('data', 'Data') : ''}</span>${A.cmLevel === 'ui' || !hasUi ? '<button class="cm-all" data-a="addscreen" title="Add a screen to designc.json ui.screens: pick one designc found in your code, or name one and its folder. You approve a diff before anything is written">+ Add screen</button>' : ''}${crumb}`;
 }
 function renderCodemap() {
   const el = $('#special');
   if (A.active === 'special:wizard' && typeof renderWizard === 'function') return renderWizard(); // step 4 draws the map inside the wizard
   if (A.active !== 'special:codemap') return;
-  if (!A.asbuilt) {
+  const dataOnly = !A.asbuilt && cmHasData();   // no map of the codebase, but a data source has tables
+  if (dataOnly) A.cmLevel = 'data';
+  if (!A.asbuilt && !dataOnly) {
     el.innerHTML = `<div class="dash"><h1>Code map</h1><p class="lede">A C4 map of the codebase as it exists, extracted from project files, configuration and code. Every box and arrow links to the lines that prove it. Once there is a design, the map shows where code and design disagree.</p>
       ${cmCodeLabel() ? `<p>${cmRepos() ? '' : 'Codebase: '}<span class="code">${esc(cmCodeLabel())}</span></p><button class="btn primary" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Extract the as-built map'}</button>` : '<button class="btn primary" data-a="choosecode">Choose codebase folder</button>'}
       <div class="block" style="margin-top:22px"><h3>What the extractor reads</h3><div class="tw2"><table class="t">
@@ -259,7 +270,7 @@ function renderCodemap() {
       </table></div></div></div>`;
     return;
   }
-  const f = A.facts || { repo: '', extractedAt: null };
+  const f = A.facts || { repo: 'Data sources', extractedAt: null };
   el.innerHTML = `<div class="cm"><div class="cm-bar">${cmBarHead(f)}
       ${cmSeg()}
       ${lyBar()}${typeof mmBar === 'function' ? mmBar() : ''}
@@ -269,13 +280,13 @@ function renderCodemap() {
       ${A.cmLevel === 'ui' ? cmUiBar() : ''}
       ${A.cmLevel === 'ui' && cmUiHasScreens(cmUiGraph()) ? `<label class="chk">Screen <select data-cmscreen aria-label="Screen">${cmUiGraph().screens.map(s => `<option value="${esc(s.name)}" ${s.name === A.cmScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
       <span class="spacer"></span>${A.drift && A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<label class="chk"><input type="checkbox" data-a="ghost" ${A.showGhost ? 'checked' : ''}> Show designed-only edges</label>` : ''}
-      ${A.cmLevel === 'ui' ? '' : '<button class="btn" data-a="cmfit">Fit</button>'}<button class="btn" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Re-extract'}</button></div>
+      ${A.cmLevel === 'ui' ? '' : '<button class="btn" data-a="cmfit">Fit</button>'}${dataOnly ? '' : `<button class="btn" data-a="extract" ${A.extracting ? 'disabled' : ''}>${A.extracting ? 'Extracting…' : 'Re-extract'}</button>`}</div>
     <div class="cm-main">${A.cmLevel === 'ui' ? '<div class="cm-ui" id="cmui"></div>' : '<div class="cm-canvas sheetscroll" id="cmcanvas"></div>'}<aside class="cm-side" id="cmside"></aside></div></div>`;
   requestAnimationFrame(drawCodemap);
 }
 function drawCodemap() {
   if (A.cmLevel === 'ui') return drawUi();
-  const host_ = $('#cmcanvas'); if (!host_ || !A.asbuilt) return;
+  const host_ = $('#cmcanvas'); if (!host_ || (!A.asbuilt && A.cmLevel !== 'data')) return;
   if (A.cmLevel === 'code') return drawCode(host_);
   if (A.cmLevel === 'data') return drawData(host_);
   const lvl = A.cmLevel, m = mmPrepare(lyPrepare(cmModel())), L = layout(m, { groupEdges: lvl === 'component' });
@@ -327,7 +338,7 @@ function drawData(host_) {
     attr: 'cm', zoom: fitZoom(host_, L, A.cmZoom),
     edgeStyle: r => { const hot = A.cmSel && (r.src === A.cmSel || r.dst === A.cmSel); return { color: hot ? 'var(--accent)' : 'var(--ink3)', width: hot ? 2.2 : 1.3, dash: r.dataKind === 'calls' ? '6 4' : '', label: r.description }; },
     nodeStyle: e => {
-      const on = A.cmSel === e.id, base = { stroke: on ? 'var(--accent)' : 'var(--ink)', sw: on ? 2.8 : 1.5, dash: '', note: e.schema ? e.schema : '' };
+      const on = A.cmSel === e.id, base = { stroke: on ? 'var(--accent)' : 'var(--ink)', sw: on ? 2.8 : 1.5, dash: '', note: e.ref ? `${e.ref}, read-only` : e.schema ? e.schema : '' };
       if (!st) return base;
       if (e.members && mark(e, st.touched)) return { ...base, fill: 'var(--chgfill)', stroke: 'var(--chg)', sw: on ? 3.2 : 2.6, note: 'touched inside' };
       if (e.members && mark(e, st.affected)) return { ...base, stroke: 'var(--chg)', sw: 1.4, dash: '1 4' };
@@ -344,12 +355,13 @@ function drawData(host_) {
 }
 // The side panel at the data level: the node's columns, constraints and evidence, what is upstream and downstream, the code that calls it.
 function cmDataSide(n) {
-  const d = A.facts.data, ed = DataLevel.edgesOf(d, n.id), callers = DataLevel.callersOf(d, n.id);
-  const ev = e => `<div class="evrow" data-code="${esc(e.file)}" data-line="${e.line || 1}"><div class="evfile">${esc(e.file)}:${e.line || 1}</div>${e.text ? `<code>${esc(e.text)}</code>` : ''}</div>`;
+  const d = cmData(), ed = DataLevel.edgesOf(d, n.id), callers = DataLevel.callersOf(d, n.id);
+  const ev = e => `<div class="evrow" data-code="${esc(e.file)}" ${e.ref ? `data-ref="${esc(e.ref)}"` : ''} data-line="${e.line || 1}"><div class="evfile">${esc(e.file)}:${e.line || 1}</div>${e.text ? `<code>${esc(e.text)}</code>` : ''}</div>`;
   const nm = id => { const x = DataLevel.nodeOf(d, id); return x ? x.name : id; };
   const edgeRows = list => list.map(x => `<div class="evrow" data-cmsel="${esc(x.id)}" title="Select ${esc(nm(x.id))}"><b>${esc(nm(x.id))}</b> <span class="tag">${esc(x.kind)}</span><div class="evfile">${esc(x.evidence.file)}:${x.evidence.line || 1}</div></div>`).join('');
   const cols = n.columns || [], cons = n.constraints || [];
-  return `<h3>${esc(n.name)}</h3><div class="muted">${esc(DataLevel.LABEL[n.kind] || n.kind)}${n.schema ? ' · ' + esc(n.schema) : ''}${n.materialized ? ' · ' + esc(n.materialized) : ''}</div>
+  const own = n.ref ? `<div class="note" data-data-readonly>Read-only: this table belongs to the data source <b>${esc(n.ref)}</b>, owned by another team. It can be read here, but this repo cannot change it, so it cannot be added to a work unit.</div>` : '';
+  return `<h3>${esc(n.name)}</h3><div class="muted">${esc(DataLevel.LABEL[n.kind] || n.kind)}${n.schema ? ' · ' + esc(n.schema) : ''}${n.materialized ? ' · ' + esc(n.materialized) : ''}${n.ref ? ` · read-only, ${esc(n.ref)}` : ''}</div>${own}
     ${n.description ? `<p>${esc(n.description)}</p>` : ''}
     <div data-data-node="${esc(n.id)}"></div>
     ${n.kind === 'procedure' ? '' : `<h4>Columns (${cols.length})</h4>${cols.map(c => `<div class="desc" data-data-col>${esc(c.name)}${c.data_type ? ` <span class="tag">${esc(c.data_type)}</span>` : ''}${(c.constraints || c.tests || []).map(t => ` <span class="tag">${esc(typeof t === 'string' ? t : t.type || t.name || '')}</span>`).join('')}${c.description ? `<div class="muted">${esc(c.description)}</div>` : ''}</div>`).join('') || '<p class="muted">No columns are declared.</p>'}`}
@@ -385,6 +397,11 @@ async function extractReference(key) {
   A.extractingRefMap = null;
   if (r.error) { toast(r.error, 'error'); return renderSidebar(); }
   (A.refMaps || (A.refMaps = new Set())).add(key);
+  if (r.kind === 'data') {
+    await loadRefMaps();
+    renderSidebar(); if (A.active === 'special:codemap') renderCodemap();
+    return toast(`Read ${plural(r.stats.nodes, 'data node')} and ${plural(r.stats.edges, 'dependency')} from data source ${key} into ${r.path}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}. They show on the Data tab, read-only. Agents read them with get_code_map.`);
+  }
   renderSidebar();
   toast(`Mapped ${key}: ${plural(r.stats.deployables, 'deployable')}, ${plural(r.stats.edges, 'dependency')} from ${plural(r.stats.projects, 'project')} into ${r.path}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}. Agents read it with get_code_map.`);
 }
@@ -529,8 +546,9 @@ function cmSideBase() {
   const f = A.facts; const d = A.cmLevel === 'container' ? A.drift : null;
   if (A.cmLevel === 'ui') { side.innerHTML = (typeof chgUiPanel === 'function' ? chgUiPanel() : '') + cmUiSide(); return; }
   if (A.cmLevel === 'data') {
-    const n = A.cmSel && DataLevel.nodeOf(f.data, A.cmSel), un = (f.data.unresolved || []).length;
-    side.innerHTML = (typeof chgDataPanel === 'function' ? chgDataPanel(n) : '') + (n ? cmDataSide(n) : `<h3>Data</h3><p class="muted">${plural(f.data.nodes.length, 'node')} and ${plural(f.data.edges.length, 'edge')} read from the data model. Select one to see its columns, constraints and where they come from.${un ? ` ${plural(un, 'reference')} could not be resolved.` : ''}</p>`);
+    const dv = cmData(), n = A.cmSel && DataLevel.nodeOf(dv, A.cmSel), un = (dv.unresolved || []).length, nref = dv.nodes.filter(x => x.ref).length;
+    // A node of a data source is not this repo's to change: no Touches for it.
+    side.innerHTML = (typeof chgDataPanel === 'function' && !(n && n.ref) ? chgDataPanel(n) : '') + (n ? cmDataSide(n) : `<h3>Data</h3><p class="muted">${plural(dv.nodes.length, 'node')} and ${plural(dv.edges.length, 'edge')} read from the data model${nref ? `, ${nref} of them from read-only data sources` : ''}. Select one to see its columns, constraints and where they come from.${un ? ` ${plural(un, 'reference')} could not be resolved.` : ''}</p>`);
     return;
   }
   if (A.cmLevel === 'code') {

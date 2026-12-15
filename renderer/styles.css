@@ -482,3 +482,6 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .tag.gap-planned{background:color-mix(in srgb,var(--info) 16%,transparent);color:var(--info)}
 .tag.gap-drift{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
 .gapwhy{margin:2px 0 6px;padding-left:18px;font-size:12px}
+.su-ref{border-left:2px solid var(--edge);padding:0 0 6px 12px;margin-top:14px}
+.agnotice{padding:8px 12px;border-bottom:1px solid var(--edge);background:var(--chrome2);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.agnotice[hidden]{display:none}

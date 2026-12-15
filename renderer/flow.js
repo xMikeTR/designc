@@ -130,8 +130,7 @@ const Flow = (() => {
     const screenNext = () => { const n = screenStep(); return sc.required && sc.none ? { ...n, note: n.note ? `${REQUIRED_NOTE} ${n.note}` : REQUIRED_NOTE } : n; };
     const screenStep = () => {
       const el = scOpen || {}, name = el.element, scr = el.screen || name;
-      if (!sc.pack) return sc.registry ? { action: 'pinui', label: 'Pin the UI pack', alts: [NOT_FOR_THIS].filter(Boolean) }
-        : { action: 'uipack', label: 'Set up a UI pack', alts: [NOT_FOR_THIS].filter(Boolean) };
+      if (!sc.pack) return { ...packStep(sc), alts: [NOT_FOR_THIS].filter(Boolean) };
       if (el.spec === 'none') return { action: 'compose', label: `Compose the screen spec for ${name}`, element: name, alts: [...(el.legacy ? [{ action: 'uicopy', label: `Start from legacy spec ${el.legacy}`, element: el.legacy }] : []), ...(NOT_FOR_THIS ? [NOT_FOR_THIS] : [])] };
       // Another UI clause first: rendering again does not clear it, so the fix comes before render and before approve.
       if (el.previews === 'blocked') { const b = el.block || {}; return { action: b.pin ? 'pinui' : 'openspec', label: b.pin ? 'Re-pin the UI pack' : `Fix the spec of ${scr}`, element: scr, note: b.text, alts: [NOT_FOR_THIS].filter(Boolean) }; }
@@ -221,8 +220,11 @@ const Flow = (() => {
       : n.state === 'absent' ? [{ action: 'addprop', label: 'Add a property check' }] : [{ action: 'runprop', label: 'Run the property check', id: n.id }];
     return { text: dp.enough ? `Enough for ${dp.risk} risk (from ${from}${more})` : n ? `${risk}: ${n.text}` : risk, actions: [...actions, { action: 'setrisk', label: 'Change the risk', secondary: true }] };
   }
+  // The one button for a project with no pinned UI pack: Pin when a kind: ui registry is already listed, else set one up. Shared by the
+  // screen step and the Compose notice in the agent panel, so both say the same thing.
+  const packStep = sc => sc && sc.registry ? { action: 'pinui', label: 'Pin the UI pack' } : { action: 'uipack', label: 'Set up a UI pack' };
   // The secondary actions of a next: `alts` (several) or the one `alt`.
   const altsOf = n => (n && Array.isArray(n.alts) ? n.alts : n && n.alt ? [n.alt] : []);
-  return { STEPS, of, altsOf, riskOf, depth, depthLine, unfinished, qualityConcern, uiSignals, uiElementNames, screenFact, tagUiLine, UI_TECH };
+  return { STEPS, of, packStep, altsOf, riskOf, depth, depthLine, unfinished, qualityConcern, uiSignals, uiElementNames, screenFact, tagUiLine, UI_TECH };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Flow;

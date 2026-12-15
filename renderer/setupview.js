@@ -44,7 +44,7 @@ async function openSetup() {
   if (t != null) { try { SU.current = JSON.parse(t) || {}; } catch (e) { SU.invalid = e.message; } }
   const c = SU.current, pick = (o, ks) => Object.fromEntries(ks.map(k => [k, (o && o[k]) || '']));
   SU.draft = { kind: Setup.kind(c).kind, model: c.model || 'model/workspace.dsl', llm: pick(c.llm, ['provider', 'baseUrl', 'model', 'apiKeyEnv', 'project', 'region']), langfuse: pick(c.langfuse, ['baseUrl', 'publicKeyEnv', 'secretKeyEnv']),
-    references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '' })),
+    references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '', kind: r && r.kind === 'data' ? 'data' : 'legacy', adapter: (r && r.data && r.data.adapter) || 'auto', roots: Setup.dataRoots(r && r.data && r.data.roots).join(', ') })),
     dispatch: setupDispatchDraft(c.dispatch),
     uiRequired: Ui.requiredSetting(c).on, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
     ux: { minTextSize: c.ux && typeof c.ux === 'object' && c.ux.minTextSize != null ? String(c.ux.minTextSize) : '' }, uxOk: c.ux === undefined || (!!c.ux && typeof c.ux === 'object' && !Array.isArray(c.ux)),
@@ -134,13 +134,19 @@ function setupModelHtml(modelErr) {
 // Read-only references (a legacy app to read, never write): a name and a folder per row. Saved under references in designc.json.
 function setupReferencesHtml() {
   const errs = new Map(SU.errors.map(e => [e.field, e.msg]));
-  const rows = SU.draft.references.map((r, i) => `<div class="su-row${errs.has(`references.${i}.key`) || errs.has(`references.${i}.path`) ? ' bad' : ''}"><span>Reference ${i + 1}</span>
-    <input data-su="references.${i}.key" value="${esc(r.key)}" placeholder="wpf" spellcheck="false" aria-label="Reference ${i + 1} name">
-    <input data-su="references.${i}.path" value="${esc(r.path)}" placeholder="../legacy-app" spellcheck="false" aria-label="Reference ${i + 1} folder">
-    <button class="btn" data-su-refpick="${i}">Choose folder</button><button class="l" data-su-refdel="${i}">Remove</button>
-    <small>${esc(errs.get(`references.${i}.key`) || errs.get(`references.${i}.path`) || '')}</small></div>`).join('');
-  return `<div class="block su-sec" id="suSec-references"><h3>Read-only references</h3><div class="note">Folders a build may read to learn what correct behaviour is, such as a legacy app being replaced. They are never written, and a handover records only the name and kind, not the path. designc does not check that the folder exists or which commit it is at.</div>
-    <div class="su-body">${rows}<div class="su-act"><button class="btn" data-su-refadd>Add a legacy reference</button></div></div></div>`;
+  const rows = SU.draft.references.map((r, i) => {
+    const bad = f => (errs.has(`references.${i}.${f}`) ? ' bad' : ''), msg = f => esc(errs.get(`references.${i}.${f}`) || ''), data = r.kind === 'data';
+    return `<div class="su-ref" data-su-ref="${i}"><div class="su-row${bad('key')}"><span>Reference ${i + 1}</span>
+      <input data-su="references.${i}.key" value="${esc(r.key)}" placeholder="${data ? 'warehouse' : 'wpf'}" spellcheck="false" aria-label="Reference ${i + 1} name"><small>${msg('key')}</small></div>
+      <div class="su-row"><span>Type</span><select data-su="references.${i}.kind" aria-label="Reference ${i + 1} type">${Setup.REF_KINDS.map(([v, l]) => `<option value="${v}" ${v === r.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="su-row${bad('path')}"><span>Folder</span><input data-su="references.${i}.path" value="${esc(r.path)}" placeholder="${data ? '../data-platform' : '../legacy-app'}" spellcheck="false" aria-label="Reference ${i + 1} folder"><small>${msg('path') || (data ? 'Choose the folder that holds dbt_project.yml, not its models folder.' : '')}</small></div>
+      ${data ? `<div class="su-row"><span>Reader</span><select data-su="references.${i}.adapter" aria-label="Reference ${i + 1} reader">${Setup.REF_READERS.map(([v, l]) => `<option value="${v}" ${v === r.adapter ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <div class="su-row${bad('roots')}"><span>Only these folders</span><input data-su="references.${i}.roots" value="${esc(r.roots)}" placeholder="all of it" spellcheck="false" aria-label="Reference ${i + 1} folders to read"><small>${msg('roots') || 'Optional. Separate folders with commas, for example analytics/dbt, loose-sql. Leave empty to read the whole folder.'}</small></div>` : ''}
+      <div class="su-act"><button class="btn" data-su-refpick="${i}">Choose folder</button><button class="l" data-su-refdel="${i}">Remove</button></div></div>`;
+  }).join('');
+  return `<div class="block su-sec" id="suSec-references"><h3>Read-only references</h3><div class="note">Folders a build may read, never write. A handover records only the name and kind, not the path. designc does not check that the folder exists or which commit it is at.</div>
+    <div class="note"><b>Legacy app</b>: an old app being replaced; its structure and screens are read so the new one can match it. <b>Data source</b>: a repo of dbt or SQL files owned by another team; only its tables are read and shown on the Data tab, marked read-only, and nothing in it can be changed from here.</div>
+    <div class="su-body">${rows}<div class="su-act"><button class="btn" data-su-refadd="legacy">Add a legacy reference</button><button class="btn" data-su-refadd="data">Add a data source</button></div></div></div>`;
 }
 // UI pack: the folder of the pack this project pins from, saved as one key under registries in designc.json. Nothing in the pack
 // folder is written. With several listed packs every one is a row; a listed pack's name is fixed (a pin records it).
@@ -308,7 +314,8 @@ document.addEventListener('change', async e => {
   if (!t.matches('[data-su]') || !SU.draft) return;
   const kind = t.dataset.su.split('.')[0];
   if (kind === 'data') return t.dataset.su === 'data.adapter' ? renderSetup() : undefined;
-  if (kind === 'references' || kind === 'dispatch' || kind === 'ux' || kind === 'uipacks') return;
+  if (kind === 'references') return t.dataset.su.endsWith('.kind') ? renderSetup() : undefined;
+  if (kind === 'dispatch' || kind === 'ux' || kind === 'uipacks') return;
   if (kind === 'model') { await setupCheckModel(); return renderSetup(); }
   if (t.dataset.su === 'llm.provider') { SU.results.llm = null; await setupRefreshEnv(); return renderSetup(); }
   await setupRefreshEnv();
@@ -317,7 +324,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
   const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
-  if (t.matches('[data-su-refadd]')) { SU.draft.references.push({ key: SU.draft.references.length ? '' : 'wpf', path: '' }); return renderSetup(); }
+  if (t.matches('[data-su-refadd]')) { const data = t.dataset.suRefadd === 'data'; SU.draft.references.push({ key: SU.draft.references.length ? '' : data ? 'warehouse' : 'wpf', path: '', kind: data ? 'data' : 'legacy', adapter: 'auto', roots: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
   if (t.matches('[data-su-uipick]')) return host.chooseUiPack().then(async p => {

@@ -4761,3 +4761,118 @@ test('Improve opens the Analyst chat with a way back; each chat keeps its own ag
   expect(second.sess).toBe(first.sess);        // the design agent was never dropped
   expect(second.rules).toBe('no');             // so it did not get the rules prefix again
 });
+
+// Data source references: a Set up row of type "Data source", read for its data model only, shown read-only on the Data tab.
+const SHOTS = process.env.DESIGNC_SHOTS || '';
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
+
+test('Set up adds a data source row with a reader and folders, and keeps a legacy row as it was', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  const cfgFile = path.join(reg, 'designc.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, references: { old: { kind: 'legacy', path: '../old-app', label: 'Old app' } } }, null, 2));
+  session = await launch(reg);
+  const { page } = session;
+  await page.evaluate(() => openSetup());
+  await expect(page.getByLabel('Reference 1 type', { exact: true })).toHaveValue('legacy');
+  await expect(page.getByLabel('Reference 1 reader', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add a data source' }).click();
+  await page.getByLabel('Reference 2 name', { exact: true }).fill('warehouse');
+  await page.getByLabel('Reference 2 folder', { exact: true }).fill('../data-platform');
+  await page.getByLabel('Reference 2 reader', { exact: true }).selectOption('dbt-files');
+  await page.getByLabel('Reference 2 folders to read', { exact: true }).fill('analytics/dbt, db');
+  await shot(page, 'setup-references');
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(cfgFile, 'utf8')).references).toEqual({
+    old: { kind: 'legacy', path: '../old-app', label: 'Old app' },
+    warehouse: { kind: 'data', path: '../data-platform', data: { adapter: 'dbt-files', roots: ['analytics/dbt', 'db'] } },
+  });
+  // The type is a choice: a row can change kind, and a legacy row never keeps a data setting.
+  await page.evaluate(() => openSetup());
+  await page.getByLabel('Reference 2 type', { exact: true }).selectOption('legacy');
+  await expect(page.getByLabel('Reference 2 reader', { exact: true })).toHaveCount(0);
+});
+
+test('a data source adds read-only tables to the Data tab; a legacy reference with tables adds none', async () => {
+  test.setTimeout(180000);
+  const { dir, reg } = dataRegistry(['fixtures/sql-shop']);
+  try {
+    fs.cpSync(path.join(APP, 'fixtures/dbt-shop'), path.join(dir, 'data-platform'), { recursive: true });
+    // A legacy reference whose map holds tables of its own: it must never reach the Data tab.
+    fs.mkdirSync(path.join(reg, 'asbuilt'), { recursive: true });
+    fs.writeFileSync(path.join(reg, 'asbuilt/facts-old.json'), JSON.stringify({ schema: 'designc.reference.map/1', reference: 'old', readOnly: true, repo: 'old', elements: [], data: { nodes: [{ id: 'data:dbo.old_only_table', kind: 'table', schema: 'dbo', name: 'old_only_table', columns: [], evidence: { file: 'x.sql', line: 1 } }], edges: [], links: [], unresolved: [] } }));
+    const cfgFile = path.join(reg, 'designc.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, references: { old: { kind: 'legacy', path: '../old' }, warehouse: { kind: 'data', path: '../data-platform' } } }));
+    session = await launch(reg);
+    const { page } = session;
+    await page.getByRole('button', { name: 'Code map', exact: true }).click();
+    // No codebase map yet: the data source alone gives the Data tab.
+    const row = page.locator('#sbBody [data-ref-row="warehouse"]');
+    await expect(row).toContainText('data source, not extracted');
+    await row.getByRole('button', { name: 'Extract warehouse code map' }).click();
+    await expect(page.getByText(/^Read \d+ data nodes and \d+ dependencies from data source warehouse/)).toBeVisible({ timeout: 60000 });
+    const doc = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts-warehouse.json'), 'utf8'));
+    expect(doc.kind).toBe('data');
+    expect(doc.data.nodes.some(n => n.name === 'stg_orders')).toBe(true);
+    expect(doc.elements).toBeUndefined();
+    expect(fs.existsSync(path.join(reg, 'asbuilt/facts.json'))).toBe(false);
+    await page.locator('[data-level="data"]').click();
+    const node = id => page.locator(`#cmcanvas .node[data-cm="${id}"]`);
+    await expect(node('ref:warehouse:data:shop_analytics.stg_orders')).toBeVisible();
+    await expect(page.locator('#cmcanvas')).not.toContainText('old_only_table');
+    await expect(page.locator('#cmcanvas')).toContainText('warehouse (read-only)');
+    // The side panel says read-only, names the source, opens its file, and offers no change.
+    await node('ref:warehouse:data:shop_analytics.stg_orders').click();
+    await expect(page.locator('#cmside [data-data-readonly]')).toContainText('data source warehouse');
+    await expect(page.locator('#cmside [data-chg="touch"]')).toHaveCount(0);
+    await expect(page.locator('#cmside [data-code][data-ref="warehouse"]').first()).toBeVisible();
+    await shot(page, 'data-tab-read-only');
+    // Extract the codebase too: its own tables sit beside the source's, and facts.json holds none of the source's.
+    await page.locator('[data-a="extract"]').first().click();
+    await expect(page.getByText(/^Mapped \d+ deployables?/)).toBeVisible({ timeout: 60000 });
+    await page.locator('[data-level="data"]').click();
+    await expect(page.locator('#cmcanvas .node[data-cm^="data:"]').first()).toBeVisible();
+    await expect(node('ref:warehouse:data:shop_analytics.stg_orders')).toBeVisible();
+    const facts = JSON.parse(fs.readFileSync(path.join(reg, 'asbuilt/facts.json'), 'utf8'));
+    expect(JSON.stringify(facts.data)).not.toContain('stg_orders');
+    expect(JSON.stringify(facts.data)).not.toContain('"ref":');
+  } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Composing a screen with no UI pack shows a notice with the one right button, and none once the pack is pinned', async () => {
+  const { reg, dir } = copyRegistry('fixtures/ui-project');
+  fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
+  fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
+  session = await launch(reg);
+  const { page } = session;
+  const notice = page.locator('#agNotice');
+  // A chat without the compose-screen skill never shows it.
+  await page.evaluate(() => { toggleAgent(true); renderAgent(); });
+  await expect(notice).toBeHidden();
+  // A UI pack registry is listed but not pinned: Pin.
+  await page.evaluate(() => composeScreen('Bookings API'));
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Composing a screen needs a pinned UI pack');
+  await expect(notice.getByRole('button')).toHaveText('Pin the UI pack');
+  await shot(page, 'compose-notice');
+  // Nothing was sent to the agent.
+  expect(await page.evaluate(() => chat().items.length)).toBe(0);
+  // Clearing the skill from the box takes the notice away.
+  await page.evaluate(() => { $('#agInput').dataset.skills = ''; renderComposeNotice(); });
+  await expect(notice).toBeHidden();
+  await page.evaluate(() => composeScreen('Bookings API'));
+  await expect(notice).toBeVisible();
+  // Pin it: the notice goes.
+  await page.evaluate(() => { window.confirm = () => true; });
+  await notice.getByRole('button').click();
+  await expect(notice).toBeHidden();
+});
+
+test('Composing a screen with no UI pack and none listed offers to set one up, on the way in from a screen too', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.evaluate(() => composeScreen('Bookings API'));
+  const notice = page.locator('#agNotice');
+  await expect(notice.getByRole('button')).toHaveText('Set up a UI pack');
+  await expect(page.locator('#agInput')).toHaveValue('Compose the spec for the screen of Bookings API');
+});

@@ -654,9 +654,14 @@ function depthFor(req) {
 }
 // The screen-spec facts of one requirement's UI elements for Flow.of (`s.screen`): is a pack pinned, is a kind: ui registry listed to pin
 // from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.component) and its previews.
+// Is a UI pack pinned, and is a kind: ui registry listed to pin from: the two facts Flow and the Compose notice share.
+function uiPackFacts() {
+  const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length));
+  return { pack: !!Ui.latestPin(A.ledger || []) && have, registry: (A.uiRegistries || []).length > 0 };
+}
 function uiScreenFacts(req, tagged) {
-  const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length)), { screens, legacy } = gapsScreens();
-  return { pack: !!Ui.latestPin(A.ledger || []) && have, registry: (A.uiRegistries || []).length > 0, none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
+  const { screens, legacy } = gapsScreens();
+  return { ...uiPackFacts(), none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
     elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.component === name), legacy.find(x => x.component === name))) };
 }
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.

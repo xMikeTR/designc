@@ -48,7 +48,7 @@ test('summary: structure and endpoints, no drift or code areas', () => {
 });
 
 test('rows: one per reference with its extracted state', () => {
-  assert.deepEqual(RefMap.rows(refs, new Set(['legacy'])), [{ key: 'legacy', label: 'legacy', extracted: true }]);
+  assert.deepEqual(RefMap.rows(refs, new Set(['legacy'])), [{ key: 'legacy', label: 'legacy', kind: 'legacy', extracted: true }]);
   assert.deepEqual(RefMap.rows(null), []);
 });
 

@@ -12,14 +12,28 @@ const RefMap = (() => {
 
   // What main writes: the extracted facts plus who they belong to. `files` (every path) is dropped: it is the
   // codebase's code-area input and is large; `code` (types, methods) is kept for the code level.
-  function document(key, facts) {
+  // A data source (kind `data`) is marked in its file, so a reference switched to another kind is told to extract again.
+  function document(key, facts, kind) {
     const { files, ...rest } = facts || {};
-    return { schema: SCHEMA, reference: key, readOnly: true, ...rest };
+    return { schema: SCHEMA, reference: key, readOnly: true, ...(kind === 'data' ? { kind: 'data' } : {}), ...rest };
   }
+  // Whether a map on disk was written for this kind of reference (legacy maps carry no kind).
+  const fits = (doc, kind) => !!doc && ((doc.kind === 'data') === (kind === 'data'));
+
+  // The data model of a data source, compact: what an agent needs to name a table and open its file.
+  const dataView = doc => {
+    const list = v => (Array.isArray(v) ? v : []), at = v => (v ? `${v.file}:${v.line}` : null), d = doc.data || {};
+    return {
+      nodes: list(d.nodes).map(n => ({ kind: n.kind, schema: n.schema || null, name: n.name, columns: list(n.columns).map(c => c.name), at: at(n.evidence) })),
+      unresolved: list(d.unresolved).map(u => `${u.why} (${u.file}:${u.line})`),
+    };
+  };
+  const DATA_NOTE = 'Read-only data source owned by another team: these tables exist there and may be read (name them, query them), but this repo cannot change them. They are not this codebase\'s tables, never drift, and not a gate input.';
 
   // The agent's view of one reference map: structure only, never compared with the design.
-  function summary(doc) {
+  function summary(doc, kind) {
     const list = v => (Array.isArray(v) ? v : []);
+    if (kind === 'data') return { reference: doc.reference, kind: 'data', readOnly: true, repo: doc.repo, extractedAt: doc.extractedAt, note: DATA_NOTE, data: dataView(doc) };
     return {
       reference: doc.reference, readOnly: true, repo: doc.repo, extractedAt: doc.extractedAt,
       note: 'Read-only reference (legacy). Its structure is evidence for parity, never the design: nothing here is drift or a gate input.',
@@ -85,9 +99,38 @@ const RefMap = (() => {
     return JSON.stringify({ ...head, ...base, endpoints: put.endpoints, data: dataOut });
   }
 
+  // get_code_map without a reference: the data sources an agent can ask for, tiny, and nothing when there are none.
+  const dataSources = refs => {
+    const keys = refs && refs.refs ? refs.refs.filter(r => r.kind === 'data').map(r => r.key) : [];
+    return keys.length ? { dataSources: `${keys.join(', ')}: read-only data repos owned by another team; call get_code_map with reference to read their tables` } : {};
+  };
+
+  // A data source's answer: its nodes and what the scanner could not read, filtered by args.match (text on a schema, table or
+  // column name) and args.section ("data"; "endpoints" has none). What does not fit `cap` is counted in leftOut, the first key.
+  function dataAnswer(doc, args, cap) {
+    cap = cap || 24000; args = args || {};
+    const v = dataView(doc), want = args.match == null || args.match === '' ? null : String(args.match).toLowerCase();
+    const has = (...parts) => !want || parts.some(x => x != null && String(x).toLowerCase().includes(want));
+    const nodes = v.nodes.filter(n => has(n.schema, n.name, ...n.columns)), unresolved = v.unresolved.filter(t => has(t));
+    const head = { reference: doc.reference, kind: 'data', readOnly: true, repo: doc.repo, extractedAt: doc.extractedAt, note: DATA_NOTE };
+    if (args.section === 'endpoints') return JSON.stringify({ ...head, section: 'endpoints', endpoints: [], note: 'A data source has no endpoints. Use section "data".' });
+    const NOTE = 420, size = items => items.reduce((n, it) => n + JSON.stringify(it).length + 1, 2);
+    let rest = Math.max(0, cap - NOTE - JSON.stringify(head).length);
+    const kept = {}, left = {};
+    [['nodes', nodes], ['unresolved', unresolved]].sort((x, y) => size(x[1]) - size(y[1])).forEach(([name, items], i, all) => {
+      const share = rest / (all.length - i), out = [];
+      let used = 2;
+      for (const it of items) { const n = JSON.stringify(it).length + 1; if (used + n > share) break; out.push(it); used += n; }
+      rest -= used; kept[name] = out; if (out.length < items.length) left[name] = items.length - out.length;
+    });
+    const label = { nodes: 'data nodes', unresolved: 'data scanner problems' };
+    const leftOut = Object.keys(left).length ? `${Object.entries(left).map(([k, n]) => `${n} ${label[k]}`).join(', ')} left out to fit; call get_code_map with reference ${doc.reference}, section "data" and match (text on a schema, table or column name) to read them` : null;
+    return JSON.stringify({ ...(leftOut ? { leftOut } : {}), ...head, ...(want ? { match: args.match, matched: nodes.length + unresolved.length } : {}), data: kept });
+  }
+
   // The text get_code_map answers for {reference: key}. refs: Dispatch.references(designc.json references);
   // text: the file as read (null when missing). Returns {text} for a map, {msg} for anything else (still a plain answer).
-  function answer({ refs, key, text }) {
+  function answer({ refs, key, text, args, cap }) {
     if (!refs) return { msg: 'designc.json has no references. A person adds one in Set up, Read-only references.' };
     if (refs.error) return { msg: refs.error };
     const keys = refs.refs.map(r => r.key);
@@ -96,12 +139,14 @@ const RefMap = (() => {
     let doc;
     try { doc = JSON.parse(text); } catch { return { msg: `${pathOf(key)} does not parse as JSON. Ask the user to extract ${key} again.` }; }
     if (!doc || doc.schema !== SCHEMA || doc.reference !== key) return { msg: `${pathOf(key)} is not a reference map of ${key}. Ask the user to extract ${key} again.` };
-    return { text: JSON.stringify(summary(doc)) };
+    const kind = refs.refs.find(r => r.key === key).kind;
+    if (!fits(doc, kind)) return { msg: `${pathOf(key)} was extracted for a different kind of reference than ${key} is now. Ask the user to extract ${key} again.` };
+    return { text: kind === 'data' ? dataAnswer(doc, args, cap) : JSON.stringify(summary(doc)) };
   }
 
   // The keys a person can extract, with whether each has a map on disk (`have`: Set of keys read at load).
-  const rows = (refs, have = new Set()) => (refs && refs.refs ? refs.refs.map(r => ({ key: r.key, label: r.label, extracted: have.has(r.key) })) : []);
+  const rows = (refs, have = new Set()) => (refs && refs.refs ? refs.refs.map(r => ({ key: r.key, label: r.label, kind: r.kind, extracted: have.has(r.key) })) : []);
 
-  return { SCHEMA, pathOf, document, summary, codebaseAnswer, answer, rows };
+  return { SCHEMA, pathOf, document, fits, summary, dataSources, dataAnswer, codebaseAnswer, answer, rows };
 })();
 if (typeof module !== 'undefined') module.exports = RefMap;
