@@ -91,5 +91,9 @@
       "target": "AppImage",
       "category": "Development"
     }
+  },
+  "overrides": {
+    "node-gyp": "^13.2.0",
+    "tar": "^8.1.8"
   }
 }
