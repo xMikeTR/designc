@@ -76,7 +76,7 @@ test('mockups/ is never read by the gate: a registry with a broken mockup report
 });
 
 test('mockups/ is named only by the mockup modules: gate, freeze and handover sources never mention it', () => {
-  const allowed = new Set(['renderer/mockup.js', 'renderer/mockupview.js', 'mockup-serve.js', 'renderer/agent.js', 'renderer/app.js', 'renderer/codemapview.js']);
+  const allowed = new Set(['renderer/mockup.js', 'renderer/mockupview.js', 'renderer/mockupsetupview.js', 'mockup-serve.js', 'renderer/agent.js', 'renderer/app.js', 'renderer/codemapview.js']);
   const hits = [];
   const walk = d => { for (const n of fs.readdirSync(path.join(APP, d), { withFileTypes: true })) {
     const rel = d ? `${d}/${n.name}` : n.name;

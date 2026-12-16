@@ -1,0 +1,155 @@
+// "Set up real components": detection on small fixtures, the vite line, the config merge, the write allow-list, the kit copy, the
+// check's verdicts and the local check against a throwaway server (renderer/mockup-setup.js, mockup-setup-io.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const MS = require('../renderer/mockup-setup.js');
+const Io = require('../mockup-setup-io.js');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mk-setup-'));
+function put(base, files) { for (const [rel, text] of Object.entries(files)) { const abs = path.join(base, ...rel.split('/')); fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); } }
+const VITE = `import { defineConfig } from "vite";\nexport default defineConfig({\n  plugins: [],\n  server: { port: 4321 },\n});\n`;
+const KIT = { 'ui-contract/preview/mockup.html': '<script type="module" src="./mockup-page.tsx"></script>', 'ui-contract/preview/mockup-page.tsx': 'page', 'ui-contract/preview/mockup-logic.ts': 'logic' };
+
+test('detect: a vite app at the root, its port, storybook, and what the preview folder already has', () => {
+  const d = tmp();
+  put(d, { 'package.json': JSON.stringify({ name: 'shop', devDependencies: { vite: '5', '@storybook/react': '8' } }), 'vite.config.ts': VITE, '.storybook/main.ts': '', 'ui-contract/preview/SpecPreview.tsx': 'x', 'ui-contract/preview/mockup.html': '<html>' });
+  const r = MS.detect(Io.nodeFsx(d));
+  assert.equal(r.nothing, false);
+  const a = r.apps[0];
+  assert.equal(a.dir, ''); assert.equal(a.vite, true); assert.equal(a.viteConfig, 'vite.config.ts');
+  assert.equal(a.port, 4321); assert.equal(a.url, 'http://localhost:4321/ui-contract/preview/mockup.html');
+  assert.equal(a.storybook, true); assert.equal(r.storybook, true); assert.equal(a.kit, true);
+  assert.deepEqual(a.present, ['mockup.html']); assert.deepEqual(a.missing, ['mockup-page.tsx', 'mockup-logic.ts']);
+  assert.equal(a.corsOk, false); assert.equal(a.registry, false);
+});
+
+test('detect: an app in a subfolder, workspace packages, the port from a package script, and nothing at all', () => {
+  const d = tmp();
+  put(d, { 'package.json': JSON.stringify({ name: 'mono', workspaces: ['packages/*'] }), 'packages/ui-kit/package.json': '{"name":"@acme/ui-kit"}', 'apps/web/package.json': JSON.stringify({ name: 'web', scripts: { dev: 'vite --port 3100' }, dependencies: { vite: '5' } }), 'apps/web/ui-contract/registry.ts': 'export const components = {}' });
+  const r = MS.detect(Io.nodeFsx(d));
+  assert.equal(r.apps[0].dir, 'apps/web'); assert.equal(r.apps[0].port, 3100); assert.equal(r.apps[0].registry, true);
+  assert.deepEqual(r.libraries.map(l => l.name), ['@acme/ui-kit']); assert.equal(r.libraries[0].ui, true);
+  const e = tmp(); put(e, { 'README.md': 'hi' });
+  assert.equal(MS.detect(Io.nodeFsx(e)).nothing, true);
+  assert.equal(Io.detect(path.join(e, 'nope')).error.startsWith('The codebase folder was not found'), true);
+  const plain = tmp(); put(plain, { 'package.json': '{"name":"x"}', 'vite.config.js': 'export default {}' });
+  assert.equal(MS.detect(Io.nodeFsx(plain)).apps[0].port, 5173);
+});
+
+test('viteCors adds the one line, keeps the file, and says when it cannot', () => {
+  const r = MS.viteCors(VITE);
+  assert.match(r.text, /server: \{ cors: \{ origin: true \}, port: 4321 \}/);
+  assert.equal(MS.viteCors(r.text).already, true);
+  const none = MS.viteCors('export default defineConfig({\n  plugins: [],\n});\n');
+  assert.match(none.text, /defineConfig\(\{\n  server: \{ cors: \{ origin: true \} \},\n  plugins/);
+  assert.match(MS.viteCors('export default defineConfig({ server: { cors: false } })').error, /by hand/);
+  assert.match(MS.viteCors('module.exports = make()').error, /by hand/);
+});
+
+test('withPreviewUrl: keeps the rest of designc.json, refuses what is not a page URL or an object', () => {
+  const u = 'http://localhost:5173/ui-contract/preview/mockup.html';
+  assert.deepEqual(MS.withPreviewUrl({ model: 'm', ui: { required: true, preview: { x: 1 } } }, ` ${u} `).cfg, { model: 'm', ui: { required: true, preview: { x: 1, url: u } } });
+  assert.equal(MS.withPreviewUrl({}, u).cfg.ui.preview.url, u);
+  assert.match(MS.withPreviewUrl({}, 'localhost:5173').error, /not a URL|http/);
+  assert.match(MS.withPreviewUrl({}, 'ftp://x/mockup.html').error, /http/);
+  assert.match(MS.withPreviewUrl({}, 'http://localhost:5173/').error, /preview page/);
+  assert.match(MS.withPreviewUrl({ ui: 3 }, u).error, /not an object/);
+});
+
+test('writable: the kit files, a vite config, the registry and the tokens, nothing else, nothing outside', () => {
+  for (const ok of ['ui-contract/preview/mockup.html', 'apps/web/ui-contract/preview/mockup-page.tsx', 'vite.config.ts', 'web/vite.config.mjs', 'ui-contract/registry.ts', 'design-tokens/tokens.json']) assert.equal(MS.writable(ok), true, ok);
+  for (const bad of ['package.json', 'src/App.tsx', '../x/vite.config.ts', '/abs/vite.config.ts', 'C:/x/vite.config.ts', 'ui-contract\\preview\\mockup.html', 'ui-contract/preview/SpecPreview.tsx', 'ui-contract/preview/other.ts', 'a/b/c/d/e/vite.config.ts', null]) assert.equal(MS.writable(bad), false, String(bad));
+  assert.equal(MS.agentWritable('ui-contract/registry.ts'), true);
+  assert.equal(MS.agentWritable('vite.config.ts'), false); assert.equal(MS.agentWritable('ui-contract/preview/mockup-page.tsx'), false);
+});
+
+test('agentFile: a registry exports components and layouts, tokens are a JSON object', () => {
+  assert.equal(MS.agentFile('ui-contract/registry.ts', 'export const components = {};\nexport const layouts = {};').text.endsWith('\n'), true);
+  assert.match(MS.agentFile('ui-contract/registry.ts', 'export const x = 1').error, /components/);
+  assert.match(MS.agentFile('design-tokens/tokens.json', '[1]').error, /object/);
+  assert.match(MS.agentFile('design-tokens/tokens.json', '{bad').error, /not valid JSON/);
+  assert.ok(MS.agentFile('design-tokens/tokens.json', '{"color":{}}').text);
+  assert.match(MS.agentFile('src/App.tsx', 'x').error, /not a file you may propose/);
+  assert.match(MS.agentFile('ui-contract/registry.ts', '  ').error, /empty/);
+});
+
+test('readKit finds the three files in the folder itself or the usual places; writeCodebase writes only allowed paths, inside the codebase', async () => {
+  const kit = tmp(); put(kit, { 'ui-contract/preview/mockup.html': 'h', 'ui-contract/preview/mockup-page.tsx': 'p', 'ui-contract/preview/mockup-logic.ts': 'l' });
+  for (const folder of [kit, path.join(kit, 'ui-contract'), path.join(kit, 'ui-contract', 'preview')]) {
+    const k = Io.readKit(folder);
+    assert.deepEqual(k.files, { 'mockup.html': 'h', 'mockup-page.tsx': 'p', 'mockup-logic.ts': 'l' });
+  }
+  assert.match(Io.readKit(tmp()).error, /does not hold the preview page/);
+  const app = tmp();
+  await Io.writeCodebase(app, 'apps/web/ui-contract/preview/mockup.html', 'new');
+  assert.equal(fs.readFileSync(path.join(app, 'apps', 'web', 'ui-contract', 'preview', 'mockup.html'), 'utf8'), 'new');
+  await assert.rejects(Io.writeCodebase(app, 'package.json', '{}'), /may write/);
+  await assert.rejects(Io.writeCodebase(app, '../evil/vite.config.ts', 'x'), /may write/);
+  await assert.rejects(Io.writeCodebase(null, 'vite.config.ts', 'x'), /No codebase/);
+});
+
+test('verdict: each failure says what to do', () => {
+  assert.equal(MS.verdict({ status: 200, type: 'text/html', cors: 'ok' }).ok, true);
+  assert.match(MS.verdict({ error: 'ECONNREFUSED' }).reason, /Start the dev server/);
+  assert.match(MS.verdict({ error: 'timed out' }).reason, /did not answer in time/);
+  assert.match(MS.verdict({ status: 404 }).reason, /404/);
+  assert.match(MS.verdict({ status: 500 }).reason, /500/);
+  assert.match(MS.verdict({ status: 200, type: 'application/json' }).reason, /not with an HTML page/);
+  assert.match(MS.verdict({ status: 200, type: 'text/html', moduleStatus: 404 }).reason, /mockup-page\.tsx/);
+  assert.match(MS.verdict({ status: 200, type: 'text/html', cors: 'missing' }).reason, /CORS/);
+});
+
+test('checkUrl against a local server: green with the CORS header, red without it, red on 404 and on nothing listening', async () => {
+  let cors = true;
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/p/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="./mockup-page.tsx"></script></html>'); }
+    if (req.url === '/p/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
+    res.statusCode = 404; res.end('no');
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.equal((await Io.checkUrl(`${base}/p/mockup.html`)).ok, true);
+    cors = false;
+    const red = await Io.checkUrl(`${base}/p/mockup.html`);
+    assert.equal(red.ok, false); assert.match(red.reason, /CORS/);
+    assert.match((await Io.checkUrl(`${base}/nope/mockup.html`)).reason, /404/);
+  } finally { await new Promise(r => srv.close(r)); }
+  assert.match((await Io.checkUrl(`${base}/p/mockup.html`)).reason, /Nothing answered|Could not reach/);
+  assert.match((await Io.checkUrl('not a url')).reason, /Could not reach/);
+});
+
+test('the wizard is wired: toolbar button, tool, packaging, no shell command', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  assert.match(view, /Set up real components/); assert.match(view, /data-mk="setup"/);
+  const wiz = fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8');
+  for (const label of ['Choose kit folder…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
+  assert.doesNotMatch(wiz, /termInput|typeInTerminal|child_process/);
+  const pkg = require('../package.json');
+  assert.ok(pkg.build.files.includes('mockup-setup-io.js'));
+  const Policy = require('../renderer/policy.js'), Agents = require('../renderer/agents.js');
+  assert.ok(Policy.WRITE_TOOLS.includes('propose_preview_file'));
+  assert.equal(Policy.verdict(Agents.config('project', {}), 'propose_preview_file'), 'ask');
+  assert.equal(Policy.verdict(Agents.config('analyst', {}), 'propose_preview_file'), 'deny');
+  assert.match(fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8'), /mockup-setup\.js[\s\S]*mockupsetupview\.js/);
+});
+
+test('checklist: each undone step has the one existing button, done rows have none', () => {
+  const rows = f => Object.fromEntries(MS.checklist(f).map(r => [r.key, r]));
+  const a = rows({ pack: false, registry: false, asbuilt: false, hasUi: false, previewUrl: null });
+  assert.deepEqual([a.pack.done, a.map.done, a.real.done], [false, false, false]);
+  assert.equal(a.pack.button.act, 'uipack'); assert.equal(a.pack.button.label, 'Set up a UI pack');
+  assert.match(a.pack.text, /plain HTML/);
+  assert.equal(a.map.button.label, 'Extract the as-built map'); assert.equal(a.real.button.label, 'Set up real components');
+  assert.equal(a.start.button.label, 'New screen'); assert.equal(a.start.button2, null);
+  const b = rows({ pack: false, registry: true, asbuilt: true, hasUi: true, previewUrl: 'http://x/mockup.html' });
+  assert.equal(b.pack.button.act, 'pinui'); assert.equal(b.map.done, true); assert.equal(b.map.button, null);
+  assert.equal(b.real.done, true); assert.equal(b.real.button, null); assert.equal(b.start.button2.label, 'Pick a screen on the code map');
+  assert.equal(rows({ pack: true }).pack.button, null);
+  const c = rows({ asbuilt: true, hasUi: false });
+  assert.equal(c.map.done, false); assert.equal(c.map.button, null); // extracted but no screens: nothing to press
+});

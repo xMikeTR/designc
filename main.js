@@ -29,6 +29,7 @@ const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi, extractData } = require('./extract');
 const MockupServe = require('./mockup-serve');
+const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
@@ -496,6 +497,19 @@ handle('codebase:read', async (p, relIn) => {
   if (abs !== base && !abs.startsWith(base + path.sep)) throw new Error('Path is outside the codebase');
   return fsp.readFile(abs, 'utf8');
 });
+
+// Set up real components (mockup-setup-io.js): read the codebase, take the kit's preview files from a folder the person chose, write
+// only the few files MockupSetup.writable names (from a person's Approve on a card), and check the preview URL. Nothing here runs a command.
+const setupCodeDir = () => { const c = readSettings().codebase; if (!root || !c) throw new Error('designc.json has no codebase. Set it in Set up, then come back.'); return codebaseDir(c); };
+handle('mockupsetup:detect', async () => { try { return MockupSetupIo.detect(setupCodeDir()); } catch (e) { return { error: e.message }; } });
+handle('mockupsetup:chooseKit', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder with the kit\'s preview page (mockup-page.tsx)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return MockupSetupIo.readKit(r.filePaths[0]);
+});
+handle('mockupsetup:readKit', async folder => (typeof folder === 'string' && folder ? MockupSetupIo.readKit(folder) : { error: 'No folder' }));
+handle('mockupsetup:write', async (rel, text) => MockupSetupIo.writeCodebase(setupCodeDir(), rel, text));
+handle('mockupsetup:check', async url => MockupSetupIo.checkUrl(url));
 
 // Langfuse telemetry for Build and Improve. Keys come from the environment, never the repo.
 handle('telemetry:fetch', async () => {

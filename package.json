@@ -43,6 +43,7 @@
       "acp.js",
       "paths.js",
       "mockup-serve.js",
+      "mockup-setup-io.js",
       "designc-mcp.js",
       "skills.js",
       "skills/**",

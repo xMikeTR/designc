@@ -1,0 +1,100 @@
+// "Set up real components" (renderer/mockupsetupview.js): detect a vite app, add the preview page and the vite line through approval
+// cards, save the address into designc.json, and check it against a throwaway dev server. Not @critical: a draft view, not a gate path.
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { test, expect } = require('@playwright/test');
+const { APP, copyRegistry, launch, cleanup } = require('./helpers');
+
+let session, srv;
+test.afterEach(async () => { if (session) await session.app.close(); session = null; if (srv) await new Promise(r => srv.close(r)); srv = null; cleanup(); });
+
+const VITE = 'import { defineConfig } from "vite";\nexport default defineConfig({\n  plugins: [],\n  server: { port: __PORT__ },\n});\n';
+
+test('user can set up real components: add the preview page, the vite line, the address, and see the check go red then green', async () => {
+  // A dev server that serves the page, and sends the CORS header for the sandbox's origin only when told to.
+  let cors = false;
+  srv = http.createServer((req, res) => {
+    if (req.url === '/ui-contract/preview/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="./mockup-page.tsx"></script></html>'); }
+    if (req.url === '/ui-contract/preview/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
+    res.statusCode = 404; res.end('no');
+  });
+  await new Promise(r => srv.listen(0, r));
+  const port = srv.address().port;
+
+  const { dir, reg } = copyRegistry('fixtures/ui-registry');
+  const appDir = path.join(dir, 'designc-ui-app');
+  fs.mkdirSync(path.join(appDir, 'ui-contract', 'preview'), { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ name: 'shop', devDependencies: { vite: '5' } }));
+  fs.writeFileSync(path.join(appDir, 'vite.config.ts'), VITE.replace('__PORT__', String(port)));
+  fs.writeFileSync(path.join(appDir, 'ui-contract', 'preview', 'SpecPreview.tsx'), 'export {}');
+  const kit = path.join(dir, 'kit');
+  fs.mkdirSync(kit);
+  for (const [f, t] of [['mockup.html', '<html><script type="module" src="./mockup-page.tsx"></script></html>'], ['mockup-page.tsx', 'page'], ['mockup-logic.ts', 'logic']]) fs.writeFileSync(path.join(kit, f), t);
+  const m = path.join(reg, 'mockups/bordereaux');
+  fs.mkdirSync(m, { recursive: true });
+  fs.copyFileSync(path.join(APP, 'fixtures/ui-project/ui/specs/bordereaux.json'), path.join(m, 'spec.json'));
+
+  session = await launch(reg);
+  const { page, app } = session;
+  await app.evaluate((_e, k) => { global.designcE2eDialog = () => ({ canceled: false, filePaths: [k] }); }, kit);
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const special = page.locator('#special');
+  // No preview address yet: the toolbar offers the wizard instead of the checkbox.
+  await expect(special.getByRole('checkbox', { name: /Real components/ })).toHaveCount(0);
+  await special.getByRole('button', { name: 'Set up real components' }).click();
+  await expect(special.locator('[data-ms-found]')).toContainText('1 Vite app');
+
+  // 1 Add the preview page, through a card.
+  await expect(special.getByRole('button', { name: 'Add the preview page' })).toBeDisabled();
+  await special.getByRole('button', { name: 'Choose kit folder…' }).click();
+  await expect(special.locator('[data-ms-kit]')).toContainText(kit);
+  await special.getByRole('button', { name: 'Add the preview page' }).click();
+  await page.getByRole('button', { name: 'Write the files' }).click();
+  await expect.poll(() => fs.existsSync(path.join(appDir, 'ui-contract', 'preview', 'mockup-logic.ts'))).toBe(true);
+  expect(fs.readFileSync(path.join(appDir, 'ui-contract', 'preview', 'mockup-page.tsx'), 'utf8')).toBe('page');
+  await expect(special.getByRole('button', { name: 'Update the preview page' })).toBeVisible();
+
+  // 2 The dev server: address saved into designc.json (default from the vite config's port), then the vite line through a card.
+  const url = `http://localhost:${port}/ui-contract/preview/mockup.html`;
+  await expect(special.getByLabel('Preview page address')).toHaveValue(url);
+  await special.getByRole('button', { name: 'Save address' }).click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui.preview.url).toBe(url);
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui.tsconfig).toBeTruthy(); // the rest is kept
+  await special.getByRole('button', { name: 'Add it to vite.config.ts' }).click();
+  await page.getByRole('button', { name: 'Write the file' }).click();
+  await expect.poll(() => fs.readFileSync(path.join(appDir, 'vite.config.ts'), 'utf8')).toContain('cors: { origin: true }');
+  await expect(special.getByRole('button', { name: 'Add it to vite.config.ts' })).toBeDisabled();
+
+  // 3 The agent is asked for the registry: the request lands in the chat box, nothing is sent.
+  await special.getByRole('button', { name: 'Ask the agent to draft the registry' }).click();
+  await expect(page.locator('#agInput')).toHaveValue(/ui-contract\/registry\.ts[\s\S]*propose_preview_file/);
+
+  // 4 Check it: red (no CORS header), then green.
+  await special.getByRole('button', { name: 'Check it' }).click();
+  await expect(special.locator('[data-ms-check=fail]')).toContainText('CORS');
+  cors = true;
+  await special.getByRole('button', { name: 'Check it' }).click();
+  await expect(special.locator('[data-ms-check=ok]')).toContainText('Green');
+  await special.getByRole('button', { name: 'Use real components' }).click();
+  await expect(special.getByRole('checkbox', { name: /Real components/ })).toBeChecked();
+});
+
+test('an empty registry shows the setup checklist, each step one button; the sidebar Setup link brings it back later', async () => {
+  const { reg } = copyRegistry('fixtures/ui-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const list = page.locator('#special [data-mg-list]');
+  await expect(page.locator('#special')).toContainText('never touches the model or the gate');
+  await expect(list.locator('[data-mg-row=pack]')).toHaveAttribute('data-done', /true|false/);
+  await expect(list.locator('[data-mg-row=real]').getByRole('button', { name: 'Set up real components' })).toBeVisible();
+  await expect(list.locator('[data-mg-row=start]').getByRole('button', { name: 'New screen' })).toBeVisible();
+  // The wizard opens from the checklist.
+  await list.locator('[data-mg-row=real]').getByRole('button', { name: 'Set up real components' }).click();
+  // This registry's codebase folder is not on disk, and the wizard says so plainly instead of guessing.
+  await expect(page.locator('#special')).toContainText('The codebase folder was not found');
+  await page.getByRole('button', { name: 'Back to mockups' }).click();
+  await expect(page.locator('#special [data-mg-list]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Setup checklist' })).toBeVisible();
+});
