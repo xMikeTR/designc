@@ -38,6 +38,10 @@
     "category": {
       "$ref": "#/$defs/category"
     },
+    "role": {
+      "enum": ["button","link","textbox","searchbox","checkbox","radio","combobox","listbox","option","slider","spinbutton","switch","tab","menuitem","menuitemcheckbox","menuitemradio","treeitem","gridcell","scrollbar"],
+      "description": "Optional. The widget role this component renders as (a button, a text box...). The UI graph and a mockup use it for a tag the source cannot show; designc.json ui.roles still wins."
+    },
     "description": {
       "type": "string",
       "minLength": 10

@@ -324,6 +324,14 @@ function roleMapOf(map, out) {
   return res;
 }
 
+// ui.packRoles ({Tag: role}), the `role` of each pack component manifest. An unknown role is skipped (the pack check reports it).
+function packRolesOf(map) {
+  const res = new Map();
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return res;
+  for (const [tag, role] of Object.entries(map)) if (roles.WIDGET_ROLES.has(role)) res.set(tag, { role });
+  return res;
+}
+
 /* ui: designc.json `ui` ({tsconfig?: {<repo key>: path}, screens: {name: {<repo key>: [patterns]}}, roles?}).
    key: the repo read, `codebase` or a designc.json `references` key; keys: the references keys there are (another key on a
    screen is unresolved). files: repo-relative source files from the walk. Returns facts.ui. */
@@ -333,7 +341,8 @@ function build({ repo, files, ui, key = 'codebase', keys = [] }) {
   try { ts = loadTs(); } catch (e) { out.unresolved.push(issue(`The TypeScript compiler could not be loaded (${e.message}), so no screen was read`, 'designc.json', 1, 'ui.screens')); return out; }
   const tsconfig = ui && ui.tsconfig && typeof ui.tsconfig === 'object' ? ui.tsconfig[key] : null;
   const options = compilerOptions(ts, repo, tsconfig, out.unresolved, key === 'codebase' ? 'codebase' : `${key} repository`);
-  const roleMap = roleMapOf(ui && ui.roles, out.unresolved);
+  // The pack's component roles (main.js reads ui/pack/components) first; designc.json ui.roles wins over them.
+  const roleMap = new Map([...packRolesOf(ui && ui.packRoles), ...roleMapOf(ui && ui.roles, out.unresolved)]);
   // ui.screens in any of its forms (renderer/ui-screens.js), reduced to this repo's patterns per screen name.
   const read = UiScreens.entries(ui && ui.screens, keys);
   for (const i of read.issues) out.unresolved.push(issue(i.what, 'designc.json', 1, `ui.screens.${i.name}`, i.name));
