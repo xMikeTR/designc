@@ -28,13 +28,15 @@ Origin of the frame is the string `"null"` (sandbox). The view accepts a message
 
 ## Real components mode (only when `ui.preview.url` is set)
 
-The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that origin only:
+The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that one child frame:
 
 `{type:'designc-mockup', spec, state, mode}`
 
-Your preview app listens for it, draws the spec with its real components, and may answer (the relay passes these up to the host unchanged in meaning):
+The Factory UI contract kit has the page that listens: `ui-contract/preview/mockup.html` (set `ui.preview.url` to `http://<dev server>/ui-contract/preview/mockup.html`). It draws the spec with `SpecPreview` and the app's own registry, and answers (the relay passes these up to the host unchanged in meaning):
 
-- `{type:'mockup-select', id, slot, component, role, name}`
-- `{type:'mockup-state', to}`
+- `{type:'mockup-select', id, slot, component, role, name}` (select mode: a click on a placement)
+- `{type:'mockup-state', to}` (use mode: a click on a placement that a transition names)
 
-Not yet exercised against a real dev server. The nested frame inherits the sandbox, so the preview page has an opaque origin: cookies, storage and same-origin requests to its own server may not work, and a dev server must send CORS headers for its assets. Treat this mode as experimental until Mike has tried it on the work app.
+The nested frame inherits the sandbox (`allow-scripts` only), so the preview page has an opaque origin too: a message aimed at the app's origin would never arrive, and `e.origin` is `"null"`. So the relay targets the child window (`'*'`) and trusts `e.source === the child frame`; the page trusts `e.source === parent`. The draft spec holds no secrets. The page's module and asset requests carry `Origin: null`, so the dev server must allow that origin (Vite: `server.cors: { origin: true }`; the kit README has the section "Mockup preview page"). Cookies, storage and same-origin requests of the page do not work (the page needs none).
+
+Proved on the Factory fixture app (real components, a state switch from the toolbar and from a click, a select click landing in the agent chat box): `Designc/m1-drive-real/run.sh`.

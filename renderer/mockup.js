@@ -187,14 +187,17 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
   }
 
   /* Real-component mode. The registry's app serves its own preview page at designc.json ui.preview.url (its dev server). This page
-     frames it and relays: the spec and state go in as {type:'designc-mockup', spec, state, mode} posted to that origin only; what comes
-     back ({type:'mockup-select', ...} and {type:'mockup-state', to}) is passed up to the host. Messages from any other source are dropped. */
+     frames it and relays: the spec and state go in as {type:'designc-mockup', spec, state, mode} posted to that one child frame; what comes
+     back ({type:'mockup-select', ...} and {type:'mockup-state', to}) is passed up to the host. Messages from any other source are dropped.
+     The frame is sandboxed and the child inherits the sandbox, so the child's origin is opaque ("null"): a postMessage with the app's
+     origin as target is never delivered, and e.origin can never match. The check is the window: e.source is the child frame we made,
+     and the target is that window. The spec is a draft with no secrets. */
   const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use';
-function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode},D.origin);}
+function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode},'*');}
 f.addEventListener('load',send);
 addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
 if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}return;}
-if(e.source===f.contentWindow&&e.origin===D.origin&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
+if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
   const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
   function relayPage(spec, state, url) {
     const origin = originOf(url);

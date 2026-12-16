@@ -54,6 +54,9 @@ test('mockup: real mode needs ui.preview.url; the page frames only that origin a
     assert.match(r.headers['content-security-policy'], /frame-src http:\/\/localhost:5173$/);
     assert.match(r.body, /<iframe id="mk-real" src="http:\/\/localhost:5173\/preview.html">/);
     assert.match(r.body, /designc-mockup/);
+    // The child frame inherits the sandbox, so its origin is opaque: the relay targets the window ('*'), never the app's origin.
+    assert.match(r.body, /mode:mode\},'\*'\)/);
+    assert.doesNotMatch(r.body, /D\.origin\)|e\.origin/);
   } finally { fs.rmSync(ok.dir, { recursive: true, force: true }); }
 });
 
