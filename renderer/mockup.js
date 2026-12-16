@@ -339,6 +339,75 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
     }
     return { entries, errors };
   }
-  return { agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  /* Acceptance and scenario drafts (M4): files in mockups/<name>/acceptance/ and scenarios/, the same shapes as the registry's acceptance/*.yaml
+     and test-scenarios/*.yaml, so a later Start change can write them to `target` unchanged. Nothing outside mockups/ is read or written. */
+  const draftPath = (name, kind, id) => `mockups/${name}/${kind === 'acceptance' ? 'acceptance' : 'scenarios'}/${id}.yaml`;
+  const targetPath = (kind, id) => `${kind === 'acceptance' ? 'acceptance' : 'test-scenarios'}/${id}.yaml`;
+  // A draft's text pointed at the requirement Start change chose: only the top-level `requirement:` line changes (a draft without one gets it after the id line).
+  const retarget = (text, requirement) => {
+    const line = `requirement: ${JSON.stringify(String(requirement))}`, t = String(text);
+    return /^requirement:.*$/m.test(t) ? t.replace(/^requirement:.*$/m, line) : t.replace(/^(id:.*)$/m, `$1\n${line}`);
+  };
+  const has = s => s != null && String(s).trim() !== '';
+  const q = s => JSON.stringify(String(s));
+  // What the acceptance form starts with: the mockup's states (a given line for each state the form has a row for), the first two selected
+  // controls with a role and a name as locators, and the element whose name is the spec's component (or null: the person picks).
+  function prefill({ spec, sel = [], placements = [], elements = [], rows = [] } = {}) {
+    const s = isMap(spec) ? spec : {}, states = isMap(s.states) ? Object.keys(s.states) : [];
+    const cases = {};
+    for (const r of rows) if (states.includes(r)) cases[r] = { given: `the ${s.screen || 'screen'} screen is in the ${r} state` };
+    const ids = new Set((sel || []).map(x => x.id));
+    const locators = placements.filter(p => ids.has(p.id) && p.role && p.name).slice(0, 2).map(p => ({ role: p.role, name: p.name }));
+    const el = elements.find(e => e === s.component) || null;
+    return { states, cases, locators, element: el };
+  }
+  // The scenario form's starting steps: one "use the <role> "<name>"" line per selected control, in When.
+  function scenarioPrefill({ spec, sel = [], placements = [] } = {}) {
+    const ids = new Set((sel || []).map(x => x.id));
+    const when = placements.filter(p => ids.has(p.id) && p.role && p.name).map(p => `the user uses the ${p.role} "${p.name}"`);
+    return { given: `the ${(spec && spec.screen) || 'screen'} screen is shown`, when: when.join('\n'), then: '' };
+  }
+  const lines = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
+  function validateScenario(f, { taken = [] } = {}) {
+    const out = [], id = String(f.id || '').trim();
+    if (!id) out.push('Give the scenario an id.');
+    else if (!/^[A-Za-z0-9._-]+$/.test(id)) out.push('The id may use letters, digits, ".", "_" and "-".');
+    else if (taken.includes(id)) out.push(`${id} is already used.`);
+    if (!has(f.requirement)) out.push('Pick the requirement.');
+    if (!has(f.title)) out.push('Give the scenario a title.');
+    for (const k of ['given', 'when', 'then']) if (!lines(f[k]).length) out.push(`Say what ${k === 'given' ? 'is given' : k === 'when' ? 'happens' : 'must be true then'} (one step per line).`);
+    return out;
+  }
+  // The file text, the layout renderer/test-scenarios.js fileText writes for a flat scenario, by: human.
+  function scenarioYaml(f) {
+    const block = k => `${k}:\n${lines(f[k]).map(v => `  - ${q(v)}`).join('\n')}`;
+    return `id: ${String(f.id).trim()}\nrequirement: ${q(String(f.requirement).trim())}\ntitle: ${q(String(f.title).trim())}\n${f.edge_case === true ? 'edge_case: true\n' : ''}${block('given')}\n${block('when')}\n${block('then')}\nby: human\n`;
+  }
+  // The Jira key: the mockup's ticket, else the work item that carries one of the drafts' requirements (item.jira, target.jira, evidence jira).
+  function jiraKeyFor({ spec, items = [], reqs = [], keyOf = () => null } = {}) {
+    for (const it of items) {
+      if (!it || !Array.isArray(it.requirements) || !it.requirements.some(r => reqs.includes(String(r)))) continue;
+      const k = (typeof it.jira === 'string' && it.jira.trim()) || (it.target && typeof it.target.jira === 'string' && it.target.jira.trim()) || keyOf(it);
+      if (k) return k;
+    }
+    return isMap(spec) && typeof spec.ticket === 'string' && spec.ticket.trim() ? spec.ticket.trim() : null;
+  }
+  // The text "Copy for Jira" puts on the clipboard: markdown a person pastes into a ticket. acceptance: parsed drafts {id, element, cases:[{state, given, when, then}]},
+  // scenarios: parsed drafts {id, title, given, when, then}. r is the render() result for the current state.
+  function jiraText({ name, spec, r, acceptance = [], scenarios = [], jira = null } = {}) {
+    const states = (r && r.states) || [], pls = (r && r.placements) || [], news = (r && r.newComponents) || [];
+    const L = [`${jira ? `${jira}: ` : ''}Screen ${name}${isMap(spec) && spec.intent ? ` - ${spec.intent}` : ''}`, '', `States: ${states.length ? states.join(', ') : 'none'}`, '', 'Placements:'];
+    if (pls.length) for (const p of pls) L.push(`- ${p.component}${p.role && p.name ? ` (${p.role} "${p.name}")` : ''}${p.isNew ? ' [new component]' : ''}`); else L.push('- none yet');
+    L.push('', `New components: ${news.length ? news.join(', ') : 'none'}`, '', 'Acceptance:');
+    if (acceptance.length) for (const a of acceptance) {
+      L.push(`- ${a.id}${a.element ? ` (${a.element})` : ''}`);
+      for (const c of a.cases || []) L.push(`  - ${c.state}: Given ${c.given}${c.when ? `, When ${c.when}` : ''}, Then ${c.then}`);
+    } else L.push('- none yet');
+    L.push('', 'Scenarios:');
+    if (scenarios.length) for (const t of scenarios) { const j = v => (Array.isArray(v) ? v : [v]).filter(Boolean).join('; '); L.push(`- ${t.id}: ${t.title || ''}`, `  - Given ${j(t.given)}`, `  - When ${j(t.when)}`, `  - Then ${j(t.then)}`); }
+    else L.push('- none yet');
+    return L.join('\n') + '\n';
+  }
+  return { agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

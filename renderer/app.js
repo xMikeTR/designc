@@ -1630,7 +1630,9 @@ async function installTestDeps() {
 }
 // Write an acceptance criterion by hand (B5): one form, the element, a given/when/then per state, optional locators. Writes a file with no
 // TODO in it; an empty required field keeps the form open. "Draft with the agent" is the other way and stays beside it.
-async function newAcceptance(reqId) {
+// opts (the Mockups view, M4): {pre: {element: name, cases: {state: {given}}, locators: [{role, name}]}, taken: [ids], save(id, text), ask()}: the form starts filled,
+// the file goes to opts.save (a draft inside mockups/), and "Draft with the agent" calls opts.ask.
+async function newAcceptance(reqId, opts = null) {
   if (!A.model) return;
   const all = [...A.model.elements.values()], ui = all.filter(e => e.tags.has('UI')), cands = ui.length ? ui : all;
   if (!cands.length) return toast('The model has no elements yet. Draw the screen first, then write its criteria.', 'warning');
@@ -1639,27 +1641,29 @@ async function newAcceptance(reqId) {
   const inside = (id, root) => { for (let c = A.model.elements.get(id); c; c = c.parent ? A.model.elements.get(c.parent) : null) if (c.id === root) return true; return false; };
   const needsForbidden = elId => !!elId && A.model.rels.some(r => Core.get(r, 'd.authenticated') === 'yes' && inside(r.dst, elId));
   const req0 = reqId ? reqs.find(r => String(r.id) === String(reqId)) : null;
-  const el0 = (req0 && cands.find(e => (req0.elements || []).includes(e.name))) || (cands.length === 1 ? cands[0] : null);
+  const pre = (opts && opts.pre) || {};
+  const el0 = (pre.element && cands.find(e => e.name === pre.element)) || (req0 && cands.find(e => (req0.elements || []).includes(e.name))) || (cands.length === 1 ? cands[0] : null);
   const fields = [
     { key: 'id', label: 'Criterion id', value: 'AC-' },
     { key: 'requirement', label: 'Requirement', type: 'select', value: req0 ? req0.id : '', options: [{ value: '', label: 'Pick the requirement' }, ...reqs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? `: ${trunc(r.title, 50)}` : ''}` }))] },
     { key: 'element', label: ui.length ? 'UI element it covers' : 'Element it covers', type: 'select', value: el0 ? el0.id : '', options: [{ value: '', label: 'Pick the element' }, ...cands.map(e => ({ value: e.id, label: A.model.label(e.id) }))] },
   ];
   for (const r of ByHand.stateRows(false)) fields.push(
-    { key: `${r.state}.given`, label: 'Given', head: r.state === 'forbidden' ? 'Forbidden (needed when the element sits behind a sign-in; leave empty otherwise)' : `State: ${r.state}` },
+    { key: `${r.state}.given`, label: 'Given', value: ((pre.cases || {})[r.state] || {}).given || '', head: r.state === 'forbidden' ? 'Forbidden (needed when the element sits behind a sign-in; leave empty otherwise)' : `State: ${r.state}` },
     { key: `${r.state}.when`, label: 'When (optional)' }, { key: `${r.state}.then`, label: 'Then' });
-  fields.push({ key: 'loc0.role', label: 'Role', type: 'select', head: 'Locators (optional): controls the screen shows', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc0.name', label: 'Accessible name' },
-    { key: 'loc1.role', label: 'Role', type: 'select', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc1.name', label: 'Accessible name' });
+  fields.push({ key: 'loc0.role', label: 'Role', type: 'select', value: (pre.locators || [])[0] ? pre.locators[0].role : '', head: 'Locators (optional): controls the screen shows', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc0.name', label: 'Accessible name', value: (pre.locators || [])[0] ? pre.locators[0].name : '' },
+    { key: 'loc1.role', label: 'Role', type: 'select', value: (pre.locators || [])[1] ? pre.locators[1].role : '', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc1.name', label: 'Accessible name', value: (pre.locators || [])[1] ? pre.locators[1].name : '' });
   const toModel = v => ({ id: v.id, requirement: v.requirement, element: v.element,
     cases: Object.fromEntries(ByHand.stateRows(true).map(r => [r.state, { given: v[`${r.state}.given`], when: v[`${r.state}.when`], then: v[`${r.state}.then`] }])),
     locators: [0, 1].map(n => ({ role: v[`loc${n}.role`], name: v[`loc${n}.name`] })) });
-  const taken = () => (A.acceptance || []).map(a => String(a.id));
+  const taken = () => (A.acceptance || []).map(a => String(a.id)).concat((opts && opts.taken) || []);
   const v = await askForm('Write an acceptance criterion', fields, { ok: 'Write it', extra: 'Draft with the agent',
     validate: raw => ByHand.validateAcceptance(toModel(raw), { forbidden: needsForbidden(raw.element), taken: taken() }) });
   if (!v) return;
-  if (v.__extra) return draftAcceptance(v.requirement || (req0 && req0.id) || reqId);
+  if (v.__extra) return opts && opts.ask ? opts.ask() : draftAcceptance(v.requirement || (req0 && req0.id) || reqId);
   const f = toModel(v), el = A.model.elements.get(f.element);
   const text = ByHand.acceptanceYaml(f, { elementPath: elPath(el), forbidden: needsForbidden(el.id) });
+  if (opts && opts.save) return opts.save(f.id.trim(), text);
   await createAndOpen(`acceptance/${f.id.trim()}.yaml`, text, 3);
 }
 // B4: the finding of a spike, written by the person. A decision naming the spike (item:); "Draft with the agent" is the interview.

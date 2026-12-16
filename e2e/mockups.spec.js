@@ -82,6 +82,9 @@ test('user can mark a mockup agreed, then Start change writes its spec into the 
   const dir = path.join(reg, 'mockups/bordereaux');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'spec.json'), JSON.stringify(base, null, 2));
+  // One acceptance draft (M4) that Start change must carry to acceptance/ with the chosen requirement.
+  fs.mkdirSync(path.join(dir, 'acceptance'));
+  fs.writeFileSync(path.join(dir, 'acceptance/AC-MK-1.yaml'), 'id: "AC-MK-1"\nrequirement: "OLD"\nelement: "Tags Web"\nstates: [ready]\ncases:\n  - state: ready\n    given: "g"\n    then: "t"\n');
   const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
@@ -99,6 +102,10 @@ test('user can mark a mockup agreed, then Start change writes its spec into the 
   await expect(special.locator('[data-mk-status]')).toContainText('agreed');
   await expect(special.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await expect(special.getByRole('button', { name: 'Redo' })).toBeDisabled();
+  // Agreed is read-only for the drafts too; Copy for Jira stays.
+  await expect(special.getByRole('button', { name: 'Write acceptance' })).toBeDisabled();
+  await expect(special.getByRole('button', { name: 'Write scenario' })).toBeDisabled();
+  await expect(special.getByRole('button', { name: 'Copy for Jira' })).toBeEnabled();
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'agreed.json'), 'utf8')).agreed).toBe(true);
   expect(fs.readFileSync(path.join(reg, 'ledger/designc.jsonl'), 'utf8')).toContain('"mockup_agreed"');
   // New draft from this copies it under a new name.
@@ -124,6 +131,9 @@ test('user can mark a mockup agreed, then Start change writes its spec into the 
   expect(spec.status).toBe('minted');
   expect(git('show', 'change/bordereaux:changes/bordereaux.yaml')).toContain('requirement: QT-1');
   expect(JSON.parse(git('show', 'change/bordereaux:mockups/bordereaux/agreed.json')).change).toBe('bordereaux');
+  // The acceptance draft is committed on the change branch at its real place, aimed at the chosen requirement; the draft stays beside the mockup.
+  expect(git('show', 'change/bordereaux:acceptance/AC-MK-1.yaml')).toContain('requirement: "QT-1"');
+  expect(git('show', 'change/bordereaux:mockups/bordereaux/acceptance/AC-MK-1.yaml')).toContain('requirement: "OLD"');
   expect(git('status', '--porcelain')).toBe('');
   // Back in Mockups the record says which change took it, and Start change is gone.
   await page.getByRole('button', { name: 'Mockups' }).click();
@@ -166,4 +176,41 @@ test('a mockup with a component the pack lacks starts a change that carries a pl
   expect(JSON.parse(git('show', 'change/bordereaux:ui/specs/bordereaux.json')).slots['header.actions'].some(p => p.component === 'ExportMenu')).toBe(true);
   expect(() => git('cat-file', '-e', 'main:ui/pack/components/ExportMenu.json')).toThrow();
   expect(git('status', '--porcelain')).toBe('');
+});
+
+test('user can select two controls, write acceptance prefilled, find it saved in mockups/, and copy for Jira', async () => {
+  const { reg } = copyRegistry('fixtures/ui-registry');
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/RE-1.yaml'), 'id: RE-1\ntitle: Browse bordereaux\nelements: [Tags Web]\n');
+  const dir = path.join(reg, 'mockups/bordereaux');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(APP, 'fixtures/ui-project/ui/specs/bordereaux.json'), path.join(dir, 'spec.json'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const special = page.locator('#special'), frame = page.frameLocator('#mkFrame');
+  await expect(frame.locator('.mk-pl').first()).toBeVisible();
+  await special.getByRole('button', { name: 'Select' }).click();
+  const pls = frame.locator('.mk-pl[data-role]');
+  await pls.nth(0).click();
+  await pls.nth(1).click();
+  await expect(special.locator('#mkSel')).toContainText('2 selected');
+  await special.getByRole('button', { name: 'Write acceptance' }).click();
+  const ask = page.locator('.askcard');
+  // Prefilled: the mockup's states and the two selected locators.
+  await expect(ask.locator('[data-fkey="ready.given"]')).toHaveValue(/bordereaux screen is in the ready state/);
+  await expect(ask.locator('[data-fkey="loc0.name"]')).not.toHaveValue('');
+  await expect(ask.locator('[data-fkey="loc1.name"]')).not.toHaveValue('');
+  await ask.locator('[data-fkey="id"]').fill('AC-RE1-1');
+  await ask.locator('[data-fkey="requirement"]').selectOption('RE-1');
+  for (const st of ['ready', 'loading', 'empty', 'error']) await ask.locator(`[data-fkey="${st}.then"]`).fill(`the ${st} view shows`);
+  await ask.getByRole('button', { name: 'Write it' }).click();
+  const file = path.join(reg, 'mockups/bordereaux/acceptance/AC-RE1-1.yaml');
+  await expect.poll(() => fs.existsSync(file)).toBe(true);
+  expect(fs.readFileSync(file, 'utf8')).toContain('requirement: "RE-1"');
+  // Not in the registry: the gate never sees it.
+  expect(fs.existsSync(path.join(reg, 'acceptance/AC-RE1-1.yaml'))).toBe(false);
+  await expect(special.locator('#mkSide')).toContainText('AC-RE1-1');
+  await special.getByRole('button', { name: 'Copy for Jira' }).click();
+  await expect(page.locator('.toast, #toasts').last()).toContainText('Copied the summary of bordereaux');
 });
