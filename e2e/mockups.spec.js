@@ -190,9 +190,12 @@ test('user can select two controls, write acceptance prefilled, find it saved in
   await page.getByRole('button', { name: 'Mockups' }).click();
   const special = page.locator('#special'), frame = page.frameLocator('#mkFrame');
   await expect(frame.locator('.mk-pl').first()).toBeVisible();
+  // The side panel fills async; wait for it so nothing moves between the two clicks.
+  await expect(special.locator('#mkSide .mk-drafts')).toContainText('No drafts yet.');
   await special.getByRole('button', { name: 'Select' }).click();
   const pls = frame.locator('.mk-pl[data-role]');
   await pls.nth(0).click();
+  await expect(special.locator('#mkSel')).toContainText('1 selected');
   await pls.nth(1).click();
   await expect(special.locator('#mkSel')).toContainText('2 selected');
   await special.getByRole('button', { name: 'Write acceptance' }).click();
