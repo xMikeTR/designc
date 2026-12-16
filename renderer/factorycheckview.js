@@ -83,3 +83,25 @@ function fcActions(c) {
   if (c.action === 'references') return '<button class="lnk" data-a="factoryrefs" title="Opens Set up, where each reference gets its folder">Open Settings, references</button>';
   return '';
 }
+
+// R5: what Factory would refuse about the registry as a drafted requirement would leave it (overlay, see freezePrepare), compared with
+// what it refuses now, for the first open repo work item that covers the requirement. {note} says why it was skipped; {added} are
+// errors the draft would add. Nothing is cached and nothing is written; a missing or failing Factory is a note, never an error.
+async function fcDraftCheck(requirement, overlay) {
+  const it = (A.work || []).find(i => fcEligible(i) && Work.reqs(i).map(String).includes(String(requirement)));
+  if (!it) return { note: 'R2 skipped: no open repo work item covers this requirement.' };
+  const cmd = fcCommand();
+  if (cmd.error) return { note: `R2 skipped: ${cmd.unconfigured ? 'no Dispatch command is set' : cmd.error}.` };
+  try {
+    const base = await fcRun(it);
+    if (base.state !== 'done') return { note: `R2 skipped: ${base.state === 'unavailable' ? base.reason : 'the work item has no draft handover yet'}.` };
+    const p = await freezePrepare(it, { preview: true, dry: true, overlay });
+    if (!p.plan) return { note: 'R2 skipped: the drafted design does not make a handover plan yet.' };
+    const repo = dispatchAbs((it && it.repo) || A.cfg.codebase || null);
+    const result = await host.factoryCheck({ id: p.plan.id, files: p.plan.files, binaryCopies: p.plan.binaryCopies || [], repo });
+    if (result.unavailable) return { note: `R2 skipped: Factory check unavailable (${result.unavailable}).` };
+    const key = r => `${r.code}|${r.element || ''}|${r.decision || ''}`;
+    const had = new Set(FactoryCheck.dedupe(base.result.errors, []).map(key));
+    return { added: FactoryCheck.dedupe(result.errors, []).filter(r => !had.has(key(r))), note: `R2 checked against ${it.id}.` };
+  } catch (e) { return { note: `R2 skipped: ${String(e.message || e)}.` }; }
+}

@@ -12,7 +12,7 @@ const Agents = (() => {
   // The tool lists the old roles had. They are no longer chosen by anyone; they stay because designc.json `agents.<role>` is keyed by them.
   const ROLE_BASE = {
     architect: { allow: [...READ, ...UI_READ], ask: ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model'] },
-    grill: { allow: [...NO_TELEMETRY, 'read_import_page', 'read_parity', ...UI_READ], ask: ['propose_model_edit', 'mint_decision', 'mint_acceptance', 'record_model_gap', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'write_check', 'set_check', 'move_check_to_model', 'propose_cause'] },
+    grill: { allow: [...NO_TELEMETRY, 'read_import_page', 'read_parity', ...UI_READ], ask: ['propose_model_edit', 'propose_requirement_draft', 'mint_decision', 'mint_acceptance', 'record_model_gap', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'write_check', 'set_check', 'move_check_to_model', 'propose_cause'] },
     tutor: { allow: [...NO_TELEMETRY, ...UI_READ], ask: [] },
     compose: { allow: [...NO_TELEMETRY, 'read_parity', ...UI_READ, 'draft_legacy'], ask: ['mint_ui_spec', 'add_pack_component', 'add_pack_template', 'request_preview'] },
     catalogue: { allow: [...NO_TELEMETRY, ...UI_READ], ask: ['mint_ui_component', 'mint_ui_template', 'request_preview'] },
@@ -25,7 +25,7 @@ const Agents = (() => {
   const SCOPES = Object.keys(MERGES);
   // Skills (skills/<name>/SKILL.md) each scope lists. A skill grants nothing: tools and approval cards depend on the scope only.
   const SKILLS = {
-    project: ['shape-model', 'grill-me', 'requirement-landing', 'acceptance-and-scenarios', 'diagnose-parity', 'compose-screen', 'explain-design'],
+    project: ['shape-model', 'grill-me', 'requirement-landing', 'acceptance-and-scenarios', 'draft-requirement', 'diagnose-parity', 'compose-screen', 'explain-design'],
     ui: ['ui-pack', 'explain-design'],
     study: ['study-research'],
     analyst: ['review-past-runs'],
