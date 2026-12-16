@@ -62,3 +62,5 @@ The only writes into the codebase are the files `MockupSetup.writable` names, ea
 ## Agreed and Start change
 
 **Agreed** (toolbar) writes `mockups/<name>/agreed.json` (`{agreed, by, at, change?}`) and a `mockup_agreed` ledger line. Agreed is read-only: no Undo or Redo, `edit_mockup` refuses it; **New draft from this** copies it. **Start change** (agreed, not yet in a change) asks for requirement, element (spec `component`) and screen name, shows the difference against the current spec, then runs the usual Start change and writes `ui/specs/<screen>.json` (status minted, `ticket` = requirement) on the change branch. `MOCKUP_CARRY_OVER` in `renderer/mockupview.js` is the list of extra writers it runs (acceptance and scenario drafts, M4).
+
+A component the pack lacks: if the code map has it, the Agreed card offers **Add to pack** (an approval card, using `add_pack_component`'s path). If it is nowhere yet, Start change adds a `planned` pack entry on the change branch (listed on the review card), the handover lists it as a build item before the screen, and the build must replace it. Binding never binds a planned entry.

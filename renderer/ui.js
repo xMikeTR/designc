@@ -290,7 +290,8 @@ const Ui = (() => {
         const entry = pack.components.get(pl.component);
         if (!entry) { err(`${at}/component`, `'${show(pl.component)}' is not in the catalogue`, reach ? NOT_IN_PACK_HERE : NOT_IN_PACK); return; }
         const m = entry.m;
-        if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`, BIND);
+        if (m.status === 'planned') note(`${at}/component`, `'${m.name}' is planned: it does not exist yet, so the build must make it before this screen`);
+        else if (m.status !== 'bound') err(`${at}/component`, `'${m.name}' is ${show(m.status)}, not bound`, BIND);
         const accepts = Array.isArray(slot.accepts) ? slot.accepts : [];
         if (!accepts.includes(m.category)) err(`${at}/component`, `'${m.name}' is a ${show(m.category)}; slot '${path}' accepts ${accepts.join(' | ')}`);
         const props = isMap(pl.props) ? pl.props : {};
@@ -406,6 +407,9 @@ const Ui = (() => {
   function packFiles({ components = [], templates = [] }, prefix) {
     return [...components, ...templates].map(f => ({ path: rel(f.path, prefix), text: f.text })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
+  // A pack entry with status planned (a draft written by Start change from a mockup) is not part of the pinned pack.
+  const isPlanned = f => { try { const m = JSON.parse(f.text); return !!m && m.status === 'planned'; } catch { return false; } };
+  const withoutPlanned = ({ components = [], templates = [] }) => ({ components: components.filter(f => !isPlanned(f)), templates });
   const packHash = (files, hash) => hash(files.map(f => `${f.path}\n${normal(f.text)}\n`).join(''));
   // What a re-pin would change: files added, removed or edited, by relative path.
   function packDiff(before, after) {
@@ -435,7 +439,7 @@ const Ui = (() => {
     const pinned = pins(ledger);
     let readP = null, reach = false;
     if (hasPack) {
-      const files = packFiles(pack, 'ui/pack/');
+      const files = packFiles(withoutPlanned(pack), 'ui/pack/'); // a planned component is a draft of one not built yet: not part of what was pinned
       const h = packHash(files, hash);
       const pin = [...pinned.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([k, v]) => ({ pack: k, ...v }))[0];
       const latest = latestPin(ledger);
@@ -719,7 +723,7 @@ const Ui = (() => {
     const pt = pinTokens({ src: next, projectTokens, sourceTokens, registry });
     if (pt.error) return { error: pt.error.replace(/, then pin\.$/, ', then ask again.') };
     const rel = `${dir}/${d.name}.json`;
-    const diff = packDiff(packFiles(pack, 'ui/pack/'), packFiles(next, 'ui/'));
+    const diff = packDiff(packFiles(withoutPlanned(pack), 'ui/pack/'), packFiles(next, 'ui/'));
     const other = Object.fromEntries(Object.entries(diff).map(([k, v]) => [k, v.filter(x => x !== rel)]));
     return { path, rel, text, before, doc: bound, replacesMinted, notes, other, copyTokens: pt.copy != null };
   }
@@ -875,6 +879,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

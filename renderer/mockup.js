@@ -274,24 +274,71 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
     return out;
   }
   // diff(current, next): the placements by data-ui-id (idOf), as the change shows it. current null: a new screen, planned.
+  const canonJson = v => JSON.stringify(v, (k, x) => isMap(x) ? Object.fromEntries(Object.keys(x).sort().map(y => [y, x[y]])) : x);
   function diff(current, next) {
+    let positional = false;
     const place = spec => {
       const m = new Map();
-      for (const [slot, list] of Object.entries(isMap(spec && spec.slots) ? spec.slots : {})) (Array.isArray(list) ? list : []).forEach((pl, i) => { if (isMap(pl)) m.set(idOf(pl, slot, i), { id: idOf(pl, slot, i), slot, component: String(pl.component || '') }); });
+      for (const [slot, list] of Object.entries(isMap(spec && spec.slots) ? spec.slots : {})) (Array.isArray(list) ? list : []).forEach((pl, i) => {
+        if (!isMap(pl)) return;
+        if (!(typeof pl.id === 'string' && pl.id)) positional = true;
+        m.set(idOf(pl, slot, i), { id: idOf(pl, slot, i), slot, at: i + 1, component: String(pl.component || ''), detail: canonJson({ props: pl.props || {}, locator: pl.locator || null, bind: pl.bind || {} }) });
+      });
       return m;
     };
     const b = place(next);
-    if (!isMap(current)) return { planned: true, added: [...b.keys()], removed: [], moved: [], changed: [] };
+    if (!isMap(current)) return { planned: true, positional, added: [...b.keys()], removed: [], moved: [], changed: [] };
     const a = place(current), added = [], removed = [], moved = [], changed = [];
-    for (const [id, p] of b) { const q = a.get(id); if (!q) added.push(id); else if (q.slot !== p.slot) moved.push(`${id} (${q.slot} to ${p.slot})`); else if (q.component !== p.component) changed.push(`${id} (${q.component} to ${p.component})`); }
+    for (const [id, p] of b) {
+      const q = a.get(id);
+      if (!q) added.push(id);
+      else if (q.slot !== p.slot) moved.push(`${id} (${q.slot} to ${p.slot})`);
+      else if (q.at !== p.at) moved.push(`${id} (${p.slot} ${q.at} to ${p.at})`);
+      else if (q.component !== p.component) changed.push(`${id} (${q.component} to ${p.component})`);
+      else if (q.detail !== p.detail) changed.push(`${id} (props, locator or data)`);
+    }
     for (const id of a.keys()) if (!b.has(id)) removed.push(id);
-    return { planned: false, added, removed, moved, changed };
+    return { planned: false, positional, added, removed, moved, changed };
   }
   function diffText(d) {
-    if (d.planned) return `A new screen, planned: ${d.added.length} placement${d.added.length === 1 ? '' : 's'}.`;
+    const note = d.positional ? ' Placements without data-ui-id are compared by position.' : '';
+    if (d.planned) return `A new screen, planned: ${d.added.length} placement${d.added.length === 1 ? '' : 's'}.${note}`;
     const parts = [['added', d.added], ['removed', d.removed], ['moved', d.moved], ['changed', d.changed]].filter(([, l]) => l.length).map(([k, l]) => `${k}: ${l.join(', ')}`);
-    return parts.length ? parts.join('. ') + '.' : 'No difference from the current spec.';
+    return (parts.length ? parts.join('. ') + '.' : 'No difference from the current spec.') + note;
   }
-  return { agreedText, parseAgreed, statusOf, specFor, diff, diffText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  // Draft manifests (status planned) for the components a spec places that the pack has not: name, the props the mockup sets, the data
+  // shapes it binds, and the states it shows. pack: {components: Map|array of manifests, templates: Map(name -> {t})|array}. Needs a slot that
+  // accepts a category, so the entry is valid where it is placed. -> {entries: [{name, doc}], errors: []}
+  const PLANNED_STATES = ['loading', 'empty', 'error', 'ready', 'forbidden', 'disabled'];
+  function plannedFor({ spec, name = '', have = [], templates = [], importFrom = 'TODO' }) {
+    const haveSet = new Set(have), errors = [], byName = new Map();
+    const tpls = templates instanceof Map ? templates : new Map((templates || []).filter(t => t && t.name).map(t => [t.name, { t }]));
+    const tpl = tpls.get(spec && spec.template), slots = new Map();
+    const flat = (o, pre) => { for (const [k, v] of Object.entries(isMap(o) ? o : {})) { if (!isMap(v)) continue; const p = pre ? `${pre}.${k}` : k; slots.set(p, v); flat(v.subslots, p); } };
+    flat(tpl && (tpl.t || tpl).slots, '');
+    for (const [slot, list] of Object.entries(isMap(spec && spec.slots) ? spec.slots : {})) (Array.isArray(list) ? list : []).forEach(pl => {
+      if (!isMap(pl) || typeof pl.component !== 'string' || haveSet.has(pl.component)) return;
+      const e = byName.get(pl.component) || byName.set(pl.component, { props: {}, data: {}, accepts: null }).get(pl.component);
+      const acc = slots.get(slot) && Array.isArray(slots.get(slot).accepts) ? slots.get(slot).accepts : [];
+      e.accepts = e.accepts === null ? [...acc] : e.accepts.filter(c => acc.includes(c));
+      for (const [k, v] of Object.entries(isMap(pl.props) ? pl.props : {})) {
+        const t = typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'boolean' : typeof v === 'string' ? 'string' : null;
+        if (t && !(k in e.props)) e.props[k] = { type: t };
+      }
+      for (const [prop, key] of Object.entries(isMap(pl.bind) ? pl.bind : {})) {
+        const d = isMap(spec.data) ? spec.data[key] : null;
+        if (isMap(d) && typeof d.shape === 'string') e.data[prop] = { shape: d.shape, required: true };
+      }
+    });
+    const states = (isMap(spec && spec.states) ? Object.keys(spec.states) : []).filter(s => PLANNED_STATES.includes(s));
+    const entries = [];
+    for (const [n, e] of [...byName].sort((x, y) => x[0].localeCompare(y[0]))) {
+      if (!/^[A-Z][A-Za-z0-9]*$/.test(n)) { errors.push(`${n} is not a usable component name (letters and digits, starting with a capital), so no planned entry can be drafted for it.`); continue; }
+      if (!e.accepts || !e.accepts.length) { errors.push(`${n}: no pack category fits every slot that places it, so no planned entry can be drafted. Place it in a slot of a template that accepts one category.`); continue; }
+      entries.push({ name: n, doc: { name: n, import: importFrom, category: e.accepts[0], description: `Planned from mockup ${name || 'draft'}; not built yet. Replace this draft with the real manifest.`, props: e.props, data: e.data, states: states.length ? states : ['ready'], status: 'planned', source: { path: `src/components/${n}.tsx` } } });
+    }
+    return { entries, errors };
+  }
+  return { agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

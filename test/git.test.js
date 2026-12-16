@@ -187,6 +187,18 @@ test('commit refuses an empty message, nothing staged, and staged files outside 
   assert.match((await git.commit(reg, 'x')).error, /outside the registry/);
 });
 
+test('commit with paths takes only those paths, even with an unrelated file staged', async () => {
+  const { top, reg } = repo();
+  put(top, 'reg/mine/a.txt', 'a'); put(top, 'reg/other.txt', 'o');
+  await git.stage(reg, ['mine/a.txt', 'other.txt']);
+  const r = await git.commit(reg, 'only mine', ['mine']);
+  assert.equal(r.ok, true);
+  assert.deepEqual(g(top, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['reg/mine/a.txt']);
+  assert.deepEqual(g(top, 'diff', '--cached', '--name-only').split('\n'), ['reg/other.txt']);
+  // Nothing under the paths is staged: the same answer as an empty index.
+  assert.match((await git.commit(reg, 'again', ['mine'])).error, /Nothing is staged/);
+});
+
 test('hooks do not run on commit', async () => {
   const { top, reg } = repo();
   put(top, '.git/hooks/pre-commit', '#!/bin/sh\ntouch "$PWD/hook-ran"\nexit 1\n'); fs.chmodSync(path.join(top, '.git/hooks/pre-commit'), 0o755);

@@ -405,7 +405,7 @@ async function uiPinPlan(registry, over = []) {
   let sourceTokens = null; try { sourceTokens = await host.registryRead(registry, TOKENS); } catch { sourceTokens = null; }
   const tk = Ui.pinTokens({ src, projectTokens: A.tokens, sourceTokens, registry });
   if (tk.error) return { error: tk.error };
-  const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(A.ui ? A.ui.pack : { components: [], templates: [] }, 'ui/pack/');
+  const files = Ui.packFiles(src, 'ui/'), now = Ui.packFiles(Ui.withoutPlanned(A.ui ? A.ui.pack : { components: [], templates: [] }), 'ui/pack/');
   const d = Ui.packDiff(now, files);
   return { registry, tk, files, now, d, same: !d.added.length && !d.removed.length && !d.changed.length, written: [] };
 }
@@ -558,7 +558,7 @@ function libraryBody() {
 function packDrift(pin, have) {
   const src = pin && have && A.ui && A.ui.sources && A.ui.sources[pin.pack];
   if (!src) return '';
-  const d = Ui.packDiff(Ui.packFiles(A.ui.pack, 'ui/pack/'), Ui.packFiles(src, 'ui/')), minted = Ui.libraryRows(src, []).filter(r => r.status === 'minted');
+  const d = Ui.packDiff(Ui.packFiles(Ui.withoutPlanned(A.ui.pack), 'ui/pack/'), Ui.packFiles(src, 'ui/')), minted = Ui.libraryRows(src, []).filter(r => r.status === 'minted');
   const diff = [['Added', d.added], ['Removed', d.removed], ['Changed', d.changed]].filter(([, xs]) => xs.length).map(([t, xs]) => `${t}: ${xs.join(', ')}`).join('; ');
   return (diff ? `<div class="hint" style="color:var(--warn)">${esc(pin.registry)} differs from the pinned copy (${esc(diff)}). Re-pin takes it.</div>` : '')
     + (minted.length ? `<div class="hint">Minted in ${esc(pin.registry)}, not bound yet: bind it here and the pack is re-pinned in the same step.</div>${minted.length > 1 ? `<div class="acts"><button class="lnk" data-uibindp="*" title="Binds every minted file below that has no problem in ${esc(pin.registry)}, then re-pins">Bind all minted (${minted.length})</button></div>` : ''}`

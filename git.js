@@ -128,16 +128,20 @@ async function discard(root, paths) {
   return ok(await run(root, ['restore', '--', ...s.out]));
 }
 
-async function commit(root, message) {
+// paths (optional): commit only these registry-relative paths (`git commit -- <paths>`), whatever else is staged; "Nothing is staged" then
+// means nothing under them.
+async function commit(root, message, paths) {
   if (typeof message !== 'string' || !message.trim()) return { error: 'Write a commit message' };
-  const all = await run(root, ['diff', '--cached', '--name-only', '-z']);
+  let only = [];
+  if (paths !== undefined && paths !== null) { const s = pathspecs(root, paths); if (s.error) return s; only = s.out; }
+  const all = await run(root, ['diff', '--cached', '--name-only', '-z', ...(only.length ? ['--', ...only] : [])]);
   if (all.error) return { error: all.error };
-  const mine = await run(root, ['diff', '--cached', '--name-only', '-z', '--', '.']);
+  const mine = await run(root, ['diff', '--cached', '--name-only', '-z', '--', ...(only.length ? only : ['.'])]);
   if (mine.error) return { error: mine.error };
   const count = r => r.out.split('\0').filter(Boolean).length;
   if (!count(all)) return { error: 'Nothing is staged' };
   if (count(all) !== count(mine)) return { error: 'Files outside the registry are staged. Unstage them in a terminal first.' };
-  const r = await run(root, ['commit', '-F', '-'], { input: message });
+  const r = await run(root, ['commit', '-F', '-', ...(only.length ? ['--', ...only] : [])], { input: message });
   if (r.error) return { error: r.error };
   const h = await run(root, ['rev-parse', 'HEAD']);
   return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() };

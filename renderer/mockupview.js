@@ -170,7 +170,7 @@ function renderMockups() {
       <span class="chip" id="mkSel" ${MV.sel.length ? '' : 'hidden'}><span data-mk-count>${MV.sel.length} selected</span> <button class="btn" data-mk="ask">Ask the agent</button> <button class="btn" data-mk="clear">Clear</button></span>
       <span class="spacer"></span>
       ${ag ? `<span class="tag" data-mk-status title="Agreed by ${esc(ag.by)} at ${esc(ag.at)}. Read-only.">${esc(Mockup.statusOf(ag))}${ag.change ? `: ${esc(ag.change)}` : ''}</span>
-        ${ag.change ? '' : '<button class="btn primary" data-mk="startchange">Start change</button>'}<button class="btn" data-mk="newdraft">New draft from this</button>`
+        ${ag.change && !mvResume(name) ? '' : '<button class="btn primary" data-mk="startchange">Start change</button>'}<button class="btn" data-mk="newdraft">New draft from this</button>`
         : '<button class="btn" data-mk="agree" title="Mark this mockup agreed: it becomes read-only">Agreed</button>'}
       <span class="tag ${r.newCount ? 'warning' : ''}" id="mkNew" title="${r.newCount ? `Components the pack does not have: ${esc(r.newComponents.join(', '))}` : 'Every placement is a component of the pack (or there is no pack)'}">${r.newCount ? `${plural(r.newCount, 'new component')}` : 'no new components'}</span></div>
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
@@ -246,11 +246,32 @@ document.addEventListener('click', e => {
 
 // ---------------------------------------------------------------- Agreed, New draft, Start change (M3)
 // Agreed: a person's mark, recorded in mockups/<name>/agreed.json and the ledger. Read-only from then on.
+// Components the mockup places that the pack lacks but the code map (UI level) has: Map(name -> code map component).
+function mvCodeMapComponents(names) {
+  const g = typeof cmUiGraph === 'function' ? cmUiGraph() : null, out = new Map();
+  for (const n of names) { const comp = ((g && g.components) || []).find(x => x.name === n); if (comp) out.set(n, comp); }
+  return out;
+}
+// Add to pack: a manifest drafted from the code map component (name, where it is declared, the props and states the mockup uses),
+// shown as the usual add_pack_component approval card. A person approves; nothing is written before.
+async function mvAddToPack(name, comp, found) {
+  const c = MV.cache[name], pk = A.ui && A.ui.pack ? Ui.readPack(A.ui.pack, Ui.tokenGroups(A.tokens)) : null;
+  if (!pk || !c || !c.spec) { toast('No UI pack is pinned in this project yet. Pin it first.', 'warning'); return false; }
+  const d = Mockup.plannedFor({ spec: c.spec, name, have: [...pk.components.keys()], templates: pk.templates, importFrom: ([...pk.components.values()][0] || { m: {} }).m.import || 'TODO' }).entries.find(e => e.name === comp);
+  if (!d) { toast(`Could not draft ${comp}: no pack category fits where the mockup places it.`, 'warning'); return false; }
+  const doc = { ...d.doc, status: 'minted', description: `${comp}, declared in ${found.file}:${found.line}. Drafted from the code map and the mockup ${name}; check it against the code.`, source: { path: found.file } };
+  const card = await uiPackWriter('component', doc, { why: `Mockup ${name} places ${comp}, which the code map has (${found.file}) but the pack lacks.` });
+  if (card.error) { toast(card.error, 'warning'); return false; }
+  return !!(await proposeCard('add_pack_component', card));
+}
 async function mockupAgree() {
   const name = MV.name, c = MV.cache[name]; if (!name || !c || !c.spec) return;
   const r = Mockup.render({ spec: c.spec, ...mvPack(), name });
-  const msg = `Agree mockup ${name}? It becomes read-only (New draft from this copies it). ${r.newCount ? `Warning: ${plural(r.newCount, 'component')} not in the pack (${r.newComponents.join(', ')}). The pack cannot draw ${r.newCount === 1 ? 'it' : 'them'} yet.` : 'Every component is in the pack.'}`;
-  const pick = await askChoice(msg, [{ label: 'Agree', value: 'ok', primary: true }]);
+  const inMap = mvCodeMapComponents(r.newComponents);
+  const rest = r.newComponents.filter(n => !inMap.has(n));
+  const msg = `Agree mockup ${name}? It becomes read-only (New draft from this copies it). ${r.newCount ? `${plural(r.newCount, 'component')} not in the pack (${r.newComponents.join(', ')}).${inMap.size ? ` In the code map: ${[...inMap.keys()].join(', ')}. Add to pack drafts a pack entry from the code map, for your approval.` : ''}${rest.length ? ` Start change drafts a planned pack entry for ${rest.join(', ')}.` : ''}` : 'Every component is in the pack.'}`;
+  const pick = await askChoice(msg, [{ label: 'Agree', value: 'ok', primary: true }, ...(inMap.size ? [{ label: 'Add to pack', value: 'pack' }] : [])]);
+  if (pick === 'pack') { for (const [n, comp] of inMap) { if (!(await mvAddToPack(name, n, comp))) break; } return mockupAgree(); }
   if (pick !== 'ok') return;
   const rec = { by: A.user || 'unknown', at: new Date().toISOString() };
   AG.approved.set(mvAgreedPath(name), Date.now());
@@ -272,65 +293,100 @@ async function mockupNewDraft() {
   await mvWrite(name, k.text);
   mockupOpen(name);
 }
-// The spec Start change would write, checked with the same rules as mint_ui_spec. {error} or {m, existing, supersedes}.
+// The spec Start change would write, checked with the same rules as mint_ui_spec. {error} or {m, cur, planned: [{path, text, name}]}.
+// A component the pack lacks is drafted as a planned manifest first (Mockup.plannedFor), so the spec is checked against it too.
 function mvPlanSpec(name, f) {
   const c = MV.cache[name]; if (!c || !c.spec) return { error: 'The mockup has no spec.' };
   if (!/^[a-z][a-z0-9-]*$/.test(f.screen)) return { error: 'The screen name starts with a letter and uses lower case letters, digits and hyphens.' };
   if (!/^[A-Z][A-Za-z0-9]*$/.test(f.element)) return { error: 'The element is a component name, like OrdersPage (letters and digits, starting with a capital).' };
   const spec = Mockup.specFor(c.spec, f);
   const old = ((A.ui && A.ui.specs) || []).find(x => x.path === `ui/specs/${f.screen}.json`);
-  const groups = Ui.tokenGroups(A.tokens), pack = A.ui && A.ui.pack ? Ui.readPack(A.ui.pack, groups) : null;
+  const groups = Ui.tokenGroups(A.tokens), base = A.ui && A.ui.pack ? A.ui.pack : null;
+  let pack = base ? Ui.readPack(base, groups) : null, planned = [];
+  if (pack) {
+    const drafted = Mockup.plannedFor({ spec, name, have: [...pack.components.keys()], templates: pack.templates, importFrom: ([...pack.components.values()][0] || { m: {} }).m.import || 'TODO' });
+    if (drafted.errors.length) return { error: drafted.errors.join('\n') };
+    planned = drafted.entries.map(e => ({ name: e.name, path: `ui/pack/components/${e.name}.json`, text: JSON.stringify(e.doc, null, 2) + '\n' }));
+    if (planned.length) pack = Ui.readPack({ components: [...base.components, ...planned], templates: base.templates }, groups);
+  }
   let bound = false; if (old) { try { bound = JSON.parse(old.text).status === 'bound'; } catch { /* replaced */ } }
   const m = Ui.mintSpec({ screen: f.screen, spec, existing: old ? old.text : null, supersedes: bound ? f.screen : undefined, pack, groups });
   if (m.error) return { error: m.error };
   let cur = null; if (old) { try { cur = JSON.parse(old.text); } catch { /* new */ } }
-  return { m, cur };
+  return { m, cur, planned };
 }
+// A change that was started from this mockup but has no spec yet (an earlier Start change stopped half way): pressing Start change finishes it.
+const mvResume = name => {
+  const ag = MV.agreed[name];
+  return !!(ag && ag.change && ag.screen && typeof CH !== 'undefined' && CH.current && CH.current.rec && CH.current.rec.id === ag.change
+    && !((A.ui && A.ui.specs) || []).some(x => x.path === `ui/specs/${ag.screen}.json`));
+};
 async function mockupStartChange() {
   const name = MV.name, c = MV.cache[name], ag = MV.agreed[name];
-  if (!name || !c || !c.spec || !ag || ag.change) return;
-  if (typeof changeStart !== 'function' || !changeGitReady()) return toast('Trust this folder and use a git repository first: a change is a git branch of the registry.', 'warning');
-  let reqId = (A.requirements[0] && String(A.requirements[0].id)) || '__new', created = null;
-  let f;
+  if (!name || !c || !c.spec || !ag) return;
+  const resume = mvResume(name);
+  if (ag.change && !resume) return;
+  if (!resume) { const why = await changeCanStart(null, { except: ['mockups'] }); if (why) return toast(why, 'warning'); }
+  let reqId = resume ? ((CH.current.rec.units.find(u => u.requirement) || {}).requirement || '') : (A.requirements[0] && String(A.requirements[0].id)) || '__new', stub = null, f;
   for (;;) {
-    const reqs = [...(created ? [{ id: created }] : []), ...A.requirements.filter(r => String(r.id) !== created)];
-    f = await askForm(`Start change from mockup ${name}`, [
-      { key: 'requirement', label: 'Requirement', type: 'select', value: reqId, hint: 'The change carries this requirement; the spec names it as its ticket.', options: [...reqs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? ` · ${r.title}` : ''}` })), { value: '__new', label: 'New requirement…' }] },
+    const reqs = [...(stub ? [{ id: stub.id }] : []), ...A.requirements.filter(r => !stub || String(r.id) !== stub.id)];
+    f = await askForm(`${resume ? 'Finish the change' : 'Start change'} from mockup ${name}`, [
+      { key: 'requirement', label: 'Requirement', type: 'select', value: reqId, hint: 'The change carries this requirement; the spec names it as its ticket.', options: [...reqs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? ` · ${r.title}` : ''}` })), ...(resume ? [] : [{ value: '__new', label: 'New requirement…' }])] },
       { key: 'element', label: 'Element', value: c.spec.component || '', hint: 'The component that owns the screen.' },
-      { key: 'screen', label: 'Screen name', value: c.spec.screen || name },
+      { key: 'screen', label: 'Screen name', value: resume ? ag.screen : c.spec.screen || name },
     ], { ok: 'Review', validate: v => { if (v.requirement === '__new') return []; const p = mvPlanSpec(name, v); return p.error ? p.error.split('\n') : []; } });
     if (!f) return;
     if (f.requirement !== '__new') break;
     const id = ((await askText('Jira key for the new requirement', 'DEMO-')) || '').trim();
     if (!id || id === 'DEMO-') { reqId = '__new'; continue; }
-    if (A.requirements.some(r => String(r.id) === id)) { reqId = id; continue; }
-    await host.write(`requirements/${id}.yaml`, `id: ${id}\ntitle: TODO\nsource: ""\nversion: 1\nelements: []\n`);
-    A.tree = await host.tree(); await loadRegistry(); created = id; reqId = id;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) { toast(`${id} is not a usable id. Use letters, digits, dots, dashes or underscores.`, 'warning'); reqId = '__new'; continue; }
+    if (A.requirements.some(r => String(r.id) === id) || await host.exists(`requirements/${id}.yaml`)) { toast(`requirements/${id}.yaml exists already. Choose it from the list.`, 'warning'); reqId = id; continue; }
+    // Held in memory: nothing is written until the final confirmation below.
+    stub = { id, path: `requirements/${id}.yaml`, text: `id: ${id}\ntitle: TODO\nsource: ""\nversion: 1\nelements: []\n` }; reqId = id;
   }
+  if (stub && f.requirement !== stub.id) stub = null;
   const plan = mvPlanSpec(name, f);
   if (plan.error) return toast(plan.error, 'warning');
+  const unit = { kind: 'requirement', id: f.requirement };
+  if (!resume) { const why = await changeCanStart(unit, { except: ['mockups'] }); if (why) return toast(why, 'warning'); }
   const d = Mockup.diff(plan.cur, plan.m.spec);
-  const ok = await askChoice(`Start a change for requirement ${f.requirement}. It writes ui/specs/${f.screen}.json on the change branch. ${Mockup.diffText(d)}`, [{ label: 'Start change', value: 'go', primary: true }]);
+  const lines = [`${resume ? `Finish change ${ag.change}` : `Start a change`} for requirement ${f.requirement}. It writes ui/specs/${f.screen}.json${plan.planned.length ? ' and the planned pack entries' : ''} on the change branch.`,
+    ...(stub ? [`It first creates the stub ${stub.path} on ${G.state.branch}.`] : []),
+    ...(plan.planned.length ? [`Adds ${plural(plan.planned.length, 'planned component')}: ${plan.planned.map(x => x.name).join(', ')}. Each is a draft in ui/pack/components/ (status planned); the handover lists it as a build item before the screen, and the build must replace it.`] : []),
+    ...(plan.m.supersedes ? [`Replaces the bound spec of ${f.screen}. A person approves the new previews and binds it.`] : []),
+    Mockup.diffText(d)];
+  const ok = await askChoice(lines.join(' '), [{ label: 'Start change', value: 'go', primary: true }]);
   if (ok !== 'go') return;
-  // A change starts from a clean tree: commit the mockups folder (this record and any other draft, so they do not block) and a new requirement stub on the base branch first.
-  const pre = await changeStageCommit(['mockups', ...(created ? [`requirements/${created}.yaml`] : [])], `Record mockups (agreed: ${name})`);
-  if (pre.error) return toast(`Could not commit the mockup record: ${pre.error}`, 'error');
-  await gitRefresh(); await changeCommitLedger();
-  const started = await changeStart({ kind: 'requirement', id: f.requirement }, { suggest: f.screen });
-  if (!started) return;
   const writeFile = async (p, t) => { AG.approved.set(p, Date.now()); await host.write(p, t); };
-  const paths = [plan.m.path, mvAgreedPath(name)];
-  await writeFile(plan.m.path, plan.m.text);
-  await writeFile(mvAgreedPath(name), Mockup.agreedText({ ...ag, change: started.id, screen: f.screen, requirement: f.requirement }));
-  const errs = [];
-  for (const w of MOCKUP_CARRY_OVER) {
-    const r = await w({ name, screen: f.screen, element: f.element, requirement: f.requirement, change: started.id, write: writeFile });
-    if (r && r.error) errs.push(r.error); else if (r && r.done) paths.push(...r.done);
+  const errs = [], paths = [];
+  let started = resume ? { id: ag.change, branch: CH.current.branch } : null;
+  try {
+    if (!resume) {
+      // A change starts from a clean tree: commit only the mockups folder (this record and any other draft) and the new requirement stub on the base branch first.
+      if (stub) { await writeFile(stub.path, stub.text); A.tree = await host.tree(); await loadRegistry(); }
+      const pre = await changeStageCommit(['mockups', ...(stub ? [stub.path] : [])], `Record mockups (agreed: ${name})`);
+      if (pre.error && !/nothing is staged/i.test(pre.error)) return toast(`Could not commit the mockup record: ${pre.error}${stub ? ` (${stub.path} is written, not committed)` : ''}`, 'error');
+      await gitRefresh(); await changeCommitLedger();
+      started = await changeStart(unit, { suggest: f.screen });
+      if (!started) return; // cancelled or refused: the record is committed on the base branch, so pressing Start change again works
+    }
+    const put = async (p, t) => { try { await writeFile(p, t); paths.push(p); } catch (e) { errs.push(`${p} was not written (${e.message})`); } };
+    await put(mvAgreedPath(name), Mockup.agreedText({ ...ag, change: started.id, screen: f.screen, requirement: f.requirement }));
+    await put(plan.m.path, plan.m.text);
+    for (const p of plan.planned) await put(p.path, p.text);
+    for (const w of MOCKUP_CARRY_OVER) {
+      try {
+        const r = await w({ name, screen: f.screen, element: f.element, requirement: f.requirement, change: started.id, write: writeFile });
+        if (r && r.error) errs.push(r.error); else if (r && r.done) paths.push(...r.done);
+      } catch (e) { errs.push(`a carry-over writer failed (${e.message})`); }
+    }
+    if (paths.length) { const cm = await changeStageCommit(paths, `Spec ${f.screen} from mockup ${name}`); if (cm.error && !/nothing is staged/i.test(cm.error)) errs.push(`${paths.join(', ')} written but not committed (${cm.error})`); }
+  } catch (e) {
+    errs.push(e.message);
+  } finally {
+    try { A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); await gitRefresh(); await mvLoadAgreed(name); } catch { /* the view still refreshes */ }
+    mvRefresh();
   }
-  const cm = await changeStageCommit(paths, `Spec ${f.screen} from mockup ${name}`);
-  A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); await gitRefresh();
-  if (cm.error) return toast(`The spec is written but not committed (${cm.error}). Commit it in Source control.`, 'error');
-  await mvLoadAgreed(name);
-  toast(errs.length ? `Change ${started.id} started with the spec. Some drafts did not carry over: ${errs.join(' ')}` : `Change ${started.id} has ui/specs/${f.screen}.json. Compose, approve and the gate run as usual.`, errs.length ? 'warning' : 'info');
-  mvRefresh();
+  if (!started) return toast(`Change not started: ${errs.join('; ')}.`, 'error');
+  toast(errs.length ? `Change ${started.id} is started on ${started.branch}; ${errs.join('; ')}. Press Start change on the mockup again to finish.` : `Change ${started.id} has ui/specs/${f.screen}.json${plan.planned.length ? ` and ${plural(plan.planned.length, 'planned component')}` : ''}. Compose, approve and the gate run as usual.`, errs.length ? 'warning' : 'info');
 }
