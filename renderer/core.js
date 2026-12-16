@@ -871,7 +871,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], spikes = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -896,6 +896,8 @@ const Core = (() => {
       const kind = dec.kind == null ? 'technical' : dec.kind;
       if (kind !== 'business' && kind !== 'technical') clauses.push({ kind: 'decision', text: `${dec.id} has kind ${kind}, expected business or technical`, decision: dec.id });
       if (dec.status === 'superseded' || dec.status === 'retired') continue;
+      // A spike's finding (item: names a spike work item, resolves nothing) records what was learned: it answers no finding, so it has no receipt, bind or sign-off to wait for.
+      if (dec.item != null && spikes.includes(String(dec.item)) && !(dec.resolves || []).length) continue;
       // A technical fix/build decision is a receipt: the model and the finding clause above are the evidence, so it never blocks.
       const receipt = !(kind === 'business') && (dec.effect === 'fix' || dec.effect === 'build');
       if (receipt) {

@@ -398,14 +398,14 @@ const Refactor = (() => {
   // The YAML text of a new decision. Moved verbatim out of app.js recordDecision so the app and the language server write the same bytes.
   const yamlList = a => `[${(a || []).map(x => /[:,\[\]{}#&*!|>'"%@`]/.test(x) ? JSON.stringify(x) : x).join(', ')}]`;
   const yamlStr = s => JSON.stringify(String(s || ''));
-  function decisionDraft({ id, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], work, options = [] } = {}) {
+  function decisionDraft({ id, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], work, item, status = 'minted', options = [] } = {}) {
     const business = kind === 'business';
     if (business && statement) statement = `PROPOSED: ${statement}`;
     return `id: ${id}
-status: minted          # minted | checked | bound | superseded
+status: ${status}          # minted | checked | bound | superseded
 kind: ${business ? 'business' : 'technical'}          # business | technical
 effect: ${effect}             # fix (the model changes) | accept (keep the risk) | build (the code changes, tracked by the work item)
-${work ? `work: ${work}\n` : ''}${relies_on.length ? `relies_on: ${yamlList(relies_on)}\n` : ''}${business ? 'evidence: ""             # https URL on a host in designc.json evidenceHosts; not needed when one of businessOwners binds it\n' : ''}requirement: null
+${work ? `work: ${work}\n` : ''}${item ? `item: ${yamlStr(item)}          # the spike whose finding this records\n` : ''}${relies_on.length ? `relies_on: ${yamlList(relies_on)}\n` : ''}${business ? 'evidence: ""             # https URL on a host in designc.json evidenceHosts; not needed when one of businessOwners binds it\n' : ''}requirement: null
 binds: ${yamlList(binds || [])}
 resolves: ${yamlList(resolves || [])}
 statement: ${statement ? yamlStr(statement) : 'TODO what was decided'}

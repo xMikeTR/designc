@@ -104,6 +104,33 @@ function askChoice(message, options) {
     document.body.appendChild(el); el.querySelector('button').focus();
   });
 }
+// A form card: fields [{key, label, type: 'text'|'textarea'|'select', value, options: [{value, label}], list: [suggestions], head: 'a heading above it', hint}].
+// validate(values) -> [problems]: any problem keeps the form open and says so, nothing is resolved. Resolves to {key: value} on OK, null on Cancel or Escape.
+function askForm(title, fields, { validate = () => [], ok = 'OK', wide = true, extra = null } = {}) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox'; el.dataset.form = '';
+    const ctl = (f, i) => {
+      const common = `data-fkey="${esc(f.key)}" aria-label="${esc(f.label)}"`;
+      if (f.type === 'select') return `<select ${common}>${(f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(f.value || '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+      if (f.type === 'textarea') return `<textarea ${common} rows="2" spellcheck="false">${esc(f.value || '')}</textarea>`;
+      return `<input ${common} value="${esc(f.value || '')}" spellcheck="false" ${f.list ? `list="fl-${i}"` : ''}>${f.list ? `<datalist id="fl-${i}">${f.list.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>` : ''}`;
+    };
+    const rows = fields.map((f, i) => `${f.head ? `<div class="hint" style="margin-top:6px"><b>${esc(f.head)}</b></div>` : ''}<label style="display:grid;gap:3px">${esc(f.label)}${f.hint ? ` <span class="hint">${esc(f.hint)}</span>` : ''}${ctl(f, i)}</label>`).join('');
+    el.innerHTML = `<div class="askcard${wide ? ' wide' : ''}" style="width:${wide ? '620px' : '440px'}"><label><b>${esc(title)}</b></label><div class="areabody" style="max-height:58vh;gap:8px">${rows}</div><div class="hint" data-problems role="alert" style="color:var(--warn)"></div><div class="ta">${extra ? `<button type="button" class="btn" data-ask="extra">${esc(extra)}</button>` : ''}<button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">${esc(ok)}</button></div></div>`;
+    const values = () => Object.fromEntries([...el.querySelectorAll('[data-fkey]')].map(c => [c.dataset.fkey, c.value]));
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation();
+      if (b.dataset.ask === 'no') return done(null);
+      if (b.dataset.ask === 'extra') return done({ __extra: true, ...values() });
+      const problems = validate(values());
+      if (problems.length) { el.querySelector('[data-problems]').innerHTML = problems.map(p => `<div>${esc(p)}</div>`).join(''); return; }
+      done(values());
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); const first = el.querySelector('[data-fkey]'); if (first) first.focus();
+  });
+}
 // A checklist card: options [{value, label, checked}], resolves to the ticked values (in option order), or null on Cancel or Escape.
 // summary(ticked) -> text shown under the list and refreshed on every tick (what confirming would do).
 function askChecklist(message, options, { summary = null, ok = 'OK', filter = false } = {}) {
@@ -777,7 +804,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1094,9 +1121,9 @@ async function applyWorkspaceEdit(edit) {
 async function createAndOpen(path, text, selectLine) { await host.write(path, text); A.tree = await host.tree(); await openFile(path, selectLine); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); }
 const yamlList = a => `[${(a || []).map(x => /[:,\[\]{}#&*!|>'"%@`]/.test(x) ? JSON.stringify(x) : x).join(', ')}]`;
 const yamlStr = s => JSON.stringify(String(s || ''));
-async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work } = {}) {
+async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work, item, status } = {}) {
   if (!A.root) return;
-  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work }, A.decisions.map(d => d.id));
+  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work, item, status }, A.decisions.map(d => d.id));
   if (open) await createAndOpen(path, text, statement ? null : 8);
   else { await host.write(path, text); A.tree = await host.tree(); await loadRegistry(); }
   return { id, path };
@@ -1594,16 +1621,74 @@ async function installTestDeps() {
     }
   } finally { A.running = false; renderStatus(); renderSidebar(); }
 }
+// Write an acceptance criterion by hand (B5): one form, the element, a given/when/then per state, optional locators. Writes a file with no
+// TODO in it; an empty required field keeps the form open. "Draft with the agent" is the other way and stays beside it.
 async function newAcceptance(reqId) {
-  const ui = [...A.model.elements.values()].filter(e => e.tags.has('UI'));
-  const pick = ui.length ? await askChoice('Which UI element does this criterion cover?', ui.map(e => ({ label: A.model.label(e.id), value: e.id }))) : null;
-  if (ui.length && !pick) return;
-  const el = pick ? A.model.elements.get(pick) : null;
+  if (!A.model) return;
+  const all = [...A.model.elements.values()], ui = all.filter(e => e.tags.has('UI')), cands = ui.length ? ui : all;
+  if (!cands.length) return toast('The model has no elements yet. Draw the screen first, then write its criteria.', 'warning');
+  const reqs = A.requirements || [];
   const elPath = e => { const parts = []; for (let c = e; c; c = c.parent ? A.model.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
-  const req = reqId ? A.requirements.find(r => String(r.id) === String(reqId)) : A.requirements.find(r => el && (r.elements || []).includes(el.name));
-  const id = (await askText('Acceptance criterion id', 'AC-')) || ''; if (!id.trim() || id.trim() === 'AC-') return;
-  const text = AddSnippets.todoAcceptance({ id: id.trim(), requirement: req ? req.id : null, element: el ? yamlStr(elPath(el)) : null });
-  await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
+  const inside = (id, root) => { for (let c = A.model.elements.get(id); c; c = c.parent ? A.model.elements.get(c.parent) : null) if (c.id === root) return true; return false; };
+  const needsForbidden = elId => !!elId && A.model.rels.some(r => Core.get(r, 'd.authenticated') === 'yes' && inside(r.dst, elId));
+  const req0 = reqId ? reqs.find(r => String(r.id) === String(reqId)) : null;
+  const el0 = (req0 && cands.find(e => (req0.elements || []).includes(e.name))) || (cands.length === 1 ? cands[0] : null);
+  const fields = [
+    { key: 'id', label: 'Criterion id', value: 'AC-' },
+    { key: 'requirement', label: 'Requirement', type: 'select', value: req0 ? req0.id : '', options: [{ value: '', label: 'Pick the requirement' }, ...reqs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? `: ${trunc(r.title, 50)}` : ''}` }))] },
+    { key: 'element', label: ui.length ? 'UI element it covers' : 'Element it covers', type: 'select', value: el0 ? el0.id : '', options: [{ value: '', label: 'Pick the element' }, ...cands.map(e => ({ value: e.id, label: A.model.label(e.id) }))] },
+  ];
+  for (const r of ByHand.stateRows(false)) fields.push(
+    { key: `${r.state}.given`, label: 'Given', head: r.state === 'forbidden' ? 'Forbidden (needed when the element sits behind a sign-in; leave empty otherwise)' : `State: ${r.state}` },
+    { key: `${r.state}.when`, label: 'When (optional)' }, { key: `${r.state}.then`, label: 'Then' });
+  fields.push({ key: 'loc0.role', label: 'Role', type: 'select', head: 'Locators (optional): controls the screen shows', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc0.name', label: 'Accessible name' },
+    { key: 'loc1.role', label: 'Role', type: 'select', options: [{ value: '', label: 'none' }, ...Core.LOCATOR_ROLES.map(x => ({ value: x, label: x }))] }, { key: 'loc1.name', label: 'Accessible name' });
+  const toModel = v => ({ id: v.id, requirement: v.requirement, element: v.element,
+    cases: Object.fromEntries(ByHand.stateRows(true).map(r => [r.state, { given: v[`${r.state}.given`], when: v[`${r.state}.when`], then: v[`${r.state}.then`] }])),
+    locators: [0, 1].map(n => ({ role: v[`loc${n}.role`], name: v[`loc${n}.name`] })) });
+  const taken = () => (A.acceptance || []).map(a => String(a.id));
+  const v = await askForm('Write an acceptance criterion', fields, { ok: 'Write it', extra: 'Draft with the agent',
+    validate: raw => ByHand.validateAcceptance(toModel(raw), { forbidden: needsForbidden(raw.element), taken: taken() }) });
+  if (!v) return;
+  if (v.__extra) return draftAcceptance(v.requirement || (req0 && req0.id) || reqId);
+  const f = toModel(v), el = A.model.elements.get(f.element);
+  const text = ByHand.acceptanceYaml(f, { elementPath: elPath(el), forbidden: needsForbidden(el.id) });
+  await createAndOpen(`acceptance/${f.id.trim()}.yaml`, text, 3);
+}
+// B4: the finding of a spike, written by the person. A decision naming the spike (item:); "Draft with the agent" is the interview.
+async function recordFinding(itemId) {
+  const it = (A.work || []).find(i => i.id === itemId); if (!it) return;
+  const v = await askForm(`Record the finding of ${itemId}${it.title ? `: ${trunc(it.title, 60)}` : ''}`, [
+    { key: 'learned', label: 'What did we learn?', type: 'textarea' },
+    { key: 'means', label: 'What it means for the design (optional)', type: 'textarea' }], { ok: 'Record the finding', wide: false, extra: 'Draft with the agent', validate: ByHand.validateFinding });
+  if (!v) return;
+  if (v.__extra) return workKindNext(itemId, 0);
+  const d = ByHand.findingDraft({ item: itemId, learned: v.learned, means: v.means, elements: it.elements || [] });
+  const r = await recordDecision({ ...d, status: 'bound', open: false }); // a person submitted it: it is bound
+  if (r) toast(`Recorded the finding of ${itemId} as ${r.id}.`);
+}
+// B3: a Grill-me answer set straight into the model: d.* and its d.why on the element, written the way the canvas writes it.
+async function setInModel(i) {
+  const q = A.grill.questions[i]; if (!q || !A.model) return;
+  const V = DesigncCanvas.vocabulary, keys = [...new Set([...V.CORE_PROPS, ...V.PROP.values()].filter(p => p.target === 'element').map(p => p.key))].filter(k => /^d\./.test(k) && k !== 'd.why').sort();
+  const pre = ByHand.modelEditFrom(q), el0 = pre.element ? Core.resolveElement(A.model, pre.element) : null;
+  const els = [...A.model.elements.values()];
+  const v = await askForm('Set it in the model', [
+    { key: 'element', label: 'Element', type: 'select', value: el0 ? el0.id : '', options: [{ value: '', label: 'Pick the element' }, ...els.map(e => ({ value: e.id, label: A.model.label(e.id) }))] },
+    { key: 'key', label: 'Property', value: pre.key, list: keys, hint: 'a d.* property' },
+    { key: 'value', label: 'Value', value: pre.value },
+    { key: 'why', label: 'Why (kept as d.why)', type: 'textarea', value: pre.why }], { ok: 'Set it in the model', extra: 'Propose with the agent', validate: raw => ByHand.validateModelEdit(raw, keys) });
+  if (!v) return;
+  if (v.__extra) return document.querySelector(`[data-qdraft="${i}"]`).click();
+  const el = A.model.elements.get(v.element), dsl = DesigncCanvas.dsl;
+  try {
+    let text = A.modelText; const id = dsl.ensureIdent(text, el.ident || { line: el.line, name: el.name }); text = id.text;
+    const tgt = { kind: 'element', ref: id.ident };
+    text = dsl.setProperty(text, tgt, v.key.trim(), v.value.trim()).text;
+    text = dsl.setProperty(text, tgt, 'd.why', v.why.trim()).text;
+    mmWrite(text, `Set ${v.key.trim()} on ${el.name}`); await save(A.cfg.model);
+    toast(`Set ${v.key.trim()} on ${el.name}, with its reason.`);
+  } catch (e) { toast(`${e.message} Edit it in the model file.`, 'warning'); }
 }
 // The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with the agent is the other way.
 async function writeTestScenario(reqId, { edge = false } = {}) {
@@ -2777,7 +2862,7 @@ function designSidebar() {
     ${G.error ? `<div class="hint" style="color:var(--warn)">${esc(G.error)}</div>` : ''}
     ${G.questions.map((q, i) => `<div class="q"><div class="qq">${esc(q.question)}</div><div class="why">${q.code ? `<span class="code">${esc(q.code)}</span> ` : ''}${q.element ? `<b>${esc(q.element)}</b>. ` : ''}${esc(q.why || '')}</div>
       ${q.business ? '<div class="biz">For the business: post it on the Jira issue.</div>' : ''}
-      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="lnk" data-qdraft="${i}">Propose model edit from answer</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
+      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="btn primary" data-qset="${i}" title="You choose the element, the d.* property, the value and the reason; designc writes it">Set it in the model</button> <button class="lnk gapalt" data-qdraft="${i}" title="The agent proposes the edit from your answer; you approve it">Propose with the agent</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
   const look = hasModel ? lookHtml() : null;
   return (typeof changeSection === 'function' ? changeSection() : '') + (look ? section('look', `Since last look${look.count ? ` (${look.count})` : ''}`, look.body,
       look.count ? '<button title="Mark as seen: changes start again from now" data-a="lookseen">✓</button>' : '') : '')
@@ -3437,6 +3522,7 @@ document.addEventListener('click', async e => {
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
   if (d.proveidem) { e.stopPropagation(); return runChecks([], [], [d.proveidem]); }
+  if (d.qset) return setInModel(+d.qset);
   if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; const text = `The user answered a Grill-me question${q.element ? ` about ${q.element}` : ''}${/^DC\d{3}$/.test(q.code || '') ? ` (${q.code})` : ''}.\nQuestion: ${q.question || ''}\nAnswer: ${q.answer || ''}\n${q.suggested_edit ? `Suggested edit: ${q.suggested_edit}\n` : ''}Put the answer into the model: call propose_model_edit to set the right d.* properties and d.why (the rationale) on ${q.element || 'the element it concerns'}. Do not mint a decision unless the answer deliberately overrides a rule finding or is a business call.`; if (!grillInPanel(text)) toast('The agent needs a model. Use Set up this folder to choose a provider.', 'warning'); return; }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }

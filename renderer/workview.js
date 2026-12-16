@@ -506,7 +506,8 @@ async function workKindNext(id, alt) {
   if (n.action === 'acceptance') return draftAcceptance(n.requirement);
   if (n.action === 'quality') return n.requirement ? draftQualityScenarios(n.requirement) : openFile(it._path);
   if (n.action === 'open') return n.path ? openFile(n.path) : openFile(it._path);
-  if (n.action === 'finding') {
+  if (n.action === 'finding') return recordFinding(id);
+  if (n.action === 'findinggrill') {
     const text = `Record the finding of spike ${id} ("${it.title || id}"). Ask me, one question at a time, what we learned and what it means for the design, then call mint_decision once with item "${id}" and the finding as its statement (effect "accept" unless it changes the design). Mint nothing until I have answered.`;
     if (!grillInPanel(text)) toast('Record the finding needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
     return;

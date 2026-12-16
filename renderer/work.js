@@ -786,7 +786,7 @@ const Work = (() => {
         if (!subjects.length) out.notes.push(`No fitness scenario or decision check touches ${id}'s elements, so there was nothing to re-compare.`);
       }
     } else if (kind === 'spike') {
-      if (!findingsOf(item, decisions).length) add(`${id} is a spike: it is never frozen. Its result is a recorded finding, a decision with item: ${id}.`, { action: 'finding', label: 'Record the finding' });
+      if (!findingsOf(item, decisions).length) add(`${id} is a spike: it is never frozen. Its result is a recorded finding, a decision with item: ${id}.`, { action: 'finding', label: 'Record the finding', alts: [{ action: 'findinggrill', label: 'Draft with the agent', secondary: true }] });
     }
     return out;
   }
