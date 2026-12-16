@@ -27,10 +27,10 @@ const Decisions = (() => {
   }
 
   // Exactly what app.js recordDecision writes for a finding (or, without one, for a bare statement).
-  function draft({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], idFrom, work, item } = {}, taken = []) {
+  function draft({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], idFrom, work, item, status } = {}, taken = []) {
     const id = Core_.slugId(idFrom || statement || (finding ? `${finding.code} ${(finding.loc.names || [])[0] || ''}` : 'decision'), taken);
     if (finding) { binds = binds || finding.loc.names.slice(0, finding.loc.kind === 'element' ? 1 : 2); resolves = resolves || [finding.code]; }
-    return { id, path: `decisions/${id}.yaml`, text: Refactor_.decisionDraft({ id, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, work, item }) };
+    return { id, path: `decisions/${id}.yaml`, text: Refactor_.decisionDraft({ id, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, work, item, status }) };
   }
 
   // n ticked entries make n drafts, each the single-mode output for that finding with its own because as the rationale.

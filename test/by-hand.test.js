@@ -68,6 +68,8 @@ test('findingDraft: a decision with item, accept, the finding as its statement; 
   assert.deepEqual(rec.binds, ['Bookings API']);
   assert.deepEqual(Records.validate ? Records.validate('decision', rec) : [], [], 'the record validator accepts item');
   assert.equal(Work.findingsOf({ id: 'W-1' }, [{ ...rec, status: 'minted' }]).length, 1, 'the spike now has its finding');
+  assert.equal(yaml.load(Decisions.draft({ ...d, status: 'bound' }, []).text).status, 'bound');
+  assert.equal(yaml.load(Decisions.draft({ statement: 'x' }, []).text).status, 'minted');
   assert.equal(yaml.load(Decisions.draft({ statement: 'x' }, []).text).item, undefined, 'no item unless given');
 });
 
@@ -102,4 +104,24 @@ test('acceptanceYaml quotes what the person typed, so colons and quotes cannot b
   const f = base({ element: 'x' }); f.cases.ready = { given: 'a "quoted": value # not a comment', when: '', then: 'x: y' };
   const rec = yaml.load(ByHand.acceptanceYaml(f, { elementPath: 'A/B' }));
   assert.equal(rec.cases[0].given, 'a "quoted": value # not a comment'); assert.equal(rec.element, 'A/B');
+});
+
+// ---------------------------------------------------------------- the gate and a spike's finding
+test('gate: a finding recorded on a spike (item:, resolves nothing) never blocks; the same decision on anything else, or with resolves, still does', () => {
+  const model = Core.parse(dsl);
+  const g = (decisions, spikes) => Core.gate({ model, diags: [], decisions, requirements: [], ledger: [], spikes }).clauses.filter(c => c.kind === 'decision').map(c => c.text);
+  const finding = { id: 'f1', status: 'minted', kind: 'technical', effect: 'accept', item: 'W-1', binds: [], resolves: [], statement: 'learned x', rationale: 'r' };
+  assert.deepEqual(g([finding], ['W-1']), [], 'the agent path writes the same record (mint_decision with item): it is exempt too');
+  assert.deepEqual(g([{ ...finding, status: 'bound' }], ['W-1']), []);
+  assert.ok(g([finding], []).length, 'item names no spike: a normal minted accept still blocks');
+  assert.ok(g([{ ...finding, item: undefined }], ['W-1']).length, 'no item: still blocks');
+  assert.ok(g([{ ...finding, resolves: ['DC006'] }], ['W-1']).length, 'it answers a finding: it is an exception like any other');
+});
+test('locators with names that share no ASCII are not "listed twice"', () => {
+  assert.deepEqual(ByHand.validateAcceptance(base({ locators: [{ role: 'button', name: '預約' }, { role: 'button', name: '取消' }] })), []);
+  assert.ok(ByHand.validateAcceptance(base({ locators: [{ role: 'button', name: 'Save' }, { role: 'link', name: ' save ' }] })).some(p => /twice/.test(p)));
+});
+test('acceptanceYaml quotes the id', () => {
+  assert.equal(yaml.load(ByHand.acceptanceYaml(base({ id: 'AC-1.2' }), { elementPath: 'A' })).id, 'AC-1.2');
+  assert.match(ByHand.acceptanceYaml(base({ id: '123' }), { elementPath: 'A' }), /^id: "123"$/m);
 });

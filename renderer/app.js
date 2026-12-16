@@ -804,7 +804,7 @@ function cmQualityBadge(e) {
 function recompile() {
   A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
   A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1121,9 +1121,9 @@ async function applyWorkspaceEdit(edit) {
 async function createAndOpen(path, text, selectLine) { await host.write(path, text); A.tree = await host.tree(); await openFile(path, selectLine); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); }
 const yamlList = a => `[${(a || []).map(x => /[:,\[\]{}#&*!|>'"%@`]/.test(x) ? JSON.stringify(x) : x).join(', ')}]`;
 const yamlStr = s => JSON.stringify(String(s || ''));
-async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work, item } = {}) {
+async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work, item, status } = {}) {
   if (!A.root) return;
-  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work, item }, A.decisions.map(d => d.id));
+  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work, item, status }, A.decisions.map(d => d.id));
   if (open) await createAndOpen(path, text, statement ? null : 8);
   else { await host.write(path, text); A.tree = await host.tree(); await loadRegistry(); }
   return { id, path };
@@ -1630,7 +1630,7 @@ async function newAcceptance(reqId) {
   const reqs = A.requirements || [];
   const elPath = e => { const parts = []; for (let c = e; c; c = c.parent ? A.model.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
   const inside = (id, root) => { for (let c = A.model.elements.get(id); c; c = c.parent ? A.model.elements.get(c.parent) : null) if (c.id === root) return true; return false; };
-  const needsForbidden = elId => !!elId && A.model.rels.some(r => r.props && r.props['d.authenticated'] === 'yes' && inside(r.dst, elId));
+  const needsForbidden = elId => !!elId && A.model.rels.some(r => Core.get(r, 'd.authenticated') === 'yes' && inside(r.dst, elId));
   const req0 = reqId ? reqs.find(r => String(r.id) === String(reqId)) : null;
   const el0 = (req0 && cands.find(e => (req0.elements || []).includes(e.name))) || (cands.length === 1 ? cands[0] : null);
   const fields = [
@@ -1664,7 +1664,7 @@ async function recordFinding(itemId) {
   if (!v) return;
   if (v.__extra) return workKindNext(itemId, 0);
   const d = ByHand.findingDraft({ item: itemId, learned: v.learned, means: v.means, elements: it.elements || [] });
-  const r = await recordDecision({ ...d, open: false });
+  const r = await recordDecision({ ...d, status: 'bound', open: false }); // a person submitted it: it is bound
   if (r) toast(`Recorded the finding of ${itemId} as ${r.id}.`);
 }
 // B3: a Grill-me answer set straight into the model: d.* and its d.why on the element, written the way the canvas writes it.

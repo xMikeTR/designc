@@ -51,7 +51,7 @@ const ByHand = (() => {
   }
 
   // ---------------------------------------------------------------- B5: acceptance by hand
-  const slug = s => { const w = String(s).replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ').filter(Boolean); return w.map((x, i) => i ? x[0].toUpperCase() + x.slice(1) : x[0].toLowerCase() + x.slice(1)).join('') || 'locator'; };
+  const slug = s => { const w = String(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean); return w.map((x, i) => i ? x[0].toUpperCase() + x.slice(1) : x[0].toLowerCase() + x.slice(1)).join('') || 'locator'; };
   const stateRows = forbidden => [...REQUIRED_STATES.map(state => ({ state, required: true })), { state: 'forbidden', required: !!forbidden }];
   // f = {id, requirement, element, cases: {state: {given, when, then}}, locators: [{role, name}]}
   function validateAcceptance(f, { forbidden = false, taken = [] } = {}) {
@@ -73,7 +73,7 @@ const ByHand = (() => {
       if (!r && !n) return;
       if (!r || !n) return out.push(`Locator ${i + 1}: give both the role and the name.`);
       if (!Core_.LOCATOR_ROLES.includes(l.role)) out.push(`Locator ${i + 1}: ${l.role} is not a role designc knows.`);
-      const k = slug(l.name); if (seen.has(k)) out.push(`Locator ${i + 1}: "${l.name}" is listed twice.`); seen.add(k);
+      const k = String(l.name).trim().toLowerCase(); if (seen.has(k)) out.push(`Locator ${i + 1}: "${l.name}" is listed twice.`); seen.add(k);
     });
     return out;
   }
@@ -81,7 +81,7 @@ const ByHand = (() => {
     const rows = stateRows(forbidden).filter(r => { const c = (f.cases || {})[r.state] || {}; return r.required || has(c.given) || has(c.then); });
     const locs = (f.locators || []).filter(l => has(l.role) && has(l.name));
     const used = new Set(), locKey = l => { let k = slug(l.name), n = 2; while (used.has(k)) k = slug(l.name) + n++; used.add(k); return k; };
-    const lines = [`id: ${String(f.id).trim()}`, `requirement: ${q(String(f.requirement).trim())}`, `element: ${q(elementPath || f.element)}`, `states: [${rows.map(r => r.state).join(', ')}]`];
+    const lines = [`id: ${q(String(f.id).trim())}`, `requirement: ${q(String(f.requirement).trim())}`, `element: ${q(elementPath || f.element)}`, `states: [${rows.map(r => r.state).join(', ')}]`];
     if (locs.length) { lines.push('locators:'); for (const l of locs) lines.push(`  ${locKey(l)}: { role: ${l.role}, name: ${q(String(l.name).trim())} }`); }
     lines.push('cases:');
     for (const r of rows) {
