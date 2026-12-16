@@ -177,6 +177,18 @@ npm start</pre>
   <li><strong>Improve</strong>: escapes (defects that got through) and which stage should have caught them, so the rules get better over time.</li>
 </ul>
 
+<h3>Mockups: draw a screen before you change anything</h3>
+<p>A <strong>mockup</strong> is a draft of one screen. It sits in its own folder, <code>mockups/</code>, and never touches the model or the gate, so you can try things freely. Use it when a requirement needs a new or changed screen.</p>
+<ol>
+  <li>Open <strong>Mockups</strong> in the activity bar. With nothing drawn yet you see a short checklist: UI pack, code map, real components, start. Work down it.</li>
+  <li>Press <strong>New screen</strong>, or press <strong>Mock up</strong> on a screen in the Code map to start from what is there.</li>
+  <li>To see your own components instead of grey boxes, press <strong>Set up real components</strong> and press each of its four buttons in turn. Every file it adds asks for your approval first.</li>
+  <li>Ask the agent for a change in the chat. It edits the draft at once, and <strong>Undo</strong> takes it back. To point at a part, switch to <strong>Select</strong>, click it, then press <strong>Ask the agent</strong>.</li>
+  <li>When the draft is right, press <strong>Agreed</strong>. It now stays as it is; <strong>New draft from this</strong> makes a copy to keep working on.</li>
+  <li>Press <strong>Start change</strong>, pick the requirement, and read the review card. Any component that exists nowhere is listed as a planned component; one that already exists in the code can be added to the pack.</li>
+</ol>
+<p>Optional: <strong>Write acceptance</strong> and <strong>Write scenario</strong> fill the usual forms from the mockup, and <strong>Copy for Jira</strong> gives you text to paste into the ticket. The drafts go into your change.</p>
+
 <h2 id="own">6. Set up your own folder</h2>
 <p>Do this once the sample makes sense.</p>
 
@@ -397,6 +409,8 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <tr><td>Repos</td><td>The separate git repositories of one app, named in <code>designc.json</code> (<code>Api</code>, <code>Ui</code>). Each element names its repo with <code>d.repo</code>.</td></tr>
 <tr><td>Contract (OpenAPI)</td><td>The written seam between the Api and Ui repos, pinned in <code>contracts/openapi/</code> and frozen into the handover.</td></tr>
 <tr><td>Health, selfcheck</td><td>Health: static-analysis findings shown per element. Selfcheck: tests run on a committed tree in a clean container.</td></tr>
+<tr><td>Mockup</td><td>A draft of one screen in <code>mockups/&lt;name&gt;/spec.json</code>. It never touches the model or the gate until you press Start change.</td></tr>
+<tr><td>Planned component</td><td>A component a mockup needs that exists nowhere yet. Start change lists it, and the build must replace it with the real one.</td></tr>
 <tr><td>Escape</td><td>A defect that got through. Improve records which stage should have caught it.</td></tr>
 </table>
 
