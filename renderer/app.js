@@ -2648,7 +2648,7 @@ function worthALookHtml(g) {
 function scopedOnlyHtml(g) {
   const list = g.scopedOnly || [];
   if (!list.length) return '';
-  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${esc(c.text)} ${c.todo && c.path ? `<button class="lnk" data-file="${esc(c.path)}" title="Open the criterion and replace the TODO">Finish ${esc(c.criterion)}</button>` : c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with the agent</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
+  return `<div class="note"><b>${plural(list.length, 'acceptance problem')} for a requirement, not blocking the gate.</b> Freezing a work item that carries ${list.length === 1 ? 'this requirement is' : 'one of these requirements is'} blocked until ${list.length === 1 ? 'it is' : 'they are'} fixed.<ul>${list.slice(0, 6).map(c => `<li>${c.requirement && !String(c.text).includes(String(c.requirement)) ? `<b>${esc(c.requirement)}</b>: ` : ''}${esc(c.text)} ${c.todo && c.path ? `<button class="lnk" data-file="${esc(c.path)}" title="Open the criterion and replace the TODO">Finish ${esc(c.criterion)}</button>` : c.criterion ? `<button class="lnk" data-runp="${esc(c.criterion)}" title="Runs p compile and p check on this criterion's P test case on this machine">Run P test</button>` : /^\S+ has no acceptance criteria$/.test(c.text) ? `<button class="lnk" data-gapwrite="${esc(`acceptance|${c.requirement}`)}" title="Opens the acceptance editor for this requirement">Write acceptance criteria</button> <button class="lnk gapalt" data-flow="acceptance" data-req="${esc(c.requirement)}" title="Grill-me reads the page and proposes its acceptance criteria; you approve each">Draft with the agent</button>` : ''}</li>`).join('')}</ul>${list.length > 6 ? `and ${list.length - 6} more.` : ''}</div>`;
 }
 // Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
 function wholeFreezeHint() {
@@ -2711,12 +2711,24 @@ async function supersedeProposal(p) {
   await editYaml(p._path, t => setField(t, 'status', 'superseded     # minted | checked | bound | rejected | superseded'));
   toast(`${p.id} is superseded.`);
 }
+// The whole gate's blockers, one header per requirement they belong to, then "Whole project" for the rest. Same rows, same indexes, same count.
+function gateClauseRow({ c, i }, next) {
+  return `<div class="clause" data-clause="${i}"><span class="k">${next ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`;
+}
+function gateByRequirementHtml(g) {
+  const items = gateOrder(g.clauses), first = items.length ? items[0].i : -1;
+  const by = Core.gateByRequirement(items, { model: A.model, requirements: A.requirements || [] });
+  if (!by.groups.length) return items.map(it => gateClauseRow(it, it.i === first)).join('');
+  const head = (text, n) => `<div class="hint" data-gategroup><b>${text}</b> · ${plural(n, 'blocking item')}</div>`;
+  return by.groups.map(gr => head(esc(gr.requirement) + (gr.title ? ` ${esc(gr.title)}` : ''), gr.items.length) + gr.items.map(it => gateClauseRow(it, it.i === first)).join('')).join('')
+    + (by.rest.length ? head('Whole project', by.rest.length) + by.rest.map(it => gateClauseRow(it, it.i === first)).join('') : '');
+}
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;
   let gate;
   if (!hasModel) gate = `<div class="hint">No model at <b>${esc(A.cfg.model)}</b>.</div><button class="btn block" data-a="newmodel">Create ${esc(A.cfg.model)}</button>`;
   else gate = `<div class="hint" data-gatenote>You can start a work item before this is clear: its own blockers are on the work item.</div><div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
-    gateOrder(g.clauses).map(({ c, i }, n) => `<div class="clause" data-clause="${i}"><span class="k">${n === 0 ? 'next · ' : ''}${c.kind === 'scenario' && (c.scenario || c.screen) ? 'Test scenario' : CLAUSE_LABEL[c.kind] || esc(c.kind)}</span><span>${esc(c.text)}${c.finding ? extractedTag(c.finding) : ''}${clauseHelp(c) ? `<span class="help">${esc(clauseHelp(c))}</span>` : ''}</span><span class="acts">${clauseActions(c)}</span></div>`).join('') +
+    gateByRequirementHtml(g) +
     scopedOnlyHtml(g) + worthALookHtml(g) +
     (Core.rebindable(g).length ? `<button class="btn block" data-a="rebindall" title="Records the current state of what each decision binds as accepted">Re-bind ${plural(Core.rebindable(g).length, 'decision')}</button>` : '') +
     codeAreasButton() + (g.ready ? '<button class="btn primary block" data-a="freeze">Freeze the whole design</button>' + wholeFreezeHint() : '') + dispatchButton();
