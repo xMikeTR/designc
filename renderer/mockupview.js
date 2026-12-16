@@ -30,6 +30,7 @@ async function mvLoad(name) {
 // Write text as the mockup's spec. push: a new undo step (an edit); false for undo and redo, which only move along the stack.
 async function mvWrite(name, text, push = true) {
   if (push) { if (!MV.stacks[name]) await mvLoad(name); MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
+  AG.approved.set(mvPath(name), Date.now()); // every mockup write is sanctioned (a person's, or edit_mockup's), so an agent turn never flags it unapproved
   await host.write(mvPath(name), text);
   MV.cache[name] = { text, spec: mvParse(text) }; MV.rev++;
   A.tree = await host.tree();
@@ -157,7 +158,9 @@ async function mvStep(dir) {
   const name = MV.name, st = MV.stacks[name]; if (!st) return;
   const next = dir < 0 ? Mockup.undo(st) : Mockup.redo(st);
   if (next === st) return;
-  MV.stacks[name] = next; await mvWrite(name, Mockup.current(next), false); renderMockups();
+  MV.stacks[name] = next;
+  try { await mvWrite(name, Mockup.current(next), false); } catch (e) { MV.stacks[name] = st; toast(`Could not write the mockup: ${e.message || e}`, 'error'); }
+  renderMockups();
 }
 document.addEventListener('click', e => {
   const from = e.target.closest('[data-mockup-from]');

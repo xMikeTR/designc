@@ -148,3 +148,10 @@ test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDr
   assert.match(src, /host\.write\(mvPath\(name\), text\)/);
   assert.equal((src.match(/host\.write\(/g) || []).length, 1);
 });
+
+test('mockupview: every write stamps AG.approved first, and a failed undo or redo write puts the pointer back (static)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8');
+  assert.match(src, /AG\.approved\.set\(mvPath\(name\), Date\.now\(\)\);[^\n]*\n\s*await host\.write\(mvPath\(name\), text\)/);
+  const step = src.slice(src.indexOf('async function mvStep'), src.indexOf("document.addEventListener('click'"));
+  assert.match(step, /catch \(e\) \{ MV\.stacks\[name\] = st;/);
+});
