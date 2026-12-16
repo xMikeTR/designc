@@ -2720,8 +2720,9 @@ function gateByRequirementHtml(g) {
   const by = Core.gateByRequirement(items, { model: A.model, requirements: A.requirements || [] });
   if (!by.groups.length) return items.map(it => gateClauseRow(it, it.i === first)).join('');
   const head = (text, n) => `<div class="hint" data-gategroup><b>${text}</b> · ${plural(n, 'blocking item')}</div>`;
-  return by.groups.map(gr => head(esc(gr.requirement) + (gr.title ? ` ${esc(gr.title)}` : ''), gr.items.length) + gr.items.map(it => gateClauseRow(it, it.i === first)).join('')).join('')
-    + (by.rest.length ? head('Whole project', by.rest.length) + by.rest.map(it => gateClauseRow(it, it.i === first)).join('') : '');
+  const groups = by.groups.map(gr => head(esc(gr.requirement) + (gr.title ? ` ${esc(gr.title)}` : ''), gr.items.length) + gr.items.map(it => gateClauseRow(it, it.i === first)).join('')).join('');
+  const rest = by.rest.length ? head('Whole project', by.rest.length) + by.rest.map(it => gateClauseRow(it, it.i === first)).join('') : '';
+  return by.restFirst ? rest + groups : groups + rest;
 }
 function designSidebar() {
   const g = A.gate, hasModel = A.model && A.model.elements.size;

@@ -1326,7 +1326,8 @@ const Core = (() => {
       if (!groups.has(id)) { const rec = requirements.find(q => String(q.id) === id); groups.set(id, { requirement: id, title: rec && rec.title ? String(rec.title) : '', items: [] }); }
       groups.get(id).items.push(it);
     }
-    return { groups: [...groups.values()], rest };
+    // restFirst: the first item (the caller's "next") is project-wide, so that block is listed before the groups.
+    return { groups: [...groups.values()], rest, restFirst: items.length > 0 && rest.length > 0 && rest[0] === items[0] };
   }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
   // Bound by one of designc.json businessOwners, the bind itself is the record, so no link is needed.

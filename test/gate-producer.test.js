@@ -97,5 +97,13 @@ test('gateByRequirement: one group per requirement, the rest apart, every clause
   assert.deepEqual(by.groups.map(g => [g.requirement, g.title, g.items.map(x => x.i)]), [['R-1', 'Send mail', [0, 3]], ['R-2', '', [1]]]);
   assert.deepEqual(by.rest.map(x => x.i), [2, 4, 5]);
   assert.equal(by.groups.reduce((n, g) => n + g.items.length, 0) + by.rest.length, items.length);
-  assert.deepEqual(Core.gateByRequirement(items.slice(2, 3), { model, requirements }), { groups: [], rest: [items[2]] });
+  assert.deepEqual(Core.gateByRequirement(items.slice(2, 3), { model, requirements }), { groups: [], rest: [items[2]], restFirst: true });
+});
+
+test('gateByRequirement: restFirst only when the first item is project-wide', () => {
+  const model = Core.parse(dsl('"d.owns" "Cart"'));
+  const requirements = [{ id: 'R-1', elements: [] }];
+  const a = { c: { kind: 'parse', text: 'p' }, i: 0 }, b = { c: { kind: 'requirement', text: 'r', requirement: 'R-1' }, i: 1 };
+  assert.equal(Core.gateByRequirement([a, b], { model, requirements }).restFirst, true);
+  assert.equal(Core.gateByRequirement([b, a], { model, requirements }).restFirst, false);
 });
