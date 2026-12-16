@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('host', {
   gitStage: paths => ipcRenderer.invoke('git:stage', paths),
   gitUnstage: paths => ipcRenderer.invoke('git:unstage', paths),
   gitDiscard: paths => ipcRenderer.invoke('git:discard', paths),
-  gitCommit: message => ipcRenderer.invoke('git:commit', message),
+  gitCommit: (message, paths) => ipcRenderer.invoke('git:commit', message, paths),
   gitBranch: name => ipcRenderer.invoke('git:branch', name),
   gitSwitch: name => ipcRenderer.invoke('git:switch', name),
   gitFetch: () => ipcRenderer.invoke('git:fetch'),

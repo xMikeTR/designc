@@ -353,7 +353,7 @@ export { expect };
     if (!ui) return null;
     const uiNames = new Set([...model.elements.values()].filter(e => UI.isUiTagged(e, x => (x.parent ? model.elements.get(x.parent) : null)) && (!inScope || inScope.includes(e.name))).map(e => e.name));
     const pack = UI.readPack(ui.pack || { components: [], templates: [] }, null);
-    const screens = [], copies = [], seen = new Set();
+    const screens = [], copies = [], seen = new Set(), plannedNames = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
     for (const f of [...(ui.specs || [])].sort((x, y) => (x.path < y.path ? -1 : 1))) {
       let spec; try { spec = JSON.parse(f.text); } catch { throw new Error(`handover refused: ${f.path} does not parse as JSON`); }
@@ -368,7 +368,9 @@ export { expect };
       const comps = names.map(n => {
         const c = pack.components.get(n);
         if (!c) throw new Error(`handover refused: screen ${screen} places ${n}, which is not in ui/pack/components/`);
-        return { name: n, path: c.file, text: (ui.pack.components.find(x => x.path === c.file) || {}).text };
+        const text = (ui.pack.components.find(x => x.path === c.file) || {}).text;
+        if (UI.isPlanned({ text })) plannedNames.add(n);
+        return { name: n, path: c.file, text };
       });
       const tplText = ui.pack.templates.find(x => x.path === tpl.file).text;
       add(f); add({ path: tpl.file, text: tplText }); comps.forEach(add);
@@ -377,7 +379,7 @@ export { expect };
         screen,
         spec: { path: f.path, sha256: UI.sha256(f.text) },
         template: { path: tpl.file, sha256: UI.sha256(tplText) },
-        components: comps.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text) })),
+        components: comps.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text), ...(UI.isPlanned({ text: c.text }) ? { status: 'planned' } : {}) })),
         previews: { approved_ts: prev.approved_ts == null ? null : prev.approved_ts, files: Object.fromEntries(Object.keys(prev.files).sort().map(k => [k, prev.files[k]])) },
         holdout: hold ? { path: `ui/holdout/${screen}.json`, sha256: hold } : null,
         holdout_cases: holdoutCases.filter(h => h.element != null && resolveElementName(model, h.element) === spec.component).map(h => ({ criterion: h.criterion, case: h.index, state: h.state, sha256: h.sha256 })),
@@ -396,7 +398,7 @@ export { expect };
     screens.forEach(s => { delete s._hold; delete s._component; });
     const doc = { schema: 'designc.handover.ui/1', pack: ui.pin ? { name: ui.pin.name, hash: ui.pin.hash } : null, screens };
     const binary = screens.flatMap(s => Object.entries(s.previews.files).map(([rel, sha256]) => ({ from: `ui/previews/${s.screen}/${rel}`, rel: `ui/previews/${s.screen}/${rel}`, sha256 })));
-    return { copies, json: { path: 'ui.json', text: JSON.stringify(doc, null, 2) + '\n' }, idEntries, binary, screens: screens.map(s => s.screen), components };
+    return { copies, json: { path: 'ui.json', text: JSON.stringify(doc, null, 2) + '\n' }, idEntries, binary, screens: screens.map(s => s.screen), components, planned: [...plannedNames].sort() };
   }
   const resolveElementName = (model, ref) => { const el = resolveElement(model, ref); return el ? el.name : null; };
 
@@ -470,6 +472,8 @@ export { expect };
     let n = 4;
     if (domain) out.push(`${++n}. ${code('domain.json')} says which element owns which aggregate; ${code('domain/')} holds the team's domain model. Honour its aggregates, invariants and event payloads, and do not edit it.`);
     if (references.length) out.push(`${++n}. Read-only references: ${references.map(r => `${code(r.key)} (${r.kind}${r.map ? `, code map ${code(r.map)}` : ''})`).join(', ')}. Whoever started this build gives you where each one lives. Read them to learn what correct behaviour is; never write them, and do not copy their code into the areas above where the requirements say otherwise.${references.some(r => r.kind === 'data') ? ` ${references.filter(r => r.kind === 'data').map(r => code(r.key)).join(', ')} ${references.filter(r => r.kind === 'data').length === 1 ? 'is a data source' : 'are data sources'} owned by another team: the tables in ${references.filter(r => r.kind === 'data').length === 1 ? 'its' : 'their'} map exist there and may be read, but this repo cannot change them.` : ''}`);
+    const planned = ui && ui.planned && ui.planned.length ? ui.planned : [];
+    if (planned.length) out.push(`${++n}. Build these components first, before any screen that places them: ${planned.map(code).join(', ')}. Each is listed in ${code('ui.json')} with status ${code('planned')}: its manifest under ${code('ui/pack/components/')} is a draft (name, the props and states the mockup used). Make the real component, then replace the draft with its real manifest. A component still planned when the build is proven is an error.`);
     if (ui) out.push(`${++n}. ${code('ui.json')} lists the screens, each with its spec under ${code('ui/specs/')} and the approved previews under ${code('ui/previews/')}. Build each screen from its spec: one library component per placement, ${code('data-ui-id')} first, no inline styles or raw values. Do not edit the spec, the pack files or the previews.`);
     if (scenarioTests && scenarioTests.copies.length) out.push(`${++n}. ${code('scenarios.json')} lists the scenario tests designc generated from the bound test scenarios. Never edit ${code('ui-contract/tests/*.scenarios.page.test.tsx')}: they are how the screen's requests are judged.`);
     if (dependencies) out.push(`${++n}. ${code('dependencies.json')} lists, per element, the other elements its code may depend on (from the design's relationships). Do not add a project reference, namespace use or import between two elements it does not allow: that needs a relationship in the design, which is a new handover.`);

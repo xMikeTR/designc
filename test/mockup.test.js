@@ -146,7 +146,9 @@ test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDr
   assert.match(fn, /mvWrite\(name, c\.text\)/);
   assert.doesNotMatch(fn, /host\.write\(/);
   assert.match(src, /host\.write\(mvPath\(name\), text\)/);
-  assert.equal((src.match(/host\.write\(/g) || []).length, 1);
+  // The spec file has one writer. Other writes: agreed.json (a person's Agreed), a requirement stub and the carry-over writers (Start change).
+  assert.equal((src.match(/host\.write\(mvPath\(/g) || []).length, 1);
+  assert.equal((src.match(/host\.write\(/g) || []).length, 3);
 });
 
 test('mockupview: every write stamps AG.approved first, and a failed undo or redo write puts the pointer back (static)', () => {
@@ -175,4 +177,64 @@ test('the plain page outlines the ids the host sends and no longer outlines loca
   assert.match(html, /mockup-selected/);
   assert.match(html, /\.mk-sel\{outline|\.mk-pl\.mk-sel\{outline/);
   assert.doesNotMatch(html, /querySelectorAll\('\.mk-sel'\)/);
+});
+
+test('agreed record: text round trips, status says draft, agreed or in change', () => {
+  const t = Mockup.agreedText({ by: 'Mike', at: '2026-12-16T10:00:00Z' });
+  const rec = Mockup.parseAgreed(t);
+  assert.equal(rec.by, 'Mike');
+  assert.equal(Mockup.statusOf(null), 'draft');
+  assert.equal(Mockup.statusOf(rec), 'agreed');
+  assert.equal(Mockup.statusOf({ ...rec, change: 'orders' }), 'in change');
+  assert.equal(Mockup.parseAgreed('not json'), null);
+  assert.equal(Mockup.parseAgreed('{"agreed":false,"by":"x"}'), null);
+});
+
+test('specFor fills screen, element and requirement; the result is a valid minted spec', () => {
+  const out = Mockup.specFor({ ...spec, ticket: 'OLD-1' }, { screen: 'orders', element: 'OrdersPage', requirement: 'QT-1' });
+  assert.equal(out.screen, 'orders'); assert.equal(out.component, 'OrdersPage'); assert.equal(out.ticket, 'QT-1'); assert.equal(out.status, 'minted');
+  assert.equal(Mockup.specFor(spec, { screen: 'orders', element: 'OrdersPage' }).ticket, undefined);
+  assert.equal(Mockup.checkDraft('orders', out, Ui).error, undefined);
+});
+
+test('diff: new screen is planned; existing shows added, removed, moved by data-ui-id', () => {
+  const a = { slots: { main: [{ id: 'x', component: 'A' }, { id: 'y', component: 'B' }], side: [{ id: 'z', component: 'C' }] } };
+  const b = { slots: { main: [{ id: 'x', component: 'A' }, { id: 'n', component: 'D' }, { id: 'z', component: 'C' }] } };
+  const d = Mockup.diff(a, b);
+  assert.deepEqual([d.added, d.removed, d.moved], [['n'], ['y'], ['z (side to main)']]);
+  assert.match(Mockup.diffText(d), /added: n\. removed: y\. moved: z/);
+  const p = Mockup.diff(null, b);
+  assert.equal(p.planned, true); assert.match(Mockup.diffText(p), /planned: 3 placements/);
+  assert.match(Mockup.diffText(Mockup.diff(a, a)), /No difference/);
+});
+
+test('diff: a reorder in a slot is moved, a props/locator/data change is changed, and placements without ids are flagged', () => {
+  const a = { slots: { main: [{ id: 'x', component: 'A', props: { label: 'One' } }, { id: 'y', component: 'B' }] } };
+  const b = { slots: { main: [{ id: 'y', component: 'B' }, { id: 'x', component: 'A', props: { label: 'Two' } }] } };
+  const d = Mockup.diff(a, b);
+  assert.deepEqual(d.moved, ['y (main 2 to 1)', 'x (main 1 to 2)']);
+  const c = Mockup.diff(a, { slots: { main: [{ id: 'x', component: 'A', props: { label: 'Two' } }, { id: 'y', component: 'B' }] } });
+  assert.deepEqual(c.changed, ['x (props, locator or data)']);
+  assert.deepEqual(Mockup.diff(a, { slots: { main: [{ id: 'x', component: 'A', props: { label: 'One' }, locator: { role: 'button', name: 'Go' } }, { id: 'y', component: 'B' }] } }).changed, ['x (props, locator or data)']);
+  assert.ok(!/without data-ui-id/.test(Mockup.diffText(d)));
+  const noid = Mockup.diff({ slots: { main: [{ component: 'A' }] } }, { slots: { main: [{ component: 'A' }, { id: 'n', component: 'B' }] } });
+  assert.match(Mockup.diffText(noid), /Placements without data-ui-id are compared by position\./);
+  assert.match(Mockup.diffText(Mockup.diff(null, { slots: { main: [{ component: 'A' }] } })), /compared by position/);
+});
+
+test('plannedFor: drafts a planned manifest for each component the pack lacks, from the slot it sits in', () => {
+  const tpl = { name: 'list', slots: { main: { accepts: ['action', 'table'] }, side: { accepts: ['table'] } } };
+  const spec = { template: 'list', states: { ready: { initial: true }, weird: {} }, data: { rows: { shape: 'table' } },
+    slots: { main: [{ component: 'Known' }, { id: 'e', component: 'ExportMenu', props: { label: 'Export', count: 2, on: true, obj: {} }, bind: { rows: 'rows' } }], side: [{ component: 'ExportMenu' }] } };
+  const r = Mockup.plannedFor({ spec, name: 'm', have: ['Known'], templates: [tpl], importFrom: '@acme/ui' });
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.entries.length, 1);
+  const d = r.entries[0].doc;
+  assert.deepEqual([d.name, d.status, d.category, d.import, d.states], ['ExportMenu', 'planned', 'table', '@acme/ui', ['ready']]);
+  assert.deepEqual(d.props, { label: { type: 'string' }, count: { type: 'number' }, on: { type: 'boolean' } });
+  assert.deepEqual(d.data, { rows: { shape: 'table', required: true } });
+  assert.equal(Ui.validate('ui-component-manifest', d).length, 0);
+  const none = Mockup.plannedFor({ spec: { ...spec, slots: { main: [{ component: 'Zed' }], side: [{ component: 'Zed' }] } }, have: [], templates: [{ name: 'list', slots: { main: { accepts: ['action'] }, side: { accepts: ['table'] } } }] });
+  assert.match(none.errors[0], /no pack category fits/);
+  assert.match(Mockup.plannedFor({ spec: { template: 'list', slots: { main: [{ component: 'bad-name' }] } }, templates: [tpl] }).errors[0], /not a usable component name/);
 });

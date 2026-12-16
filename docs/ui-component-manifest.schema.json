@@ -108,9 +108,10 @@
       "enum": [
         "minted",
         "bound",
-        "deprecated"
+        "deprecated",
+        "planned"
       ],
-      "description": "An agent mints; only a person binds."
+      "description": "An agent mints; only a person binds. planned: a draft entry for a component that does not exist yet (written by Start change from a mockup). A screen spec may place it, but it is never bound and the build must replace it with the real manifest."
     },
     "source": {
       "type": "object",
