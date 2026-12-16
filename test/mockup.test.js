@@ -1,0 +1,112 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const Mockup = require('../renderer/mockup.js');
+const Ui = require('../renderer/ui.js');
+
+const P = path.join(__dirname, '..', 'fixtures', 'ui-project', 'ui');
+const read = d => fs.readdirSync(path.join(P, d)).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(P, d, f), 'utf8')));
+const spec = JSON.parse(fs.readFileSync(path.join(P, 'specs', 'bordereaux.json'), 'utf8'));
+const components = read('pack/components'), templates = read('pack/templates');
+
+test('render: the fixture spec draws every placement with its data-ui-id, in template slot order', () => {
+  const r = Mockup.render({ spec, components, templates, state: 'ready' });
+  const ids = [...r.html.matchAll(/data-ui-id="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(ids.length, r.placements.length);
+  assert.ok(ids.length >= 3);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(r.newCount, 0);
+  assert.ok(r.html.startsWith('<!doctype html>'));
+  assert.ok(/<table>/.test(r.html), 'table data shown as a table');
+});
+
+test('render: a locator becomes a real control with the accessible name', () => {
+  const s = { ...spec, slots: { main: [
+    { id: 'go', component: 'Button', locator: { role: 'button', name: 'Save' } },
+    { id: 'nm', component: 'TextField', locator: { role: 'textbox', name: 'Cedant' } },
+    { id: 'hd', component: 'PageHeader', locator: { role: 'heading', name: 'Bordereaux' } },
+    { id: 'ck', component: 'Button', locator: { role: 'checkbox', name: 'Only open' } }] } };
+  const h = Mockup.render({ spec: s, components, templates }).html;
+  assert.match(h, /<button type="button" aria-label="Save">Save<\/button>/);
+  assert.match(h, /<input type="text" aria-label="Cedant">/);
+  assert.match(h, /<h2 aria-label="Bordereaux">/);
+  assert.match(h, /<input type="checkbox" aria-label="Only open">/);
+  assert.match(h, /data-role="button" data-name="Save"/);
+});
+
+test('render: an unknown component is a placeholder marked new, counted once per component', () => {
+  const s = { ...spec, slots: { main: [{ id: 'a', component: 'Heatmap' }, { id: 'b', component: 'Heatmap' }, { id: 'c', component: 'Sparkline' }, { id: 'd', component: 'Button' }] } };
+  const r = Mockup.render({ spec: s, components, templates });
+  assert.equal(r.newCount, 2);
+  assert.deepEqual(r.newComponents, ['Heatmap', 'Sparkline']);
+  assert.equal(r.placements.filter(p => p.isNew).length, 3);
+  assert.match(r.html, /mk-pl mk-new" data-ui-id="a"/);
+  assert.match(r.html, /2 new components/);
+});
+
+test('render: with no pack nothing is marked new', () => {
+  const r = Mockup.render({ spec, components: [], templates: [] });
+  assert.equal(r.newCount, 0);
+  assert.doesNotMatch(r.html, /class="mk-pl mk-new"/);
+});
+
+test('render: a state switches the data, pending shows loading, failed shows the error', () => {
+  const s = { ...spec, states: { ready: { initial: true }, loading: { pending: ['bordereaux'] }, error: { failed: ['bordereaux'], error: 'Cannot load' }, empty: { data: { bordereaux: [] } } } };
+  const key = Object.keys(s.slots).find(k => s.slots[k].some(p => p.bind && Object.values(p.bind).includes('bordereaux')));
+  assert.ok(key, 'fixture binds bordereaux');
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'loading' }).html, /Loading\.\.\./);
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'error' }).html, /Cannot load/);
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'empty' }).html, /no rows/);
+  assert.equal(Mockup.render({ spec: s, components, templates, state: 'nope' }).state, 'ready');
+});
+
+test('render: spec text is escaped, and cannot close the data script', () => {
+  const s = { ...spec, slots: { main: [{ id: 'x', component: 'Button', props: { label: '<img src=x onerror=1>' }, locator: { role: 'button', name: '</script><b>"' } }] },
+    transitions: [{ from: 'ready', to: 'loading', on: { click: { role: 'button', name: '</script><b>"' } } }] };
+  const h = Mockup.render({ spec: s, components, templates, state: 'ready' }).html;
+  assert.doesNotMatch(h, /<img src=x/);
+  assert.doesNotMatch(h, /<\/script><b>/);
+  const data = JSON.parse(h.match(/id="mk-data">([^<]*)<\/script>/)[1]);
+  assert.equal(data.transitions[0].name, '</script><b>"');
+  assert.equal(data.transitions[0].to, 'loading');
+});
+
+test('render: a pack role draws a placement with no locator as that control; a spec that is not an object gives a message page', () => {
+  const s = { ...spec, slots: { main: [{ id: 'g', component: 'Fancy', props: { label: 'Go' } }] } };
+  const h = Mockup.render({ spec: s, components: [...components, { name: 'Fancy', role: 'button' }], templates }).html;
+  assert.match(h, /<button type="button" aria-label="Go">Go<\/button>/);
+  const e = Mockup.render({ spec: null });
+  assert.equal(e.problems.length, 1);
+  assert.match(e.html, /no spec yet/);
+});
+
+test('render: the frame script is fixed text, with no spec content in it', () => {
+  const a = Mockup.render({ spec, components, templates }).html, b = Mockup.render({ spec: { ...spec, intent: 'Something else entirely here' }, components, templates }).html;
+  const sc = h => h.match(/<script>([\s\S]*)<\/script>/)[1];
+  assert.equal(sc(a), sc(b));
+  assert.match(sc(a), /e\.source!==parent/);
+});
+
+test('undo and redo: a new version drops the redo tail; equal text is not a step; the list is capped', () => {
+  let s = Mockup.stackOf('a');
+  s = Mockup.push(s, 'b'); s = Mockup.push(s, 'b'); s = Mockup.push(s, 'c');
+  assert.equal(s.versions.length, 3);
+  s = Mockup.undo(s); assert.equal(Mockup.current(s), 'b');
+  assert.ok(Mockup.canRedo(s));
+  s = Mockup.push(s, 'd'); assert.deepEqual(s.versions, ['a', 'b', 'd']); assert.ok(!Mockup.canRedo(s));
+  s = Mockup.undo(Mockup.undo(Mockup.undo(s))); assert.equal(Mockup.current(s), 'a'); assert.ok(!Mockup.canUndo(s));
+  s = Mockup.redo(s); assert.equal(Mockup.current(s), 'b');
+  let big = Mockup.stackOf('0'); for (let i = 1; i < 80; i++) big = Mockup.push(big, String(i));
+  assert.equal(big.versions.length, 50); assert.equal(Mockup.current(big), '79');
+});
+
+test('checkDraft: the schema decides; the pack is not consulted, so an unknown component passes', () => {
+  const ok = Mockup.checkDraft('bordereaux', { ...spec, slots: { main: [{ component: 'NotInAnyPack' }] } }, Ui);
+  assert.ok(ok.text, ok.error);
+  assert.match(Mockup.checkDraft('other', spec, Ui).error, /must match/);
+  assert.match(Mockup.checkDraft('../x', spec, Ui).error, /lower case/);
+  assert.match(Mockup.checkDraft('bordereaux', '{nope', Ui).error, /parse/);
+  assert.match(Mockup.checkDraft('bordereaux', { ...spec, extra: 1 }, Ui).error, /schema/);
+  assert.match(Mockup.checkDraft('bordereaux', { ...spec, states: { a: {}, b: {} } }, Ui).error, /initial/);
+});
