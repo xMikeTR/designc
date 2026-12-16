@@ -146,7 +146,9 @@ test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDr
   assert.match(fn, /mvWrite\(name, c\.text\)/);
   assert.doesNotMatch(fn, /host\.write\(/);
   assert.match(src, /host\.write\(mvPath\(name\), text\)/);
-  assert.equal((src.match(/host\.write\(/g) || []).length, 1);
+  // The spec file has one writer. Other writes: agreed.json (a person's Agreed), a requirement stub and the carry-over writers (Start change).
+  assert.equal((src.match(/host\.write\(mvPath\(/g) || []).length, 1);
+  assert.equal((src.match(/host\.write\(/g) || []).length, 4);
 });
 
 test('mockupview: every write stamps AG.approved first, and a failed undo or redo write puts the pointer back (static)', () => {
@@ -175,4 +177,33 @@ test('the plain page outlines the ids the host sends and no longer outlines loca
   assert.match(html, /mockup-selected/);
   assert.match(html, /\.mk-sel\{outline|\.mk-pl\.mk-sel\{outline/);
   assert.doesNotMatch(html, /querySelectorAll\('\.mk-sel'\)/);
+});
+
+test('agreed record: text round trips, status says draft, agreed or in change', () => {
+  const t = Mockup.agreedText({ by: 'Mike', at: '2026-12-16T10:00:00Z' });
+  const rec = Mockup.parseAgreed(t);
+  assert.equal(rec.by, 'Mike');
+  assert.equal(Mockup.statusOf(null), 'draft');
+  assert.equal(Mockup.statusOf(rec), 'agreed');
+  assert.equal(Mockup.statusOf({ ...rec, change: 'orders' }), 'in change');
+  assert.equal(Mockup.parseAgreed('not json'), null);
+  assert.equal(Mockup.parseAgreed('{"agreed":false,"by":"x"}'), null);
+});
+
+test('specFor fills screen, element and requirement; the result is a valid minted spec', () => {
+  const out = Mockup.specFor({ ...spec, ticket: 'OLD-1' }, { screen: 'orders', element: 'OrdersPage', requirement: 'QT-1' });
+  assert.equal(out.screen, 'orders'); assert.equal(out.component, 'OrdersPage'); assert.equal(out.ticket, 'QT-1'); assert.equal(out.status, 'minted');
+  assert.equal(Mockup.specFor(spec, { screen: 'orders', element: 'OrdersPage' }).ticket, undefined);
+  assert.equal(Mockup.checkDraft('orders', out, Ui).error, undefined);
+});
+
+test('diff: new screen is planned; existing shows added, removed, moved by data-ui-id', () => {
+  const a = { slots: { main: [{ id: 'x', component: 'A' }, { id: 'y', component: 'B' }], side: [{ id: 'z', component: 'C' }] } };
+  const b = { slots: { main: [{ id: 'x', component: 'A' }, { id: 'n', component: 'D' }, { id: 'z', component: 'C' }] } };
+  const d = Mockup.diff(a, b);
+  assert.deepEqual([d.added, d.removed, d.moved], [['n'], ['y'], ['z (side to main)']]);
+  assert.match(Mockup.diffText(d), /added: n\. removed: y\. moved: z/);
+  const p = Mockup.diff(null, b);
+  assert.equal(p.planned, true); assert.match(Mockup.diffText(p), /planned: 3 placements/);
+  assert.match(Mockup.diffText(Mockup.diff(a, a)), /No difference/);
 });

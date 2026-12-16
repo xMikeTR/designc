@@ -90,6 +90,7 @@ const Ledger = (() => {
     landing_approved: 'designc.jsonl',
     trace_review: 'designc.jsonl',
     change_started: 'designc.jsonl',
+    mockup_agreed: 'designc.jsonl',
     change_reviewed: 'designc.jsonl',
     change_sent: 'designc.jsonl',
     parity_divergence: 'designc.jsonl',
@@ -476,6 +477,14 @@ const Ledger = (() => {
       optional: [],
       enums: {},
       types: { change: 'string', base: 'string', commit: 'string' },
+      rules: [],
+    },
+    // A person marked a mockup agreed (read-only from then on). `new_components` is how many components the pack does not have. Human only.
+    mockup_agreed: {
+      required: ['mockup'],
+      optional: ['new_components'],
+      enums: {},
+      types: { mockup: 'string', new_components: 'number' },
       rules: [],
     },
     // A person approved the design of a change (C4). `commit` is the branch tip they reviewed, so an approval older than the

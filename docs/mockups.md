@@ -58,3 +58,7 @@ With no mockups, the Mockups view shows a setup checklist (UI pack, code map, re
 4. **Check it**: main fetches the page, then its script with `Origin: null`, and says green or red with the reason (nothing listening, 404, not HTML, missing script, CORS).
 
 The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.
+
+## Agreed and Start change
+
+**Agreed** (toolbar) writes `mockups/<name>/agreed.json` (`{agreed, by, at, change?}`) and a `mockup_agreed` ledger line. Agreed is read-only: no Undo or Redo, `edit_mockup` refuses it; **New draft from this** copies it. **Start change** (agreed, not yet in a change) asks for requirement, element (spec `component`) and screen name, shows the difference against the current spec, then runs the usual Start change and writes `ui/specs/<screen>.json` (status minted, `ticket` = requirement) on the change branch. `MOCKUP_CARRY_OVER` in `renderer/mockupview.js` is the list of extra writers it runs (acceptance and scenario drafts, M4).

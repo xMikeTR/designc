@@ -70,3 +70,63 @@ test('selected controls stay outlined, show a chip, and Ask the agent / Clear us
   await expect(frame.locator('.mk-sel')).toHaveCount(0);
   await expect(page.locator('#agInput')).toHaveValue('');
 });
+
+test('user can mark a mockup agreed, then Start change writes its spec into the change branch with the requirement linked', async () => {
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/ui-project');
+  fs.mkdirSync(path.join(reg, 'requirements'));
+  fs.writeFileSync(path.join(reg, 'requirements/QT-1.yaml'), 'id: QT-1\ntitle: A reseller can filter bordereaux\nsource: ""\nversion: 1\nelements: []\n');
+  // The mockup is a copy of the bound spec with one more button, so the change shows a difference.
+  const base = JSON.parse(fs.readFileSync(path.join(APP, 'fixtures/ui-project/ui/specs/bordereaux.json'), 'utf8'));
+  base.slots['header.actions'].push({ ...base.slots['header.actions'][0], id: 'export2', locator: { role: 'button', name: 'Export again' } });
+  const dir = path.join(reg, 'mockups/bordereaux');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'spec.json'), JSON.stringify(base, null, 2));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const special = page.locator('#special');
+  await expect(special.locator('#mkFrame')).toBeVisible();
+  await expect(special.getByRole('button', { name: 'Start change' })).toHaveCount(0);
+  // Agreed: a card, then read-only (no Undo or Redo), recorded in mockups/ and the ledger.
+  await special.getByRole('button', { name: 'Agreed', exact: true }).click();
+  await expect(page.locator('.askcard')).toContainText('read-only');
+  await page.locator('.askcard').getByRole('button', { name: 'Agree', exact: true }).click();
+  await expect(special.locator('[data-mk-status]')).toContainText('agreed');
+  await expect(special.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(special.getByRole('button', { name: 'Redo' })).toBeDisabled();
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'agreed.json'), 'utf8')).agreed).toBe(true);
+  expect(fs.readFileSync(path.join(reg, 'ledger/designc.jsonl'), 'utf8')).toContain('"mockup_agreed"');
+  // New draft from this copies it under a new name.
+  await special.getByRole('button', { name: 'New draft from this' }).click();
+  await page.locator('.askcard input').fill('bordereaux-v2');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(special.getByRole('combobox', { name: 'Mockup' })).toHaveValue('bordereaux-v2');
+  await expect(special.getByRole('button', { name: 'Agreed', exact: true })).toBeVisible();
+  await special.getByRole('combobox', { name: 'Mockup' }).selectOption('bordereaux');
+  // Start change: the form is prefilled, then a review card, then the change exists with the spec on its branch.
+  await special.getByRole('button', { name: 'Start change' }).click();
+  const form = page.locator('.askcard');
+  await expect(form.getByRole('combobox', { name: 'Requirement' })).toHaveValue('QT-1');
+  await expect(form.getByRole('textbox', { name: 'Screen name' })).toHaveValue('bordereaux');
+  await form.getByRole('button', { name: 'Review' }).click();
+  await expect(page.locator('.askcard')).toContainText('added: export2');
+  await page.locator('.askcard').getByRole('button', { name: 'Start change', exact: true }).click();
+  await page.locator('.askcard input').fill('bordereaux');
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(page.locator('#status button[data-git]')).toHaveText('⎇ change/bordereaux · 1 unit');
+  const spec = JSON.parse(git('show', 'change/bordereaux:ui/specs/bordereaux.json'));
+  expect(spec.ticket).toBe('QT-1');
+  expect(spec.status).toBe('minted');
+  expect(git('show', 'change/bordereaux:changes/bordereaux.yaml')).toContain('requirement: QT-1');
+  expect(JSON.parse(git('show', 'change/bordereaux:mockups/bordereaux/agreed.json')).change).toBe('bordereaux');
+  expect(git('status', '--porcelain')).toBe('');
+  // Back in Mockups the record says which change took it, and Start change is gone.
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  await expect(special.locator('[data-mk-status]')).toContainText('in change: bordereaux');
+  await expect(special.getByRole('button', { name: 'Start change' })).toHaveCount(0);
+});

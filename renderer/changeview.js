@@ -106,7 +106,7 @@ async function changeCommitLedger() {
 }
 
 // Start change: a branch, its record and the ledger line. `unit` is the first unit, {kind, id}.
-async function changeStart(unit) {
+async function changeStart(unit, opts = {}) {
   if (!changeGitReady()) return toast('Trust this folder and use a git repository first: a change is a git branch of the registry.', 'warning');
   const s = G.state;
   if (!s.branch) return toast('Switch to a branch first: a change starts from a branch.', 'warning');
@@ -116,7 +116,7 @@ async function changeStart(unit) {
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): a change starts from a clean tree.`, 'warning');
   const held = Change.holderOf(unit, CH.open);
   if (held) return toast(`${changeUnitText(unit)} is already in the open change ${held}.`, 'warning');
-  const suggest = String(unit.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const suggest = opts.suggest || String(unit.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   const name = await askText('Name this change (lowercase letters, digits and hyphens). It becomes the branch change/<name>.', suggest); if (name == null) return;
   const id = name.trim();
   const rec = { id, base: s.branch, units: [{ [unit.kind]: unit.id }], status: 'open' };
@@ -133,6 +133,7 @@ async function changeStart(unit) {
   await changeStageCommit([ledgerFileFor('change_started')], `Record change ${id} started`);
   await onFolder(A.root); showActivity('design');
   toast(`Started ${Change.branchOf(id)} with ${changeUnitText(unit)}.`);
+  return { id, branch: Change.branchOf(id) };
 }
 
 // Add to change: one unit appended to the open change's record and committed on its branch.

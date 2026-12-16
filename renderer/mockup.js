@@ -259,6 +259,39 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
   // Removes one exact line from the chat box text (first occurrence); unchanged when it is not there any more.
   const removeLine = (text, line) => { const i = String(text).indexOf(line); return i < 0 ? String(text) : String(text).slice(0, i) + String(text).slice(i + line.length); };
 
-  return { toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+
+  // ---- M3: Agreed and Start change (pure). mockups/<name>/agreed.json is the record: who agreed, when, and later which change took it.
+  const agreedText = ({ by, at, ...more }) => JSON.stringify({ agreed: true, by: String(by || 'unknown'), at, ...more }, null, 2) + '\n';
+  function parseAgreed(text) {
+    let o = null; try { o = JSON.parse(text); } catch { return null; }
+    return isMap(o) && o.agreed === true && typeof o.by === 'string' ? o : null;
+  }
+  const statusOf = rec => (!rec ? 'draft' : rec.change ? 'in change' : 'agreed');
+  // The spec that goes to ui/specs/<screen>.json: the mockup with the person's screen, element (component) and requirement (ticket) filled in.
+  function specFor(spec, { screen, element, requirement }) {
+    const out = { ...spec, screen, component: element, status: 'minted' };
+    if (requirement) out.ticket = requirement; else delete out.ticket;
+    return out;
+  }
+  // diff(current, next): the placements by data-ui-id (idOf), as the change shows it. current null: a new screen, planned.
+  function diff(current, next) {
+    const place = spec => {
+      const m = new Map();
+      for (const [slot, list] of Object.entries(isMap(spec && spec.slots) ? spec.slots : {})) (Array.isArray(list) ? list : []).forEach((pl, i) => { if (isMap(pl)) m.set(idOf(pl, slot, i), { id: idOf(pl, slot, i), slot, component: String(pl.component || '') }); });
+      return m;
+    };
+    const b = place(next);
+    if (!isMap(current)) return { planned: true, added: [...b.keys()], removed: [], moved: [], changed: [] };
+    const a = place(current), added = [], removed = [], moved = [], changed = [];
+    for (const [id, p] of b) { const q = a.get(id); if (!q) added.push(id); else if (q.slot !== p.slot) moved.push(`${id} (${q.slot} to ${p.slot})`); else if (q.component !== p.component) changed.push(`${id} (${q.component} to ${p.component})`); }
+    for (const id of a.keys()) if (!b.has(id)) removed.push(id);
+    return { planned: false, added, removed, moved, changed };
+  }
+  function diffText(d) {
+    if (d.planned) return `A new screen, planned: ${d.added.length} placement${d.added.length === 1 ? '' : 's'}.`;
+    const parts = [['added', d.added], ['removed', d.removed], ['moved', d.moved], ['changed', d.changed]].filter(([, l]) => l.length).map(([k, l]) => `${k}: ${l.join(', ')}`);
+    return parts.length ? parts.join('. ') + '.' : 'No difference from the current spec.';
+  }
+  return { agreedText, parseAgreed, statusOf, specFor, diff, diffText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;
