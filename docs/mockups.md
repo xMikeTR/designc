@@ -47,3 +47,14 @@ Proved on the Factory fixture app (real components, a state switch from the tool
 ## Selecting
 
 In Select mode a click on a placement toggles it: the view keeps the selection per mockup (ids), outlines those placements in the frame (plain page and real page), and appends or removes that placement's line in the agent chat box (it removes the line only while that exact line is still there). The agent panel is not opened by a click. The toolbar shows a chip "N selected" (hidden at 0) with "Ask the agent" (opens the panel, focuses the box) and "Clear" (empties the selection and removes its lines). The selection clears when you switch mockup, survives a state switch and a redraw after an agent edit, and drops ids that no longer exist.
+
+## Setting up real components (wizard)
+
+With no mockups, the Mockups view shows a setup checklist (UI pack, code map, real components, start); the sidebar keeps a "Setup checklist" link. "Set up real components" (toolbar, sidebar, checklist) opens a wizard that reads the codebase (designc.json `codebase`: a Vite app, a Storybook config, workspace packages) and has four steps, each a button the person presses:
+
+1. **Add the preview page**: copies the kit's `mockup.html`, `mockup-page.tsx`, `mockup-logic.ts` from a folder chosen with "Choose kit folder..." (the unzipped kit, its `ui-contract/preview`, or a Factory checkout) into `<app>/ui-contract/preview/`, through an approval card.
+2. **Dev server**: the address field (default from the vite config or a `--port` in package.json) is saved into `ui.preview.url` with "Save address"; "Add it to vite.config.ts" adds `server.cors: { origin: true }` through a card.
+3. **Registry and tokens**: "Ask the agent to draft the registry / tokens" puts a request in the chat box (not sent); the agent answers with `propose_preview_file`, which is a card for `ui-contract/registry.ts` or `design-tokens/tokens.json` only.
+4. **Check it**: main fetches the page, then its script with `Origin: null`, and says green or red with the reason (nothing listening, 404, not HTML, missing script, CORS).
+
+The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.

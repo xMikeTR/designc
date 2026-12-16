@@ -35,7 +35,7 @@ test('a write tool never runs without asking, even when settings list it under a
     assert.equal(Policy.verdict(cfg({ allow: [tool], ask: [], deny: [tool] }), tool), 'deny', tool);
     assert.equal(Policy.verdict(cfg({ allow: [], ask: [] }), tool), 'deny', tool);
   }
-  assert.deepEqual(Policy.WRITE_TOOLS, ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model', 'propose_requirement_draft', 'mint_acceptance', 'mint_proposal', 'map_requirement', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'group_reviews', 'draft_eval_task', 'add_source', 'add_finding', 'answer_question', 'mint_ui_spec', 'add_pack_component', 'add_pack_template', 'mint_ui_component', 'mint_ui_template', 'request_preview', 'propose_cause', 'record_model_gap']);
+  assert.deepEqual(Policy.WRITE_TOOLS, ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model', 'propose_requirement_draft', 'mint_acceptance', 'mint_proposal', 'map_requirement', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'group_reviews', 'draft_eval_task', 'add_source', 'add_finding', 'answer_question', 'mint_ui_spec', 'add_pack_component', 'add_pack_template', 'mint_ui_component', 'mint_ui_template', 'request_preview', 'propose_cause', 'record_model_gap', 'propose_preview_file']);
 });
 
 const yaml = require('js-yaml');

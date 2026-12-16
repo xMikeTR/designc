@@ -29,6 +29,7 @@ const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi, extractData } = require('./extract');
 const MockupServe = require('./mockup-serve');
+const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
@@ -496,6 +497,30 @@ handle('codebase:read', async (p, relIn) => {
   if (abs !== base && !abs.startsWith(base + path.sep)) throw new Error('Path is outside the codebase');
   return fsp.readFile(abs, 'utf8');
 });
+
+// Set up real components (mockup-setup-io.js): read the codebase, take the kit's preview files from a folder the person chose, write
+// only the few files MockupSetup.writable names (from a person's Approve on a card), and check the preview URL. Nothing here runs a command.
+// Split repos (designc.json `repos`) are read and written through codeTarget, the same resolution as codebase:read, so a path "ui/src/x" is one folder for both.
+function setupEntries() {
+  if (!root) throw new Error('No folder is open');
+  const repos = repoRoots();
+  if (repos) return Object.entries(repos).map(([alias, dir]) => ({ alias, dir }));
+  const c = readSettings().codebase; if (!c) throw new Error('designc.json has no codebase (or repos). Set it in Set up, then come back.');
+  return [{ alias: '', dir: codebaseDir(c) }];
+}
+handle('mockupsetup:detect', async () => { try { return MockupSetupIo.detect(setupEntries()); } catch (e) { return { error: e.message }; } });
+handle('mockupsetup:chooseKit', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the folder with the kit\'s preview page (mockup-page.tsx)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return MockupSetupIo.readKit(r.filePaths[0]);
+});
+handle('mockupsetup:readKit', async folder => (typeof folder === 'string' && folder ? MockupSetupIo.readKit(folder) : { error: 'No folder' }));
+handle('mockupsetup:write', async (relIn, text) => {
+  if (typeof relIn !== 'string' || typeof text !== 'string') throw new Error('A path and the file text are needed.');
+  const { base, rel } = codeTarget(readSettings().codebase, relIn);
+  return MockupSetupIo.writeCodebase(base, rel, text);
+});
+handle('mockupsetup:check', async url => MockupSetupIo.checkUrl(url));
 
 // Langfuse telemetry for Build and Improve. Keys come from the environment, never the repo.
 handle('telemetry:fetch', async () => {

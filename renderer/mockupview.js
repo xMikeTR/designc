@@ -2,7 +2,7 @@
    the mockup: protocol in main.js serves the page). Shown in a sandboxed frame; the view and the agent's edit_mockup tool write the spec at
    once, each write one undo step. Nothing here reaches the model, the gate, a freeze or a handover. docs/mockups.md has the message contract.
    Loaded after app.js (uses A, host, $, esc, openSpecial, askText, toast) and codemapview.js (cmUiGraph). */
-const MV = { sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set() };
+const MV = { guide: false, setup: false, sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set() };
 
 const mvPath = name => Mockup.specPath(name);
 function mvNames() {
@@ -35,6 +35,13 @@ async function mvWrite(name, text, push = true) {
   MV.cache[name] = { text, spec: mvParse(text) }; MV.rev++;
   A.tree = await host.tree();
 }
+// The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
+function mvGuideHtml(count) {
+  const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
+  const f = { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), asbuilt: !!A.asbuilt, hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, previewUrl: mvPreviewUrl() };
+  const rows = MockupSetup.checklist(f).map(r => `<div class="row" data-mg-row="${r.key}" data-done="${r.done}" style="display:flex;gap:10px;align-items:center;padding:6px 0"><span aria-hidden="true">${r.done ? '✓' : '○'}</span><span style="flex:1">${esc(r.text)}</span>${[r.button, r.button2].filter(Boolean).map(b => `<button class="btn${r.key === 'start' ? ' primary' : ''}" data-mg="${b.act}">${esc(b.label)}</button>`).join('')}</div>`).join('');
+  return `<div class="mk">${count ? `<div class="mk-bar"><button class="btn" data-mg="back">Back to mockups</button></div>` : ''}<div style="padding:16px;max-width:760px"><p>A mockup is a draft screen: look at it, click around, ask the agent to rearrange it. It lives in <code>mockups/</code> in this registry and never touches the model or the gate.</p><div class="block" data-mg-list><h3>Setup</h3>${rows}</div></div></div>`;
+}
 function mvRefresh() { if (A.active === 'special:mockups') renderMockups(); if (A.activity === 'mockups') renderSidebar(); }
 
 // The disk changed under us (a person's editor, an ACP agent): a changed spec file is a new undo step.
@@ -50,7 +57,7 @@ async function mockupChanged(paths) {
 }
 
 function mockupOpen(name) {
-  MV.name = name; MV.state = null;
+  MV.name = name; MV.state = null; MV.guide = false; MV.setup = false;
   openSpecial('special:mockups');
 }
 // "Mock up" on a code map screen: opens the mockup of that name, or seeds it from the screen's controls (Ui.legacyDraft, the same skeleton draft_legacy gives the agent).
@@ -98,7 +105,7 @@ async function mockupAgentEdit(a) {
 
 function mockupsSidebar() {
   const names = mvNames();
-  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button>`
+  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
     + (names.length ? names.map(n => `<div class="row ${n === MV.name ? 'active' : ''}" data-mk="open" data-name="${esc(n)}"><span class="lbl">${esc(n)}</span></div>`).join('') : '<div class="hint">No mockups yet. Pick a screen on the Code map UI level and press Mock up, or make a new one.</div>'));
 }
 
@@ -122,9 +129,10 @@ function mvDropLines(list) {
 function renderMockups() {
   const el = $('#special'); if (!el) return;
   if (!A.root) { el.innerHTML = '<div class="hint" style="padding:16px">Open a folder first.</div>'; return; }
+  if (MV.setup) return renderMockupSetup();
   const names = mvNames();
   if (!MV.name || !names.includes(MV.name)) MV.name = names[0] || null;
-  if (!MV.name) { el.innerHTML = `<div class="mk"><div class="mk-bar"><button class="btn primary" data-mk="new">New screen</button></div><div class="hint" style="padding:16px">No mockups yet. A mockup is a draft screen: look at it, click around, ask the agent to rearrange it. Make a new screen here, or pick a screen on the Code map UI level and press Mock up.</div></div>`; return; }
+  if (MV.guide || !MV.name) { el.innerHTML = mvGuideHtml(names.length); return; }
   const name = MV.name, cached = MV.cache[name];
   if (!cached) {
     el.innerHTML = '<div class="hint" style="padding:16px">Loading the mockup…</div>';
@@ -145,7 +153,7 @@ function renderMockups() {
       <span class="mk-modes" role="group" aria-label="Mode"><button class="btn" data-mk="mode" data-mode="use" aria-pressed="${MV.mode === 'use'}" title="Click the page as a user would">Use</button><button class="btn" data-mk="mode" data-mode="select" aria-pressed="${MV.mode === 'select'}" title="Click an element to put its locator in the agent chat box">Select</button></span>
       <button class="btn" data-mk="undo" ${Mockup.canUndo(st) ? '' : 'disabled'}>Undo</button><button class="btn" data-mk="redo" ${Mockup.canRedo(st) ? '' : 'disabled'}>Redo</button>
       <button class="btn" data-mk="reload" title="Draw the page again">Reload</button>
-      ${url ? `<label class="chk"><input type="checkbox" data-mk-real ${MV.real ? 'checked' : ''}> Real components</label>` : ''}
+      ${url ? `<label class="chk"><input type="checkbox" data-mk-real ${MV.real ? 'checked' : ''}> Real components</label> <button class="btn" data-mk="setup" title="Check the preview page, or change how it is set up">Check setup</button>` : '<button class="btn" data-mk="setup" title="Draw mockups with your app\'s own components">Set up real components</button>'}
       <span class="chip" id="mkSel" ${MV.sel.length ? '' : 'hidden'}><span data-mk-count>${MV.sel.length} selected</span> <button class="btn" data-mk="ask">Ask the agent</button> <button class="btn" data-mk="clear">Clear</button></span>
       <span class="spacer"></span>
       <span class="tag ${r.newCount ? 'warning' : ''}" id="mkNew" title="${r.newCount ? `Components the pack does not have: ${esc(r.newComponents.join(', '))}` : 'Every placement is a component of the pack (or there is no pack)'}">${r.newCount ? `${plural(r.newCount, 'new component')}` : 'no new components'}</span></div>
@@ -187,6 +195,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-mk]'); if (!b) return;
   const a = b.dataset.mk;
   if (a === 'new') mockupNew();
+  else if (a === 'setup') mockupSetupOpen();
+  else if (a === 'guide') { MV.guide = true; MV.setup = false; openSpecial('special:mockups'); renderMockups(); }
   else if (a === 'open') mockupOpen(b.dataset.name);
   else if (a === 'mode') { MV.mode = b.dataset.mode === 'select' ? 'select' : 'use'; document.querySelectorAll('[data-mk=mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === MV.mode))); mvPostMode(); }
   else if (a === 'undo') mvStep(-1);
@@ -200,4 +210,17 @@ document.addEventListener('change', e => {
   if (t.matches && t.matches('[data-mk-pick]')) { MV.name = t.value; MV.state = null; renderMockups(); }
   else if (t.matches && t.matches('[data-mk-state]')) { MV.state = t.value; renderMockups(); }
   else if (t.matches && t.matches('[data-mk-real]')) { MV.real = t.checked; renderMockups(); }
+});
+
+// The checklist's buttons: each one is an action the app already has.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-mg]'); if (!b) return;
+  const a = b.dataset.mg;
+  if (a === 'back') { MV.guide = false; renderMockups(); }
+  else if (a === 'pinui') pinUi();
+  else if (a === 'uipack') setUpUiPack();
+  else if (a === 'extract') extractCodebase();
+  else if (a === 'setup') { MV.guide = false; mockupSetupOpen(); }
+  else if (a === 'new') { MV.guide = false; mockupNew(); }
+  else if (a === 'screen') { openSpecial('special:codemap'); if (typeof cmGo === 'function') cmGo('ui', null); renderCodemap(); }
 });
