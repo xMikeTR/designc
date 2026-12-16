@@ -1,0 +1,7 @@
+# Small gaps: check on a pack folder, node and icon props, gate per requirement
+
+Date: 2026-12-16
+
+- check on a pack folder: `designc check` on a folder whose kind is study, domain or ui no longer fails with "cannot read model/workspace.dsl". It parses an empty model, as the app does. For `kind: ui` it also reads the folder's own `ui/components` and `ui/templates`, so the library checks run. `Setup.NO_MODEL` is now exported for this. `fixtures/ui-pack-registry` gained `design-tokens/tokens.json` (copied from `fixtures/ui-project`) so it is a clean pack: `check` exits 0, and a broken manifest exits 1 with a `ui` clause.
+- G5 prop types: a component prop may be `node` (text, or a subslot) or `icon` (an icon name). Both are string values in a spec. `docs/ui-component-manifest.schema.json` and the generated `renderer/ui-schemas.js` list them; `docs/ui-contract.md` and the ui-pack skill say how each renders.
+- Gate per requirement: the Design sidebar's whole-model gate lists blockers under one header per requirement (the clause's own requirement, else the first requirement whose elements it is about), then "Whole project" for the rest (tokens, evals, parse errors and other clauses about no requirement). Each clause appears once, so counts are unchanged; clause indexes and the "next" marker are unchanged. The acceptance problems that block only a work item name their requirement. `get_gate` is unchanged. New pure helper `Core.gateByRequirement`.
