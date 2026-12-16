@@ -155,3 +155,24 @@ test('mockupview: every write stamps AG.approved first, and a failed undo or red
   const step = src.slice(src.indexOf('async function mvStep'), src.indexOf("document.addEventListener('click'"));
   assert.match(step, /catch \(e\) \{ MV\.stacks\[name\] = st;/);
 });
+
+test('selection: toggling adds then removes a placement, pruning drops gone ids, removeLine takes one exact line', () => {
+  const a = { id: 'a' }, b = { id: 'b' };
+  let t = Mockup.toggleSel([], a, 'LA ');
+  assert.deepEqual(t, { list: [{ id: 'a', line: 'LA ' }], added: 'LA ' });
+  t = Mockup.toggleSel(t.list, b, 'LB ');
+  assert.deepEqual(t.list.map(x => x.id), ['a', 'b']);
+  t = Mockup.toggleSel(t.list, a, 'LA ');
+  assert.deepEqual(t, { list: [{ id: 'b', line: 'LB ' }], removed: 'LA ' });
+  assert.deepEqual(Mockup.pruneSel([{ id: 'a', line: '' }, { id: 'b', line: '' }], ['b']).map(x => x.id), ['b']);
+  assert.deepEqual(Mockup.pruneSel(null, ['b']), []);
+  assert.equal(Mockup.removeLine('hello LA LB ', 'LA '), 'hello LB ');
+  assert.equal(Mockup.removeLine('edited text', 'LA '), 'edited text');
+});
+
+test('the plain page outlines the ids the host sends and no longer outlines locally', () => {
+  const { html } = Mockup.render({ spec, components, templates });
+  assert.match(html, /mockup-selected/);
+  assert.match(html, /\.mk-sel\{outline|\.mk-pl\.mk-sel\{outline/);
+  assert.doesNotMatch(html, /querySelectorAll\('\.mk-sel'\)/);
+});

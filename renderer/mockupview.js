@@ -2,7 +2,7 @@
    the mockup: protocol in main.js serves the page). Shown in a sandboxed frame; the view and the agent's edit_mockup tool write the spec at
    once, each write one undo step. Nothing here reaches the model, the gate, a freeze or a handover. docs/mockups.md has the message contract.
    Loaded after app.js (uses A, host, $, esc, openSpecial, askText, toast) and codemapview.js (cmUiGraph). */
-const MV = { name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set() };
+const MV = { sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set() };
 
 const mvPath = name => Mockup.specPath(name);
 function mvNames() {
@@ -106,7 +106,18 @@ function mvFrameUrl() {
   const q = new URLSearchParams(); if (MV.state) q.set('state', MV.state); if (MV.real) q.set('real', '1'); q.set('v', String(MV.rev));
   return `mockup://m/${MV.name}?${q}`;
 }
-function mvPostMode() { const f = $('#mkFrame'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'mockup-mode', mode: MV.mode }, '*'); }
+function mvPostMode() { const f = $('#mkFrame'); if (f && f.contentWindow) { f.contentWindow.postMessage({ type: 'mockup-mode', mode: MV.mode }, '*'); mvPostSel(); } }
+function mvPostSel() { const f = $('#mkFrame'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'mockup-selected', ids: MV.sel.map(x => x.id) }, '*'); mvChip(); }
+// The "N selected" chip: hidden at 0. Updated in place, so the frame is not redrawn.
+function mvChip() {
+  const c = $('#mkSel'); if (!c) return;
+  c.hidden = !MV.sel.length;
+  c.querySelector('[data-mk-count]').textContent = `${MV.sel.length} selected`;
+}
+function mvDropLines(list) {
+  const box = $('#agInput'); if (!box) return;
+  for (const x of list) box.value = Mockup.removeLine(box.value, x.line);
+}
 
 function renderMockups() {
   const el = $('#special'); if (!el) return;
@@ -123,6 +134,9 @@ function renderMockups() {
   if (!cached.spec) { el.innerHTML = `<div class="mk"><div class="mk-bar">${mvPicker(names)}</div><div class="hint" style="padding:16px">mockups/${esc(name)}/spec.json is not a JSON object. Undo, or ask the agent to rewrite it.</div></div>`; return; }
   const r = Mockup.render({ spec: cached.spec, ...mvPack(), state: MV.state, name });
   MV.state = r.state;
+  // Selection belongs to one mockup and survives redraws; ids that no longer exist are dropped.
+  if (MV.selFor !== name) { MV.sel = []; MV.selFor = name; }
+  MV.sel = Mockup.pruneSel(MV.sel, r.placements.map(p => p.id));
   const st = MV.stacks[name], url = mvPreviewUrl();
   if (MV.real && !url) MV.real = false;
   el.innerHTML = `<div class="mk"><div class="mk-bar">${mvPicker(names)}
@@ -132,6 +146,7 @@ function renderMockups() {
       <button class="btn" data-mk="undo" ${Mockup.canUndo(st) ? '' : 'disabled'}>Undo</button><button class="btn" data-mk="redo" ${Mockup.canRedo(st) ? '' : 'disabled'}>Redo</button>
       <button class="btn" data-mk="reload" title="Draw the page again">Reload</button>
       ${url ? `<label class="chk"><input type="checkbox" data-mk-real ${MV.real ? 'checked' : ''}> Real components</label>` : ''}
+      <span class="chip" id="mkSel" ${MV.sel.length ? '' : 'hidden'}><span data-mk-count>${MV.sel.length} selected</span> <button class="btn" data-mk="ask">Ask the agent</button> <button class="btn" data-mk="clear">Clear</button></span>
       <span class="spacer"></span>
       <span class="tag ${r.newCount ? 'warning' : ''}" id="mkNew" title="${r.newCount ? `Components the pack does not have: ${esc(r.newComponents.join(', '))}` : 'Every placement is a component of the pack (or there is no pack)'}">${r.newCount ? `${plural(r.newCount, 'new component')}` : 'no new components'}</span></div>
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
@@ -149,8 +164,12 @@ window.addEventListener('message', e => {
   if (d.type === 'mockup-select' && MV.mode === 'select') {
     const clean = v => (typeof v === 'string' ? v.slice(0, 200) : null);
     const m = { id: clean(d.id) || '?', slot: clean(d.slot) || '?', component: clean(d.component) || '?', role: clean(d.role), name: clean(d.name) };
-    const box = $('#agInput'); if (!box) return;
-    box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${Mockup.selectLine(MV.name, m)}`; box.focus();
+    const line = Mockup.selectLine(MV.name, m), box = $('#agInput');
+    const t = Mockup.toggleSel(MV.sel, m, line);
+    MV.sel = t.list;
+    if (box && t.added) box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${line}`;
+    if (box && t.removed) box.value = Mockup.removeLine(box.value, t.removed);
+    mvPostSel();
   } else if (d.type === 'mockup-state' && typeof d.to === 'string') { MV.state = d.to; renderMockups(); }
 });
 
@@ -172,6 +191,8 @@ document.addEventListener('click', e => {
   else if (a === 'mode') { MV.mode = b.dataset.mode === 'select' ? 'select' : 'use'; document.querySelectorAll('[data-mk=mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === MV.mode))); mvPostMode(); }
   else if (a === 'undo') mvStep(-1);
   else if (a === 'redo') mvStep(1);
+  else if (a === 'ask') { toggleAgent(true); const box = $('#agInput'); if (box) box.focus(); }
+  else if (a === 'clear') { mvDropLines(MV.sel); MV.sel = []; mvPostSel(); }
   else if (a === 'reload') { MV.rev++; renderMockups(); }
 });
 document.addEventListener('change', e => {

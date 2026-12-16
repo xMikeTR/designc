@@ -24,13 +24,16 @@ Origin of the frame is the string `"null"` (sandbox). The view accepts a message
 |---|---|
 | host to frame | `{type:'mockup-mode', mode:'use'|'select'}` |
 | frame to host | `{type:'mockup-select', id, slot, component, role, name}` (in select mode a click selects; the view puts `[mockup <name>: role "x", data-ui-id id, slot s, component C]` into the agent chat box) |
+| host to frame | `{type:'mockup-selected', ids:[...]}` (the placements to keep outlined; the relay folds it into `designc-mockup.selected`) |
 | frame to host | `{type:'mockup-state', to}` (a transition control in the page switches the state) |
 
 ## Real components mode (only when `ui.preview.url` is set)
 
 The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that one child frame:
 
-`{type:'designc-mockup', spec, state, mode}`
+`{type:'designc-mockup', spec, state, mode, selected}`
+
+`selected` is the list of placement ids the person has selected; the page outlines them (optional: an older page ignores it).
 
 The Factory UI contract kit has the page that listens: `ui-contract/preview/mockup.html` (set `ui.preview.url` to `http://<dev server>/ui-contract/preview/mockup.html`). It draws the spec with `SpecPreview` and the app's own registry, and answers (the relay passes these up to the host unchanged in meaning):
 
@@ -40,3 +43,7 @@ The Factory UI contract kit has the page that listens: `ui-contract/preview/mock
 The nested frame inherits the sandbox (`allow-scripts` only), so the preview page has an opaque origin too: a message aimed at the app's origin would never arrive, and `e.origin` is `"null"`. So the relay targets the child window (`'*'`) and trusts `e.source === the child frame`; the page trusts `e.source === parent`. The draft spec holds no secrets. The page's module and asset requests carry `Origin: null`, so the dev server must allow that origin (Vite: `server.cors: { origin: true }`; the kit README has the section "Mockup preview page"). Cookies, storage and same-origin requests of the page do not work (the page needs none).
 
 Proved on the Factory fixture app (real components, a state switch from the toolbar and from a click, a select click landing in the agent chat box): `Designc/m1-drive-real/run.sh`.
+
+## Selecting
+
+In Select mode a click on a placement toggles it: the view keeps the selection per mockup (ids), outlines those placements in the frame (plain page and real page), and appends or removes that placement's line in the agent chat box (it removes the line only while that exact line is still there). The agent panel is not opened by a click. The toolbar shows a chip "N selected" (hidden at 0) with "Ask the agent" (opens the panel, focuses the box) and "Clear" (empties the selection and removes its lines). The selection clears when you switch mockup, survives a state switch and a redraw after an agent edit, and drops ids that no longer exist.

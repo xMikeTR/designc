@@ -137,15 +137,14 @@ const Mockup = (() => {
 .mk-data{margin-top:6px;font-size:12px}.mk-bind{display:block;color:#57606a;font-size:11px}.mk-none,.mk-empty{color:#6e7781;font-style:italic}.mk-error{color:#cf222e}.mk-loading{color:#57606a}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d7de;padding:2px 6px;text-align:left}dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}dd{margin:0}
 button,input,select{font:inherit}.mk-generic{padding:4px;border:1px dashed #8c959f}
-body.mode-select{cursor:crosshair}body.mode-select .mk-pl:hover{outline:2px solid #0969da;background:#ddf4ff}body.mode-select .mk-pl.mk-sel{outline:2px solid #0969da}`;
+body.mode-select{cursor:crosshair}body.mode-select .mk-pl:hover{outline:2px solid #0969da;background:#ddf4ff}body .mk-pl.mk-sel{outline:2px solid #0969da;background:#ddf4ff}`;
 
   // The one inline script, fixed text. Messages: host -> frame {type:'mockup-mode', mode:'use'|'select'}; frame -> host
   // {type:'mockup-select', ...} on a click in select mode, {type:'mockup-state', to} on a click that a transition names.
   const SCRIPT = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),mode='use';
-addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data;if(!d||d.type!=='mockup-mode')return;mode=d.mode==='select'?'select':'use';document.body.className='mode-'+mode;});
+addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data;if(!d)return;if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';document.body.className='mode-'+mode;}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){Array.prototype.forEach.call(document.querySelectorAll('[data-ui-id]'),function(x){x.classList.toggle('mk-sel',d.ids.indexOf(x.getAttribute('data-ui-id'))>=0)});}});
 document.addEventListener('click',function(e){var pl=e.target.closest&&e.target.closest('[data-ui-id]');
-if(mode==='select'){if(!pl)return;e.preventDefault();e.stopPropagation();Array.prototype.forEach.call(document.querySelectorAll('.mk-sel'),function(x){x.classList.remove('mk-sel')});pl.classList.add('mk-sel');
-parent.postMessage({type:'mockup-select',id:pl.getAttribute('data-ui-id'),slot:pl.getAttribute('data-slot'),component:pl.getAttribute('data-component'),role:pl.getAttribute('data-role'),name:pl.getAttribute('data-name')},'*');return;}
+if(mode==='select'){if(!pl)return;e.preventDefault();e.stopPropagation();parent.postMessage({type:'mockup-select',id:pl.getAttribute('data-ui-id'),slot:pl.getAttribute('data-slot'),component:pl.getAttribute('data-component'),role:pl.getAttribute('data-role'),name:pl.getAttribute('data-name')},'*');return;}
 if(!pl)return;var c=e.target.closest('button,a');if(c)e.preventDefault();var role=pl.getAttribute('data-role'),name=pl.getAttribute('data-name');
 for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&&t.name===name){parent.postMessage({type:'mockup-state',to:t.to},'*');return;}}},true);})();`;
 
@@ -192,11 +191,11 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
      The frame is sandboxed and the child inherits the sandbox, so the child's origin is opaque ("null"): a postMessage with the app's
      origin as target is never delivered, and e.origin can never match. The check is the window: e.source is the child frame we made,
      and the target is that window. The spec is a draft with no secrets. */
-  const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use';
-function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode},'*');}
+  const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use',sel=[];
+function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode,selected:sel},'*');}
 f.addEventListener('load',send);
 addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
-if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}return;}
+if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){sel=d.ids.filter(function(x){return typeof x==='string'});send();}return;}
 if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
   const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
   function relayPage(spec, state, url) {
@@ -250,6 +249,16 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
     return `[mockup ${name}: ${what}, data-ui-id ${m.id}, slot ${m.slot}, component ${m.component}] `;
   }
 
-  return { render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+
+  /* Selection (host side, per mockup): a list of {id, line}; line is the text the select click put in the chat box. */
+  function toggleSel(list, m, line) {
+    const l = Array.isArray(list) ? list : [];
+    return l.some(x => x.id === m.id) ? { list: l.filter(x => x.id !== m.id), removed: l.find(x => x.id === m.id).line } : { list: l.concat({ id: m.id, line }), added: line };
+  }
+  const pruneSel = (list, ids) => (Array.isArray(list) ? list : []).filter(x => ids.includes(x.id));
+  // Removes one exact line from the chat box text (first occurrence); unchanged when it is not there any more.
+  const removeLine = (text, line) => { const i = String(text).indexOf(line); return i < 0 ? String(text) : String(text).slice(0, i) + String(text).slice(i + line.length); };
+
+  return { toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;
