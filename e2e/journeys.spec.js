@@ -4406,11 +4406,20 @@ test('a next step offers Write first and Draft with the agent second; Write open
   await expect(flow.locator('[data-flow="acceptance"]')).toHaveClass(/gapalt/);
   await flow.locator('[data-flow="writeacc"]').click();
   const ask = page.locator('.askcard');
-  await ask.locator('input').fill('AC-QT1-1');
-  await ask.getByRole('button', { name: 'OK' }).click();
+  // B5: Write opens a form. Empty required fields keep it open and write nothing (never a TODO file).
+  await ask.getByRole('button', { name: 'Write it' }).click();
+  await expect(ask.locator('[data-problems]')).toContainText('Give the criterion an id');
+  expect(fs.existsSync(path.join(reg, 'acceptance/AC-QT1-1.yaml'))).toBe(false);
+  await ask.locator('[data-fkey="id"]').fill('AC-QT1-1');
+  await ask.locator('[data-fkey="element"]').selectOption({ index: 1 });
+  for (const st of ['ready', 'loading', 'empty', 'error']) { await ask.locator(`[data-fkey="${st}.given"]`).fill(`a reseller sees ${st}`); await ask.locator(`[data-fkey="${st}.then"]`).fill(`the ${st} view shows`); }
+  await ask.getByRole('button', { name: 'Write it' }).click();
   await expect.poll(() => fs.existsSync(path.join(reg, 'acceptance/AC-QT1-1.yaml'))).toBe(true);
   const acFile = path.join(reg, 'acceptance/AC-QT1-1.yaml');
-  expect(fs.readFileSync(acFile, 'utf8')).toContain('requirement: QT-1');
+  expect(fs.readFileSync(acFile, 'utf8')).toContain('requirement: "QT-1"');
+  expect(fs.readFileSync(acFile, 'utf8')).not.toContain('TODO');
+  // The rest of the test is about a criterion left as the template of TODOs (the agent's or an old one): put one there.
+  fs.writeFileSync(acFile, 'id: AC-QT1-1\nrequirement: QT-1\nelement: TODO\nstates: [ready, loading, empty, error]\ncases:\n  - state: ready\n    given: TODO\n    then: TODO\n');
   // Pressing Write and walking away is not "written": the file is still the template of TODOs, so the step stays open.
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const again = page.locator('#sbBody .reqflow:has([data-req="QT-1"])');
