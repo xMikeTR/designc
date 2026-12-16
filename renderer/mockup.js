@@ -208,12 +208,45 @@ if(e.source===f.contentWindow&&e.origin===D.origin&&(d.type==='mockup-select'||d
   const specPath = name => `mockups/${name}/spec.json`;
   const validName = n => typeof n === 'string' && NAME_RE.test(n);
 
+  /* Seeds. A new mockup starts as a valid draft spec: seed() from a code map screen (Ui.legacyDraft's skeleton: placements {role, name, from},
+     state names), blank() for a new screen. The agent then rearranges it. A placement takes the pack component whose manifest `role` is
+     its role, else the usual name for the role (new, when the pack has no such component). */
+  const DEFAULT_COMPONENT = { button: 'Button', link: 'Link', textbox: 'TextField', searchbox: 'SearchField', checkbox: 'Checkbox', radio: 'Radio', combobox: 'Select', listbox: 'ListBox', switch: 'Switch', slider: 'Slider', spinbutton: 'NumberField', tab: 'Tab', option: 'Option', menuitem: 'MenuItem', heading: 'Heading' };
+  const slug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const pascal = t => String(t || '').split(/[^A-Za-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
+  const templateOf = templates => {
+    const t = (templates || []).find(x => x && x.status === 'bound') || (templates || [])[0];
+    if (!t) return { name: 'page', slot: 'main' };
+    return { name: t.name, slot: Object.keys(isMap(t.slots) ? t.slots : {})[0] || 'main' };
+  };
+  function seed({ screen, skeleton = null, components = [], templates = [] } = {}) {
+    const name = slug(screen) || 'screen';
+    const t = templateOf(templates), comps = components || [];
+    const ids = new Set(), list = [];
+    for (const p of (skeleton && skeleton.placements) || []) {
+      const m = comps.find(c => c && c.role === p.role), dflt = DEFAULT_COMPONENT[p.role] || pascal(p.role) || 'Element';
+      let id = slug(`${p.role}-${p.name}`) || 'item', n = 2; const base = id;
+      while (ids.has(id)) id = `${base}-${n++}`;
+      ids.add(id);
+      list.push({ id, component: m ? m.name : dflt, props: { label: String(p.name) }, locator: { role: String(p.role), name: String(p.name) }, ...(p.from ? { why: `From ${p.from}` } : {}) });
+    }
+    const names = skeleton && Array.isArray(skeleton.states) && skeleton.states.length ? skeleton.states.filter(x => x !== 'initial') : [];
+    const states = {};
+    for (const n of names.length ? names : ['ready']) states[n] = {};
+    states[Object.keys(states)[0]].initial = true;
+    return { screen: name, component: `${pascal(name) || 'Screen'}Page`, intent: `Draft mockup of the ${name} screen, read from the code map. Ask the agent to rearrange it.`, template: t.name, data: {}, slots: { [t.slot]: list }, states, status: 'minted' };
+  }
+  function blank(name, templates = []) {
+    const t = templateOf(templates);
+    return { screen: name, component: `${pascal(name) || 'Screen'}Page`, intent: `A new ${name} screen. Ask the agent what it should show.`, template: t.name, data: {}, slots: { [t.slot]: [] }, states: { ready: { initial: true } }, status: 'minted' };
+  }
+
   // The text a select click puts in the agent's chat box.
   function selectLine(name, m) {
     const what = m.role && m.name ? `${m.role} "${m.name}"` : m.component;
     return `[mockup ${name}: ${what}, data-ui-id ${m.id}, slot ${m.slot}, component ${m.component}] `;
   }
 
-  return { render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  return { render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

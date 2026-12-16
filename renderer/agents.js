@@ -14,7 +14,7 @@ const Agents = (() => {
     architect: { allow: [...READ, ...UI_READ], ask: ['propose_model_edit', 'mint_decision', 'write_check', 'set_check', 'move_check_to_model'] },
     grill: { allow: [...NO_TELEMETRY, 'read_import_page', 'read_parity', ...UI_READ], ask: ['propose_model_edit', 'propose_requirement_draft', 'mint_decision', 'mint_acceptance', 'record_model_gap', 'map_requirement', 'propose_landing', 'review_landing', 'mint_test_scenarios', 'mint_quality_scenario', 'propose_parity_cover', 'write_check', 'set_check', 'move_check_to_model', 'propose_cause'] },
     tutor: { allow: [...NO_TELEMETRY, ...UI_READ], ask: [] },
-    compose: { allow: [...NO_TELEMETRY, 'read_parity', ...UI_READ, 'draft_legacy'], ask: ['mint_ui_spec', 'add_pack_component', 'add_pack_template', 'request_preview'] },
+    compose: { allow: [...NO_TELEMETRY, 'read_parity', ...UI_READ, 'draft_legacy', 'edit_mockup'], ask: ['mint_ui_spec', 'add_pack_component', 'add_pack_template', 'request_preview'] },
     catalogue: { allow: [...NO_TELEMETRY, ...UI_READ], ask: ['mint_ui_component', 'mint_ui_template', 'request_preview'] },
     analyst: { allow: [...READ, 'list_reviews', 'get_system3'], ask: ['mint_proposal', 'group_reviews', 'draft_eval_task'] },
     researcher: { allow: ['read_study'], ask: ['add_source', 'add_finding', 'answer_question'] },

@@ -110,3 +110,19 @@ test('checkDraft: the schema decides; the pack is not consulted, so an unknown c
   assert.match(Mockup.checkDraft('bordereaux', { ...spec, extra: 1 }, Ui).error, /schema/);
   assert.match(Mockup.checkDraft('bordereaux', { ...spec, states: { a: {}, b: {} } }, Ui).error, /initial/);
 });
+
+test('seed: a code map skeleton becomes a valid draft; placements take the pack component by role, else the usual name', () => {
+  const skeleton = { screen: 'tags', placements: [{ role: 'button', name: 'Save', from: 'src/A.tsx:4' }, { role: 'textbox', name: 'Tag name', from: 'src/A.tsx:5' }, { role: 'button', name: 'Save', from: 'x' }], states: ['initial'], notes: [] };
+  const s = Mockup.seed({ screen: 'Tags Page', skeleton, components: [{ name: 'PrimaryButton', role: 'button' }], templates });
+  assert.equal(s.screen, 'tags-page');
+  assert.deepEqual(s.slots[Object.keys(s.slots)[0]].map(p => [p.id, p.component]), [['button-save', 'PrimaryButton'], ['textbox-tag-name', 'TextField'], ['button-save-2', 'PrimaryButton']]);
+  const c = Mockup.checkDraft('tags-page', s, Ui);
+  assert.ok(c.text, c.error);
+  assert.equal(Mockup.render({ spec: s, components: [{ name: 'PrimaryButton', role: 'button' }], templates }).newCount, 1);
+});
+
+test('blank: a new screen is a valid draft with one empty slot and one initial state', () => {
+  const b = Mockup.blank('orders', templates);
+  assert.ok(Mockup.checkDraft('orders', b, Ui).text);
+  assert.deepEqual(Object.keys(b.states), ['ready']);
+});
