@@ -11,7 +11,7 @@ New here? Open [docs/guide.html](docs/guide.html) for a start-to-finish walkthro
 ## Contents
 
 - [Quick start](#run-it) and [installers](#build-an-installer)
-- [The views](#the-views), one by one
+- [The views](#the-views), one by one, and [Mockups](#mockups)
 - [Code map](#code-map), its levels, code quality and coverage
 - [Agent panel](#agent-panel), [Langfuse](#langfuse-build-and-improve), [settings](#settings-designcjson)
 - [Recording legacy parity](#recording-legacy-parity), including login and mock mode
@@ -33,6 +33,7 @@ The activity bar on the left switches views. Menu: View, or the shortcuts shown 
 | **Canvas** | Draw the design | **With a code map extracted (and a single-file model), the Canvas button opens the merged map instead** (see [Merged map](#merged-map)); without one it is the classic canvas below. Boxes and arrows that write back to the DSL; connections can start from any side, templates for agent systems. Select a box and press **Enter** (or right-click, **Edit details**) to jump to its declaration in the DSL, in the right file for includes and multi-file models, with name, description, technology and tags as tab stops pre-filled with their current values; save as usual. **F2** or double-click renames. Inside the tags and technology strings, completion offers the common tags and the tags already in the model, and the technologies seen in the code map and already in the model. Right-click, **Move into…** lists only legal parents (a container goes into a system, a component into a container), shows the change as a diff card in the agent panel, and applies it only on Approve; relationships by identifier keep working and dotted-path references are listed as warnings. A small chip on a box names a design pattern the model shows (publish/subscribe, outbox, cache-aside, shared database as an anti-pattern and so on); hover for why, the trade-off and the question a senior would ask. A dashed chip with a question mark is only possible, and says what the model does not show yet. Findings carry the principle behind the rule and the same kind of question, and the design review has a Patterns section |
 | **Feature journeys** | Can a user still do the thing, by every way in | Journeys from `features/*.yaml` run once per entry point on a live app (`scripts/feature-run.js`, after the ready probe in `designc.json` `verify.ready`); prints pass, fail or could not run per journey. Nothing is written to the ledger yet; a handover freezes the feature files that touch it, with their screen specs (see `docs/feature-map-contract.md`) |
 | **Parity** | Does the new app match the legacy one | Scenarios replayed on both apps by the recorder (`scripts/parity-record.js`), compared on structure, interface text and the shape of data, never the data; findings per step with legacy and new screenshots side by side. A work item can require a pass with `done_when: - parity: all` (see `docs/parity-contract.md`) |
+| **Mockups** | Draft a screen live, before any model change | Draw a draft screen spec (`mockups/<name>/spec.json`) beside the agent, with real components if you set them up. Toolbar: New screen, Undo and Redo, Use and Select, **Agreed**, **Start change**, Write acceptance, Write scenario, Copy for Jira. See [Mockups](#mockups) |
 | **Deployment** | Where it runs (as designed) | Pick a declared deployment view or a whole environment; click a node to see what is lost and what goes down if it is unavailable |
 | **Agent topology** | Who calls what | Agents and the elements they touch, with irreversible calls that lack human approval flagged |
 | **Source control** | Git, daily loop | Branch, fetch, pull (fast-forward only), push (never forces), stage, commit. Freezing a handover pre-fills the commit. Compare tab shows a meaning-level diff of the model |
@@ -44,6 +45,17 @@ The activity bar on the left switches views. Menu: View, or the shortcuts shown 
 The Design sidebar opens with **Since last look**: what changed in the gate, findings, decisions, drift and extraction since you last marked the registry as seen (display only, never a gate input). View > Terminal (Ctrl+`) opens a shell in the registry folder after you trust the folder; it is for you, no agent reaches it.
 
 Typical flow: sketch or import the design (Canvas, Design, or "Start the design from this map" on a legacy codebase), let lint and the gate tell you what is missing, record decisions, freeze a handover for the build pipeline, then watch Build and Improve for what the pipeline did and where it escaped.
+
+## Mockups
+
+A mockup is a draft screen spec in `mockups/<name>/spec.json`. It never touches the model, the gate, a freeze or a handover. Detail: [docs/mockups.md](docs/mockups.md).
+
+- **Start:** **New screen**, or **Mock up** on a screen in the Code map (it seeds the draft from the code map's controls).
+- **Ask the agent to change it.** The agent's edit lands at once, with no approval card, as one undo step; **Undo** and **Redo** step through them.
+- **Select, then Ask the agent.** In Select mode, click placements; the chip "N selected" has **Ask the agent** (puts their locators in the chat box) and **Clear**.
+- **Real components.** With no mockups the view shows a setup checklist (UI pack, code map, real components, start). **Set up real components** is a four-step wizard: add the kit's preview page, save the dev server address into `ui.preview.url` (and add `server.cors` to `vite.config.ts`), draft the registry and tokens, then Check it. It works with split `repos`. Each file it writes is an approval card.
+- **Agree and start the change.** **Agreed** locks the draft (read-only; **New draft from this** copies it). **Start change** asks for requirement, element and screen name, and shows a review card. A component that exists nowhere is added as a *planned component* (the handover lists it as a build item); one that is in the code map gets **Add to pack**.
+- **Acceptance, scenarios, Jira.** **Write acceptance** and **Write scenario** fill the usual forms from the mockup and save drafts under `mockups/<name>/`; **Copy for Jira** copies the screen, states, placements and drafts as markdown. Start change carries the drafts into `acceptance/` and `test-scenarios/` on the change branch.
 
 ## Run it
 
