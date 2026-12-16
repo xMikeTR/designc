@@ -1,5 +1,5 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
-const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
 // nothing is handed to the system browser or file manager. A test that needs a dialog sets
@@ -28,6 +28,7 @@ const net = require('net');
 const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi, extractData } = require('./extract');
+const MockupServe = require('./mockup-serve');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
@@ -1002,7 +1003,11 @@ handle('setup:test', async (kind, draft) => {
   } catch (e) { return Setup.verdict(kind, d, { network: e.name === 'TimeoutError' ? 'no answer in 15 seconds' : e.message }); }
 });
 
+// The mockup: scheme (mockup-serve.js): the Mockups view frames generated pages from it. Privileged before ready: standard (so a
+// frame gets its own origin) and secure. Nothing else is granted: no fetch, no CORS, no service workers.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mockup', privileges: { standard: true, secure: true } }]);
 app.whenReady().then(() => {
+  protocol.handle('mockup', req => { const r = MockupServe.serve(root, req.url); return new Response(r.body, { status: r.status, headers: r.headers }); });
   loadState(); buildMenu(); createWindow();
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
   if (arg && fs.existsSync(arg) && fs.statSync(arg).isDirectory()) setRoot(arg);

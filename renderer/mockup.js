@@ -186,6 +186,24 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     return { spec: doc, text: JSON.stringify(doc, null, 2) + '\n' };
   }
 
+  /* Real-component mode. The registry's app serves its own preview page at designc.json ui.preview.url (its dev server). This page
+     frames it and relays: the spec and state go in as {type:'designc-mockup', spec, state, mode} posted to that origin only; what comes
+     back ({type:'mockup-select', ...} and {type:'mockup-state', to}) is passed up to the host. Messages from any other source are dropped. */
+  const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use';
+function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode},D.origin);}
+f.addEventListener('load',send);
+addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
+if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}return;}
+if(e.source===f.contentWindow&&e.origin===D.origin&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
+  const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+  function relayPage(spec, state, url) {
+    const origin = originOf(url);
+    if (!origin) return { error: 'ui.preview.url must be an http or https URL.' };
+    const data = jsonData({ spec, state: state || null, origin });
+    return { origin, csp: `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src ${origin}`,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%}</style></head><body><iframe id="mk-real" src="${esc(url)}"></iframe><script type="application/json" id="mk-data">${data}</script><script>${RELAY}</script></body></html>` };
+  }
+
   // The paths a mockup name maps to inside a registry, and the one test of a name, shared by the store, the protocol and the tool.
   const specPath = name => `mockups/${name}/spec.json`;
   const validName = n => typeof n === 'string' && NAME_RE.test(n);
@@ -196,6 +214,6 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     return `[mockup ${name}: ${what}, data-ui-id ${m.id}, slot ${m.slot}, component ${m.component}] `;
   }
 
-  return { render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  return { render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

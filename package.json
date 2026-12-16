@@ -42,6 +42,7 @@
       "telemetry.js",
       "acp.js",
       "paths.js",
+      "mockup-serve.js",
       "designc-mcp.js",
       "skills.js",
       "skills/**",
