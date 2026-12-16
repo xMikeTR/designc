@@ -1310,6 +1310,25 @@ const Core = (() => {
     const projectWide = own.filter(c => !placeable(c));
     return { ready: clauses.length === 0, clauses, projectWide, warnings, scoped: true, outside: own.length - keptOwn.length };
   }
+  // The whole gate's blockers grouped for reading: one group per requirement, then `rest` (project-wide, or about no requirement).
+  // `items` are what the caller lists, each with its own index and clause (e.g. app.js gateOrder); each lands in exactly one place,
+  // so the counts do not change. A clause names its requirement (c.requirement), else the first requirement whose elements it is about.
+  // `requirements` are the registry's requirement records: {id, title, elements}. Groups come in the order a requirement first appears.
+  function gateByRequirement(items, { model, requirements = [] }) {
+    const label = new Map(); for (const e of model.elements.values()) label.set(e.name, model.label(e.id));
+    const covers = (r, names) => (r.elements || []).some(n => names.some(x => x === n || x === label.get(n)));
+    const groups = new Map(), rest = [];
+    for (const it of items) {
+      const c = it.c;
+      let id = c.requirement != null ? String(c.requirement) : null;
+      if (id == null && Array.isArray(c.about) && c.about.length) { const r = requirements.find(q => covers(q, c.about)); if (r) id = String(r.id); }
+      if (id == null) { rest.push(it); continue; }
+      if (!groups.has(id)) { const rec = requirements.find(q => String(q.id) === id); groups.set(id, { requirement: id, title: rec && rec.title ? String(rec.title) : '', items: [] }); }
+      groups.get(id).items.push(it);
+    }
+    // restFirst: the first item (the caller's "next") is project-wide, so that block is listed before the groups.
+    return { groups: [...groups.values()], rest, restFirst: items.length > 0 && rest.length > 0 && rest[0] === items[0] };
+  }
   // A business decision rests on evidence: an https URL on a host the registry allows (designc.json evidenceHosts).
   // Bound by one of designc.json businessOwners, the bind itself is the record, so no link is needed.
   function businessEvidence(dec, hosts, owners, push) {
@@ -1488,7 +1507,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 
   // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
   const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

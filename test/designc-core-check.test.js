@@ -283,3 +283,30 @@ test('scenario-registry: the hosted popover spec gets no clause (no UI element i
     'ui/specs/orders.json: spec not bound. Check the previews, then press Approve and bind',
   ]);
 });
+
+// ---- a kind: ui pack folder has no model, and its own ui/components + ui/templates are judged
+test('check on a kind: ui pack folder exits 0, and a broken manifest exits 1 with the ui clause', () => {
+  const root = path.join(ROOT, 'fixtures/ui-pack-registry');
+  const ok = js(root);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(JSON.parse(ok.stdout).gate.clauses, []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-packcheck-'));
+  try {
+    const copy = path.join(dir, 'pack');
+    fs.cpSync(root, copy, { recursive: true });
+    wr(path.join(copy, 'ui/components/Button.json'), t => t.replace('"name"', '"nam"'));
+    const bad = js(copy);
+    assert.equal(bad.status, 1);
+    const clauses = JSON.parse(bad.stdout).gate.clauses;
+    assert.ok(clauses.some(c => c.kind === 'ui' && c.text.startsWith('ui/components/Button.json:')), bad.stdout);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('check on a study folder with no model no longer errors; a design folder with no model still does', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-nomodel-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'designc.json'), '{"kind":"study"}');
+    assert.equal(js(dir).status, 0);
+    fs.writeFileSync(path.join(dir, 'designc.json'), '{}');
+    assert.equal(js(dir).status, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

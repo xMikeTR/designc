@@ -349,7 +349,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { DATA_ADAPTERS, REF_KINDS, REF_READERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, REF_KINDS, REF_READERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, NO_MODEL, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

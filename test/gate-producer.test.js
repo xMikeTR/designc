@@ -80,3 +80,30 @@ test('scopedGate: clauses that concern no item go to projectWide, parse stays in
   assert.equal(clean.ready, true);
   assert.equal(clean.projectWide.length, 2);
 });
+
+test('gateByRequirement: one group per requirement, the rest apart, every clause once', () => {
+  const model = Core.parse(dsl('"d.owns" "Cart"'));
+  const mk = (c, i) => ({ c, i });
+  const items = [
+    { kind: 'finding', text: 'on Mail', about: ['Mail'] },
+    { kind: 'acceptance', text: 'R-2 has none', requirement: 'R-2' },
+    { kind: 'tokens', text: 'tokens' },
+    { kind: 'requirement', text: 'R-1 untraced', requirement: 'R-1' },
+    { kind: 'finding', text: 'on nothing', about: ['Elsewhere'] },
+    { kind: 'parse', text: 'parse' },
+  ].map(mk);
+  const requirements = [{ id: 'R-1', title: 'Send mail', elements: ['Mail'] }, { id: 'R-2', elements: [] }];
+  const by = Core.gateByRequirement(items, { model, requirements });
+  assert.deepEqual(by.groups.map(g => [g.requirement, g.title, g.items.map(x => x.i)]), [['R-1', 'Send mail', [0, 3]], ['R-2', '', [1]]]);
+  assert.deepEqual(by.rest.map(x => x.i), [2, 4, 5]);
+  assert.equal(by.groups.reduce((n, g) => n + g.items.length, 0) + by.rest.length, items.length);
+  assert.deepEqual(Core.gateByRequirement(items.slice(2, 3), { model, requirements }), { groups: [], rest: [items[2]], restFirst: true });
+});
+
+test('gateByRequirement: restFirst only when the first item is project-wide', () => {
+  const model = Core.parse(dsl('"d.owns" "Cart"'));
+  const requirements = [{ id: 'R-1', elements: [] }];
+  const a = { c: { kind: 'parse', text: 'p' }, i: 0 }, b = { c: { kind: 'requirement', text: 'r', requirement: 'R-1' }, i: 1 };
+  assert.equal(Core.gateByRequirement([a, b], { model, requirements }).restFirst, true);
+  assert.equal(Core.gateByRequirement([b, a], { model, requirements }).restFirst, false);
+});
