@@ -1,0 +1,40 @@
+# Mockups
+
+A mockup is a draft screen spec in `mockups/<name>/spec.json`, drawn live in the Mockups view (activity bar, or "Mock up" on a Code map UI screen). It is the same shape as `ui/specs/<screen>.json` (`docs/ui-screen-spec.schema.json`), but it is a draft: a component the pack does not have is allowed, drawn as a marked placeholder and counted as "new component".
+
+A mockup is never read by the gate, a freeze, a handover or the model. It is just a folder `mockups/` in the registry. A person promotes a draft by asking the agent to mint a real spec (`mint_ui_spec`).
+
+## Who writes it
+
+- The Mockups view: "New screen", "Mock up" (seeds from the code map controls via `legacyDraft`), Undo and Redo.
+- The agent: `edit_mockup {name, spec}`. Checked against the spec schema, then written at once and only inside `mockups/<name>/spec.json`, one undo step, no approval card. Every other agent write still asks. Allowed for the compose role.
+- An editor or ACP agent writing the file: the view sees the change and keeps it as a new undo step.
+
+## The page
+
+The view loads `mockup://m/<name>?state=<state>` in `<iframe sandbox="allow-scripts">` (no `allow-same-origin`). The `mockup:` protocol is served by the main process (`mockup-serve.js`) and refuses any host but `m`, any name outside `^[a-z][a-z0-9-]*$`, and any path outside the registry. The page has its own CSP (no network); the app's CSP only gains `frame-src mockup:`.
+
+Each placement is `<div class="mk-pl" data-ui-id data-slot data-component data-role data-name>`.
+
+## Messages (plain HTML mode)
+
+Origin of the frame is the string `"null"` (sandbox). The view accepts a message only when `e.source` is the frame window and `e.origin === 'null'`.
+
+| Direction | Message |
+|---|---|
+| host to frame | `{type:'mockup-mode', mode:'use'|'select'}` |
+| frame to host | `{type:'mockup-select', id, slot, component, role, name}` (in select mode a click selects; the view puts `[mockup <name>: role "x", data-ui-id id, slot s, component C]` into the agent chat box) |
+| frame to host | `{type:'mockup-state', to}` (a transition control in the page switches the state) |
+
+## Real components mode (only when `ui.preview.url` is set)
+
+The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that origin only:
+
+`{type:'designc-mockup', spec, state, mode}`
+
+Your preview app listens for it, draws the spec with its real components, and may answer (the relay passes these up to the host unchanged in meaning):
+
+- `{type:'mockup-select', id, slot, component, role, name}`
+- `{type:'mockup-state', to}`
+
+Not yet exercised against a real dev server. The nested frame inherits the sandbox, so the preview page has an opaque origin: cookies, storage and same-origin requests to its own server may not work, and a dev server must send CORS headers for its assets. Treat this mode as experimental until Mike has tried it on the work app.

@@ -126,3 +126,25 @@ test('blank: a new screen is a valid draft with one empty slot and one initial s
   assert.ok(Mockup.checkDraft('orders', b, Ui).text);
   assert.deepEqual(Object.keys(b.states), ['ready']);
 });
+
+test('edit_mockup: a tool and a writer in agent.js, allowed with no card for compose, never a policy write tool', () => {
+  const Agents = require('../renderer/agents.js'), Policy = require('../renderer/policy.js');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'agent.js'), 'utf8');
+  assert.match(src, /^  edit_mockup: \{ d: /m);
+  assert.match(src, /^  edit_mockup: a => mockupAgentEdit\(a\),/m);
+  assert.ok(Agents.ROLE_BASE.compose.allow.includes('edit_mockup'));
+  assert.ok(!Policy.WRITE_TOOLS.includes('edit_mockup'));
+  assert.equal(Policy.verdict(Agents.config('project', {}), 'edit_mockup'), 'allow');
+  // Other roles do not get it.
+  assert.equal(Policy.verdict(Agents.config('analyst', {}), 'edit_mockup'), 'deny');
+});
+
+test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDraft (static)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function mockupAgentEdit'), src.indexOf('function mockupsSidebar'));
+  assert.match(fn, /Mockup\.checkDraft\(name,/);
+  assert.match(fn, /mvWrite\(name, c\.text\)/);
+  assert.doesNotMatch(fn, /host\.write\(/);
+  assert.match(src, /host\.write\(mvPath\(name\), text\)/);
+  assert.equal((src.match(/host\.write\(/g) || []).length, 1);
+});
