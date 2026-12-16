@@ -55,7 +55,7 @@ test('pickElement errors naming the choices when ambiguous, and when none', () =
 
 test('mint_acceptance validates element before writing; every tool path asks', () => {
   const src = fs.readFileSync(require.resolve('../renderer/agent.js'), 'utf8');
-  const i = src.indexOf('mint_acceptance: async a =>');
+  const i = src.indexOf('mint_acceptance: async (a, st) =>');
   assert.ok(i > 0);
   const body = src.slice(i, src.indexOf('apply:', i));
   assert.ok(body.includes('AcceptanceDraft.pickElement'));

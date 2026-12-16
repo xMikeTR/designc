@@ -478,32 +478,28 @@ async function moveCheckToModel(a) {
 // arguments of the tool that already writes it, so its own validation runs first (WRITERS[tool], with the registry as the earlier
 // parts would leave it), then the whole set goes through the gate and Factory (R2) on an overlay. Nothing is shown when any of that
 // fails (the agent hears every problem at once); nothing is written until the person accepts a part and presses Apply.
-// The overlay: the writers read A, so for the length of one validation A holds the draft's model, acceptance and scenarios and is
-// put back in `finally`. Nothing is rendered or saved from inside it.
+// The overlay: the writers take the registry state as a second argument (default A). `state` below is an object that has the draft's
+// model, acceptance and scenarios of its own and reads everything else through to the live A. A is never written during validation.
 function draftOverlay(modelText, files) {
   const acc = DraftReq.acceptanceWith(A.acceptance || [], files.filter(f => f.path.startsWith('acceptance/')), jsyaml.load);
   const sc = DraftReq.scenariosWith(A.testScenarios || [], files.filter(f => f.path.startsWith('test-scenarios/')), jsyaml.load);
   const state = compileState(modelText, { acceptance: acc.records, testScenarios: sc.scenarios });
-  return { modelText, files, acceptance: acc.records, scenarios: sc.scenarios, state, model: state.model, errors: [...acc.errors, ...sc.errors],
+  const view = Object.assign(Object.create(A), { modelText, model: state.model, acceptance: acc.records, testScenarios: sc.scenarios, testScenarioIds: sc.scenarios.map(t => String(t.rec && t.rec.id)) });
+  return { view, modelText, files, acceptance: acc.records, scenarios: sc.scenarios, state, model: state.model, errors: [...acc.errors, ...sc.errors],
     freeze: { modelText, acceptance: acc.records, model: state.model, files: { acceptance: files.filter(f => f.path.startsWith('acceptance/')), 'test-scenarios': files.filter(f => f.path.startsWith('test-scenarios/')) } } };
-}
-async function withDraftOverlay(ov, fn) {
-  const keep = { modelText: A.modelText, model: A.model, acceptance: A.acceptance, testScenarios: A.testScenarios, testScenarioIds: A.testScenarioIds };
-  try {
-    Object.assign(A, { modelText: ov.modelText, model: ov.model, acceptance: ov.acceptance, testScenarios: ov.scenarios, testScenarioIds: ov.scenarios.map(t => String(t.rec && t.rec.id)) });
-    return await fn();
-  } finally { Object.assign(A, keep); }
 }
 // The parts (in apply order) each through their writer on the overlay the earlier ones leave, then the set through the gate and Factory.
 // Returns {problems: [{n, kind, error}], cards: Map n -> writer card, issues: [text], notes: [text], overlay}.
-async function draftPreflight(req, parts) {
+let draftQueue = Promise.resolve();
+const draftPreflight = (req, parts) => { const r = draftQueue.then(() => draftPreflightRun(req, parts)); draftQueue = r.catch(() => {}); return r; }; // one at a time, in order
+async function draftPreflightRun(req, parts) {
   const problems = [], cards = new Map();
   let text = A.modelText, files = [];
   for (const p of DraftReq.ordered(parts)) {
     const ov = draftOverlay(text, files);
     if (ov.errors.length) { problems.push({ n: p.n, kind: p.kind, error: ov.errors[0] }); continue; }
     let card;
-    try { card = await withDraftOverlay(ov, () => WRITERS[p.tool](p.args)); } catch (e) { card = { error: String(e.message || e) }; }
+    try { card = await WRITERS[p.tool](p.args, ov.view); } catch (e) { card = { error: String(e.message || e) }; }
     if (card.error) { problems.push({ n: p.n, kind: p.kind, error: card.error }); continue; }
     cards.set(p.n, card);
     if (p.kind === 'model_edit' && typeof card.after === 'string') text = card.after;
@@ -538,13 +534,23 @@ async function proposeRequirementDraft(a) {
     parts: state, issues: first.issues, notes: first.notes, remaining: first.remaining, fixed: first.fixed, busy: false,
     canApply: () => !card.busy && !card.issues.length && DraftReq.accepted(card.parts).length > 0 && DraftReq.accepted(card.parts).every(p => !p.error),
   };
-  const show = (pre) => {
-    for (const p of card.parts) { const c = pre.cards.get(p.n); p.title = c ? c.title : p.title; p.detail = c ? c.detail : p.detail; p.preview = c ? c.preview : p.preview; p.error = (pre.problems.find(x => x.n === p.n) || {}).error || null; }
-    card.issues = pre.problems.length ? [] : pre.issues; card.notes = pre.notes; card.remaining = pre.remaining; card.fixed = pre.fixed;
+  const show = (pre, acc) => {
+    const bad = pre.problems.length ? pre.problems : (acc ? acc.problems : []);
+    for (const p of card.parts) { const c = pre.cards.get(p.n); p.title = c ? c.title : p.title; p.detail = c ? c.detail : p.detail; p.preview = c ? c.preview : p.preview; p.error = (bad.find(x => x.n === p.n) || {}).error || null; }
+    const g = acc && !bad.length ? acc : { issues: [], notes: pre.notes, remaining: pre.remaining, fixed: pre.fixed };
+    card.issues = g.issues; card.notes = g.notes; card.remaining = g.remaining; card.fixed = g.fixed;
   };
-  show(first);
-  // Re-validate everything the person has not rejected: a model part that goes changes what the others are checked against.
-  const refresh = async () => { card.busy = true; try { show(await draftPreflight(req, card.parts.filter(p => p.status !== 'rejected'))); } finally { card.busy = false; } };
+  show(first, null);
+  // Re-validate everything the person has not rejected (a model part that goes changes what the others are checked against), then the
+  // gate and Factory over exactly the accepted parts: that is what Apply would write.
+  const refresh = async () => {
+    const own = !card.busy; card.busy = true; // the click handler sets busy first; a direct call sets and clears it itself
+    try {
+      const live = card.parts.filter(p => p.status !== 'rejected'), acc = DraftReq.accepted(card.parts);
+      const pre = await draftPreflight(req, live);
+      show(pre, acc.length ? await draftPreflight(req, acc) : null);
+    } finally { if (own) card.busy = false; }
+  };
   card.decide = async (n, status) => { card.parts = DraftReq.decide(card.parts, n, status); await refresh(); };
   card.saveEdit = async (n, text) => {
     const p = card.parts.find(x => x.n === n), r = DraftReq.parseEdit(p, text, req.id);
@@ -654,17 +660,18 @@ const WRITERS = {
   add_source: a => studyWriter(a.topic, t => Study.addSource(t, a), (r, t) => `Add source ${r.index} to ${t.id}`, a.url),
   add_finding: a => studyWriter(a.topic, t => Study.addFinding(t, a), (r, t) => `Add finding ${r.index} to ${t.id}`, `${a.good_or_bad}: ${a.pattern}`),
   answer_question: a => studyWriter(a.topic, t => Study.answerQuestion(t, a), (r, t) => `Link findings to question ${a.question} of ${t.id}`, ((A.studies || []).find(t => t.id === a.topic)?.questions[a.question - 1] || {}).text || ''),
-  propose_model_edit: a => {
+  propose_model_edit: (a, st) => {
+    const S = st || A; // S: the registry the draft has so far (R5), else the live one
     if (modelSpans()) return { error: spansRefusal() };
-    const rf = Policy.resolveFind(A.modelText, a.find, a.replace);
+    const rf = Policy.resolveFind(S.modelText, a.find, a.replace);
     if (rf.error === 'empty') return { error: 'find is empty.' };
     if (rf.error === 'none') return { error: 'find does not match the model text. Call read_model and copy the text after the line number and the two spaces that follow it. Leading and trailing whitespace is forgiven when the rest is unique.' };
     if (rf.error === 'many') return { error: `find matches ${rf.count} places. Include more surrounding lines so it is unique.` };
     const find = rf.find, replace = rf.replace;
-    const at = A.modelText.indexOf(find), line = A.modelText.slice(0, at).split('\n').length;
+    const at = S.modelText.indexOf(find), line = S.modelText.slice(0, at).split('\n').length;
     return {
       title: 'Edit the model', detail: a.reason,
-      after: A.modelText.slice(0, at) + replace + A.modelText.slice(at + find.length),
+      after: S.modelText.slice(0, at) + replace + S.modelText.slice(at + find.length),
       preview: `${rf.tolerant ? '<div class="note">The find differed from the model only in leading or trailing whitespace; it matched once, so the edit uses the model\'s own whitespace.</div>' : ''}<div class="diffhead">${esc(A.cfg.model)}, from line ${line}</div>${diffHTML(find, replace)}`,
       apply: async () => {
         const before = A.diags.slice();
@@ -790,7 +797,8 @@ drafted_by: ide-agent
         return `Wrote the cause into ${it._path}. When ${a.item} is built, its escape is recorded and classified from it; the person may make the countermeasure a work item.`;
       } };
   },
-  mint_acceptance: async a => {
+  mint_acceptance: async (a, st) => {
+    const S = st || A;
     const vb = a.verified_by == null ? ['ui'] : a.verified_by;
     if (!Array.isArray(vb) || !vb.length || vb.some(x => !Core.VERIFIED_BY.includes(x))) return { error: `verified_by must list at least one of ${Core.VERIFIED_BY.join(', ')}.` };
     const isUi = vb.includes('ui');
@@ -806,7 +814,7 @@ drafted_by: ide-agent
       if (pk.error) return { error: pk.error };
       a = { ...a, element: pk.element };
     }
-    const el = a.element ? Core.resolveElement(A.model, a.element) : null;
+    const el = a.element ? Core.resolveElement(S.model, a.element) : null;
     if (a.element && !el) return { error: `Element "${a.element}" is not in the model. Use its elements.json id (System/Container/Component) as read_model shows it.` };
     const STATES = ['ready', 'loading', 'empty', 'error', 'forbidden'];
     const cases = Array.isArray(a.cases) ? a.cases : [];
@@ -816,8 +824,8 @@ drafted_by: ide-agent
     if (lp.length) return { error: lp.join(' ') };
     const locs = isUi ? AcceptanceDraft.locators(a.locators) : {};
     const states = isUi ? (Array.isArray(a.states) && a.states.length ? a.states : [...new Set(cases.map(c => c.state))]) : [];
-    const label = el ? A.model.label(el.id) : null;
-    const id = Core.slugId(isUi ? `${a.requirement} ${el.name}` : `${a.requirement} ${cases[0].then || 'ac'}`, A.acceptance.map(x => x.id));
+    const label = el ? S.model.label(el.id) : null;
+    const id = Core.slugId(isUi ? `${a.requirement} ${el.name}` : `${a.requirement} ${cases[0].then || 'ac'}`, S.acceptance.map(x => x.id));
     const via = vb.length === 1 && vb[0] === 'ui' ? '' : `verified_by: ${yamlList(vb)}\n`;
     const terms = Array.isArray(a.terms) && a.terms.length ? `terms: ${yamlList(a.terms.map(t => t.trim()))}\n` : '';
     const pYaml = pl ? `p:\n  test: ${yamlStr(pl.test)}\n${pl.events.length ? `  events: ${yamlList(pl.events)}\n` : ''}` : '';
@@ -904,12 +912,13 @@ done_when:
     return { title: `Propose work item ${id}`, detail: title, preview: `<pre class="yamlprev">${esc(text)}</pre>`,
       apply: async () => { AG.approved.set(`work/${id}.yaml`, Date.now()); await host.write(`work/${id}.yaml`, text); A.tree = await host.tree(); await loadWork(); renderAll(); return `Created work/${id}.yaml. Replace the TODO gate, then Start it from Work.`; } };
   },
-  mint_test_scenarios: async a => {
+  mint_test_scenarios: async (a, st) => {
+    const S = st || A;
     const req = A.requirements.find(r => r.id === a.requirement);
     if (!req) return { error: `Requirement ${a.requirement} is not in the registry. Agents never create requirements; the person imports pages first.` };
     const list = Array.isArray(a.scenarios) ? a.scenarios : [];
     if (!list.length) return { error: 'scenarios is empty. Write one case per behaviour the page states, or say the page states none.' };
-    const built = TestScenarios.build(req, list, { by: 'grill', taken: A.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
+    const built = TestScenarios.build(req, list, { by: 'grill', taken: S.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
     if (built.error) return { error: built.error };
     const files = built.files;
     // The strict part: the quote must be in the page, the locators in the spec, the operation in a pinned contract.
@@ -919,11 +928,11 @@ done_when:
     const reg = { files: contracts, yamlLoad: jsyaml.load };
     const refused = TestScenarios.refusal(files, { pageText: page.text, pageImages: page.images, specs: (A.ui && A.ui.specs) || [], resolveOperation: id => Core.resolveOperation(reg, id), operationErrors: Core.operations(reg).errors, entities: Core.packAggregates(A.packs || []), operationInputs: id => Core.operationInputs(reg, id) });
     if (refused) return { error: refused };
-    const recsNow = (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
+    const recsNow = (S.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
     const clash = TestScenarios.mintRunConflict(recsNow, req.id, a.run);
     if (clash) return { error: clash };
     if (a.run != null) {
-      const prior = TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
+      const prior = TestScenarios.earlierRun((S.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
       if (prior.error) return { error: prior.error };
       if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag);
     }
@@ -1888,7 +1897,8 @@ document.addEventListener('click', e => {
     if (act === 'edit') { p.editing = true; p.editText = DraftReq.editText(p); return renderAgent(); }
     if (act === 'cancel') { p.editing = false; p.error = null; return renderAgent(); }
     const run = act === 'save' ? () => card.saveEdit(n, (document.getElementById(`agpe-${t.dataset.i}-${n}`) || {}).value).then(ok => { if (ok) card.parts.find(x => x.n === n).editing = false; }) : () => card.decide(n, act);
-    renderAgent(); return run().catch(err => { p.error = String(err.message || err); }).finally(() => renderAgent());
+    if (card.busy) return; card.busy = true; renderAgent(); // busy before the first render: a second click cannot start another run
+    return run().catch(err => { p.error = String(err.message || err); }).finally(() => { card.busy = false; renderAgent(); });
   }
   if (t.dataset.agok != null) { const p = pend(); return p && p.resolve(true); }
   if (t.dataset.agno != null) { const p = pend(); return p && p.resolve(false); }

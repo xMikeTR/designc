@@ -2085,7 +2085,7 @@ test('Draft a requirement: the card starts with nothing accepted, and Apply writ
   const call = { name: 'propose_requirement_draft', arguments: { requirement: 'DEMO-1234', summary: 'conflict handling', parts: [acc] } };
   const cfgFile = path.join(reg, 'designc.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_CALL: JSON.stringify(call) } } } }, null, 2));
-  const mine = () => fs.readdirSync(path.join(reg, 'acceptance')).filter(f => fs.readFileSync(path.join(reg, 'acceptance', f), 'utf8').includes('the API answers 409'));
+  const mine = () => (fs.existsSync(path.join(reg, 'acceptance')) ? fs.readdirSync(path.join(reg, 'acceptance')) : []).filter(f => fs.readFileSync(path.join(reg, 'acceptance', f), 'utf8').includes('the API answers 409'));
   session = await launch(reg);
   const { page } = session;
   await page.locator('[data-agenttoggle]').first().click();

@@ -122,11 +122,11 @@ function world({ factory = {}, requirement = { id: 'R', title: 'Book', elements:
   const compile = (text, ov) => ({ model: { elements: new Map([...(text.includes('B = ') ? [['b', { name: 'B' }]] : []), ['a', { name: 'A' }]]), tag: text }, diags: [], gate: { clauses: [...(ov.acceptance || []).some(a => a.element === 'A') ? [] : [{ kind: 'acceptance', requirement: 'R', text: 'A is a UI element with no acceptance criterion' }], ...(ov.acceptance || []).some(a => a.broken) ? [{ kind: 'acceptance', requirement: 'R', text: 'A: no case for state error', fix: 'add one' }] : []] } });
   const scoped = (g) => ({ clauses: g.clauses });
   const WRITERS = {
-    propose_model_edit: a => { if (!A.modelText.includes(a.find)) return { error: 'find does not match the model text.' }; w.seen.push(['model', A.modelText]); return { title: 'Edit the model', preview: '<i>diff</i>', after: A.modelText.replace(a.find, a.replace), apply: async () => { A.modelText = A.modelText.replace(a.find, a.replace); A.model = compile(A.modelText, {}).model; w.applied.push('model'); return 'edit applied'; } }; },
-    mint_acceptance: async a => {
+    propose_model_edit: (a, S = A) => { if (!S.modelText.includes(a.find)) return { error: 'find does not match the model text.' }; w.seen.push(['model', S.modelText]); return { title: 'Edit the model', preview: '<i>diff</i>', after: S.modelText.replace(a.find, a.replace), apply: async () => { A.modelText = A.modelText.replace(a.find, a.replace); A.model = compile(A.modelText, {}).model; w.applied.push('model'); return 'edit applied'; } }; },
+    mint_acceptance: async (a, S = A) => {
       if (!a.element) return { error: 'element missing' };
-      if (![...A.model.elements.values()].some(e => e.name === a.element)) return { error: `Element "${a.element}" is not in the model.` };
-      const id = `AC-${A.acceptance.length + 1}`, text = `id: ${id}\nrequirement: ${a.requirement}\nelement: ${a.element}\n${a.broken ? 'broken: true\n' : ''}`;
+      if (![...S.model.elements.values()].some(e => e.name === a.element)) return { error: `Element "${a.element}" is not in the model.` };
+      const id = `AC-${S.acceptance.length + 1}`, text = `id: ${id}\nrequirement: ${a.requirement}\nelement: ${a.element}\n${a.broken ? 'broken: true\n' : ''}`;
       return { title: `Mint ${id}`, preview: '<pre>' + id + '</pre>', files: [{ path: `acceptance/${id}.yaml`, text }], apply: async () => { w.disk[`acceptance/${id}.yaml`] = text; A.acceptance = [...A.acceptance, { id, _path: `acceptance/${id}.yaml`, element: a.element }]; w.applied.push(id); return `Created acceptance/${id}.yaml.`; } };
     },
     mint_test_scenarios: async a => (a.fail ? { error: 'quote not in the page' } : { title: 'Add scenarios', preview: '<pre>s</pre>', files: [{ path: 'test-scenarios/T-1.yaml', text: 'id: T-1\nrequirement: R\n' }], apply: async () => { if (a.diskFull) throw new Error('disk full'); w.applied.push('T-1'); return 'Created test-scenarios/T-1.yaml.'; } }),
@@ -188,10 +188,29 @@ test('card: nothing accepted, so Apply is off; accept enables it; reject re-vali
   const { api } = world();
   const card = await api.proposeRequirementDraft(draft([part('model_edit', { find: '    A = softwareSystem "A"\n', replace: '    A = softwareSystem "A"\n    B = softwareSystem "B"\n' }), part('acceptance', { element: 'B' })]));
   assert.equal(card.canApply(), false);
-  await card.decide(2, 'accepted'); assert.equal(card.canApply(), true);
+  await card.decide(2, 'accepted');
+  assert.match(card.parts[1].error, /Element "B" is not in the model/); assert.equal(card.canApply(), false, 'the gate and the writers run on exactly the accepted parts: part 2 alone has no B');
+  await card.decide(1, 'accepted'); assert.equal(card.parts[1].error, null); assert.equal(card.canApply(), true);
   await card.decide(1, 'rejected');
   assert.match(card.parts[1].error, /Element "B" is not in the model/); assert.equal(card.canApply(), false, 'an accepted part with an error cannot be applied');
-  await card.decide(1, 'pending'); assert.equal(card.parts[1].error, null); assert.equal(card.canApply(), true);
+  await card.decide(1, 'pending'); assert.match(card.parts[1].error, /not in the model/, 'an undecided model part is not written');
+  await card.decide(1, 'accepted'); assert.equal(card.canApply(), true);
+});
+test('the gate runs over the accepted subset: a blocker only a rejected or undecided part adds does not stop the others', async () => {
+  const { api } = world();
+  const card = await api.proposeRequirementDraft(draft([part('acceptance', { element: 'A' }), part('acceptance', { element: 'A' })]));
+  assert.equal(await card.saveEdit(2, '{"element":"A","broken":true}'), true); // an edit may add a blocker; it is shown once the part is accepted
+  await card.decide(1, 'accepted'); assert.equal(card.issues.length, 0); assert.equal(card.canApply(), true);
+  await card.decide(2, 'accepted'); assert.match(card.issues[0].text, /no case for state error/); assert.equal(card.canApply(), false);
+  await card.decide(2, 'rejected'); assert.equal(card.issues.length, 0); assert.equal(card.canApply(), true);
+});
+test('two validations at once are queued and never write the live registry', async () => {
+  const { api, A } = world();
+  const snap = JSON.stringify([A.modelText, A.acceptance, A.testScenarios]);
+  const seen = []; const orig = A.modelText;
+  const [x, y] = await Promise.all([api.proposeRequirementDraft(draft([part('acceptance', { element: 'A' })])), api.proposeRequirementDraft(draft([part('scenarios', {})]))]);
+  assert.ok(!x.error && !y.error); assert.equal(A.modelText, orig); assert.equal(JSON.stringify([A.modelText, A.acceptance, A.testScenarios]), snap);
+  void seen;
 });
 test('Edit re-validates the part: a bad edit is refused and the old part stays; a good one replaces it and goes back to undecided', async () => {
   const { api } = world();
@@ -201,10 +220,12 @@ test('Edit re-validates the part: a bad edit is refused and the old part stays; 
   assert.match(card.parts[0].error, /Element "Nope" is not in the model/); assert.equal(card.parts[0].args.element, 'A'); assert.equal(card.parts[0].status, 'accepted');
   assert.equal(await card.saveEdit(1, '{not json'), false); assert.match(card.parts[0].error, /not valid JSON/);
   assert.equal(await card.saveEdit(1, '{"element":"A","broken":true}'), true);
+  assert.equal(card.parts[0].status, 'pending', 'an edit is not an acceptance');
+  await card.decide(1, 'accepted');
   assert.match(card.issues[0].text, /no case for state error/, 'the gate runs again on the edited overlay and says what it would gain');
-  await card.decide(1, 'accepted'); assert.equal(card.canApply(), false, 'Apply stays off while the set adds blockers');
+  assert.equal(card.canApply(), false, 'Apply stays off while the set adds blockers');
   assert.equal(await card.saveEdit(1, '{"element":"A"}'), true); assert.equal(card.issues.length, 0);
-  assert.equal(card.parts[0].status, 'pending', 'an edit is not an acceptance'); assert.equal(card.canApply(), false);
+  assert.equal(card.parts[0].status, 'pending'); assert.equal(card.canApply(), false);
 });
 test('Apply writes only accepted parts in order model, acceptance, scenarios, check, then recompiles', async () => {
   const { api, w, A } = world();
