@@ -1121,9 +1121,9 @@ async function applyWorkspaceEdit(edit) {
 async function createAndOpen(path, text, selectLine) { await host.write(path, text); A.tree = await host.tree(); await openFile(path, selectLine); await loadRegistry(); recompile(); renderAll({ keepEditor: true }); }
 const yamlList = a => `[${(a || []).map(x => /[:,\[\]{}#&*!|>'"%@`]/.test(x) ? JSON.stringify(x) : x).join(', ')}]`;
 const yamlStr = s => JSON.stringify(String(s || ''));
-async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work } = {}) {
+async function recordDecision({ finding, statement = '', effect = 'fix', binds, resolves, checks = [], rationale = '', kind = 'technical', relies_on = [], informed_by = [], open = true, idFrom, work, item } = {}) {
   if (!A.root) return;
-  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work }, A.decisions.map(d => d.id));
+  const { id, path, text } = Decisions.draft({ finding, statement, effect, binds, resolves, checks, rationale, kind, relies_on, informed_by, idFrom, work, item }, A.decisions.map(d => d.id));
   if (open) await createAndOpen(path, text, statement ? null : 8);
   else { await host.write(path, text); A.tree = await host.tree(); await loadRegistry(); }
   return { id, path };
@@ -1631,6 +1631,18 @@ async function newAcceptance(reqId) {
   const id = (await askText('Acceptance criterion id', 'AC-')) || ''; if (!id.trim() || id.trim() === 'AC-') return;
   const text = AddSnippets.todoAcceptance({ id: id.trim(), requirement: req ? req.id : null, element: el ? yamlStr(elPath(el)) : null });
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
+}
+// B4: the finding of a spike, written by the person. A decision naming the spike (item:); "Draft with the agent" is the interview.
+async function recordFinding(itemId) {
+  const it = (A.work || []).find(i => i.id === itemId); if (!it) return;
+  const v = await askForm(`Record the finding of ${itemId}${it.title ? `: ${trunc(it.title, 60)}` : ''}`, [
+    { key: 'learned', label: 'What did we learn?', type: 'textarea' },
+    { key: 'means', label: 'What it means for the design (optional)', type: 'textarea' }], { ok: 'Record the finding', wide: false, extra: 'Draft with the agent', validate: ByHand.validateFinding });
+  if (!v) return;
+  if (v.__extra) return workKindNext(itemId, 0);
+  const d = ByHand.findingDraft({ item: itemId, learned: v.learned, means: v.means, elements: it.elements || [] });
+  const r = await recordDecision({ ...d, open: false });
+  if (r) toast(`Recorded the finding of ${itemId} as ${r.id}.`);
 }
 // B3: a Grill-me answer set straight into the model: d.* and its d.why on the element, written the way the canvas writes it.
 async function setInModel(i) {
