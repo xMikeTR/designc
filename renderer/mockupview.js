@@ -57,7 +57,7 @@ async function mockupChanged(paths) {
 }
 
 function mockupOpen(name) {
-  MV.name = name; MV.state = null; MV.guide = false;
+  MV.name = name; MV.state = null; MV.guide = false; MV.setup = false;
   openSpecial('special:mockups');
 }
 // "Mock up" on a code map screen: opens the mockup of that name, or seeds it from the screen's controls (Ui.legacyDraft, the same skeleton draft_legacy gives the agent).

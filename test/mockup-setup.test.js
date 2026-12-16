@@ -153,3 +153,96 @@ test('checklist: each undone step has the one existing button, done rows have no
   const c = rows({ asbuilt: true, hasUi: false });
   assert.equal(c.map.done, false); assert.equal(c.map.button, null); // extracted but no screens: nothing to press
 });
+
+test('viteCors only touches a server key that is a direct property of the top-level config object', () => {
+  // test.server.deps and a commented-out or quoted server must not match: the line goes at the top level.
+  const t = 'export default defineConfig({\n  // server: { port: 1 },\n  /* server: { cors: { origin: true } } */\n  test: { server: { deps: { inline: [] } } },\n  plugins: [],\n});\n';
+  const r = MS.viteCors(t);
+  assert.match(r.text, /defineConfig\(\{\n  server: \{ cors: \{ origin: true \} \},\n  \/\/ server/);
+  assert.equal(r.text.includes('test: { server: { deps'), true);
+  assert.equal(MS.viteCors(r.text).already, true);
+  // A real top-level server gets the line inside it, and a nested one does not count as "already".
+  assert.match(MS.viteCors('export default {\n  test: { server: { cors: { origin: true } } },\n  server: { port: 1 },\n}').text, /server: \{ cors: \{ origin: true \}, port: 1 \}/);
+  assert.equal(MS.viteCors('export default {\n  test: { server: { cors: { origin: true } } },\n}').already, undefined);
+  assert.equal(MS.viteCors('export default {\n  // server: { cors: { origin: true } }\n  s: "server: { cors: { origin: true } }",\n}').already, undefined);
+  // Ambiguous: two config objects, a server that is not an object, a function config, a different cors.
+  assert.match(MS.viteCors('export default defineConfig({});\nexport default {};').error, /by hand/);
+  assert.match(MS.viteCors('export default defineConfig({ server: shared })').error, /by hand/);
+  assert.match(MS.viteCors('export default defineConfig(({ mode }) => ({ server: {} }))').error, /by hand/);
+  assert.match(MS.viteCors('export default defineConfig({ server: { cors: true } })').error, /cors/);
+  assert.equal(MS.detect(Io.nodeFsx(tmpWith({ 'package.json': '{}', 'vite.config.ts': 'export default { test: { server: { cors: { origin: true } } } }' }))).apps[0].corsOk, false);
+});
+function tmpWith(files) { const d = tmp(); put(d, files); return d; }
+
+test('port: only the top-level server block own port counts, not hmr, preview or a nested test server', () => {
+  const t = 'export default defineConfig({\n  // server: { port: 1111 },\n  preview: { port: 2222 },\n  test: { server: { port: 3333 } },\n  server: { hmr: { port: 4444 }, port: 5555 },\n});';
+  assert.deepEqual(MS.portOf(t, null), { port: 5555, from: 'the vite config' });
+  assert.equal(MS.portOf('export default { server: { hmr: { port: 4444 } }, preview: { port: 2222 } }', null).port, 5173);
+  assert.equal(MS.portOf('export default { preview: { port: 2222 } }', { scripts: { dev: 'vite --port 3100' } }).port, 3100);
+});
+
+test('Check it tests the preview script, not the /@vite/client script Vite injects first, and only on the page origin', async () => {
+  const html = '<html><script type="module" src="/@vite/client"></script><script src="x.js"></script><script type="module" src="https://cdn.example/other.js"></script><script src="./mockup-page.tsx" type="module"></script></html>';
+  assert.deepEqual(MS.moduleScripts(html), ['/@vite/client', 'https://cdn.example/other.js', './mockup-page.tsx']);
+  assert.equal(MS.pickModule(MS.moduleScripts(html), 'http://localhost:5173/ui-contract/preview/mockup.html'), 'http://localhost:5173/ui-contract/preview/mockup-page.tsx');
+  assert.equal(MS.pickModule(['/@vite/client', '/src/other.ts'], 'http://localhost:5173/p/mockup.html'), 'http://localhost:5173/src/other.ts');
+  assert.equal(MS.pickModule(['/@vite/client'], 'http://localhost:5173/p/mockup.html'), null);
+  let cors = false;
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/p/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end(html.replace('https://cdn.example/other.js', '/other.js').replace('./mockup-page.tsx', '/p/mockup-page.tsx')); }
+    if (req.url === '/@vite/client') { res.setHeader('access-control-allow-origin', '*'); return res.end('client'); } // the client script is fine; it must not decide the check
+    if (req.url === '/p/mockup-page.tsx') { if (cors) res.setHeader('access-control-allow-origin', 'null'); return res.end('x'); }
+    res.statusCode = 404; res.end();
+  });
+  await new Promise(r => srv.listen(0, r));
+  try {
+    const url = `http://localhost:${srv.address().port}/p/mockup.html`;
+    assert.match((await Io.checkUrl(url)).reason, /CORS/);
+    cors = true; assert.equal((await Io.checkUrl(url)).ok, true);
+  } finally { await new Promise(r => srv.close(r)); }
+});
+
+test('readKit refuses a kit with an unreadable file; writeCodebase refuses text that is not a string', async () => {
+  const k = tmp(); put(k, KIT);
+  fs.rmSync(path.join(k, 'ui-contract/preview/mockup-logic.ts')); fs.mkdirSync(path.join(k, 'ui-contract/preview/mockup-logic.ts'));
+  assert.ok(Io.readKit(k).error); // a directory where a file should be: no kit is returned, never a null file
+  const d = tmp();
+  await assert.rejects(() => Io.writeCodebase(d, 'ui-contract/preview/mockup.html', undefined), /string/);
+  await assert.rejects(() => Io.writeCodebase(d, 'ui-contract/preview/mockup.html', { a: 1 }), /string/);
+});
+
+test('split repos: a Vite app repo and an API repo are detected together, the web one picked first, paths carry the alias', async () => {
+  const d = tmp(), api = path.join(d, 'api'), ui = path.join(d, 'frontend');
+  put(api, { 'package.json': JSON.stringify({ name: 'api', dependencies: { express: '4' } }), 'src/index.ts': '' });
+  put(ui, { 'package.json': JSON.stringify({ name: 'web', devDependencies: { vite: '5' } }), 'vite.config.ts': VITE });
+  const r = Io.detect([{ alias: 'Api', dir: api }, { alias: 'ui', dir: ui }, { alias: 'gone', dir: path.join(d, 'nope') }]);
+  assert.deepEqual(r.apps.map(a => a.repo), ['ui', 'Api']);
+  assert.equal(r.apps[0].id, 'ui::'); assert.equal(r.apps[0].at, 'ui'); assert.equal(r.apps[0].vite, true); assert.equal(r.apps[0].port, 4321);
+  assert.equal(r.apps[1].vite, false); assert.equal(r.nothing, false);
+  assert.equal(Io.detect([{ alias: 'gone', dir: path.join(d, 'nope') }]).error.startsWith('The codebase folder was not found'), true);
+  // The write lands in the repo main resolves for the alias (codeTarget), confined to it.
+  await Io.writeCodebase(ui, 'ui-contract/preview/mockup-logic.ts', 'logic');
+  assert.equal(fs.readFileSync(path.join(ui, 'ui-contract/preview/mockup-logic.ts'), 'utf8'), 'logic');
+  assert.equal(fs.existsSync(path.join(api, 'ui-contract')), false);
+  // The aliased path the view builds is still an allowed one.
+  assert.equal(MS.writable('ui/ui-contract/preview/mockup.html'), true);
+  assert.equal(MS.writable('Api/apps/web/vite.config.ts'), true);
+});
+
+test('main resolves setup reads and writes through codeTarget, and the view keeps the pick per registry', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /handle\('mockupsetup:write'[\s\S]{0,300}codeTarget\(/);
+  assert.match(main, /function setupEntries\(\)[\s\S]{0,300}repoRoots\(\)/);
+  const view = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupsetupview.js'), 'utf8');
+  assert.match(view, /MS_APP_KEY/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8'), /function mockupOpen\(name\) \{\s*MV\.name[^\n]*MV\.setup = false/);
+});
+
+test('the pack row of the checklist uses Flow.packStep', () => {
+  const Flow = require('../renderer/flow.js');
+  for (const f of [{ pack: false, registry: true }, { pack: false, registry: false }]) {
+    const row = MS.checklist({ ...f, asbuilt: true }).find(r => r.key === 'pack'), s = Flow.packStep(f);
+    assert.deepEqual(row.button, { act: s.action, label: s.label });
+  }
+  assert.equal(MS.checklist({ pack: true }).find(r => r.key === 'pack').button, null);
+});

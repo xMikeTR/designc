@@ -15,7 +15,8 @@ test('user can set up real components: add the preview page, the vite line, the 
   // A dev server that serves the page, and sends the CORS header for the sandbox's origin only when told to.
   let cors = false;
   srv = http.createServer((req, res) => {
-    if (req.url === '/ui-contract/preview/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="./mockup-page.tsx"></script></html>'); }
+    if (req.url === '/ui-contract/preview/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="/@vite/client"></script><script type="module" src="./mockup-page.tsx"></script></html>'); } // real Vite injects its client first
+    if (req.url === '/@vite/client') { res.setHeader('access-control-allow-origin', '*'); res.setHeader('content-type', 'text/javascript'); return res.end('c'); }
     if (req.url === '/ui-contract/preview/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
     res.statusCode = 404; res.end('no');
   });

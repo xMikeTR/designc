@@ -18,10 +18,11 @@ function nodeFsx(base) {
   };
 }
 
-// Detect in a codebase folder (absolute).
-function detect(codeDir) {
-  if (!codeDir || !fs.existsSync(codeDir)) return { error: 'The codebase folder was not found. Set codebase in designc.json (Set up).' };
-  return MockupSetup.detect(nodeFsx(codeDir));
+// Detect in the codebase folder (absolute string), or in split repos: [{alias, dir}] with absolute folders. Missing folders are skipped.
+function detect(where) {
+  const entries = (typeof where === 'string' ? [{ alias: '', dir: where }] : Array.isArray(where) ? where : []).filter(e => e && e.dir && fs.existsSync(e.dir));
+  if (!entries.length) return { error: 'The codebase folder was not found. Set codebase (or repos) in designc.json (Set up).' };
+  return MockupSetup.detectAll(entries.map(e => ({ alias: e.alias || '', fsx: nodeFsx(e.dir) })));
 }
 
 // The kit's three preview files from a folder the person chose: {dir, files: {name: text}} or {error}.
@@ -29,7 +30,10 @@ function readKit(folder) {
   const fsx = nodeFsx(folder), sub = MockupSetup.kitSource(fsx);
   if (sub == null) return { error: `${folder} does not hold the preview page (${MockupSetup.KIT_FILES.join(', ')}). Choose the unzipped ui-contract-kit folder, its ui-contract/preview folder, or a Factory checkout.` };
   const files = {};
-  for (const f of MockupSetup.KIT_FILES) files[f] = fsx.read(sub ? `${sub}/${f}` : f);
+  for (const f of MockupSetup.KIT_FILES) {
+    files[f] = fsx.read(sub ? `${sub}/${f}` : f);
+    if (typeof files[f] !== 'string') return { error: `Could not read ${f} in ${folder}. Check the file is there and readable, then choose the folder again.` };
+  }
   return { dir: folder, files };
 }
 
@@ -37,6 +41,7 @@ function readKit(folder) {
 // person's Approve on a card.
 async function writeCodebase(codeDir, rel, text) {
   if (!codeDir) throw new Error('No codebase is configured');
+  if (typeof text !== 'string') throw new Error('The file text must be a string.');
   if (!MockupSetup.writable(rel)) throw new Error(`${rel} is not a file the preview setup may write.`);
   const abs = confine(codeDir, rel);
   await fs.promises.mkdir(path.dirname(abs), { recursive: true });
@@ -66,9 +71,8 @@ async function checkUrl(url) {
   const page = await get(url, {}, true);
   const seen = { error: page.error, status: page.status, type: page.type };
   if (!page.error && page.status === 200 && /html/i.test(page.type)) {
-    const m = /<script[^>]*type=["']module["'][^>]*src=["']([^"']+)["']/i.exec(page.body) || /<script[^>]*src=["']([^"']+)["'][^>]*type=["']module["']/i.exec(page.body);
-    if (m) {
-      let target; try { target = new URL(m[1], url).href; } catch { target = null; }
+    const target = MockupSetup.pickModule(MockupSetup.moduleScripts(page.body), url);
+    if (target) {
       const mod = target ? await get(target, { origin: 'null' }) : { error: 'bad script URL' };
       seen.moduleStatus = mod.status;
       if (mod.error) seen.error = mod.error;

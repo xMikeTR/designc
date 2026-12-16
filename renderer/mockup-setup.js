@@ -21,9 +21,52 @@ const MockupSetup = (() => {
     return null;
   }
 
-  // The port a vite app serves on: server.port in its config, else a --port in a package.json dev script, else Vite's default.
+  // Comments and string contents blanked (same length, so indexes still fit the real text): what the brace walker below reads.
+  function mask(t) {
+    const o = String(t == null ? '' : t).split(''); let i = 0;
+    const blank = (a, b) => { for (let k = a; k < b && k < o.length; k++) if (o[k] !== '\n') o[k] = ' '; };
+    while (i < o.length) {
+      const c = o[i], n = o[i + 1];
+      if (c === '/' && n === '/') { let e = i; while (e < o.length && o[e] !== '\n') e++; blank(i, e); i = e; }
+      else if (c === '/' && n === '*') { let e = i + 2; while (e < o.length && !(o[e] === '*' && o[e + 1] === '/')) e++; blank(i, e + 2); i = e + 2; }
+      else if (c === '"' || c === "'" || c === '`') { let e = i + 1; while (e < o.length && o[e] !== c) { if (o[e] === '\\') e++; e++; } blank(i + 1, e); i = e + 1; }
+      else i++;
+    }
+    return o.join('');
+  }
+  // The direct properties of the object whose "{" is at `open` in masked text m: {close, props: [{key, at (index of the value), brace (index of its "{" or -1)}]}. null if unbalanced.
+  function props(m, open) {
+    let d = 0; const out = [];
+    for (let i = open; i < m.length; i++) {
+      const c = m[i];
+      if ('{[('.includes(c)) d++;
+      else if ('}])'.includes(c)) { d--; if (d === 0) return { close: i, props: out }; }
+      if (d === 1 && (c === '{' && i === open || c === ',')) {
+        const k = /^\s*(\w+)\s*:\s*/.exec(m.slice(i + 1));
+        if (k) { const at = i + 1 + k[0].length; out.push({ key: k[1], at, brace: m[at] === '{' ? at : -1 }); }
+      }
+    }
+    return null;
+  }
+  // The config object a vite config exports: defineConfig({...}) or export default {...}, exactly one. {m, open} or null when ambiguous or absent.
+  function configObject(text) {
+    const m = mask(text), hits = [];
+    for (const re of [/\bdefineConfig\s*\(\s*\{/g, /\bexport\s+default\s*\{/g]) { let x; while ((x = re.exec(m))) hits.push(x.index + x[0].length - 1); }
+    return hits.length === 1 ? { m, open: hits[0] } : null;
+  }
+  // The top-level server block of a vite config: {m, open, server: {close, props}} ; server null when there is none; null when ambiguous.
+  function serverBlock(text) {
+    const c = configObject(text); if (!c) return null;
+    const top = props(c.m, c.open); if (!top) return null;
+    const hits = top.props.filter(p => p.key === 'server');
+    if (hits.length > 1 || (hits[0] && hits[0].brace < 0)) return null;
+    return { m: c.m, open: c.open, server: hits[0] ? { open: hits[0].brace, ...props(c.m, hits[0].brace) } : null };
+  }
+
+  // The port a vite app serves on: the top-level server block's own port in its config, else a --port in a package.json dev script, else Vite's default.
   function portOf(viteText, pkg) {
-    const m = viteText && /\bport\s*:\s*(\d{2,5})\b/.exec(viteText);
+    const b = viteText ? serverBlock(viteText) : null, p0 = b && b.server && b.server.props ? b.server.props.find(p => p.key === 'port') : null;
+    const m = p0 && /^(\d{2,5})\b/.exec(String(viteText).slice(p0.at));
     if (m) return { port: +m[1], from: 'the vite config' };
     const scripts = pkg && isMap(pkg.scripts) ? Object.values(pkg.scripts).map(String) : [];
     for (const s of scripts) { const p = /(?:--port|-p)[ =](\d{2,5})\b/.exec(s); if (p && /vite/.test(s)) return { port: +p[1], from: 'a package.json script' }; }
@@ -46,7 +89,7 @@ const MockupSetup = (() => {
     return {
       dir, name: typeof pkg.name === 'string' ? pkg.name : (dir || '.'),
       vite: !!viteFile || 'vite' in deps, viteConfig: viteFile ? join(dir, viteFile) : null,
-      corsOk: viteText ? /\bcors\s*:\s*\{[^}]*origin\s*:\s*true/.test(viteText) : false,
+      corsOk: viteText ? !!viteCors(viteText).already : false,
       port: p.port, portFrom: p.from, url: previewUrl(p.port),
       storybook: fsx.exists(join(dir, '.storybook')) || Object.keys(deps).some(k => k === 'storybook' || k.startsWith('@storybook/')),
       kit: fsx.exists(join(preview, 'SpecPreview.tsx')), registry: ['registry.ts', 'registry.tsx'].some(f => fsx.exists(join(dir, `ui-contract/${f}`))),
@@ -69,33 +112,67 @@ const MockupSetup = (() => {
     return out.slice(0, 20);
   }
 
-  // detect(fsx) -> {apps: [look()...], libraries, storybook, nothing}. The apps are the codebase root and its folders one or two levels down
-  // (apps/*, packages/*, or any direct subfolder) that have a package.json; the web ones (vite, or the preview folder) come first.
-  function detect(fsx) {
+  // One repo (or the codebase): its apps, workspace libraries and storybook flag. Apps are the folder itself and its folders one or two
+  // levels down (apps/*, packages/*, or any direct subfolder) that have a package.json.
+  function scan(fsx) {
     const found = [], seen = new Set();
     const add = d => { if (seen.has(d)) return; seen.add(d); const a = look(fsx, d); if (a) found.push(a); };
     add('');
     const skip = new Set(['node_modules', 'dist', 'build', 'out', 'coverage']);
     const top = fsx.dirs('').filter(n => !n.startsWith('.') && !skip.has(n));
     for (const n of top) { add(n); if (n === 'apps' || n === 'packages') for (const m of fsx.dirs(n).filter(x => !x.startsWith('.'))) add(`${n}/${m}`); }
+    return { found, libs: libraries(fsx, parseJson(fsx.read('package.json'))) };
+  }
+  // detectAll([{alias, fsx}]) -> {apps: [look() + {repo, id, at}], libraries, storybook, nothing}. alias is the designc.json `repos` key, '' for the single
+  // codebase. `at` is the path main resolves (alias/dir), `id` is unique across repos. The web ones (vite, or the preview folder) come first.
+  function detectAll(entries) {
+    const found = [], libs = [];
+    for (const { alias, fsx } of entries) {
+      const r = scan(fsx), repo = alias || '';
+      for (const a of r.found) found.push({ ...a, repo, id: repo ? `${repo}::${a.dir}` : a.dir, at: [repo, a.dir].filter(Boolean).join('/') });
+      for (const l of r.libs) libs.push({ ...l, repo });
+    }
     const rank = a => (a.vite ? 0 : 2) + (a.present.length || a.kit ? 0 : 1);
     const apps = found.sort((x, y) => rank(x) - rank(y) || x.dir.length - y.dir.length);
-    const root = parseJson(fsx.read('package.json'));
-    const libs = libraries(fsx, root);
     const storybook = apps.some(a => a.storybook);
-    return { apps, libraries: libs, storybook, nothing: !apps.some(a => a.vite) && !storybook && !libs.length };
+    return { apps, libraries: libs.slice(0, 20), storybook, nothing: !apps.some(a => a.vite) && !storybook && !libs.length };
+  }
+  const detect = fsx => detectAll([{ alias: '', fsx }]);
+
+  // The module scripts of an HTML page, in order (their src values).
+  function moduleScripts(html) {
+    const out = [], re = /<script\b([^>]*)>/gi; let m;
+    while ((m = re.exec(String(html || '')))) {
+      if (!/\btype\s*=\s*["']module["']/i.test(m[1])) continue;
+      const s = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(m[1]); if (s) out.push(s[1]);
+    }
+    return out;
+  }
+  // Which script "Check it" tests: skip Vite's own /@vite/ ones, prefer mockup-page.tsx, only on the page's own origin. href or null.
+  function pickModule(srcs, pageUrl) {
+    let base; try { base = new URL(pageUrl); } catch { return null; }
+    const urls = [];
+    for (const s of srcs) { let u; try { u = new URL(s, base); } catch { continue; } if (u.origin === base.origin && !u.pathname.startsWith('/@vite/')) urls.push(u); }
+    const best = urls.find(u => /mockup-page\.tsx?$/.test(u.pathname)) || urls[0];
+    return best ? best.href : null;
   }
 
   // The one Vite line, added to a vite config: {text} (the new file text), {already: true}, or {error} (the person adds it by hand).
+  // Only a `server:` that is a direct property of the top-level config object counts; comments, strings and a `test: { server }` are ignored.
+  const HAND = 'Could not tell where server belongs in this config. Add `server: { cors: { origin: true } }` to the object passed to defineConfig by hand.';
   function viteCors(text) {
-    const t = String(text == null ? '' : text);
-    if (/\bcors\s*:\s*\{[^}]*origin\s*:\s*true/.test(t)) return { already: true };
-    if (/\bcors\s*:/.test(t)) return { error: 'The config already sets server.cors. Make it `cors: { origin: true }` by hand.' };
-    const server = /\bserver\s*:\s*\{/.exec(t);
-    if (server) { const at = server.index + server[0].length; return { text: `${t.slice(0, at)} cors: { origin: true },${t.slice(at)}` }; }
-    const def = /\bdefineConfig\s*\(\s*\{/.exec(t) || /\bexport\s+default\s*\{/.exec(t);
-    if (def) { const at = def.index + def[0].length; return { text: `${t.slice(0, at)}\n  server: { cors: { origin: true } },${t.slice(at)}` }; }
-    return { error: 'Could not find where to add it in this config. Add `server: { cors: { origin: true } }` by hand.' };
+    const t = String(text == null ? '' : text), b = serverBlock(t);
+    if (!b) return { error: HAND };
+    if (!b.server) return { text: `${t.slice(0, b.open + 1)}\n  server: { cors: { origin: true } },${t.slice(b.open + 1)}` };
+    if (!b.server.props) return { error: HAND };
+    const cors = b.server.props.filter(p => p.key === 'cors');
+    if (cors.length > 1) return { error: HAND };
+    if (cors.length) {
+      const c = cors[0], inner = c.brace >= 0 ? props(b.m, c.brace) : null, o = inner && inner.props.find(p => p.key === 'origin');
+      if (o && /^true\b/.test(t.slice(o.at))) return { already: true };
+      return { error: 'The config already sets server.cors. Make it `cors: { origin: true }` by hand.' };
+    }
+    return { text: `${t.slice(0, b.server.open + 1)} cors: { origin: true },${t.slice(b.server.open + 1)}` };
   }
 
   // designc.json with ui.preview.url set; everything else kept. {cfg} or {error}.
@@ -146,7 +223,7 @@ const MockupSetup = (() => {
   // The first-run checklist of the Mockups view: what is set up and the one button for each step that is not. f: {pack, registry, asbuilt,
   // hasUi, previewUrl} (uiPackFacts, the code map, designc.json). Each row {key, done, optional, text, button: {act, label}}; a done row has no button.
   function checklist(f) {
-    const pack = f.pack ? null : (f.registry ? { act: 'pinui', label: 'Pin the UI pack' } : { act: 'uipack', label: 'Set up a UI pack' });
+    const flow = typeof Flow !== 'undefined' ? Flow : require('./flow.js'), step = f.pack ? null : flow.packStep(f), pack = step ? { act: step.action, label: step.label } : null;
     return [
       { key: 'pack', done: !!f.pack, optional: true, text: f.pack ? 'A UI pack is pinned: mockups use its components.' : 'No UI pack pinned: mockups are plain HTML boxes. You can still make them.', button: pack },
       { key: 'map', done: !!f.hasUi, optional: true, text: f.hasUi ? 'The code map has screens: "Mock up" can start from one.' : f.asbuilt ? 'The code map has no UI screens. Only needed to start a mockup from an existing screen.' : 'No code map yet. Only needed to start a mockup from an existing screen.', button: f.asbuilt ? null : { act: 'extract', label: 'Extract the as-built map' } },
@@ -155,6 +232,6 @@ const MockupSetup = (() => {
     ];
   }
 
-  return { checklist, KIT_FILES, PREVIEW_DIR, VITE_CONFIGS, DEFAULT_PORT, kitSource, portOf, previewUrl, detect, look, viteCors, withPreviewUrl, writable, agentWritable, agentFile, verdict, registryPrompt, tokensPrompt };
+  return { checklist, KIT_FILES, PREVIEW_DIR, VITE_CONFIGS, DEFAULT_PORT, kitSource, portOf, previewUrl, detect, detectAll, moduleScripts, pickModule, mask, look, viteCors, withPreviewUrl, writable, agentWritable, agentFile, verdict, registryPrompt, tokensPrompt };
 })();
 if (typeof module !== 'undefined') module.exports = MockupSetup;
