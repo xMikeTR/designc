@@ -934,7 +934,7 @@ done_when:
     if (a.run != null) {
       const prior = TestScenarios.earlierRun((S.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
       if (prior.error) return { error: prior.error };
-      if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag);
+      if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag, S);
     }
     const preview = files.map(f => `<div class="diffhead">${esc(f.path)}</div>${f.quote ? `<div class="note">From the page: “${esc(f.quote)}”</div>` : ''}${f.image ? `<div class="note">From image ${esc(f.image.file)}: ${esc(f.image.region)}</div>` : ''}${(f.rec.questions || []).length ? `<div class="note" style="color:var(--warn)">${plural(f.rec.questions.length, 'open question')}: it cannot be bound until they are answered.</div>` : ''}<pre class="yamlprev">${esc(f.text)}</pre>`).join('');
     return { files: files.map(f => ({ path: f.path, text: f.text })), title: `Add ${plural(files.length, 'test scenario')} to ${req.id}`, detail: files.map(f => f.rec.title).join('; '), preview,
@@ -1756,8 +1756,8 @@ function mapRequirement(id) {
   if (!grillInPanel(text, ['requirement-landing'])) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // C5: the second run of mint_test_scenarios. Compares it with the earlier run per page sentence and writes each disagreement as a question.
-function varianceCard(req, a, list, files, page, tag) {
-  const earlier = (A.testScenarios || []).filter(t => Records.isStructuredScenario(t.rec) && t.rec.status !== 'bound' && t.rec.requirement === req.id && t.rec.run === tag).map(t => ({ path: t.path, rec: t.rec }));
+function varianceCard(req, a, list, files, page, tag, S = A) {
+  const earlier = (S.testScenarios || []).filter(t => Records.isStructuredScenario(t.rec) && t.rec.status !== 'bound' && t.rec.requirement === req.id && t.rec.run === tag).map(t => ({ path: t.path, rec: t.rec }));
   const diffs = TestScenarios.diffRuns({ run: tag, scenarios: earlier.map(e => e.rec) }, { run: a.run, scenarios: files.map(f => f.rec) }, { pageText: page.text, entities: Core.packAggregates(A.packs || []) });
   const w = TestScenarios.varianceWrites(diffs, earlier, list);
   if (!w.updates.length && !w.mint.length) return { done: diffs.length ? `Runs ${tag} and ${a.run} disagree on ${plural(diffs.length, 'sentence')} of ${req.id}, but each question is already written. Nothing written.` : `Runs ${tag} and ${a.run} agree on every sentence and image of ${req.id} (${diffs.compared} compared). Nothing written.` };
@@ -1766,7 +1766,7 @@ function varianceCard(req, a, list, files, page, tag) {
   const preview = diffs.map(d => {
     const mine = files.filter(f => (f.quote ? TestScenarios.covers(squashed(f.quote), d.sentence) || squashed(f.quote) === d.sentence : TestScenarios.imageKey(f.rec) === d.sentence));
     const upd = w.updates.filter(u => d.targets.a.includes(String(u.rec.id)));
-    const base = (A.testScenarios || []).find(t => upd[0] && t.path === upd[0].path);
+    const base = (S.testScenarios || []).find(t => upd[0] && t.path === upd[0].path);
     return `<div class="note"><b>${esc(d.sentence)}</b></div><div class="note" style="color:var(--warn)">${esc(d.question)}</div>`
       + upd.map(u => `<div class="diffhead">${esc(u.path)}</div>${diffHTML(TestScenarios.fileText(base && base.path === u.path ? base.rec : u.rec, jsyaml.dump), TestScenarios.fileText(u.rec, jsyaml.dump))}`).join('')
       + (d.targets.b.length ? d.targets.b.map(i => `<div class="diffhead">new: ${esc(files[i].id)}</div><pre class="yamlprev">${esc(TestScenarios.fileText({ ...files[i].rec, questions: (w.mint[bIdx.indexOf(i)] || {}).questions || files[i].rec.questions }, jsyaml.dump))}</pre>`).join('') : '')
@@ -1782,7 +1782,7 @@ function varianceCard(req, a, list, files, page, tag) {
         cur.questions = qs;
         AG.approved.set(u.path, Date.now()); await host.write(u.path, TestScenarios.fileText(cur, jsyaml.dump));
       }
-      const made = TestScenarios.build(req, w.mint, { by: 'grill', taken: A.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
+      const made = TestScenarios.build(req, w.mint, { by: 'grill', taken: S.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
       if (made.error) throw new Error(made.error);
       await writeTestScenarioFiles(made.files);
       return `Added ${plural(nq - w.mint.length, 'question')} to ${w.updates.map(u => u.path).join(', ') || 'no file'}; minted ${made.files.length}. They block binding until answered (Ask the agent about them).`;

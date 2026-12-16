@@ -251,3 +251,19 @@ test('a part that depended on a rejected one fails at apply time instead of writ
   await assert.rejects(card.apply(), /Element "B" is not in the model/);
   assert.deepEqual(w.applied, []);
 });
+
+// ---- second scenario run inside a draft: the earlier run is read from the draft's state, not the live registry
+test('varianceCard reads the earlier run from the state it is given (a draft overlay), defaulting to the live registry', () => {
+  const a = SRC.indexOf('function varianceCard('), b = SRC.indexOf('// Shared by mint_test_scenarios', a); assert.ok(a >= 0 && b > a);
+  const seen = [];
+  const env = {
+    A: { testScenarios: [], testScenarioIds: [], packs: [] }, Records: { isStructuredScenario: () => true }, Core: { packAggregates: () => [] }, plural: (n, x) => `${n} ${x}`, esc: x => String(x), diffHTML: () => '',
+    TestScenarios: { diffRuns: (x) => { seen.push(x.scenarios.map(s => s.id)); return []; }, varianceWrites: () => ({ updates: [], mint: [] }) }, jsyaml: yl, host: {}, AG: {}, writeTestScenarioFiles: async () => {},
+  };
+  const names = Object.keys(env);
+  const vc = new Function(...names, `${SRC.slice(a, b)}\nreturn varianceCard;`)(...names.map(n => env[n]));
+  const req = { id: 'R' }, draftState = { testScenarios: [{ path: 'test-scenarios/T-1.yaml', rec: { id: 'T-1', requirement: 'R', run: 'a', status: 'draft' } }], testScenarioIds: ['T-1'] };
+  vc(req, { run: 'b' }, [], [], { text: '' }, 'a', draftState);
+  vc(req, { run: 'b' }, [], [], { text: '' }, 'a');
+  assert.deepEqual(seen, [['T-1'], []]);
+});
