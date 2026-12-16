@@ -489,5 +489,7 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .mk{display:flex;flex-direction:column;height:100%}
 .mk-bar{display:flex;align-items:center;gap:10px;padding:6px 12px;border-bottom:1px solid var(--edge);background:var(--chrome);flex:none;flex-wrap:wrap}
 .mk-modes{display:inline-flex;gap:0}.mk-modes .btn[aria-pressed=true]{background:var(--accent,#0969da);color:#fff}
-.mk-bar .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--accent,#0969da);border-radius:12px}.mk-bar .chip[hidden]{display:none}
+.mk-bar .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--accent,#0969da);border-radius:12px}.mk-bar .chip[hidden]{display:inline-flex;visibility:hidden}
+.mk-body{display:flex;flex:1;min-height:0}
 .mk-frame{flex:1;width:100%;border:0;background:#fff;min-height:300px}
+.mk-side{flex:none;width:260px;padding:8px 12px;border-left:1px solid var(--edge);overflow:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.mk-drafts{margin:0;padding-left:16px}

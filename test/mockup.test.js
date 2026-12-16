@@ -148,7 +148,9 @@ test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDr
   assert.match(src, /host\.write\(mvPath\(name\), text\)/);
   // The spec file has one writer. Other writes: agreed.json (a person's Agreed), a requirement stub and the carry-over writers (Start change).
   assert.equal((src.match(/host\.write\(mvPath\(/g) || []).length, 1);
-  assert.equal((src.match(/host\.write\(/g) || []).length, 3);
+  // Writes: the spec, agreed.json, the carry-over writeFile, and the M4 draft (its path comes from Mockup.draftPath, inside mockups/<name>/acceptance|scenarios).
+  assert.equal((src.match(/host\.write\(/g) || []).length, 4);
+  assert.match(src, /const path = Mockup\.draftPath\(name, kind, id\);\n  AG\.approved\.set\(path, Date\.now\(\)\);\n  await host\.write\(path, text\)/);
 });
 
 test('mockupview: every write stamps AG.approved first, and a failed undo or redo write puts the pointer back (static)', () => {
@@ -237,4 +239,63 @@ test('plannedFor: drafts a planned manifest for each component the pack lacks, f
   const none = Mockup.plannedFor({ spec: { ...spec, slots: { main: [{ component: 'Zed' }], side: [{ component: 'Zed' }] } }, have: [], templates: [{ name: 'list', slots: { main: { accepts: ['action'] }, side: { accepts: ['table'] } } }] });
   assert.match(none.errors[0], /no pack category fits/);
   assert.match(Mockup.plannedFor({ spec: { template: 'list', slots: { main: [{ component: 'bad-name' }] } }, templates: [tpl] }).errors[0], /not a usable component name/);
+});
+
+test('M4 prefill: states, selected locators and element come from the mockup', () => {
+  const r = Mockup.render({ spec, components, templates, state: 'ready' });
+  const sel = r.placements.filter(p => p.role && p.name).slice(0, 3).map(p => ({ id: p.id }));
+  const pre = Mockup.prefill({ spec, sel, placements: r.placements, elements: ['Other', spec.component], rows: ['ready', 'loading', 'empty', 'error'] });
+  assert.equal(pre.element, spec.component);
+  assert.deepEqual(Object.keys(pre.cases), ['ready', 'loading', 'empty', 'error']);
+  assert.equal(pre.locators.length, 2);
+  assert.equal(Mockup.prefill({ spec, elements: ['X'], rows: ['ready'] }).element, null);
+  assert.match(Mockup.scenarioPrefill({ spec, sel, placements: r.placements }).when, /^the user uses the /);
+});
+
+test('M4 scenario: validation and yaml', () => {
+  assert.equal(Mockup.validateScenario({ id: 'a', requirement: 'R1', title: 't', given: 'g', when: 'w', then: 'x' }).length, 0);
+  assert.ok(Mockup.validateScenario({ id: 'a', requirement: '', title: '', given: '', when: 'w', then: 'x' }, { taken: [] }).length >= 3);
+  assert.ok(Mockup.validateScenario({ id: 'a', requirement: 'R', title: 't', given: 'g', when: 'w', then: 'x' }, { taken: ['a'] })[0].includes('already'));
+  const y = Mockup.scenarioYaml({ id: 'a', requirement: 'R1', title: 't', given: 'g1\ng2', when: 'w', then: 'x' });
+  assert.match(y, /^id: a\nrequirement: "R1"\ntitle: "t"\ngiven:\n  - "g1"\n  - "g2"\nwhen:/);
+  assert.match(y, /by: human\n$/);
+  assert.deepEqual(Mockup.draftPath('s', 'scenario', 'a'), 'mockups/s/scenarios/a.yaml');
+  assert.equal(Mockup.targetPath('acceptance', 'AC-1'), 'acceptance/AC-1.yaml');
+});
+
+test('M4 Jira text and key', () => {
+  const r = Mockup.render({ spec, components, templates, state: 'ready' });
+  const t = Mockup.jiraText({ name: 'bordereaux', spec, r, jira: 'RE-9', acceptance: [{ id: 'AC-1', element: 'A/B', cases: [{ state: 'ready', given: 'g', then: 't' }] }], scenarios: [{ id: 'S1', title: 'x', given: ['g'], when: ['w'], then: ['t'] }] });
+  assert.match(t, /^RE-9: Screen bordereaux/);
+  assert.match(t, /States: loading, ready/);
+  assert.match(t, /- AC-1 \(A\/B\)\n  - ready: Given g, Then t/);
+  assert.match(t, /- S1: x\n  - Given g\n  - When w\n  - Then t/);
+  assert.equal(Mockup.jiraKeyFor({ spec, items: [{ requirements: ['R1'], jira: 'AB-1' }], reqs: ['R1'] }), 'AB-1');
+  assert.equal(Mockup.jiraKeyFor({ spec, items: [], reqs: [] }), spec.ticket);
+});
+
+test('M4 retarget points a draft at the chosen requirement', () => {
+  assert.equal(Mockup.retarget('id: "AC-1"\nrequirement: "OLD"\nelement: "A"\n', 'RE-9'), 'id: "AC-1"\nrequirement: "RE-9"\nelement: "A"\n');
+  assert.equal(Mockup.retarget('id: S1\ntitle: "t"\n', 'RE-9'), 'id: S1\nrequirement: "RE-9"\ntitle: "t"\n');
+});
+
+test('M4 carry-over writer copies drafts to the real places and never overwrites (static + run)', async () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8');
+  const i = src.indexOf('MOCKUP_CARRY_OVER.push('), j = src.indexOf('\n});', i) + 4;
+  assert.ok(i > 0);
+  const drafts = [{ kind: 'acceptance', id: 'AC-1', target: 'acceptance/AC-1.yaml', text: 'id: "AC-1"\nrequirement: "X"\n' }, { kind: 'scenario', id: 'S1', target: 'test-scenarios/S1.yaml', text: 'id: S1\nrequirement: "X"\n' }];
+  const existing = new Set(['test-scenarios/S1.yaml']);
+  const MOCKUP_CARRY_OVER = [], A = {}, host = { tree: async () => [], exists: async p => existing.has(p) };
+  const mockupDrafts = async () => drafts;
+  new Function('MOCKUP_CARRY_OVER', 'A', 'host', 'Mockup', 'mockupDrafts', src.slice(i, j))(MOCKUP_CARRY_OVER, A, host, Mockup, mockupDrafts);
+  const wrote = {};
+  const r = await MOCKUP_CARRY_OVER[0]({ name: 'm', requirement: 'RE-9', write: async (p, t) => { wrote[p] = t; } });
+  assert.deepEqual(r.done, ['acceptance/AC-1.yaml']);
+  assert.match(wrote['acceptance/AC-1.yaml'], /requirement: "RE-9"/);
+  assert.ok(!('test-scenarios/S1.yaml' in wrote));
+  assert.match(r.error, /test-scenarios\/S1\.yaml exists already/);
+  existing.clear();
+  const r2 = await MOCKUP_CARRY_OVER[0]({ name: 'm', requirement: 'RE-9', write: async () => {} });
+  assert.equal(r2.error, undefined); assert.equal(r2.done.length, 2);
+  assert.match(src, /data-mk="acc"\$\{lock\}/); assert.match(src, /async function mvWriteAcceptance\(\) \{\n  if \(mvIsAgreed/);
 });

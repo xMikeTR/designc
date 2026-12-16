@@ -5,6 +5,16 @@
 const MV = { guide: false, setup: false, sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set(), agreed: {} };
 // M4 hook: writers Start change runs after the spec is written, on the change branch. Each is async ({name, screen, element, requirement, change, write}) => {done: [paths]} | {error}; write(path, text) writes inside the registry. Empty by default.
 const MOCKUP_CARRY_OVER = [];
+// M4 writer: this mockup's acceptance and scenario drafts go to acceptance/ and test-scenarios/ with the chosen requirement. An id already taken is reported, never overwritten.
+MOCKUP_CARRY_OVER.push(async ({ name, requirement, write }) => {
+  const done = [], taken = [];
+  A.tree = await host.tree();
+  for (const d of await mockupDrafts(name)) {
+    if (await host.exists(d.target)) { taken.push(d.target); continue; }
+    await write(d.target, Mockup.retarget(d.text, requirement)); done.push(d.target);
+  }
+  return taken.length ? { done, error: `${taken.join(', ')} exist${taken.length === 1 ? 's' : ''} already, so the draft was not copied. Rename the draft id and press Start change again.` } : { done };
+});
 
 const mvPath = name => Mockup.specPath(name);
 const mvAgreedPath = name => `mockups/${name}/agreed.json`;
@@ -174,8 +184,79 @@ function renderMockups() {
         : '<button class="btn" data-mk="agree" title="Mark this mockup agreed: it becomes read-only">Agreed</button>'}
       <span class="tag ${r.newCount ? 'warning' : ''}" id="mkNew" title="${r.newCount ? `Components the pack does not have: ${esc(r.newComponents.join(', '))}` : 'Every placement is a component of the pack (or there is no pack)'}">${r.newCount ? `${plural(r.newCount, 'new component')}` : 'no new components'}</span></div>
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
-    <iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe></div>`;
+    <div class="mk-body"><iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe>
+    <aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
   const f = $('#mkFrame'); if (f) f.addEventListener('load', mvPostMode);
+  mvSide(name);
+}
+// ---- M4: acceptance and scenarios beside the mockup. Drafts live in mockups/<name>/acceptance/ and scenarios/ (the registry's own shapes), never in the registry's acceptance/ or test-scenarios/.
+// mockupDrafts(name) -> [{kind: 'acceptance'|'scenario', id, path (the draft), target (where the real writer puts it), text}]; Start change (M3) carries these over.
+async function mockupDrafts(name) {
+  if (!Mockup.validName(name)) return [];
+  const root = (Array.isArray(A.tree) ? A.tree : []).find(n => n.dir && n.name === 'mockups');
+  const dir = ((root && root.children) || []).find(n => n.dir && n.name === name);
+  const out = [];
+  for (const [sub, kind] of [['acceptance', 'acceptance'], ['scenarios', 'scenario']]) {
+    const d = ((dir && dir.children) || []).find(n => n.dir && n.name === sub);
+    for (const f of ((d && d.children) || []).filter(n => !n.dir && /^[A-Za-z0-9._-]+\.yaml$/.test(n.name))) {
+      let text = null; try { text = await host.read(f.path); } catch { /* gone */ }
+      if (text != null) { const id = f.name.replace(/\.yaml$/, ''); out.push({ kind, id, path: f.path, target: Mockup.targetPath(kind, id), text }); }
+    }
+  }
+  return out;
+}
+const mvParseDraft = t => { try { const o = jsyaml.load(t); return o && typeof o === 'object' ? o : null; } catch { return null; } };
+async function mvSide(name) {
+  const side = $('#mkSide'); if (!side) return;
+  const drafts = await mockupDrafts(name);
+  if (MV.name !== name || $('#mkSide') !== side) return;
+  const lock = mvIsAgreed(name) ? ' disabled title="This mockup is agreed, so it is read-only. Use New draft from this to write more."' : '';
+  const li = drafts.map(d => `<li><button class="lnk" data-mk="draft" data-path="${esc(d.path)}">${esc(d.id)}</button> <span class="hint">${d.kind}</span></li>`).join('');
+  side.innerHTML = `<b>Acceptance and scenarios</b><div class="hint">Drafts for this mockup. They stay in mockups/${esc(name)}/ and never reach the gate.</div>
+    <button class="btn" data-mk="acc"${lock}>Write acceptance</button> <button class="btn" data-mk="scn"${lock}>Write scenario</button> <button class="btn" data-mk="jira">Copy for Jira</button>
+    <ul class="mk-drafts">${li || '<li class="hint">No drafts yet.</li>'}</ul>`;
+}
+function mvCurrent() { const c = MV.cache[MV.name]; return c && c.spec ? Mockup.render({ spec: c.spec, ...mvPack(), state: MV.state, name: MV.name }) : null; }
+async function mvWriteDraft(name, kind, id, text) {
+  const path = Mockup.draftPath(name, kind, id);
+  AG.approved.set(path, Date.now());
+  await host.write(path, text);
+  A.tree = await host.tree();
+  toast(`Saved the ${kind} draft ${id} in mockups/${name}/. It is not in the registry yet.`, 'info', [{ label: 'Open', run: () => openFile(path) }]);
+  mvSide(name);
+}
+async function mvAsk(what) { toggleAgent(true); const box = $('#agInput'); if (box) { box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}Draft ${what} for mockup ${MV.name} (a draft only: do not write it to the registry yet). `; box.focus(); } }
+async function mvWriteAcceptance() {
+  if (mvIsAgreed(MV.name)) return;
+  const name = MV.name, c = MV.cache[name], r = mvCurrent(); if (!c || !c.spec || !r) return;
+  const els = A.model ? [...A.model.elements.values()].map(e => e.name) : [];
+  const pre = Mockup.prefill({ spec: c.spec, sel: MV.sel, placements: r.placements, elements: els, rows: ByHand.REQUIRED_STATES });
+  const taken = (await mockupDrafts(name)).filter(d => d.kind === 'acceptance').map(d => d.id);
+  return newAcceptance(null, { pre, taken, save: (id, text) => mvWriteDraft(name, 'acceptance', id, text), ask: () => mvAsk('acceptance criteria') });
+}
+async function mvWriteScenario() {
+  if (mvIsAgreed(MV.name)) return;
+  const name = MV.name, c = MV.cache[name], r = mvCurrent(); if (!c || !c.spec || !r) return;
+  const reqs = A.requirements || [], pre = Mockup.scenarioPrefill({ spec: c.spec, sel: MV.sel, placements: r.placements });
+  const taken = (await mockupDrafts(name)).filter(d => d.kind === 'scenario').map(d => d.id).concat((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
+  const v = await askForm(`Write a test scenario for ${name}`, [
+    { key: 'id', label: 'Scenario id', value: `${name}-ts-01` },
+    { key: 'requirement', label: 'Requirement', type: 'select', value: '', options: [{ value: '', label: 'Pick the requirement' }, ...reqs.map(x => ({ value: String(x.id), label: `${x.id}${x.title ? `: ${trunc(x.title, 50)}` : ''}` }))] },
+    { key: 'title', label: 'Title' },
+    { key: 'given', label: 'Given (one step per line)', type: 'textarea', value: pre.given },
+    { key: 'when', label: 'When (one step per line)', type: 'textarea', value: pre.when },
+    { key: 'then', label: 'Then (one step per line)', type: 'textarea', value: pre.then }], { ok: 'Save the draft', extra: 'Draft with the agent', validate: raw => Mockup.validateScenario(raw, { taken }) });
+  if (!v) return;
+  if (v.__extra) return mvAsk('test scenarios');
+  await mvWriteDraft(name, 'scenario', v.id.trim(), Mockup.scenarioYaml(v));
+}
+async function mvCopyJira() {
+  const name = MV.name, c = MV.cache[name], r = mvCurrent(); if (!c || !c.spec || !r) return;
+  const drafts = await mockupDrafts(name), parse = k => drafts.filter(d => d.kind === k).map(d => ({ ...(mvParseDraft(d.text) || {}), id: d.id }));
+  const acceptance = parse('acceptance'), scenarios = parse('scenario');
+  const jira = Mockup.jiraKeyFor({ spec: c.spec, items: A.work || [], reqs: [...acceptance, ...scenarios].map(x => String(x.requirement)), keyOf: it => Work.jiraKey(it) });
+  const text = Mockup.jiraText({ name, spec: c.spec, r, acceptance, scenarios, jira });
+  try { await navigator.clipboard.writeText(text); toast(`Copied the summary of ${name}${jira ? ` for ${jira}` : ''}.`); } catch { toast('Could not copy.', 'warning'); }
 }
 const mvPicker = names => `<label class="chk">Mockup <select data-mk-pick aria-label="Mockup">${names.map(n => `<option ${n === MV.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
 
@@ -222,6 +303,10 @@ document.addEventListener('click', e => {
   else if (a === 'agree') mockupAgree();
   else if (a === 'newdraft') mockupNewDraft();
   else if (a === 'startchange') mockupStartChange();
+  else if (a === 'acc') mvWriteAcceptance();
+  else if (a === 'scn') mvWriteScenario();
+  else if (a === 'jira') mvCopyJira();
+  else if (a === 'draft') openFile(b.dataset.path);
   else if (a === 'reload') { MV.rev++; renderMockups(); }
 });
 document.addEventListener('change', e => {
