@@ -16,6 +16,7 @@ const Knowledge = require('../renderer/knowledge.js');
 const GateInputs = require('../renderer/gate-inputs.js');
 const Work = require('../renderer/work.js');
 const Paths = require('../paths.js');
+const Setup = require('../renderer/setup.js');
 const Dispatch = require('../renderer/dispatch.js');
 const RefMap = require('../renderer/refmap.js');
 
@@ -234,6 +235,8 @@ function gateFiles(dir, cfg) {
   readFilesInto(files, dir, 'work', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'domain', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'behaviour', GATE_EXTS.pAll);
+  // A kind: ui registry judges its own library (gate-inputs.js uiLibrary), as the app's loadUi does.
+  if (cfg.kind === 'ui') { readFilesInto(files, dir, 'ui/components', GATE_EXTS.json); readFilesInto(files, dir, 'ui/templates', GATE_EXTS.json); }
   for (const d of ['ui/pack/components', 'ui/pack/templates', 'ui/specs', 'ui/holdout', 'ui/legacy']) readFilesInto(files, dir, d, GATE_EXTS.json);
   readFilesInto(files, dir, 'parity/scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'test-scenarios', GATE_EXTS.yaml);
@@ -285,6 +288,8 @@ function checkState(dir, { overlay = {} } = {}) {
   if (s.error) return { error: `designc: ${s.error}` };
   const files = applyOverlay(gateFiles(dir, { model: 'model/workspace.dsl', ...s.cfg }), overlay, s.cfg.model || 'model/workspace.dsl');
   const a = GateInputs.assemble({ cfg: s.cfg, files, registries: siblingRegistries(dir, { ...s.cfg }), hashes: uiHashes(dir, files), yamlLoad: yaml.load });
+  // Kinds with no model (study, domain, ui) parse an empty one, as the app's loadModel does.
+  if (a.modelText == null && Setup.NO_MODEL.includes(Setup.kind(s.cfg).kind)) a.modelText = '';
   if (a.modelText == null) return { error: `designc: cannot read ${a.cfg.model || 'model/workspace.dsl'} in ${dir}. Open a registry folder, or set "model" in designc.json.` };
   const { diags, gate } = GateInputs.run(a, Core);
   return { cfg: a.cfg, modelText: a.modelText, model: a.model, diags, gate, assembled: a, files };
