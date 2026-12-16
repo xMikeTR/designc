@@ -104,6 +104,33 @@ function askChoice(message, options) {
     document.body.appendChild(el); el.querySelector('button').focus();
   });
 }
+// A form card: fields [{key, label, type: 'text'|'textarea'|'select', value, options: [{value, label}], list: [suggestions], head: 'a heading above it', hint}].
+// validate(values) -> [problems]: any problem keeps the form open and says so, nothing is resolved. Resolves to {key: value} on OK, null on Cancel or Escape.
+function askForm(title, fields, { validate = () => [], ok = 'OK', wide = true, extra = null } = {}) {
+  return new Promise(resolve => {
+    const el = document.createElement('div'); el.className = 'askbox'; el.dataset.form = '';
+    const ctl = (f, i) => {
+      const common = `data-fkey="${esc(f.key)}" aria-label="${esc(f.label)}"`;
+      if (f.type === 'select') return `<select ${common}>${(f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(f.value || '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+      if (f.type === 'textarea') return `<textarea ${common} rows="2" spellcheck="false">${esc(f.value || '')}</textarea>`;
+      return `<input ${common} value="${esc(f.value || '')}" spellcheck="false" ${f.list ? `list="fl-${i}"` : ''}>${f.list ? `<datalist id="fl-${i}">${f.list.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>` : ''}`;
+    };
+    const rows = fields.map((f, i) => `${f.head ? `<div class="hint" style="margin-top:6px"><b>${esc(f.head)}</b></div>` : ''}<label style="display:grid;gap:3px">${esc(f.label)}${f.hint ? ` <span class="hint">${esc(f.hint)}</span>` : ''}${ctl(f, i)}</label>`).join('');
+    el.innerHTML = `<div class="askcard${wide ? ' wide' : ''}" style="width:${wide ? '620px' : '440px'}"><label><b>${esc(title)}</b></label><div class="areabody" style="max-height:58vh;gap:8px">${rows}</div><div class="hint" data-problems role="alert" style="color:var(--warn)"></div><div class="ta">${extra ? `<button type="button" class="btn" data-ask="extra">${esc(extra)}</button>` : ''}<button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">${esc(ok)}</button></div></div>`;
+    const values = () => Object.fromEntries([...el.querySelectorAll('[data-fkey]')].map(c => [c.dataset.fkey, c.value]));
+    const done = v => { el.remove(); resolve(v); };
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation();
+      if (b.dataset.ask === 'no') return done(null);
+      if (b.dataset.ask === 'extra') return done({ __extra: true, ...values() });
+      const problems = validate(values());
+      if (problems.length) { el.querySelector('[data-problems]').innerHTML = problems.map(p => `<div>${esc(p)}</div>`).join(''); return; }
+      done(values());
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); const first = el.querySelector('[data-fkey]'); if (first) first.focus();
+  });
+}
 // A checklist card: options [{value, label, checked}], resolves to the ticked values (in option order), or null on Cancel or Escape.
 // summary(ticked) -> text shown under the list and refreshed on every tick (what confirming would do).
 function askChecklist(message, options, { summary = null, ok = 'OK', filter = false } = {}) {
@@ -1605,6 +1632,29 @@ async function newAcceptance(reqId) {
   const text = AddSnippets.todoAcceptance({ id: id.trim(), requirement: req ? req.id : null, element: el ? yamlStr(elPath(el)) : null });
   await createAndOpen(`acceptance/${id.trim()}.yaml`, text, 3);
 }
+// B3: a Grill-me answer set straight into the model: d.* and its d.why on the element, written the way the canvas writes it.
+async function setInModel(i) {
+  const q = A.grill.questions[i]; if (!q || !A.model) return;
+  const V = DesigncCanvas.vocabulary, keys = [...new Set([...V.CORE_PROPS, ...V.PROP.values()].filter(p => p.target === 'element').map(p => p.key))].filter(k => /^d\./.test(k) && k !== 'd.why').sort();
+  const pre = ByHand.modelEditFrom(q), el0 = pre.element ? Core.resolveElement(A.model, pre.element) : null;
+  const els = [...A.model.elements.values()];
+  const v = await askForm('Set it in the model', [
+    { key: 'element', label: 'Element', type: 'select', value: el0 ? el0.id : '', options: [{ value: '', label: 'Pick the element' }, ...els.map(e => ({ value: e.id, label: A.model.label(e.id) }))] },
+    { key: 'key', label: 'Property', value: pre.key, list: keys, hint: 'a d.* property' },
+    { key: 'value', label: 'Value', value: pre.value },
+    { key: 'why', label: 'Why (kept as d.why)', type: 'textarea', value: pre.why }], { ok: 'Set it in the model', extra: 'Propose with the agent', validate: raw => ByHand.validateModelEdit(raw, keys) });
+  if (!v) return;
+  if (v.__extra) return document.querySelector(`[data-qdraft="${i}"]`).click();
+  const el = A.model.elements.get(v.element), dsl = DesigncCanvas.dsl;
+  try {
+    let text = A.modelText; const id = dsl.ensureIdent(text, el.ident || { line: el.line, name: el.name }); text = id.text;
+    const tgt = { kind: 'element', ref: id.ident };
+    text = dsl.setProperty(text, tgt, v.key.trim(), v.value.trim()).text;
+    text = dsl.setProperty(text, tgt, 'd.why', v.why.trim()).text;
+    mmWrite(text, `Set ${v.key.trim()} on ${el.name}`); await save(A.cfg.model);
+    toast(`Set ${v.key.trim()} on ${el.name}, with its reason.`);
+  } catch (e) { toast(`${e.message} Edit it in the model file.`, 'warning'); }
+}
 // The person writes a test scenario: a template file for the requirement, opened in the editor. No agent. Draft with the agent is the other way.
 async function writeTestScenario(reqId, { edge = false } = {}) {
   const used = new Set((A.testScenarios || []).map(t => String(t.rec && t.rec.id)));
@@ -2777,7 +2827,7 @@ function designSidebar() {
     ${G.error ? `<div class="hint" style="color:var(--warn)">${esc(G.error)}</div>` : ''}
     ${G.questions.map((q, i) => `<div class="q"><div class="qq">${esc(q.question)}</div><div class="why">${q.code ? `<span class="code">${esc(q.code)}</span> ` : ''}${q.element ? `<b>${esc(q.element)}</b>. ` : ''}${esc(q.why || '')}</div>
       ${q.business ? '<div class="biz">For the business: post it on the Jira issue.</div>' : ''}
-      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="lnk" data-qdraft="${i}">Propose model edit from answer</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
+      <textarea data-ans="${i}" placeholder="Your answer">${esc(q.answer || '')}</textarea><div style="margin-top:6px"><button class="btn primary" data-qset="${i}" title="You choose the element, the d.* property, the value and the reason; designc writes it">Set it in the model</button> <button class="lnk gapalt" data-qdraft="${i}" title="The agent proposes the edit from your answer; you approve it">Propose with the agent</button> <button class="lnk" data-qbiz="${i}">Draft business decision</button> <button class="lnk" data-qdk="${i}" title="Grill-me researches it with you in the agent panel">I don't know</button></div></div>`).join('')}`;
   const look = hasModel ? lookHtml() : null;
   return (typeof changeSection === 'function' ? changeSection() : '') + (look ? section('look', `Since last look${look.count ? ` (${look.count})` : ''}`, look.body,
       look.count ? '<button title="Mark as seen: changes start again from now" data-a="lookseen">✓</button>' : '') : '')
@@ -3437,6 +3487,7 @@ document.addEventListener('click', async e => {
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }
   if (d.proveidem) { e.stopPropagation(); return runChecks([], [], [d.proveidem]); }
+  if (d.qset) return setInModel(+d.qset);
   if (d.qdraft) { const q = A.grill.questions[+d.qdraft]; const text = `The user answered a Grill-me question${q.element ? ` about ${q.element}` : ''}${/^DC\d{3}$/.test(q.code || '') ? ` (${q.code})` : ''}.\nQuestion: ${q.question || ''}\nAnswer: ${q.answer || ''}\n${q.suggested_edit ? `Suggested edit: ${q.suggested_edit}\n` : ''}Put the answer into the model: call propose_model_edit to set the right d.* properties and d.why (the rationale) on ${q.element || 'the element it concerns'}. Do not mint a decision unless the answer deliberately overrides a rule finding or is a business call.`; if (!grillInPanel(text)) toast('The agent needs a model. Use Set up this folder to choose a provider.', 'warning'); return; }
   if (d.qdk) { const q = A.grill.questions[+d.qdk]; return dontKnow(q.question || '', q.why || ''); }
   if (d.qbiz) { const q = A.grill.questions[+d.qbiz]; return recordDecision({ kind: 'business', statement: q.suggested_decision || q.question || '', effect: 'accept', binds: [], resolves: [], rationale: `${q.question} Answer: ${q.answer || ''}` }); }
