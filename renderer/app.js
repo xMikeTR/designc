@@ -801,10 +801,15 @@ function cmQualityBadge(e) {
   const r = qualityNow().rollup, hit = (A.cmLevel === 'code' ? r.type.get(e.id) : e.kind === 'component' ? r.component.get(e.id) : e.kind === 'container' ? r.container.get(e.name) : null);
   return hit && hit.breaches ? { badge: hit.breaches, badgeColor: 'var(--warn)' } : {};
 }
+// The compiled model, its findings and the gate for a model text. ov (R5, the draft-requirement overlay) swaps acceptance and test scenarios; nothing is assigned to A.
+function compileState(text, ov = {}) {
+  const model = Core.parse(text, { path: A.cfg.model, resolve: p => (p === A.cfg.model ? text : (A.modelFiles || {})[p] ?? null) });
+  const diags = model.elements.size || model.errors.length ? Core.check(model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
+  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  return { model, diags, gate };
+}
 function recompile() {
-  A.model = Core.parse(A.modelText, { path: A.cfg.model, resolve: modelSrc().resolve });
-  A.diags = A.model.elements.size || A.model.errors.length ? Core.check(A.model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  A.gate = Core.gate({ model: A.model, diags: A.diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  const s = compileState(A.modelText); A.model = s.model; A.diags = s.diags; A.gate = s.gate;
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1469,6 +1474,7 @@ function flowNext(action, req, item, el, inWizard) {
   if (action === 'writeacc') return newAcceptance(req);
   if (action === 'writescn') return writeTestScenario(req);
   // R4 depth by risk (guidance): Write first, Grill-me second; the risk is changed where it is set (the model, or the requirement file).
+  if (action === 'draftreq') return draftRequirement(req);
   if (action === 'writeedge') return writeTestScenario(req, { edge: true });
   if (action === 'edgegrill') return draftEdgeScenarios(req);
   if (action === 'setrisk') return setRisk(req);
@@ -1712,6 +1718,12 @@ async function setRisk(reqId) {
   toast(`Set d.risk on ${target.name} in Properties: low, medium or high.`);
   revealInCanvas(target.line);
 }
+// R5: the requirement flow's "Draft this requirement" (secondary, on request only): the agent reads, then proposes the whole slice as one card.
+function draftRequirement(id) {
+  if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
+  const r = A.requirements.find(x => x.id === id); if (!r) return;
+  if (!grillInPanel(DraftReq.request(id, r.title), ['draft-requirement', 'acceptance-and-scenarios', 'shape-model'])) toast('Drafting needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+}
 // R4: Grill-me proposes edge cases only (marked edge_case), after reading what exists. Never a new run tag: this adds to the set, it is not a second extraction.
 function draftEdgeScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
@@ -1927,7 +1939,10 @@ async function freezeHandover(item, { confirmed = false } = {}) {
 // item whose scope is the union of its units; the plan names each unit. The caller (Send off) has already had every blocker cleared.
 // dry (renderer/gapsview.js): only the plan is wanted, to find what it would leave the builder guessing, so a gate that is not ready and a
 // design already frozen do not stop it. Nothing is written either way.
-async function freezePrepare(item, { preview = false, change = null, dry = false, retry = null } = {}) {
+// overlay (R5, renderer/draftreq.js): {modelText, acceptance, files: {dir: [{path, text}]}} as the registry would be with a drafted requirement
+// applied; the plan is built from it and nothing on disk or in A changes. Only the dry preview uses it.
+async function freezePrepare(item, { preview = false, change = null, dry = false, retry = null, overlay = null } = {}) {
+  const OV = overlay, ACC = OV ? OV.acceptance : A.acceptance, MDL = OV ? OV.model : A.model;
   const say = (msg, level, actions) => { if (!preview) toast(msg, level, actions); return { refused: msg }; };
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore();
@@ -1967,12 +1982,12 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   const inScope = new Set(item ? item.elements || [] : []);
   const touches = names => !item || (names || []).some(n => inScope.has(n));
   const boundIds = new Set(A.decisions.filter(d => d.status === 'bound' && touches(d.binds)).map(d => d.id));
-  const read = async (dir, exts) => (await host.list(dir, exts)).map(f => ({ path: f.path, text: f.text }));
-  const acKeep = a => { if (!item) return true; if (!Work.reqs(item).includes(a.requirement)) return false; if (a.element == null || a.element === '') return true; const el = Core.resolveElement(A.model, a.element); return !!el && touches([el.name]); };
+  const read = async (dir, exts) => DraftReq.merged((await host.list(dir, exts)).map(f => ({ path: f.path, text: f.text })), OV && OV.files[dir]);
+  const acKeep = a => { if (!item) return true; if (!Work.reqs(item).includes(a.requirement)) return false; if (a.element == null || a.element === '') return true; const el = Core.resolveElement(MDL, a.element); return !!el && touches([el.name]); };
   const only = (files, loaded, keep) => { const ok = new Set(loaded.filter(keep).map(x => x._path)); return files.filter(f => ok.has(f.path)); };
   const decisions = [];
   for (const d of A.decisions.filter(d => boundIds.has(d.id))) decisions.push({ path: d._path, text: (await host.read(d._path)) || '' });
-  const modelText = (await host.read(A.cfg.model)) || '';
+  const modelText = OV ? OV.modelText : (await host.read(A.cfg.model)) || '';
   const modelFilesOnDisk = {};
   for (const p of Core.modelFiles(treePaths(A.tree), A.cfg.model)) if (p !== A.cfg.model) modelFilesOnDisk[p] = (await host.read(p)) || '';
   const { frozen } = item ? { frozen: null } : await computeForecast(modelText);
@@ -2021,7 +2036,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     plan = Core.handoverPlan({
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
-      landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: A.acceptance, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
+      landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: ACC, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
       // OpenAPI contracts the registry owns (contracts/openapi/*.yaml): the cross-repo seam, pinned like any other file.
@@ -2035,8 +2050,8 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
       vocabulary: await read('vocabulary', ['.yaml', '.yml']),
       evals: item ? only(evs, A.evals, e => touches([e.agent])) : evs,
       scenarios: item ? only(scs, A.scenarios, s => touches([s.artifact])) : scs,
-      specs: Core.acceptanceSpecs({ model: A.model, criteria: A.acceptance.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [] }),
-      acceptance: item ? only(acs, A.acceptance, acKeep) : acs,
+      specs: Core.acceptanceSpecs({ model: MDL, criteria: ACC.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [] }),
+      acceptance: item ? only(acs, ACC, acKeep) : acs,
       tokens: A.tokens != null ? { path: TOKENS, text: A.tokens } : null,
       domain: (A.packs || []).map(p => ({ key: p.key, text: p.text })),
       focus: item ? [] : [...new Set([...A.requirements.flatMap(r => r.elements || []), ...A.decisions.filter(d => boundIds.has(d.id)).flatMap(d => d.binds || [])].map(String))],

@@ -53,6 +53,7 @@ const TOOLS = {
   set_check: { d: 'Put one check line on an existing accept or business decision that has no check. Only a design-level check: a shell command that exits 0 when the decision holds against the design or registry. Never a "TODO ..." placeholder, and never on a fix or build decision. If the proof needs built code, use mint_acceptance, mint_test_scenarios or mint_quality_scenario instead. One line, this decision only. The user approves the edit.', p: obj({ decision: { type: 'string' }, check: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'check', 'summary']) },
   write_check: { d: 'Draft the shell script for a design-level check on an accept or business decision that has no runnable check (empty checks list, or an old "TODO ..." placeholder). Not for proof that needs built code: that is a spec, so use mint_acceptance, mint_test_scenarios or mint_quality_scenario. designc picks the path (the one a TODO names, else checks/<decision id>.sh) and never replaces an existing script. The script must be bash, read-only (read model/, behaviour/, decisions/ and other registry files; no network, no deletes, no writes outside a temp dir), and able to fail: exit 1 and print why when the decision does not hold (a script that can only exit 0 is refused). summary is two plain lines for someone who does not read bash: "Passes when: ..." and "Fails when: ...". The user reads them above the script and approves once; only then is the script saved, the TODO replaced by the command that runs it, and the check run.', p: obj({ decision: { type: 'string' }, script: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'script', 'summary']) },
   move_check_to_model: { d: 'Move one old "TODO ..." check off a decision and into the model. The TODO proves something about built code, so it is a spec: give target acceptance (behaviour a user or API sees; proposal = the arguments of mint_acceptance), quality_scenario (how well: latency, availability, security; proposal = the arguments of mint_quality_scenario) or test_scenarios (proposal = the arguments of mint_test_scenarios). Read the decision and its requirement first (the decision\'s requirement, else the one that fits; say which). todo is the exact TODO line from the decision. One call per TODO. If nothing in the model can hold it, do not call this: say so and propose record_model_gap. Never put a new check on the decision. The user approves one card; only then is the artifact written and that one TODO removed from the decision.', p: obj({ decision: { type: 'string' }, todo: { type: 'string', description: 'the exact TODO check line on the decision' }, target: { type: 'string', enum: ['acceptance', 'quality_scenario', 'test_scenarios'] }, proposal: { type: 'object', description: 'the arguments the matching mint_* tool takes' }, summary: { type: 'string', description: 'one plain line: why this TODO belongs to that artifact' } }, ['decision', 'todo', 'target', 'proposal', 'summary']) },
+  propose_requirement_draft: { d: 'Propose the whole slice of one imported requirement as ONE reviewed change set, only when the person pressed Draft this requirement. parts lists, in any order (designc applies them model, then acceptance, then scenarios, then checks): {kind: "model_edit", find, replace, reason} (the arguments of propose_model_edit), {kind: "acceptance", ...} (the arguments of mint_acceptance, requirement is implied), {kind: "scenarios", ...} (the arguments of mint_test_scenarios, requirement is implied) and {kind: "check", decision, script, summary} (the arguments of write_check). Every part is validated by its own tool first, in order, on the registry as the earlier parts would leave it (an acceptance part may name an element a model_edit part adds). Then the whole set is checked against the gate for this requirement and, when an open work item covers it, against what Factory would refuse. Any problem comes back to you as this tool\'s result with nothing shown: fix every point and call again with the whole corrected set. Otherwise the person gets one card, accepts, edits or rejects each part, and presses Apply; only accepted parts are written. A part the person rejects is final: do not propose it again. Never invent behaviour: quote the page, as the single tools require.', p: obj({ requirement: { type: 'string' }, summary: { type: 'string', description: 'One plain line: what this draft covers' }, parts: { type: 'array', description: 'At most 12 parts', items: { type: 'object', properties: { kind: { type: 'string', enum: ['model_edit', 'acceptance', 'scenarios', 'check'] } }, required: ['kind'] } } }, ['requirement', 'parts']) },
   mint_decision: { d: 'Propose a new decision (status minted) ONLY for an exception: a deliberate override of a rule finding (effect accept) or a business call (kind business). Anything else belongs in the model (propose_model_edit with d.* and d.why) or an acceptance case. The user approves it; binding stays a human action. checks are optional (an accept rests on its business decision); when given, a design-level shell command that exits 0 when the decision holds against the design or registry. Never a "TODO ..." placeholder. If the proof needs built code, leave checks out and propose mint_acceptance, mint_test_scenarios or mint_quality_scenario.', p: obj({ statement: { type: 'string' }, effect: { type: 'string', enum: ['accept'] }, binds: { type: 'array', items: { type: 'string' } }, resolves: { type: 'array', items: { type: 'string' } }, requirement: { type: 'string' }, item: { type: 'string', description: 'the id of the spike work item whose finding this records' }, checks: { type: 'array', items: { type: 'string' } }, rationale: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, description: 'the options considered before deciding, each a short phrase' }, kind: { type: 'string', enum: ['business', 'technical'] }, relies_on: { type: 'array', items: { type: 'string' } }, supersedes: { type: 'array', items: { type: 'string' }, description: 'ids of decisions this one replaces; required when one already answers the same finding on the same element' } }, ['statement', 'effect', 'binds', 'rationale']) },
   mint_acceptance: { d: 'Propose an acceptance criterion for a requirement (written to acceptance/, a person reviews it). verified_by says how it is checked: ui (the default), api, event or p; give a list. With ui, element is required (its elements.json id, e.g. System/Container/Component) and there is one case per state: ready, loading, empty and error are required, forbidden where a sign-in guards the element. Without ui too, element is required unless exactly one element is in scope for the requirement (then it is filled in; with several, designc returns an error naming them). Without ui, cases are just given/when/then with no state, locators or states. terms lists the domain-pack names (aggregates, value objects, events) the criterion talks about; names no pinned pack defines only produce a note.', p: obj({ requirement: { type: 'string' }, verified_by: { type: 'array', items: { type: 'string', enum: Core.VERIFIED_BY }, description: 'how the criterion is checked; default [ui]' }, terms: { type: 'array', items: { type: 'string' } }, p: { type: 'object', description: 'required when verified_by includes p: {test, events}. test is a P test case declared in behaviour/*.p; events are the P events it covers, each declared there too. Read behaviour/ with read_registry_file first; never invent a name. A person writes the .p files, you never do.', properties: { test: { type: 'string' }, events: { type: 'array', items: { type: 'string' } } }, required: ['test'] }, element: { type: 'string' }, decision: { type: 'string' }, states: { type: 'array', items: { type: 'string' } }, cases: { type: 'array', items: obj({ state: { type: 'string', description: 'ui only' }, given: { type: 'string' }, when: { type: 'string' }, then: { type: 'string' }, uses: { type: 'array', items: { type: 'string' }, description: 'names of locators this case expects to see; each becomes an expect(...).toBeVisible() in the generated Playwright spec' }, image: { type: 'object', properties: { file: { type: 'string' }, region: { type: 'string' } }, required: ['file', 'region'], description: 'the requirement image and region this case comes from (written as source_image)' } }, ['given', 'then']) }, locators: { type: 'object', description: 'ui only. name -> {role, name}: the controls and regions the criterion checks, with the role and accessible name the screen will show (read them off the page text or its images). Roles: ' + Core.LOCATOR_ROLES.join(', ') + '. A person reviews them on the card.', additionalProperties: { type: 'object', properties: { role: { type: 'string' }, name: { type: 'string' } }, required: ['role', 'name'] } }, suggest_holdout: { type: 'array', items: { type: 'string' }, description: 'states whose case you suggest the person keeps hidden from the build; shown on the card, never written' } }, ['requirement', 'cases']) },
   read_ui_spec: { d: 'Read the UI screen specs in ui/specs/. With no screen, one row per spec (screen, path, status, component, state names). With a screen, that spec in full. ui/holdout/ is never shown.', p: obj({ screen: { type: 'string' } }) },
@@ -472,6 +473,107 @@ async function moveCheckToModel(a) {
       return `${saved} Removed the TODO "${todo}" from ${d._path}.`;
     } };
 }
+// draftreq:begin
+// R5: propose_requirement_draft. One card for a requirement's slice: model edit, acceptance, scenarios, checks. Each part is the
+// arguments of the tool that already writes it, so its own validation runs first (WRITERS[tool], with the registry as the earlier
+// parts would leave it), then the whole set goes through the gate and Factory (R2) on an overlay. Nothing is shown when any of that
+// fails (the agent hears every problem at once); nothing is written until the person accepts a part and presses Apply.
+// The overlay: the writers take the registry state as a second argument (default A). `state` below is an object that has the draft's
+// model, acceptance and scenarios of its own and reads everything else through to the live A. A is never written during validation.
+function draftOverlay(modelText, files) {
+  const acc = DraftReq.acceptanceWith(A.acceptance || [], files.filter(f => f.path.startsWith('acceptance/')), jsyaml.load);
+  const sc = DraftReq.scenariosWith(A.testScenarios || [], files.filter(f => f.path.startsWith('test-scenarios/')), jsyaml.load);
+  const state = compileState(modelText, { acceptance: acc.records, testScenarios: sc.scenarios });
+  const view = Object.assign(Object.create(A), { modelText, model: state.model, acceptance: acc.records, testScenarios: sc.scenarios, testScenarioIds: sc.scenarios.map(t => String(t.rec && t.rec.id)) });
+  return { view, modelText, files, acceptance: acc.records, scenarios: sc.scenarios, state, model: state.model, errors: [...acc.errors, ...sc.errors],
+    freeze: { modelText, acceptance: acc.records, model: state.model, files: { acceptance: files.filter(f => f.path.startsWith('acceptance/')), 'test-scenarios': files.filter(f => f.path.startsWith('test-scenarios/')) } } };
+}
+// The parts (in apply order) each through their writer on the overlay the earlier ones leave, then the set through the gate and Factory.
+// Returns {problems: [{n, kind, error}], cards: Map n -> writer card, issues: [text], notes: [text], overlay}.
+let draftQueue = Promise.resolve();
+const draftPreflight = (req, parts) => { const r = draftQueue.then(() => draftPreflightRun(req, parts)); draftQueue = r.catch(() => {}); return r; }; // one at a time, in order
+async function draftPreflightRun(req, parts) {
+  const problems = [], cards = new Map();
+  let text = A.modelText, files = [];
+  for (const p of DraftReq.ordered(parts)) {
+    const ov = draftOverlay(text, files);
+    if (ov.errors.length) { problems.push({ n: p.n, kind: p.kind, error: ov.errors[0] }); continue; }
+    let card;
+    try { card = await WRITERS[p.tool](p.args, ov.view); } catch (e) { card = { error: String(e.message || e) }; }
+    if (card.error) { problems.push({ n: p.n, kind: p.kind, error: card.error }); continue; }
+    cards.set(p.n, card);
+    if (p.kind === 'model_edit' && typeof card.after === 'string') text = card.after;
+    if (Array.isArray(card.files)) files = [...files, ...card.files];
+  }
+  const out = { problems, cards, issues: [], notes: [], remaining: 0, fixed: 0 };
+  if (problems.length || !parts.length) return out;
+  const ov = draftOverlay(text, files);
+  if (ov.errors.length) { out.problems.push({ n: parts[0].n, kind: parts[0].kind, error: ov.errors[0] }); return out; }
+  // The gate, from the requirement: what it would gain. Blockers that are there already are not the draft's.
+  const old = new Set([...A.model.elements.values()].map(e => e.name));
+  const els = [...new Set([...(req.elements || []), ...parts.filter(p => p.kind === 'acceptance' && p.args.element).map(p => String(p.args.element)), ...[...ov.model.elements.values()].map(e => e.name).filter(n => !old.has(n))])];
+  const scope = (g, model) => Core.scopedGate(g, { model, elements: els, requirement: [String(req.id)], decisions: A.decisions }).clauses;
+  const d = DraftReq.gateDelta(scope(A.gate, A.model), scope(ov.state.gate, ov.model));
+  out.issues.push(...d.added.map(c => ({ src: 'gate', text: c.text, fix: c.fix }))); out.remaining = d.remaining; out.fixed = d.fixed.length;
+  const f = await fcDraftCheck(req.id, ov.freeze);
+  if (f.note) out.notes.push(f.note);
+  if (f.added && f.added.length) out.issues.push(...f.added.map(c => ({ src: 'factory', text: c.message, fix: c.fix })));
+  return out;
+}
+async function proposeRequirementDraft(a) {
+  const sh = DraftReq.shape(a);
+  if (sh.error) return sh;
+  const req = (A.requirements || []).find(r => String(r.id) === sh.requirement);
+  if (!req) return { error: `Requirement ${sh.requirement} is not in the registry. Agents never create requirements; the person imports pages first.` };
+  const first = await draftPreflight(req, sh.parts);
+  if (first.problems.length || first.issues.length) return { error: DraftReq.refusal({ problems: first.problems, added: first.issues.filter(x => x.src === 'gate'), factory: first.issues.filter(x => x.src === 'factory') }) };
+  let state = DraftReq.init(sh.parts);
+  const card = {
+    title: `Draft ${req.id}${req.title ? `: ${req.title}` : ''}`, detail: a.summary ? String(a.summary).slice(0, 300) : `${plural(sh.parts.length, 'part')}, nothing applied until you accept it`,
+    ok: 'Apply accepted parts', preview: '', draft: true, requirement: req.id,
+    parts: state, issues: first.issues, notes: first.notes, remaining: first.remaining, fixed: first.fixed, busy: false,
+    canApply: () => !card.busy && !card.issues.length && DraftReq.accepted(card.parts).length > 0 && DraftReq.accepted(card.parts).every(p => !p.error),
+  };
+  const show = (pre, acc) => {
+    const bad = pre.problems.length ? pre.problems : (acc ? acc.problems : []);
+    for (const p of card.parts) { const c = pre.cards.get(p.n); p.title = c ? c.title : p.title; p.detail = c ? c.detail : p.detail; p.preview = c ? c.preview : p.preview; p.error = (bad.find(x => x.n === p.n) || {}).error || null; }
+    const g = acc && !bad.length ? acc : { issues: [], notes: pre.notes, remaining: pre.remaining, fixed: pre.fixed };
+    card.issues = g.issues; card.notes = g.notes; card.remaining = g.remaining; card.fixed = g.fixed;
+  };
+  show(first, null);
+  // Re-validate everything the person has not rejected (a model part that goes changes what the others are checked against), then the
+  // gate and Factory over exactly the accepted parts: that is what Apply would write.
+  const refresh = async () => {
+    const own = !card.busy; card.busy = true; // the click handler sets busy first; a direct call sets and clears it itself
+    try {
+      const live = card.parts.filter(p => p.status !== 'rejected'), acc = DraftReq.accepted(card.parts);
+      const pre = await draftPreflight(req, live);
+      show(pre, acc.length ? await draftPreflight(req, acc) : null);
+    } finally { if (own) card.busy = false; }
+  };
+  card.decide = async (n, status) => { card.parts = DraftReq.decide(card.parts, n, status); await refresh(); };
+  card.saveEdit = async (n, text) => {
+    const p = card.parts.find(x => x.n === n), r = DraftReq.parseEdit(p, text, req.id);
+    if (r.error) { p.error = r.error; return false; }
+    const before = card.parts;
+    card.parts = DraftReq.replaceArgs(card.parts, n, r.args);
+    await refresh();
+    const mine = card.parts.find(x => x.n === n);
+    if (mine.error) { const why = mine.error; card.parts = before; await refresh(); card.parts.find(x => x.n === n).error = why; return false; } // the old part stays; the person sees why
+    return true;
+  };
+  // Apply: accepted parts in order. Each is validated again on the registry as it is by then (the earlier parts are on disk), so a part
+  // that depended on a rejected one stops the run rather than writing something invalid.
+  card.apply = async () => {
+    const res = await DraftReq.applyAll(card.parts, async p => { const c = await WRITERS[p.tool](p.args); if (c.error) throw new Error(c.error); return approveCard(c); });
+    if (res.written.length) { recompile(); renderAll(); }
+    const msg = DraftReq.report(res, card.parts);
+    if (res.failed) throw new Error(msg);
+    return msg;
+  };
+  return card;
+}
+// draftreq:end
 // "Passes when" / "Fails when" lines from the summary, in the person's words; the rest stays as detail. Either order, on
 // one line or several.
 function whenLines(summary) {
@@ -558,16 +660,18 @@ const WRITERS = {
   add_source: a => studyWriter(a.topic, t => Study.addSource(t, a), (r, t) => `Add source ${r.index} to ${t.id}`, a.url),
   add_finding: a => studyWriter(a.topic, t => Study.addFinding(t, a), (r, t) => `Add finding ${r.index} to ${t.id}`, `${a.good_or_bad}: ${a.pattern}`),
   answer_question: a => studyWriter(a.topic, t => Study.answerQuestion(t, a), (r, t) => `Link findings to question ${a.question} of ${t.id}`, ((A.studies || []).find(t => t.id === a.topic)?.questions[a.question - 1] || {}).text || ''),
-  propose_model_edit: a => {
+  propose_model_edit: (a, st) => {
+    const S = st || A; // S: the registry the draft has so far (R5), else the live one
     if (modelSpans()) return { error: spansRefusal() };
-    const rf = Policy.resolveFind(A.modelText, a.find, a.replace);
+    const rf = Policy.resolveFind(S.modelText, a.find, a.replace);
     if (rf.error === 'empty') return { error: 'find is empty.' };
     if (rf.error === 'none') return { error: 'find does not match the model text. Call read_model and copy the text after the line number and the two spaces that follow it. Leading and trailing whitespace is forgiven when the rest is unique.' };
     if (rf.error === 'many') return { error: `find matches ${rf.count} places. Include more surrounding lines so it is unique.` };
     const find = rf.find, replace = rf.replace;
-    const at = A.modelText.indexOf(find), line = A.modelText.slice(0, at).split('\n').length;
+    const at = S.modelText.indexOf(find), line = S.modelText.slice(0, at).split('\n').length;
     return {
       title: 'Edit the model', detail: a.reason,
+      after: S.modelText.slice(0, at) + replace + S.modelText.slice(at + find.length),
       preview: `${rf.tolerant ? '<div class="note">The find differed from the model only in leading or trailing whitespace; it matched once, so the edit uses the model\'s own whitespace.</div>' : ''}<div class="diffhead">${esc(A.cfg.model)}, from line ${line}</div>${diffHTML(find, replace)}`,
       apply: async () => {
         const before = A.diags.slice();
@@ -583,6 +687,7 @@ const WRITERS = {
   },
   write_check: writeCheck,
   move_check_to_model: moveCheckToModel,
+  propose_requirement_draft: proposeRequirementDraft,
   set_check: a => {
     const d = A.decisions.find(x => x.id === a.decision);
     if (!d || !d._path) return { error: `Decision ${a.decision} is not in the registry.` };
@@ -692,7 +797,8 @@ drafted_by: ide-agent
         return `Wrote the cause into ${it._path}. When ${a.item} is built, its escape is recorded and classified from it; the person may make the countermeasure a work item.`;
       } };
   },
-  mint_acceptance: async a => {
+  mint_acceptance: async (a, st) => {
+    const S = st || A;
     const vb = a.verified_by == null ? ['ui'] : a.verified_by;
     if (!Array.isArray(vb) || !vb.length || vb.some(x => !Core.VERIFIED_BY.includes(x))) return { error: `verified_by must list at least one of ${Core.VERIFIED_BY.join(', ')}.` };
     const isUi = vb.includes('ui');
@@ -708,7 +814,7 @@ drafted_by: ide-agent
       if (pk.error) return { error: pk.error };
       a = { ...a, element: pk.element };
     }
-    const el = a.element ? Core.resolveElement(A.model, a.element) : null;
+    const el = a.element ? Core.resolveElement(S.model, a.element) : null;
     if (a.element && !el) return { error: `Element "${a.element}" is not in the model. Use its elements.json id (System/Container/Component) as read_model shows it.` };
     const STATES = ['ready', 'loading', 'empty', 'error', 'forbidden'];
     const cases = Array.isArray(a.cases) ? a.cases : [];
@@ -718,8 +824,8 @@ drafted_by: ide-agent
     if (lp.length) return { error: lp.join(' ') };
     const locs = isUi ? AcceptanceDraft.locators(a.locators) : {};
     const states = isUi ? (Array.isArray(a.states) && a.states.length ? a.states : [...new Set(cases.map(c => c.state))]) : [];
-    const label = el ? A.model.label(el.id) : null;
-    const id = Core.slugId(isUi ? `${a.requirement} ${el.name}` : `${a.requirement} ${cases[0].then || 'ac'}`, A.acceptance.map(x => x.id));
+    const label = el ? S.model.label(el.id) : null;
+    const id = Core.slugId(isUi ? `${a.requirement} ${el.name}` : `${a.requirement} ${cases[0].then || 'ac'}`, S.acceptance.map(x => x.id));
     const via = vb.length === 1 && vb[0] === 'ui' ? '' : `verified_by: ${yamlList(vb)}\n`;
     const terms = Array.isArray(a.terms) && a.terms.length ? `terms: ${yamlList(a.terms.map(t => t.trim()))}\n` : '';
     const pYaml = pl ? `p:\n  test: ${yamlStr(pl.test)}\n${pl.events.length ? `  events: ${yamlList(pl.events)}\n` : ''}` : '';
@@ -733,7 +839,7 @@ drafted_by: ide-agent
     const hold = isUi ? (Array.isArray(a.suggest_holdout) ? a.suggest_holdout : []).filter(st => cases.some(c => c.state === st)) : [];
     const note = hold.length ? `<div class="note">Grill suggests keeping these hidden from the build: ${esc(hold.join(', '))}. Nothing is written for this; the person binding the criterion sets <code>holdout: true</code> on the case before its first freeze.</div>` : '';
     const lnote = Object.keys(locs).length ? `<div class="note">${plural(Object.keys(locs).length, 'locator')} drafted${cases.some(c => c.image) ? ' from the requirement\'s images' : ''}: check each role and name against what the screen will show. Each case's uses become visibility assertions in the generated Playwright spec.</div>` : '';
-    return { title: `Mint acceptance criterion ${id}`, detail: isUi ? `${label}: ${states.join(', ')}` : `verified by ${vb.join(', ')}`, preview: `${note}${lnote}<pre class="yamlprev">${esc(text)}</pre>${Array.isArray(a.terms) && a.terms.length ? `<div class="note">Terms: ${termChipsHtml(a.terms)}</div>` : ''}${pl ? `<div class="note">P: ${pChipsHtml({ verified_by: vb, p: a.p })}</div>` : ''}`,
+    return { files: [{ path: `acceptance/${id}.yaml`, text }], title: `Mint acceptance criterion ${id}`, detail: isUi ? `${label}: ${states.join(', ')}` : `verified by ${vb.join(', ')}`, preview: `${note}${lnote}<pre class="yamlprev">${esc(text)}</pre>${Array.isArray(a.terms) && a.terms.length ? `<div class="note">Terms: ${termChipsHtml(a.terms)}</div>` : ''}${pl ? `<div class="note">P: ${pChipsHtml({ verified_by: vb, p: a.p })}</div>` : ''}`,
       apply: async () => { AG.approved.set(`acceptance/${id}.yaml`, Date.now()); await host.write(`acceptance/${id}.yaml`, text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Created acceptance/${id}.yaml. ${!isUi ? 'A person reviews the cases.' : Object.keys(locs).length ? 'A person checks the drafted locators' : 'A person names the locators'}${isUi ? ' and reviews the cases.' : ''}`; } };
   },
   record_model_gap: async a => {
@@ -806,12 +912,13 @@ done_when:
     return { title: `Propose work item ${id}`, detail: title, preview: `<pre class="yamlprev">${esc(text)}</pre>`,
       apply: async () => { AG.approved.set(`work/${id}.yaml`, Date.now()); await host.write(`work/${id}.yaml`, text); A.tree = await host.tree(); await loadWork(); renderAll(); return `Created work/${id}.yaml. Replace the TODO gate, then Start it from Work.`; } };
   },
-  mint_test_scenarios: async a => {
+  mint_test_scenarios: async (a, st) => {
+    const S = st || A;
     const req = A.requirements.find(r => r.id === a.requirement);
     if (!req) return { error: `Requirement ${a.requirement} is not in the registry. Agents never create requirements; the person imports pages first.` };
     const list = Array.isArray(a.scenarios) ? a.scenarios : [];
     if (!list.length) return { error: 'scenarios is empty. Write one case per behaviour the page states, or say the page states none.' };
-    const built = TestScenarios.build(req, list, { by: 'grill', taken: A.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
+    const built = TestScenarios.build(req, list, { by: 'grill', taken: S.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
     if (built.error) return { error: built.error };
     const files = built.files;
     // The strict part: the quote must be in the page, the locators in the spec, the operation in a pinned contract.
@@ -821,16 +928,16 @@ done_when:
     const reg = { files: contracts, yamlLoad: jsyaml.load };
     const refused = TestScenarios.refusal(files, { pageText: page.text, pageImages: page.images, specs: (A.ui && A.ui.specs) || [], resolveOperation: id => Core.resolveOperation(reg, id), operationErrors: Core.operations(reg).errors, entities: Core.packAggregates(A.packs || []), operationInputs: id => Core.operationInputs(reg, id) });
     if (refused) return { error: refused };
-    const recsNow = (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
+    const recsNow = (S.testScenarios || []).map(t => ({ ...t.rec, _path: t.path }));
     const clash = TestScenarios.mintRunConflict(recsNow, req.id, a.run);
     if (clash) return { error: clash };
     if (a.run != null) {
-      const prior = TestScenarios.earlierRun((A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
+      const prior = TestScenarios.earlierRun((S.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), req.id, a.run);
       if (prior.error) return { error: prior.error };
-      if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag);
+      if (prior.tag !== null) return varianceCard(req, a, list, files, page, prior.tag, S);
     }
     const preview = files.map(f => `<div class="diffhead">${esc(f.path)}</div>${f.quote ? `<div class="note">From the page: “${esc(f.quote)}”</div>` : ''}${f.image ? `<div class="note">From image ${esc(f.image.file)}: ${esc(f.image.region)}</div>` : ''}${(f.rec.questions || []).length ? `<div class="note" style="color:var(--warn)">${plural(f.rec.questions.length, 'open question')}: it cannot be bound until they are answered.</div>` : ''}<pre class="yamlprev">${esc(f.text)}</pre>`).join('');
-    return { title: `Add ${plural(files.length, 'test scenario')} to ${req.id}`, detail: files.map(f => f.rec.title).join('; '), preview,
+    return { files: files.map(f => ({ path: f.path, text: f.text })), title: `Add ${plural(files.length, 'test scenario')} to ${req.id}`, detail: files.map(f => f.rec.title).join('; '), preview,
       apply: async () => {
         await writeTestScenarioFiles(files);
         return `Created ${files.map(f => f.path).join(', ')}. A person reviews them and binds them; they never block the gate.`;
@@ -1447,6 +1554,20 @@ function md(t) {
   return h;
 }
 const STATUS = { running: ['…', 'running'], ok: ['✓', ''], denied: ['⊘', 'denied by policy'], invalid: ['!', 'rejected before asking you'], waiting: ['?', 'waiting for you'], applying: ['…', 'saving and running'], approved: ['✓', 'approved'], declined: ['✕', 'declined'], error: ['!', 'error'] };
+// R5: the draft card, one row per part: its own preview, then Accept / Edit / Reject (renderer/draftreq.js holds the state).
+function draftCardHtml(card, i, waiting) {
+  const rows = card.parts.map(p => {
+    const st = p.status === 'accepted' ? '<span class="tag" style="color:var(--ok)">accepted</span>' : p.status === 'rejected' ? '<span class="tag">rejected</span>' : '<span class="tag">not decided</span>';
+    const btn = (act, text, primary) => `<button class="btn${primary ? ' primary' : ''}" data-agpart="${act}" data-i="${i}" data-n="${p.n}"${card.busy ? ' disabled' : ''}>${text}</button>`;
+    const body = p.editing
+      ? `<textarea id="agpe-${i}-${p.n}" class="yamlprev" rows="12" style="width:100%">${esc(p.editText)}</textarea><div class="acts">${btn('save', 'Check and keep', true)}${btn('cancel', 'Cancel')}</div>`
+      : `${p.preview || ''}${waiting ? `<div class="acts">${btn('accepted', p.status === 'accepted' ? 'Accepted' : 'Accept', p.status !== 'accepted')}${btn('edit', 'Edit')}${btn('rejected', p.status === 'rejected' ? 'Rejected' : 'Reject')}</div>` : ''}`;
+    return `<div class="agpart" data-part="${p.n}" style="border-top:1px solid var(--border);padding:6px 0"><div><b>${p.n}. ${esc(DraftReq.label(p.kind))}</b> ${st} <span class="muted">${esc(p.title || '')}</span></div>${p.detail ? `<div class="muted">${esc(p.detail)}</div>` : ''}${p.error ? `<div class="note" style="color:var(--err)">${esc(p.error)}</div>` : ''}${p.status === 'rejected' ? '' : body}</div>`;
+  }).join('');
+  const issues = card.issues.map(x => `<div class="note" style="color:var(--err)">${esc(`${x.src === 'factory' ? 'Factory would refuse the handover: ' : 'The gate would gain: '}${x.text}${x.fix ? ` (${x.fix})` : ''}`)}</div>`).join('');
+  const notes = [...(card.fixed ? [`The gate for this requirement loses ${plural(card.fixed, 'blocker')} with these parts.`] : []), ...(card.remaining ? [`${plural(card.remaining, 'blocker')} would still stand for this requirement.`] : []), ...card.notes];
+  return `${issues}${notes.map(t => `<div class="note">${esc(t)}</div>`).join('')}${rows}`;
+}
 function argSummary(n, a) { return n === 'search_codebase' ? `"${a.query}"` : n === 'read_code' || n === 'read_registry_file' ? a.path : n === 'read_model' && a.from ? `lines ${a.from}-${a.to || '…'}` : ''; }
 // One log line or card. i is the item's position in c.items: the buttons name it (data-i), so folding never renumbers.
 // Sections the person opened stay open and ones they closed stay closed across renders (AG.openState); a waiting one is always open.
@@ -1478,7 +1599,7 @@ function itemHtml(c, it, i) {
   }
   const [ic, word] = STATUS[it.status] || ['·', it.status];
   let h = `<details class="agtool ${it.status}" ${sectionAttrs(key, it.status === 'waiting')}><summary><span class="ic">${ic}</span>${it.acp ? `<span class="acpt">${esc(it.name)}</span>` : `<code>${it.via ? 'designc · ' : ''}${esc(it.name)}</code>`} <span class="muted">${esc(argSummary(it.name, it.args))}</span>${word ? `<span class="st">${word}</span>` : ''}</summary>`;
-  if (it.card) h += `<div class="agcard"><div class="t">${esc(it.card.title)}</div>${it.card.detail ? `<div class="muted">${esc(it.card.detail)}</div>` : ''}${it.card.preview}${it.status === 'waiting' ? `<div class="acts"><button class="btn primary" data-agok data-i="${i}">${esc(it.card.ok || 'Approve')}</button><button class="btn" data-agno data-i="${i}">Decline</button></div>` : ''}</div>`;
+  if (it.card) h += `<div class="agcard"><div class="t">${esc(it.card.title)}</div>${it.card.detail ? `<div class="muted">${esc(it.card.detail)}</div>` : ''}${it.card.parts ? draftCardHtml(it.card, i, it.status === 'waiting') : it.card.preview}${it.status === 'waiting' ? `<div class="acts"><button class="btn primary" data-agok data-i="${i}"${it.card.parts && !it.card.canApply() ? ' disabled' : ''}>${esc(it.card.ok || 'Approve')}</button><button class="btn" data-agno data-i="${i}">Decline</button></div>` : ''}</div>`;
   if (it.diffPaths && it.diffPaths.length) h += `<div class="agres">${esc(Quiet.editText(it.status, it.diffPaths))}</div>`;
   if (it.result && (it.status !== 'ok' || it.acp)) h += `<div class="agres">${esc(it.result)}</div>`;
   return h + linkedHtml(it) + '</details>';
@@ -1635,8 +1756,8 @@ function mapRequirement(id) {
   if (!grillInPanel(text, ['requirement-landing'])) toast('Map to elements needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // C5: the second run of mint_test_scenarios. Compares it with the earlier run per page sentence and writes each disagreement as a question.
-function varianceCard(req, a, list, files, page, tag) {
-  const earlier = (A.testScenarios || []).filter(t => Records.isStructuredScenario(t.rec) && t.rec.status !== 'bound' && t.rec.requirement === req.id && t.rec.run === tag).map(t => ({ path: t.path, rec: t.rec }));
+function varianceCard(req, a, list, files, page, tag, S = A) {
+  const earlier = (S.testScenarios || []).filter(t => Records.isStructuredScenario(t.rec) && t.rec.status !== 'bound' && t.rec.requirement === req.id && t.rec.run === tag).map(t => ({ path: t.path, rec: t.rec }));
   const diffs = TestScenarios.diffRuns({ run: tag, scenarios: earlier.map(e => e.rec) }, { run: a.run, scenarios: files.map(f => f.rec) }, { pageText: page.text, entities: Core.packAggregates(A.packs || []) });
   const w = TestScenarios.varianceWrites(diffs, earlier, list);
   if (!w.updates.length && !w.mint.length) return { done: diffs.length ? `Runs ${tag} and ${a.run} disagree on ${plural(diffs.length, 'sentence')} of ${req.id}, but each question is already written. Nothing written.` : `Runs ${tag} and ${a.run} agree on every sentence and image of ${req.id} (${diffs.compared} compared). Nothing written.` };
@@ -1645,7 +1766,7 @@ function varianceCard(req, a, list, files, page, tag) {
   const preview = diffs.map(d => {
     const mine = files.filter(f => (f.quote ? TestScenarios.covers(squashed(f.quote), d.sentence) || squashed(f.quote) === d.sentence : TestScenarios.imageKey(f.rec) === d.sentence));
     const upd = w.updates.filter(u => d.targets.a.includes(String(u.rec.id)));
-    const base = (A.testScenarios || []).find(t => upd[0] && t.path === upd[0].path);
+    const base = (S.testScenarios || []).find(t => upd[0] && t.path === upd[0].path);
     return `<div class="note"><b>${esc(d.sentence)}</b></div><div class="note" style="color:var(--warn)">${esc(d.question)}</div>`
       + upd.map(u => `<div class="diffhead">${esc(u.path)}</div>${diffHTML(TestScenarios.fileText(base && base.path === u.path ? base.rec : u.rec, jsyaml.dump), TestScenarios.fileText(u.rec, jsyaml.dump))}`).join('')
       + (d.targets.b.length ? d.targets.b.map(i => `<div class="diffhead">new: ${esc(files[i].id)}</div><pre class="yamlprev">${esc(TestScenarios.fileText({ ...files[i].rec, questions: (w.mint[bIdx.indexOf(i)] || {}).questions || files[i].rec.questions }, jsyaml.dump))}</pre>`).join('') : '')
@@ -1661,7 +1782,7 @@ function varianceCard(req, a, list, files, page, tag) {
         cur.questions = qs;
         AG.approved.set(u.path, Date.now()); await host.write(u.path, TestScenarios.fileText(cur, jsyaml.dump));
       }
-      const made = TestScenarios.build(req, w.mint, { by: 'grill', taken: A.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
+      const made = TestScenarios.build(req, w.mint, { by: 'grill', taken: S.testScenarioIds || [], needQuote: true, dump: jsyaml.dump, run: a.run });
       if (made.error) throw new Error(made.error);
       await writeTestScenarioFiles(made.files);
       return `Added ${plural(nq - w.mint.length, 'question')} to ${w.updates.map(u => u.path).join(', ') || 'no file'}; minted ${made.files.length}. They block binding until answered (Ask the agent about them).`;
@@ -1760,7 +1881,7 @@ function toggleAgent(force) { AG.open = force ?? !AG.open; renderAgent(); if (AG
 // ---------------------------------------------------------------- events
 host.onAgentDelta((id, chunk) => { if (id === AG.reqId && AG.streamItem) { AG.streamItem.text += chunk; renderAgent(); } });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agnotice],[data-agok],[data-agno],[data-perm],[data-agsettings],[data-agback],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
+  const t = e.target.closest('[data-agenttoggle],[data-agswitch],[data-agstart],[data-agnotice],[data-agok],[data-agno],[data-agpart],[data-perm],[data-agsettings],[data-agback],#agSend,#agStop,#agNew,#agWaiting'); if (!t) return;
   if (t.id === 'agWaiting') { const w = $('#agLog').querySelector('[data-wait]'); return w && w.scrollIntoView({ block: 'center' }); }
   if (t.dataset.agenttoggle != null) return toggleAgent();
   if (t.dataset.agswitch) {
@@ -1770,6 +1891,15 @@ document.addEventListener('click', e => {
   if (t.dataset.agstart) return send(t.dataset.agstart);
   if (t.dataset.agnotice) return (t.dataset.agnotice === 'pinui' ? pinUi() : setUpUiPack());
   const pend = () => { const it = chat().items[+t.dataset.i]; return AG.pending.find(p => p.chip === it); };
+  if (t.dataset.agpart) {
+    const it = chat().items[+t.dataset.i], card = it && it.card; if (!card || !card.parts || it.status !== 'waiting') return;
+    const n = +t.dataset.n, p = card.parts.find(x => x.n === n), act = t.dataset.agpart;
+    if (act === 'edit') { p.editing = true; p.editText = DraftReq.editText(p); return renderAgent(); }
+    if (act === 'cancel') { p.editing = false; p.error = null; return renderAgent(); }
+    const run = act === 'save' ? () => card.saveEdit(n, (document.getElementById(`agpe-${t.dataset.i}-${n}`) || {}).value).then(ok => { if (ok) card.parts.find(x => x.n === n).editing = false; }) : () => card.decide(n, act);
+    if (card.busy) return; card.busy = true; renderAgent(); // busy before the first render: a second click cannot start another run
+    return run().catch(err => { p.error = String(err.message || err); }).finally(() => { card.busy = false; renderAgent(); });
+  }
   if (t.dataset.agok != null) { const p = pend(); return p && p.resolve(true); }
   if (t.dataset.agno != null) { const p = pend(); return p && p.resolve(false); }
   if (t.dataset.perm != null) { const p = pend(); return p && p.resolve(t.dataset.perm); }

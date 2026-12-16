@@ -2076,6 +2076,34 @@ test('Move to the model: a decision with a TODO shows the button; approving the 
   await expect(page.getByRole('button', { name: /Move TODO checks to the model/ })).toHaveCount(0);
 });
 
+// R5: propose_requirement_draft shows one card with a row per part. Nothing is written until a part is accepted and Apply is pressed.
+// Scripted agent (MOCK_CALL), no model. Not run by the author of this spec: the orchestrator runs e2e.
+test('Draft a requirement: the card starts with nothing accepted, and Apply writes only the accepted part', async () => {
+  test.setTimeout(90000);
+  const { reg } = copyRegistry('sample-registry');
+  const acc = { kind: 'acceptance', element: 'Bookings DB', verified_by: ['api'], cases: [{ given: 'two writers update one booking', when: 'the second saves a stale copy', then: 'the API answers 409' }] };
+  const call = { name: 'propose_requirement_draft', arguments: { requirement: 'DEMO-1234', summary: 'conflict handling', parts: [acc] } };
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), acpAgents: { ...NO_PRESETS, mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, 'mock-checker-agent.js')], env: { MOCK_CALL: JSON.stringify(call) } } } }, null, 2));
+  const mine = () => (fs.existsSync(path.join(reg, 'acceptance')) ? fs.readdirSync(path.join(reg, 'acceptance')) : []).filter(f => fs.readFileSync(path.join(reg, 'acceptance', f), 'utf8').includes('the API answers 409'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-agenttoggle]').first().click();
+  await page.locator('#agAgent').selectOption('mock');
+  await page.locator('#agInput').fill('Draft DEMO-1234');
+  await page.locator('#agSend').click();
+  const card = page.locator('#agent .agcard');
+  await expect(card).toContainText('Acceptance criterion');
+  await expect(card).toContainText('not decided');
+  await expect(card.getByRole('button', { name: /Apply accepted parts/ })).toBeDisabled();
+  expect(mine().length).toBe(0);
+  await card.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(card.getByRole('button', { name: /Apply accepted parts/ })).toBeEnabled();
+  expect(mine().length).toBe(0);
+  await card.getByRole('button', { name: /Apply accepted parts/ }).click();
+  await expect.poll(() => mine().length).toBe(1);
+});
+
 test('a decision card says how many options were considered, and says nothing when there are none', async () => {
   const { reg } = copyRegistry('sample-registry');
   const dec = (id, extra) => `id: ${id}\nstatus: bound\neffect: fix\nrequirement: DEMO-1234\nbinds: [Bookings DB]\nresolves: [DC009]\nstatement: "${id} statement"\n${extra}checks: []\n`;
