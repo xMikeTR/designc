@@ -301,3 +301,17 @@ test('forms: zod and yup schemas; a register field joins the one schema naming i
   assert.deepEqual([by('Dyn').name, by('Dyn').expr], [null, 'key']);
   assert.ok(r.unresolved.some(u => /Field "dup" is named by 2 forms \(b, c\)/.test(u.what)));
 });
+
+test('packRoles: a pack component role names a library tag; ui.roles wins over it', () => {
+  const files = { 'src/Page.tsx': `import { Button, Chip } from 'kit';
+export const Page = () => (<div><Button onClick={() => 1}>Go</Button><Chip label="x" onClick={() => 1} /></div>);`,
+    'node_modules/kit/package.json': '{"name":"kit","types":"index.d.ts"}',
+    'node_modules/kit/index.d.ts': 'export declare function Button(p: any): any; export declare function Chip(p: any): any;' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-'));
+  for (const [f, src] of Object.entries(files)) { fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), src); }
+  let r;
+  try { r = ui.build({ repo: dir, files: Object.keys(files), ui: { screens: { s: { codebase: ['src/Page.tsx'] } }, packRoles: { Button: 'button', Chip: 'checkbox', Bad: 'nonsense' }, roles: { Chip: { role: 'link' } } } }); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.deepEqual(r.controls.map(c => [c.tag, c.role, c.basis]), [['Button', 'button', 'mapped'], ['Chip', 'link', 'mapped']]);
+  assert.ok(!r.unresolved.some(u => /comes from kit/.test(u.what)));
+});

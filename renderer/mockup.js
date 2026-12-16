@@ -1,0 +1,264 @@
+/* designc desktop: mockups. Pure, no I/O, no dependencies. Dual-load like renderer/ui.js: <script src="mockup.js"> in the renderer,
+   require("./mockup.js") from main.js (the mockup: protocol) and tests.
+   A mockup is a draft screen spec (mockups/<name>/spec.json, the same schema as ui/specs). render() draws it as plain HTML:
+   the template's slots in order, each placement a labelled box holding its locator (role + name) as a real control, with
+   data-ui-id on it. A component the pack lacks is a placeholder marked new, and counted. Nothing here reads or writes a file.
+   The page it returns is a whole document for a sandboxed frame: one fixed inline script (select mode, state clicks), and no
+   spec text ever reaches that script except as escaped JSON data. docs/mockups.md has the message contract. */
+const Mockup = (() => {
+  const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const NAME_RE = /^[a-z][a-z0-9-]*$/;
+  // The roles drawn as a real element. Any other role is a labelled box carrying that role.
+  const HEADINGS = new Set(['heading']);
+
+  // control(role, name): the element a locator names. Accessible name is the label or aria-label, so a recording and a mockup agree.
+  function control(role, name) {
+    const n = esc(name), r = String(role || '');
+    switch (r) {
+      case 'button': return `<button type="button" aria-label="${n}">${n}</button>`;
+      case 'link': return `<a href="#" aria-label="${n}">${n}</a>`;
+      case 'textbox': return `<label>${n} <input type="text" aria-label="${n}"></label>`;
+      case 'searchbox': return `<label>${n} <input type="search" aria-label="${n}"></label>`;
+      case 'spinbutton': return `<label>${n} <input type="number" aria-label="${n}"></label>`;
+      case 'slider': return `<label>${n} <input type="range" aria-label="${n}"></label>`;
+      case 'checkbox': return `<label><input type="checkbox" aria-label="${n}"> ${n}</label>`;
+      case 'switch': return `<label><input type="checkbox" role="switch" aria-label="${n}"> ${n}</label>`;
+      case 'radio': return `<label><input type="radio" aria-label="${n}"> ${n}</label>`;
+      case 'combobox': return `<label>${n} <select aria-label="${n}"><option>Choose</option></select></label>`;
+      case 'listbox': return `<label>${n} <select size="3" aria-label="${n}"><option>First</option><option>Second</option></select></label>`;
+      case 'option': return `<div role="option" aria-label="${n}">${n}</div>`;
+      case 'tab': return `<button type="button" role="tab" aria-label="${n}">${n}</button>`;
+      case 'heading': return `<h2 aria-label="${n}">${n}</h2>`;
+      default: return `<div role="${esc(r)}" aria-label="${n}" class="mk-generic">${esc(r)}: ${n}</div>`;
+    }
+  }
+
+  // sampleHtml(value): a sample value as a small table (rows of objects), list, definition list or text.
+  function sampleHtml(v) {
+    if (v === null || v === undefined) return '<span class="mk-none">no value</span>';
+    if (Array.isArray(v)) {
+      if (!v.length) return '<span class="mk-none">no rows</span>';
+      if (v.every(isMap)) {
+        const cols = [...new Set(v.flatMap(r => Object.keys(r)))].slice(0, 8);
+        return `<table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${v.slice(0, 8).map(r => `<tr>${cols.map(c => `<td>${esc(typeof r[c] === 'object' && r[c] !== null ? JSON.stringify(r[c]) : r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      }
+      return `<ul>${v.slice(0, 8).map(x => `<li>${esc(typeof x === 'object' ? JSON.stringify(x) : x)}</li>`).join('')}</ul>`;
+    }
+    if (isMap(v)) return `<dl>${Object.entries(v).slice(0, 10).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(typeof x === 'object' && x !== null ? JSON.stringify(x) : x)}</dd>`).join('')}</dl>`;
+    return esc(v);
+  }
+
+  // The template's slot paths in order (subslots as 'slot.sub'), then any slot the spec has that the template does not.
+  function slotOrder(tpl, spec) {
+    const out = [];
+    const walk = (slots, prefix) => {
+      for (const [k, s] of Object.entries(isMap(slots) ? slots : {})) {
+        const p = prefix ? `${prefix}.${k}` : k;
+        out.push(p);
+        if (isMap(s)) walk(s.subslots, p);
+      }
+    };
+    if (isMap(tpl)) walk(tpl.slots, '');
+    for (const k of Object.keys(isMap(spec && spec.slots) ? spec.slots : {})) if (!out.includes(k)) out.push(k);
+    return out;
+  }
+
+  // The state's view of one data key: the spec's sample, overridden by the state's data; pending and failed keys say so.
+  function dataFor(spec, st, key) {
+    const d = isMap(spec.data) ? spec.data : {};
+    if (Array.isArray(st.pending) && st.pending.includes(key)) return { kind: 'loading' };
+    if (Array.isArray(st.failed) && st.failed.includes(key)) return { kind: 'error', msg: typeof st.error === 'string' ? st.error : 'Request failed' };
+    if (isMap(st.data) && key in st.data) return { kind: 'value', value: st.data[key] };
+    return key in d ? { kind: 'value', value: isMap(d[key]) ? d[key].sample : undefined } : { kind: 'missing' };
+  }
+
+  const idOf = (pl, slot, i) => (typeof pl.id === 'string' && pl.id ? pl.id : `${slot}-${i + 1}`);
+
+  /* render({spec, components, templates, state, name}): {html, state, states, placements, newComponents, newCount, problems}.
+     components: array or Map of pack manifests (name -> manifest); templates likewise (name -> template). Empty components means
+     no pack: everything is plain HTML and nothing is marked new. */
+  function render({ spec, components = [], templates = [], state = null, name = '' } = {}) {
+    const problems = [];
+    if (!isMap(spec)) return { html: page(`<p class="mk-empty">${esc(name || 'This mockup')} has no spec yet.</p>`, {}), state: null, states: [], placements: [], newComponents: [], newCount: 0, problems: ['The spec is not an object.'] };
+    const comps = components instanceof Map ? components : new Map((components || []).filter(c => c && c.name).map(c => [c.name, c]));
+    const tpls = templates instanceof Map ? templates : new Map((templates || []).filter(t => t && t.name).map(t => [t.name, t]));
+    const hasPack = comps.size > 0;
+    const tpl = tpls.get(spec.template);
+    if (hasPack && spec.template && !tpl) problems.push(`The pack has no template "${spec.template}"; the slots are drawn in the spec's order.`);
+    const states = isMap(spec.states) ? Object.keys(spec.states) : [];
+    const initial = states.find(s => isMap(spec.states[s]) && spec.states[s].initial) || states[0] || null;
+    const cur = state && states.includes(state) ? state : initial;
+    const st = cur && isMap(spec.states[cur]) ? spec.states[cur] : {};
+    const placements = [], news = new Set();
+    let body = '';
+    for (const slot of slotOrder(tpl, spec)) {
+      const list = Array.isArray(spec.slots && spec.slots[slot]) ? spec.slots[slot] : [];
+      if (!list.length && !(tpl && slot.indexOf('.') < 0)) continue;
+      let inner = '';
+      list.forEach((pl, i) => {
+        if (!isMap(pl)) return;
+        const id = idOf(pl, slot, i), m = comps.get(pl.component);
+        const isNew = hasPack && !m;
+        if (isNew) news.add(String(pl.component));
+        const loc = isMap(pl.locator) && pl.locator.role && pl.locator.name != null ? { role: String(pl.locator.role), name: String(pl.locator.name) } : null;
+        const props = isMap(pl.props) ? pl.props : {};
+        const label = ['label', 'text', 'title', 'name'].map(k => props[k]).find(v => typeof v === 'string' && v) || '';
+        const role = loc ? loc.role : (m && typeof m.role === 'string' ? m.role : null);
+        const ctlName = loc ? loc.name : (label || String(pl.component));
+        let inside = role ? control(role, ctlName) : (label ? `<div class="mk-label">${esc(label)}</div>` : '');
+        const propLine = Object.entries(props).filter(([, v]) => v === null || typeof v !== 'object').slice(0, 6).map(([k, v]) => `${esc(k)}=${esc(v)}`).join(' ');
+        if (propLine) inside += `<div class="mk-props">${propLine}</div>`;
+        for (const [prop, key] of Object.entries(isMap(pl.bind) ? pl.bind : {})) {
+          const d = dataFor(spec, st, key);
+          const view = d.kind === 'loading' ? '<span class="mk-loading">Loading...</span>' : d.kind === 'error' ? `<span class="mk-error" role="alert">${esc(d.msg)}</span>` : d.kind === 'missing' ? `<span class="mk-none">no data key "${esc(key)}"</span>` : sampleHtml(d.value);
+          inside += `<div class="mk-data"><span class="mk-bind">${esc(prop)} from ${esc(key)}</span>${view}</div>`;
+        }
+        placements.push({ id, slot, component: String(pl.component || ''), role: loc ? loc.role : role, name: loc ? loc.name : null, isNew });
+        inner += `<div class="mk-pl${isNew ? ' mk-new' : ''}" data-ui-id="${esc(id)}" data-slot="${esc(slot)}" data-component="${esc(pl.component)}"${role ? ` data-role="${esc(role)}" data-name="${esc(ctlName)}"` : ''}><div class="mk-tag">${esc(pl.component)}${isNew ? ' <b>new</b>' : ''}</div>${inside}</div>`;
+      });
+      body += `<section class="mk-slot" data-slot="${esc(slot)}"><h3>${esc(slot)}</h3>${inner || '<div class="mk-none">empty slot</div>'}</section>`;
+    }
+    if (!body) body = '<p class="mk-empty">No placements yet. Ask the agent to add some.</p>';
+    const trans = (Array.isArray(spec.transitions) ? spec.transitions : []).filter(t => isMap(t) && t.from === cur && isMap(t.on) && isMap(t.on.click)).map(t => ({ to: t.to, role: t.on.click.role, name: t.on.click.name }));
+    const head = `<header class="mk-top"><b>${esc(spec.screen || name)}</b> <span>${esc(spec.template || 'no template')}</span> <span class="mk-st">${esc(cur || 'no state')}</span>${news.size ? ` <span class="mk-badge">${news.size} new component${news.size === 1 ? '' : 's'}</span>` : ''}</header>`;
+    return { html: page(head + body, { state: cur, transitions: trans }), state: cur, states, placements, newComponents: [...news].sort(), newCount: news.size, problems };
+  }
+
+  // The data the frame script reads: JSON with < escaped so no spec text can close the script element.
+  const jsonData = o => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+  const STYLE = `*{box-sizing:border-box}body{font:14px system-ui,sans-serif;margin:0;padding:16px;color:#1b1f24;background:#fff}
+.mk-top{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid #d0d7de;padding-bottom:8px;margin-bottom:12px}.mk-top span{color:#57606a}
+.mk-st{background:#ddf4ff;padding:1px 8px;border-radius:10px;color:#0550ae!important}.mk-badge{background:#fff8c5;color:#7d4e00!important;padding:1px 8px;border-radius:10px}
+.mk-slot{margin:0 0 14px}.mk-slot h3{font:600 11px system-ui;text-transform:none;color:#57606a;margin:0 0 4px}
+.mk-pl{border:1px solid #d0d7de;border-radius:6px;padding:8px;margin:0 0 6px;background:#f6f8fa}.mk-new{border:2px dashed #bf8700;background:#fffdf0}
+.mk-tag{font-size:11px;color:#57606a;margin-bottom:4px}.mk-tag b{color:#7d4e00}.mk-props{font:11px ui-monospace,monospace;color:#57606a;margin-top:4px}
+.mk-data{margin-top:6px;font-size:12px}.mk-bind{display:block;color:#57606a;font-size:11px}.mk-none,.mk-empty{color:#6e7781;font-style:italic}.mk-error{color:#cf222e}.mk-loading{color:#57606a}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d7de;padding:2px 6px;text-align:left}dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}dd{margin:0}
+button,input,select{font:inherit}.mk-generic{padding:4px;border:1px dashed #8c959f}
+body.mode-select{cursor:crosshair}body.mode-select .mk-pl:hover{outline:2px solid #0969da;background:#ddf4ff}body .mk-pl.mk-sel{outline:2px solid #0969da;background:#ddf4ff}`;
+
+  // The one inline script, fixed text. Messages: host -> frame {type:'mockup-mode', mode:'use'|'select'}; frame -> host
+  // {type:'mockup-select', ...} on a click in select mode, {type:'mockup-state', to} on a click that a transition names.
+  const SCRIPT = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),mode='use';
+addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data;if(!d)return;if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';document.body.className='mode-'+mode;}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){Array.prototype.forEach.call(document.querySelectorAll('[data-ui-id]'),function(x){x.classList.toggle('mk-sel',d.ids.indexOf(x.getAttribute('data-ui-id'))>=0)});}});
+document.addEventListener('click',function(e){var pl=e.target.closest&&e.target.closest('[data-ui-id]');
+if(mode==='select'){if(!pl)return;e.preventDefault();e.stopPropagation();parent.postMessage({type:'mockup-select',id:pl.getAttribute('data-ui-id'),slot:pl.getAttribute('data-slot'),component:pl.getAttribute('data-component'),role:pl.getAttribute('data-role'),name:pl.getAttribute('data-name')},'*');return;}
+if(!pl)return;var c=e.target.closest('button,a');if(c)e.preventDefault();var role=pl.getAttribute('data-role'),name=pl.getAttribute('data-name');
+for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&&t.name===name){parent.postMessage({type:'mockup-state',to:t.to},'*');return;}}},true);})();`;
+
+  function page(inner, data) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>${STYLE}</style></head><body class="mode-use">${inner}<script type="application/json" id="mk-data">${jsonData({ state: data.state || null, transitions: data.transitions || [] })}</script><script>${SCRIPT}</script></body></html>`;
+  }
+
+  // The CSP the mockup: protocol sends with a page: inline style and script only (the fixed ones), nothing fetched, no frames, no forms.
+  const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'";
+
+  /* Undo and redo of spec versions: a plain value {versions: [text], at}. Every function returns a new stack. */
+  const LIMIT = 50;
+  const stackOf = text => ({ versions: [String(text)], at: 0 });
+  function push(stack, text) {
+    if (!stack) return stackOf(text);
+    if (stack.versions[stack.at] === text) return stack;
+    const versions = stack.versions.slice(0, stack.at + 1).concat(String(text)).slice(-LIMIT);
+    return { versions, at: versions.length - 1 };
+  }
+  const canUndo = s => !!s && s.at > 0;
+  const canRedo = s => !!s && s.at < s.versions.length - 1;
+  const undo = s => (canUndo(s) ? { versions: s.versions, at: s.at - 1 } : s);
+  const redo = s => (canRedo(s) ? { versions: s.versions, at: s.at + 1 } : s);
+  const current = s => (s ? s.versions[s.at] : null);
+
+  /* checkDraft(name, spec (object or text), Ui): {error} or {spec, text}. A draft is the spec schema with the screen named after the mockup;
+     the pack is not consulted (a component it lacks is a placeholder). `Ui` is renderer/ui.js, passed in so this file stays dependency free. */
+  function checkDraft(name, spec, Ui) {
+    if (typeof name !== 'string' || !NAME_RE.test(name)) return { error: 'name must be lower case letters, digits and hyphens, starting with a letter.' };
+    let doc = spec;
+    if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return { error: 'spec does not parse as JSON.' }; } }
+    if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
+    if (doc.screen !== name) return { error: `spec.screen is ${JSON.stringify(doc.screen)} but the mockup is ${name}; they must match.` };
+    const errs = Ui.validate('ui-screen-spec', doc);
+    if (errs.length) return { error: `The spec fails the screen spec schema:\n${errs.slice(0, 12).map(e => `- ${e.at}: ${e.msg}`).join('\n')}` };
+    const init = Object.values(doc.states).filter(s => isMap(s) && s.initial).length;
+    if (init !== 1) return { error: `Exactly one state must be initial, found ${init}.` };
+    return { spec: doc, text: JSON.stringify(doc, null, 2) + '\n' };
+  }
+
+  /* Real-component mode. The registry's app serves its own preview page at designc.json ui.preview.url (its dev server). This page
+     frames it and relays: the spec and state go in as {type:'designc-mockup', spec, state, mode} posted to that one child frame; what comes
+     back ({type:'mockup-select', ...} and {type:'mockup-state', to}) is passed up to the host. Messages from any other source are dropped.
+     The frame is sandboxed and the child inherits the sandbox, so the child's origin is opaque ("null"): a postMessage with the app's
+     origin as target is never delivered, and e.origin can never match. The check is the window: e.source is the child frame we made,
+     and the target is that window. The spec is a draft with no secrets. */
+  const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use',sel=[];
+function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode,selected:sel},'*');}
+f.addEventListener('load',send);
+addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
+if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){sel=d.ids.filter(function(x){return typeof x==='string'});send();}return;}
+if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
+  const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
+  function relayPage(spec, state, url) {
+    const origin = originOf(url);
+    if (!origin) return { error: 'ui.preview.url must be an http or https URL.' };
+    const data = jsonData({ spec, state: state || null, origin });
+    return { origin, csp: `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src ${origin}`,
+      html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%}</style></head><body><iframe id="mk-real" src="${esc(url)}"></iframe><script type="application/json" id="mk-data">${data}</script><script>${RELAY}</script></body></html>` };
+  }
+
+  // The paths a mockup name maps to inside a registry, and the one test of a name, shared by the store, the protocol and the tool.
+  const specPath = name => `mockups/${name}/spec.json`;
+  const validName = n => typeof n === 'string' && NAME_RE.test(n);
+
+  /* Seeds. A new mockup starts as a valid draft spec: seed() from a code map screen (Ui.legacyDraft's skeleton: placements {role, name, from},
+     state names), blank() for a new screen. The agent then rearranges it. A placement takes the pack component whose manifest `role` is
+     its role, else the usual name for the role (new, when the pack has no such component). */
+  const DEFAULT_COMPONENT = { button: 'Button', link: 'Link', textbox: 'TextField', searchbox: 'SearchField', checkbox: 'Checkbox', radio: 'Radio', combobox: 'Select', listbox: 'ListBox', switch: 'Switch', slider: 'Slider', spinbutton: 'NumberField', tab: 'Tab', option: 'Option', menuitem: 'MenuItem', heading: 'Heading' };
+  const slug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const pascal = t => String(t || '').split(/[^A-Za-z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
+  const templateOf = templates => {
+    const t = (templates || []).find(x => x && x.status === 'bound') || (templates || [])[0];
+    if (!t) return { name: 'page', slot: 'main' };
+    return { name: t.name, slot: Object.keys(isMap(t.slots) ? t.slots : {})[0] || 'main' };
+  };
+  function seed({ screen, skeleton = null, components = [], templates = [] } = {}) {
+    const name = slug(screen) || 'screen';
+    const t = templateOf(templates), comps = components || [];
+    const ids = new Set(), list = [];
+    for (const p of (skeleton && skeleton.placements) || []) {
+      const m = comps.find(c => c && c.role === p.role), dflt = DEFAULT_COMPONENT[p.role] || pascal(p.role) || 'Element';
+      let id = slug(`${p.role}-${p.name}`) || 'item', n = 2; const base = id;
+      while (ids.has(id)) id = `${base}-${n++}`;
+      ids.add(id);
+      list.push({ id, component: m ? m.name : dflt, props: { label: String(p.name) }, locator: { role: String(p.role), name: String(p.name) }, ...(p.from ? { why: `From ${p.from}` } : {}) });
+    }
+    const names = skeleton && Array.isArray(skeleton.states) && skeleton.states.length ? skeleton.states.filter(x => x !== 'initial') : [];
+    const states = {};
+    for (const n of names.length ? names : ['ready']) states[n] = {};
+    states[Object.keys(states)[0]].initial = true;
+    return { screen: name, component: `${pascal(name) || 'Screen'}Page`, intent: `Draft mockup of the ${name} screen, read from the code map. Ask the agent to rearrange it.`, template: t.name, data: {}, slots: { [t.slot]: list }, states, status: 'minted' };
+  }
+  function blank(name, templates = []) {
+    const t = templateOf(templates);
+    return { screen: name, component: `${pascal(name) || 'Screen'}Page`, intent: `A new ${name} screen. Ask the agent what it should show.`, template: t.name, data: {}, slots: { [t.slot]: [] }, states: { ready: { initial: true } }, status: 'minted' };
+  }
+
+  // The text a select click puts in the agent's chat box.
+  function selectLine(name, m) {
+    const what = m.role && m.name ? `${m.role} "${m.name}"` : m.component;
+    return `[mockup ${name}: ${what}, data-ui-id ${m.id}, slot ${m.slot}, component ${m.component}] `;
+  }
+
+
+  /* Selection (host side, per mockup): a list of {id, line}; line is the text the select click put in the chat box. */
+  function toggleSel(list, m, line) {
+    const l = Array.isArray(list) ? list : [];
+    return l.some(x => x.id === m.id) ? { list: l.filter(x => x.id !== m.id), removed: l.find(x => x.id === m.id).line } : { list: l.concat({ id: m.id, line }), added: line };
+  }
+  const pruneSel = (list, ids) => (Array.isArray(list) ? list : []).filter(x => ids.includes(x.id));
+  // Removes one exact line from the chat box text (first occurrence); unchanged when it is not there any more.
+  const removeLine = (text, line) => { const i = String(text).indexOf(line); return i < 0 ? String(text) : String(text).slice(0, i) + String(text).slice(i + line.length); };
+
+  return { toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+})();
+if (typeof module !== 'undefined') module.exports = Mockup;

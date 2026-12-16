@@ -1,5 +1,5 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
-const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
 // nothing is handed to the system browser or file manager. A test that needs a dialog sets
@@ -28,6 +28,7 @@ const net = require('net');
 const { spawn, fork, execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const { extract, extractUi, extractData } = require('./extract');
+const MockupServe = require('./mockup-serve');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
@@ -418,13 +419,13 @@ handle('codebase:extract', async p => {
   if (repos) {
     for (const [k, d] of Object.entries(repos)) if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) return { error: `Repo ${k} folder not found: ${d}. Check repos.${k} in designc.json.` };
     const s = readSettings(), refs = Dispatch.references(s.references), uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
-    try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+    try { return await extract(repos, { ...(s.extract || {}), ...(s.ui ? { ui: uiWithPack(s.ui), uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   }
   const dir = codebaseDir(p);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Codebase folder not found: ${dir}` };
   const s = readSettings(), refs = Dispatch.references(s.references);
   const uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
-  try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: s.ui, uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+  try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: uiWithPack(s.ui), uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
 // Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
 // screen and route folders of React files, and for a front-end framework designc cannot read. Writes nothing: the renderer
@@ -453,7 +454,7 @@ handle('reference:extractUi', async key => {
   const dir = path.resolve(root, ref.path);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: `Reference ${key} folder not found: ${dir}. Check its path in designc.json references.` };
   let r;
-  try { r = await extractUi(dir, { ui: s.ui || {}, key, keys: refs.refs.filter(x => x.kind !== 'data').map(x => x.key) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
+  try { r = await extractUi(dir, { ui: uiWithPack(s.ui || {}), key, keys: refs.refs.filter(x => x.kind !== 'data').map(x => x.key) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
   if (r.error) return r;
   const rel = `asbuilt/ui-${key}.json`, abs = inside(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
@@ -661,6 +662,20 @@ const ACP_PRESETS = {
   gemini: { label: 'Gemini CLI', command: 'npx', args: ['-y', '@google/gemini-cli', '--acp'], inherit: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
   copilot: { label: 'GitHub Copilot', command: 'copilot', args: ['--acp', '--stdio'], inherit: ['GH_TOKEN', 'GITHUB_TOKEN'] },
 };
+// designc.json ui plus {packRoles: {Component: role}} from the open registry's ui/pack/components (a manifest's optional role),
+// so the extractor can name a library tag through the pack. ui.roles still wins (extract/ui.js).
+function uiWithPack(ui) {
+  if (!ui) return ui;
+  const packRoles = {};
+  try {
+    const dir = inside('ui/pack/components');
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith('.json')) continue;
+      try { const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); if (m && typeof m.name === 'string' && typeof m.role === 'string') packRoles[m.name] = m.role; } catch { /* the pack check reports it */ }
+    }
+  } catch { /* no pack here */ }
+  return Object.keys(packRoles).length ? { ...ui, packRoles } : ui;
+}
 function readSettings() { try { return JSON.parse(fs.readFileSync(inside('designc.json'), 'utf8')); } catch { return {}; } }
 // In e2e mode the built-in presets (claude, codex, gemini, copilot) are not offered: a click must never start a real, paid agent.
 // A test opts in by naming the agent, with its command, in designc.json acpAgents.
@@ -988,7 +1003,11 @@ handle('setup:test', async (kind, draft) => {
   } catch (e) { return Setup.verdict(kind, d, { network: e.name === 'TimeoutError' ? 'no answer in 15 seconds' : e.message }); }
 });
 
+// The mockup: scheme (mockup-serve.js): the Mockups view frames generated pages from it. Privileged before ready: standard (so a
+// frame gets its own origin) and secure. Nothing else is granted: no fetch, no CORS, no service workers.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mockup', privileges: { standard: true, secure: true } }]);
 app.whenReady().then(() => {
+  protocol.handle('mockup', req => { const r = MockupServe.serve(root, req.url); return new Response(r.body, { status: r.status, headers: r.headers }); });
   loadState(); buildMenu(); createWindow();
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
   if (arg && fs.existsSync(arg) && fs.statSync(arg).isDirectory()) setRoot(arg);

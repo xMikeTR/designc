@@ -1,0 +1,178 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const Mockup = require('../renderer/mockup.js');
+const Ui = require('../renderer/ui.js');
+
+const P = path.join(__dirname, '..', 'fixtures', 'ui-project', 'ui');
+const read = d => fs.readdirSync(path.join(P, d)).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(P, d, f), 'utf8')));
+const spec = JSON.parse(fs.readFileSync(path.join(P, 'specs', 'bordereaux.json'), 'utf8'));
+const components = read('pack/components'), templates = read('pack/templates');
+
+test('render: the fixture spec draws every placement with its data-ui-id, in template slot order', () => {
+  const r = Mockup.render({ spec, components, templates, state: 'ready' });
+  const ids = [...r.html.matchAll(/data-ui-id="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(ids.length, r.placements.length);
+  assert.ok(ids.length >= 3);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(r.newCount, 0);
+  assert.ok(r.html.startsWith('<!doctype html>'));
+  assert.ok(/<table>/.test(r.html), 'table data shown as a table');
+});
+
+test('render: a locator becomes a real control with the accessible name', () => {
+  const s = { ...spec, slots: { main: [
+    { id: 'go', component: 'Button', locator: { role: 'button', name: 'Save' } },
+    { id: 'nm', component: 'TextField', locator: { role: 'textbox', name: 'Cedant' } },
+    { id: 'hd', component: 'PageHeader', locator: { role: 'heading', name: 'Bordereaux' } },
+    { id: 'ck', component: 'Button', locator: { role: 'checkbox', name: 'Only open' } }] } };
+  const h = Mockup.render({ spec: s, components, templates }).html;
+  assert.match(h, /<button type="button" aria-label="Save">Save<\/button>/);
+  assert.match(h, /<input type="text" aria-label="Cedant">/);
+  assert.match(h, /<h2 aria-label="Bordereaux">/);
+  assert.match(h, /<input type="checkbox" aria-label="Only open">/);
+  assert.match(h, /data-role="button" data-name="Save"/);
+});
+
+test('render: an unknown component is a placeholder marked new, counted once per component', () => {
+  const s = { ...spec, slots: { main: [{ id: 'a', component: 'Heatmap' }, { id: 'b', component: 'Heatmap' }, { id: 'c', component: 'Sparkline' }, { id: 'd', component: 'Button' }] } };
+  const r = Mockup.render({ spec: s, components, templates });
+  assert.equal(r.newCount, 2);
+  assert.deepEqual(r.newComponents, ['Heatmap', 'Sparkline']);
+  assert.equal(r.placements.filter(p => p.isNew).length, 3);
+  assert.match(r.html, /mk-pl mk-new" data-ui-id="a"/);
+  assert.match(r.html, /2 new components/);
+});
+
+test('render: with no pack nothing is marked new', () => {
+  const r = Mockup.render({ spec, components: [], templates: [] });
+  assert.equal(r.newCount, 0);
+  assert.doesNotMatch(r.html, /class="mk-pl mk-new"/);
+});
+
+test('render: a state switches the data, pending shows loading, failed shows the error', () => {
+  const s = { ...spec, states: { ready: { initial: true }, loading: { pending: ['bordereaux'] }, error: { failed: ['bordereaux'], error: 'Cannot load' }, empty: { data: { bordereaux: [] } } } };
+  const key = Object.keys(s.slots).find(k => s.slots[k].some(p => p.bind && Object.values(p.bind).includes('bordereaux')));
+  assert.ok(key, 'fixture binds bordereaux');
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'loading' }).html, /Loading\.\.\./);
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'error' }).html, /Cannot load/);
+  assert.match(Mockup.render({ spec: s, components, templates, state: 'empty' }).html, /no rows/);
+  assert.equal(Mockup.render({ spec: s, components, templates, state: 'nope' }).state, 'ready');
+});
+
+test('render: spec text is escaped, and cannot close the data script', () => {
+  const s = { ...spec, slots: { main: [{ id: 'x', component: 'Button', props: { label: '<img src=x onerror=1>' }, locator: { role: 'button', name: '</script><b>"' } }] },
+    transitions: [{ from: 'ready', to: 'loading', on: { click: { role: 'button', name: '</script><b>"' } } }] };
+  const h = Mockup.render({ spec: s, components, templates, state: 'ready' }).html;
+  assert.doesNotMatch(h, /<img src=x/);
+  assert.doesNotMatch(h, /<\/script><b>/);
+  const data = JSON.parse(h.match(/id="mk-data">([^<]*)<\/script>/)[1]);
+  assert.equal(data.transitions[0].name, '</script><b>"');
+  assert.equal(data.transitions[0].to, 'loading');
+});
+
+test('render: a pack role draws a placement with no locator as that control; a spec that is not an object gives a message page', () => {
+  const s = { ...spec, slots: { main: [{ id: 'g', component: 'Fancy', props: { label: 'Go' } }] } };
+  const h = Mockup.render({ spec: s, components: [...components, { name: 'Fancy', role: 'button' }], templates }).html;
+  assert.match(h, /<button type="button" aria-label="Go">Go<\/button>/);
+  const e = Mockup.render({ spec: null });
+  assert.equal(e.problems.length, 1);
+  assert.match(e.html, /no spec yet/);
+});
+
+test('render: the frame script is fixed text, with no spec content in it', () => {
+  const a = Mockup.render({ spec, components, templates }).html, b = Mockup.render({ spec: { ...spec, intent: 'Something else entirely here' }, components, templates }).html;
+  const sc = h => h.match(/<script>([\s\S]*)<\/script>/)[1];
+  assert.equal(sc(a), sc(b));
+  assert.match(sc(a), /e\.source!==parent/);
+});
+
+test('undo and redo: a new version drops the redo tail; equal text is not a step; the list is capped', () => {
+  let s = Mockup.stackOf('a');
+  s = Mockup.push(s, 'b'); s = Mockup.push(s, 'b'); s = Mockup.push(s, 'c');
+  assert.equal(s.versions.length, 3);
+  s = Mockup.undo(s); assert.equal(Mockup.current(s), 'b');
+  assert.ok(Mockup.canRedo(s));
+  s = Mockup.push(s, 'd'); assert.deepEqual(s.versions, ['a', 'b', 'd']); assert.ok(!Mockup.canRedo(s));
+  s = Mockup.undo(Mockup.undo(Mockup.undo(s))); assert.equal(Mockup.current(s), 'a'); assert.ok(!Mockup.canUndo(s));
+  s = Mockup.redo(s); assert.equal(Mockup.current(s), 'b');
+  let big = Mockup.stackOf('0'); for (let i = 1; i < 80; i++) big = Mockup.push(big, String(i));
+  assert.equal(big.versions.length, 50); assert.equal(Mockup.current(big), '79');
+});
+
+test('checkDraft: the schema decides; the pack is not consulted, so an unknown component passes', () => {
+  const ok = Mockup.checkDraft('bordereaux', { ...spec, slots: { main: [{ component: 'NotInAnyPack' }] } }, Ui);
+  assert.ok(ok.text, ok.error);
+  assert.match(Mockup.checkDraft('other', spec, Ui).error, /must match/);
+  assert.match(Mockup.checkDraft('../x', spec, Ui).error, /lower case/);
+  assert.match(Mockup.checkDraft('bordereaux', '{nope', Ui).error, /parse/);
+  assert.match(Mockup.checkDraft('bordereaux', { ...spec, extra: 1 }, Ui).error, /schema/);
+  assert.match(Mockup.checkDraft('bordereaux', { ...spec, states: { a: {}, b: {} } }, Ui).error, /initial/);
+});
+
+test('seed: a code map skeleton becomes a valid draft; placements take the pack component by role, else the usual name', () => {
+  const skeleton = { screen: 'tags', placements: [{ role: 'button', name: 'Save', from: 'src/A.tsx:4' }, { role: 'textbox', name: 'Tag name', from: 'src/A.tsx:5' }, { role: 'button', name: 'Save', from: 'x' }], states: ['initial'], notes: [] };
+  const s = Mockup.seed({ screen: 'Tags Page', skeleton, components: [{ name: 'PrimaryButton', role: 'button' }], templates });
+  assert.equal(s.screen, 'tags-page');
+  assert.deepEqual(s.slots[Object.keys(s.slots)[0]].map(p => [p.id, p.component]), [['button-save', 'PrimaryButton'], ['textbox-tag-name', 'TextField'], ['button-save-2', 'PrimaryButton']]);
+  const c = Mockup.checkDraft('tags-page', s, Ui);
+  assert.ok(c.text, c.error);
+  assert.equal(Mockup.render({ spec: s, components: [{ name: 'PrimaryButton', role: 'button' }], templates }).newCount, 1);
+});
+
+test('blank: a new screen is a valid draft with one empty slot and one initial state', () => {
+  const b = Mockup.blank('orders', templates);
+  assert.ok(Mockup.checkDraft('orders', b, Ui).text);
+  assert.deepEqual(Object.keys(b.states), ['ready']);
+});
+
+test('edit_mockup: a tool and a writer in agent.js, allowed with no card for compose, never a policy write tool', () => {
+  const Agents = require('../renderer/agents.js'), Policy = require('../renderer/policy.js');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'agent.js'), 'utf8');
+  assert.match(src, /^  edit_mockup: \{ d: /m);
+  assert.match(src, /^  edit_mockup: a => mockupAgentEdit\(a\),/m);
+  assert.ok(Agents.ROLE_BASE.compose.allow.includes('edit_mockup'));
+  assert.ok(!Policy.WRITE_TOOLS.includes('edit_mockup'));
+  assert.equal(Policy.verdict(Agents.config('project', {}), 'edit_mockup'), 'allow');
+  // Other roles do not get it.
+  assert.equal(Policy.verdict(Agents.config('analyst', {}), 'edit_mockup'), 'deny');
+});
+
+test('mockupview: edit_mockup writes only through Mockup.specPath, after checkDraft (static)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function mockupAgentEdit'), src.indexOf('function mockupsSidebar'));
+  assert.match(fn, /Mockup\.checkDraft\(name,/);
+  assert.match(fn, /mvWrite\(name, c\.text\)/);
+  assert.doesNotMatch(fn, /host\.write\(/);
+  assert.match(src, /host\.write\(mvPath\(name\), text\)/);
+  assert.equal((src.match(/host\.write\(/g) || []).length, 1);
+});
+
+test('mockupview: every write stamps AG.approved first, and a failed undo or redo write puts the pointer back (static)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8');
+  assert.match(src, /AG\.approved\.set\(mvPath\(name\), Date\.now\(\)\);[^\n]*\n\s*await host\.write\(mvPath\(name\), text\)/);
+  const step = src.slice(src.indexOf('async function mvStep'), src.indexOf("document.addEventListener('click'"));
+  assert.match(step, /catch \(e\) \{ MV\.stacks\[name\] = st;/);
+});
+
+test('selection: toggling adds then removes a placement, pruning drops gone ids, removeLine takes one exact line', () => {
+  const a = { id: 'a' }, b = { id: 'b' };
+  let t = Mockup.toggleSel([], a, 'LA ');
+  assert.deepEqual(t, { list: [{ id: 'a', line: 'LA ' }], added: 'LA ' });
+  t = Mockup.toggleSel(t.list, b, 'LB ');
+  assert.deepEqual(t.list.map(x => x.id), ['a', 'b']);
+  t = Mockup.toggleSel(t.list, a, 'LA ');
+  assert.deepEqual(t, { list: [{ id: 'b', line: 'LB ' }], removed: 'LA ' });
+  assert.deepEqual(Mockup.pruneSel([{ id: 'a', line: '' }, { id: 'b', line: '' }], ['b']).map(x => x.id), ['b']);
+  assert.deepEqual(Mockup.pruneSel(null, ['b']), []);
+  assert.equal(Mockup.removeLine('hello LA LB ', 'LA '), 'hello LB ');
+  assert.equal(Mockup.removeLine('edited text', 'LA '), 'edited text');
+});
+
+test('the plain page outlines the ids the host sends and no longer outlines locally', () => {
+  const { html } = Mockup.render({ spec, components, templates });
+  assert.match(html, /mockup-selected/);
+  assert.match(html, /\.mk-sel\{outline|\.mk-pl\.mk-sel\{outline/);
+  assert.doesNotMatch(html, /querySelectorAll\('\.mk-sel'\)/);
+});
