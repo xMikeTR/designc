@@ -185,7 +185,9 @@ const UiSchemas = {
        "boolean",
        "enum",
        "token",
-       "action"
+       "action",
+       "node",
+       "icon"
       ]
      },
      "values": {

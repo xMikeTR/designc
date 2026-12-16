@@ -304,7 +304,7 @@ const Ui = (() => {
           }
           if (def.type === 'enum' && Array.isArray(def.values) && !def.values.includes(v)) err(`${at}/props/${p}`, `'${show(v)}' is not one of ${def.values.join(' | ')}`);
           if (def.type === 'token' && groups && groups[def.token] && !groups[def.token].includes(String(v))) err(`${at}/props/${p}`, `'${show(v)}' is not a ${def.token} token`, `Use one of: ${groups[def.token].join(', ')}`);
-          if (['string', 'action'].includes(def.type) && typeof v !== 'string') err(`${at}/props/${p}`, 'Expected a string');
+          if (['string', 'action', 'node', 'icon'].includes(def.type) && typeof v !== 'string') err(`${at}/props/${p}`, 'Expected a string');
           if (def.type === 'number' && typeof v !== 'number') err(`${at}/props/${p}`, 'Expected a number');
           if (def.type === 'boolean' && typeof v !== 'boolean') err(`${at}/props/${p}`, 'Expected a boolean');
         }

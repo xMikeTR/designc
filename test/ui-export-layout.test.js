@@ -88,3 +88,26 @@ test('scenario test: page may be a named or a default export, and renders inside
   assert.match(t, /\(\{ children \}: \{ children: React\.ReactNode \}\) => <>\{children\}<\/>/, 'plain wrapper when there is no setup');
   assert.doesNotMatch(t, /import \{ OrdersList as Page \}/);
 });
+
+test('component manifest: prop types node and icon are allowed, an unknown type is not', () => {
+  const withProp = t => ({ ...comp(), props: { ...comp().props, extra: { type: t } } });
+  for (const t of ['node', 'icon']) assert.deepEqual(msgs('ui-component-manifest', withProp(t)), []);
+  assert.ok(msgs('ui-component-manifest', withProp('widget')).length);
+});
+
+test('placement check: node and icon props take strings, anything else is refused', () => {
+  const G = Ui.tokenGroups(L.tokens), spec = L.specs[0];
+  const comps = L.pack.components.map(f => (/Button\.json$/.test(f.path)
+    ? { ...f, text: JSON.stringify({ ...JSON.parse(f.text), props: { ...JSON.parse(f.text).props, body: { type: 'node' }, glyph: { type: 'icon' } } }) } : f));
+  const pack = Ui.readPack({ components: comps, templates: L.pack.templates }, G);
+  const withProps = props => {
+    const d = JSON.parse(spec.text);
+    const pl = Object.values(d.slots).flat().find(p => p.component === 'Button');
+    pl.props = { ...(pl.props || {}), ...props };
+    return JSON.stringify(d);
+  };
+  const run = props => Ui.checkSpec(spec.path, withProps(props), { pack, groups: G }).problems.join('\n');
+  assert.doesNotMatch(run({ body: 'Save', glyph: 'save' }), /Expected a string/);
+  assert.match(run({ body: 3, glyph: 'save' }), /Expected a string/);
+  assert.match(run({ body: 'Save', glyph: true }), /Expected a string/);
+});
