@@ -1,0 +1,27 @@
+id: "AC-RE2001-1"
+requirement: "RE-2001"
+element: "Bordereaux app/BordereauxPortal"
+states: [ready, loading, empty, error, forbidden]
+locators:
+  cedant: { role: combobox, name: "Cedant" }
+  export: { role: button, name: "Export" }
+cases:
+  - state: ready
+    given: "the bordereaux screen is in the ready state"
+    when: "the underwriter opens the screen"
+    then: "the table lists the received bordereaux and the total premium shows 9,531,350 USD"
+  - state: loading
+    given: "the bordereaux screen is in the loading state"
+    then: "placeholders show while the list and the total load"
+  - state: empty
+    given: "the bordereaux screen is in the empty state"
+    when: "the underwriter filters to a cedant with no bordereaux"
+    then: "the list says nothing matches and the total shows 0 USD"
+  - state: error
+    given: "the bordereaux screen is in the error state"
+    when: "the request fails"
+    then: "the message \"Bordereaux could not be loaded\" shows"
+  - state: forbidden
+    given: "an underwriter without access to the bordereaux"
+    when: "they open the screen"
+    then: "a sign-in or no-access message shows and no bordereaux are listed"

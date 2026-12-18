@@ -1,0 +1,5 @@
+id: RE-2001
+title: Underwriters browse bordereaux, filter by cedant and period, and see total premium
+source: ""
+version: 1
+elements: [BordereauxPortal]

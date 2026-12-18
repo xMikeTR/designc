@@ -137,6 +137,22 @@ async function openSample() {
   return info;
 }
 
+// The mockups showcase: a ready folder (the sample-mockups folder) copied once to Documents and made a git repo with one commit, because Start change
+// is a branch. git is optional: without it the folder opens anyway and Start change says why, as in any folder that is not a repo.
+async function openMockupsSample() {
+  const dest = path.join(app.getPath('documents'), 'designc-mockups-sample');
+  if (!fs.existsSync(dest)) {
+    await fsp.cp(path.join(__dirname, 'sample-mockups'), dest, { recursive: true });
+    try {
+      const i = await git.initRepo(dest);
+      if (!i.error && !(await git.stage(dest, ['.'])).error) await git.run(dest, ['-c', 'user.name=designc', '-c', 'user.email=designc@localhost', 'commit', '-m', 'Mockups sample']);
+    } catch { /* no git: the folder still opens */ }
+  }
+  const info = setRoot(dest);
+  win.webContents.send('folder:opened', info);
+  return info;
+}
+
 const send = (cmd) => () => win && win.webContents.send('cmd', cmd);
 function buildMenu() {
   const isMac = process.platform === 'darwin';
@@ -146,6 +162,7 @@ function buildMenu() {
       { label: 'Open Design Folder…', accelerator: 'CmdOrCtrl+O', click: () => openFolderDialog() },
       { label: 'Open Recent', submenu: state.recent.length ? state.recent.map(r => ({ label: r, click: () => { const i = setRoot(r); win.webContents.send('folder:opened', i); } })) : [{ label: 'No recent folders', enabled: false }] },
       { label: 'Open Sample Project', click: () => openSample() },
+      { label: 'Open Mockups Sample', click: () => openMockupsSample() },
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
       { label: 'Close Editor', accelerator: 'CmdOrCtrl+W', click: send('close-tab') },

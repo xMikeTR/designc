@@ -1,6 +1,6 @@
 # Live demo: designc and factory-s2
 
-About 15 minutes. No model, key or cost: everything shown is deterministic.
+About 15 minutes. No model, key or cost: everything shown is deterministic. For requirement to preview screen (mockups), see [demo-mockups.md](demo-mockups.md) (File > Open Mockups Sample).
 The point to land: **models propose; deterministic checks and people decide.**
 
 ## Before you start

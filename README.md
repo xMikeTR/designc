@@ -48,7 +48,7 @@ Typical flow: sketch or import the design (Canvas, Design, or "Start the design 
 
 ## Mockups
 
-A mockup is a draft screen spec in `mockups/<name>/spec.json`. It never touches the model, the gate, a freeze or a handover. Detail: [docs/mockups.md](docs/mockups.md).
+A mockup is a draft screen spec in `mockups/<name>/spec.json`. It never touches the model, the gate, a freeze or a handover. Detail: [docs/mockups.md](docs/mockups.md). To see the whole flow (requirement, model, mockup, agreed, spec) in one ready folder, use **File > Open Mockups Sample**; the run of show is [docs/demo-mockups.md](docs/demo-mockups.md).
 
 - **Start:** **New screen**, or **Mock up** on a screen in the Code map (it seeds the draft from the code map's controls).
 - **Ask the agent to change it.** The agent's edit lands at once, with no approval card, as one undo step; **Undo** and **Redo** step through them.
