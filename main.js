@@ -145,7 +145,7 @@ async function openMockupsSample() {
     await fsp.cp(path.join(__dirname, 'sample-mockups'), dest, { recursive: true });
     try {
       const i = await git.initRepo(dest);
-      if (!i.error && !(await git.stage(dest, ['.'])).error) await git.run(dest, ['-c', 'user.name=designc', '-c', 'user.email=designc@localhost', 'commit', '-m', 'Mockups sample']);
+      if (!i.error && !(await git.stage(dest, ['.'])).error) await git.run(dest, ['-c', 'user.name=designc', '-c', 'user.email=designc@localhost', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Mockups sample']);
     } catch { /* no git: the folder still opens */ }
   }
   const info = setRoot(dest);
