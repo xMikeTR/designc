@@ -57,6 +57,7 @@
       "docs/guide.html",
       "docs/guide/**",
       "sample-registry/**",
+      "sample-mockups/**",
       "node_modules/monaco-editor/min/**",
       "lsp/**",
       "headless/**",
@@ -78,6 +79,7 @@
       "docs/guide.html",
       "docs/guide/**",
       "sample-registry/**",
+      "sample-mockups/**",
       "sample-codebase/**",
       "designc-mcp.js",
       "node_modules/node-pty/**"
