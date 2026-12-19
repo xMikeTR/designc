@@ -62,7 +62,7 @@ const ArtifactIndex = (() => {
     const f = { title: oneLine(a.title), status: str(a.status), elements: strs(a.element), requirement: str(a.requirement), refs: ref('requirement', a.requirement) };
     if (!list(a.verified_by).includes('p')) return f;
     if (ctx.behaviour) {
-      const s = prun().state(a, ctx.behaviour, ctx.ledger);
+      const s = prun().state(a, ctx.behaviour, ctx.ledger, ctx.model ? core().pSlice(ctx.model) : undefined);
       if (s === 'pass' || s === null) return f;
       return { ...f, ...needs({ none: 'P test case never run', fail: 'P test case failing', unrunnable: 'P test case could not run', stale: 'P files changed since the last pass' }[s] || 'P test case not passing') };
     }

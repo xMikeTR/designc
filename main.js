@@ -35,6 +35,8 @@ const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
+const PeasyAI = require('./peasyai-client.js');
+const PAiDraft = require('./renderer/peasyai.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
 const { AcpHub } = require('./acp');
 const http = require('http');
@@ -64,7 +66,8 @@ function inside(rel) {
   return confine(root, rel);
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
-const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const TS = require('./trust-settings');
+const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, treeFiles, readTree, scratchFiles, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -96,6 +99,7 @@ ipcMain.on('lsp:send', (_e, m) => { if (lsp && lsp.connected) lsp.send(m); });
 
 function setRoot(dir) {
   stopLsp();
+  peasyStop();
   if (typeof hub !== 'undefined') hub.disconnectAll();
   if (terminals) terminals.closeAll();
   root = path.resolve(dir);
@@ -279,6 +283,10 @@ async function listDir(base, relDir, ext) {
   return out;
 }
 handle('fs:list', async (relDir, ext) => { if (!root) throw new Error('No folder is open'); return listDir(root, relDir, ext); });
+// Like fs:list but every file under the folder, nested ones too (behaviour/generated/<slug>/PSrc/X.p), paths registry-relative with `/`.
+// Skips PGenerated, PCheckerOutput, POutput, bin, obj and hidden folders; each file is confined (treeFiles).
+const listTree = readTree;
+handle('fs:listTree', async (relDir, ext) => { if (!root) throw new Error('No folder is open'); return listTree(root, relDir, ext); });
 // Sibling registries named in designc.json `registries`: read-only, each confined to its own folder, except the one narrow write
 // below. No agent tool reaches these: the write is called only from a person's Approve or Bind in the renderer.
 const regDir = key => { if (!root) throw new Error('No folder is open'); return registryDir(root, readSettings().registries, key); };
@@ -428,6 +436,23 @@ handle('codebase:extract', async p => {
   const uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
   try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: uiWithPack(s.ui), uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
+// Security scan after Extract Code Map (designc.json audit.onExtract): gitleaks, osv-scanner and semgrep over the committed tree of the
+// codebase or each repo, rolled onto the model as health.json (audit/audit.js security). It runs programs from PATH over the code, so it waits
+// for the folder to be trusted, like git and decision checks. It runs as a child (Electron as node) so the window stays responsive.
+// Anything but a clean answer is {unavailable: reason}: the scan never blocks the map.
+handle('audit:security', async () => {
+  if (!root) return { unavailable: 'no folder is open' };
+  if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
+  const script = path.join(__dirname, 'audit', 'audit.js'), inh = await inheritList();
+  return await new Promise(resolve => {
+    execFile(process.execPath, [script, 'security', '--registry', root], { cwd: root, timeout: 10 * 60000, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8',
+      env: { ...childEnv(process.env, inh), ELECTRON_RUN_AS_NODE: '1' } }, (err, stdout, stderr) => {
+      if (err && err.killed) return resolve({ unavailable: 'the security scan did not finish in 10 minutes' });
+      try { resolve(JSON.parse(stdout)); }
+      catch { resolve({ unavailable: String(stderr || (err && err.message) || 'the security scan printed nothing').trim().split('\n').filter(l => !/^audit: (gitleaks|osv|semgrep)$/.test(l)).slice(-2).join(' ').replace(/^audit: /, '') }); }
+    });
+  });
+});
 // Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
 // screen and route folders of React files, and for a front-end framework designc cannot read. Writes nothing: the renderer
 // turns the answer into a diff card and writes designc.json only when a person approves it. {repos: {Key: {screens, note?}}, known}.
@@ -528,6 +553,11 @@ handle('telemetry:fetch', async () => {
   let cfg = null;
   try { cfg = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')).langfuse || null; } catch { /* no settings */ }
   if (!cfg) return { error: 'not_configured' };
+  // Keys go to langfuse.baseUrl (and the port is probed): both wait for the settings approval and https. A sample file still loads without them.
+  if (cfg.baseUrl) {
+    const g = await gateCheck('langfuse', { quiet: true });   // automatic (folder open, file change, timer): never a dialog; the UI offers "Approve"
+    if (!g.ok) { const e = gateErr(g); return cfg.sampleFile ? { ...await fetchTelemetry(root, { ...cfg, baseUrl: '' }), needsApproval: e.needsApproval } : { error: 'blocked', ...e }; }
+  }
   // Nothing listening on the Langfuse port: say so (and whether designc.json can start it) instead of a bare "fetch failed".
   if (cfg.baseUrl && !cfg.sampleFile && !await portOpen(cfg.baseUrl)) return { error: 'unreachable', baseUrl: cfg.baseUrl, canStart: typeof cfg.start === 'string' && !!cfg.start.trim() };
   return fetchTelemetry(root, cfg);
@@ -552,6 +582,7 @@ handle('langfuse:start', async runId => {
   if (!await ensureTrusted({ button: 'Trust folder and start', title: 'Start Langfuse?',
     message: 'designc.json asks to run a command to start Langfuse.',
     detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nCommand:\n${cmd}` })) return { error: 'cancelled' };
+  { const blocked = await gateSettings('langfuseStart', { explicit: true }); if (blocked) return { error: 'blocked', message: blocked }; }
   const r = await runShell(runId, cmd, root);
   return r.code === 0 ? { ok: true } : { error: 'failed', code: r.code };
 });
@@ -561,6 +592,7 @@ handle('telemetry:trace', async (traceId, spanId) => {
   let cfg = null;
   try { cfg = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')).langfuse || null; } catch { /* no settings */ }
   if (!cfg) return { error: 'not_configured' };
+  if (cfg.baseUrl) { const g = await gateCheck('langfuse', { explicit: true }); if (!g.ok) return { error: 'http', ...gateErr(g) }; }   // the user clicked a trace
   const r = await fetchTrace(root, cfg, traceId);
   return r.error ? r : traceSteps(r.rows, String(spanId));
 });
@@ -578,9 +610,10 @@ handle('agent:chat', async (id, payload) => {
   const model = ((Agents.modelOverride(Agents.SCOPES.includes(payload.scope) ? payload.scope : 'project', agents) || {}).model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
+  { const blocked = await gateLlm(cfg, prov); if (blocked) return { error: 'blocked', message: blocked }; }   // before any key is read or program started
   if (prov !== 'openai') {
     const ac = new AbortController(); streams.set(id, ac);
-    try { return { model, ...(await LlmNet.call(cfg, { model, messages: payload.messages, tools: payload.tools, stream: true, signal: ac.signal, env: process.env, onText: t => win.webContents.send('agent:delta', id, t) })) }; }
+    try { return { model, ...(await LlmNet.call(cfg, { model, messages: payload.messages, tools: payload.tools, stream: true, signal: ac.signal, env: llmEnv(cfg, prov), onText: t => win.webContents.send('agent:delta', id, t) })) }; }
     finally { streams.delete(id); }
   }
   if (!baseUrl || !model) return { error: 'not_configured' };
@@ -681,10 +714,12 @@ bridge.listen(0, '127.0.0.1', () => { mcpUrl = `http://127.0.0.1:${bridge.addres
 function mcpScript() { return path.join(__dirname, 'designc-mcp.js').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`); }
 
 // ---------- ACP agents ----------
+// Presets run an EXACT package version (npx -y pkg@x.y.z), never "latest": a package published tomorrow cannot run with your token
+// in its environment. Versions were read with `npm view <pkg> version`; to update, see docs/security-trust.md.
 const ACP_PRESETS = {
-  claude: { label: 'Claude Code', command: 'npx', args: ['-y', '@agentclientprotocol/claude-agent-acp'], inherit: ['CLAUDE_CODE_OAUTH_TOKEN'] },
-  codex: { label: 'Codex', command: 'npx', args: ['-y', '@zed-industries/codex-acp'], inherit: ['OPENAI_API_KEY'] },
-  gemini: { label: 'Gemini CLI', command: 'npx', args: ['-y', '@google/gemini-cli', '--acp'], inherit: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
+  claude: { label: 'Claude Code', command: 'npx', args: ['-y', '@agentclientprotocol/claude-agent-acp@0.118.1'], inherit: ['CLAUDE_CODE_OAUTH_TOKEN'] },
+  codex: { label: 'Codex', command: 'npx', args: ['-y', '@zed-industries/codex-acp@0.16.0'], inherit: ['OPENAI_API_KEY'] },
+  gemini: { label: 'Gemini CLI', command: 'npx', args: ['-y', '@google/gemini-cli@0.74.1', '--acp'], inherit: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
   copilot: { label: 'GitHub Copilot', command: 'copilot', args: ['--acp', '--stdio'], inherit: ['GH_TOKEN', 'GITHUB_TOKEN'] },
 };
 // designc.json ui plus {packRoles: {Component: role}} from the open registry's ui/pack/components (a manifest's optional role),
@@ -705,8 +740,8 @@ function readSettings() { try { return JSON.parse(fs.readFileSync(inside('design
 // In e2e mode the built-in presets (claude, codex, gemini, copilot) are not offered: a click must never start a real, paid agent.
 // A test opts in by naming the agent, with its command, in designc.json acpAgents.
 function acpSpecs() {
-  const cfg = readSettings().acpAgents || {};
-  const out = {}; for (const [k, v] of Object.entries({ ...(E2E ? {} : ACP_PRESETS), ...cfg })) if (v && v.command && v.enabled !== false) out[k] = v;
+  // trust-settings.js mergeAcp: the folder cannot redefine a built-in. A differing entry for "claude" becomes "claude-folder".
+  const out = {}; for (const [k, v] of Object.entries(TS.mergeAcp(E2E ? {} : ACP_PRESETS, readSettings().acpAgents).specs)) if (v && v.command && v.enabled !== false) out[k] = v;
   return out;
 }
 const hub = new AcpHub({
@@ -719,10 +754,13 @@ const hub = new AcpHub({
 });
 handle('lsp:start', () => root ? (startLsp(), { rootUri: pathToFileURL(root).href }) : { error: 'No folder is open' });
 handle('lsp:stop', () => { stopLsp(); return true; });
-handle('acp:agents', () => Object.fromEntries(Object.entries(acpSpecs()).map(([k, v]) => [k, { label: v.label || k, command: [v.command, ...(v.args || [])].join(' ') }])));
+handle('acp:agents', () => Object.fromEntries(Object.entries(acpSpecs()).map(([k, v]) => [k, { label: v.label || k, command: [v.command, ...(v.args || [])].join(' '), source: v.source }])));
 let acpRan = false;
 handle('acp:connect', async (key, meta) => {
   const spec = acpSpecs()[String(key).split('#')[0]]; if (!spec) return { error: `No ACP agent "${key}" is configured.` };
+  // A program starts: folder trust with the exact command line, and for an agent the folder defines, the settings approval.
+  const blocked = await gateProgram('acp', [spec.command, ...(spec.args || [])].join(' '), { key: String(key).split('#')[0], inherit: spec.inherit });
+  if (blocked) return { error: blocked };
   acpRan = true;
   try { return { info: await hub.connect(key, spec, meta) }; } catch (e) { hub.disconnect(key); return { error: e.message }; }
 });
@@ -733,7 +771,7 @@ handle('acp:prompt', async (key, text) => {
 });
 handle('acp:cancel', key => { hub.cancel(key); return true; });
 handle('acp:disconnect', key => { hub.disconnect(key); return true; });
-app.on('before-quit', () => { stopLsp(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });
+app.on('before-quit', () => { stopLsp(); peasyStop(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });
 // Once node-pty has run a shell, or an ACP agent has been connected, Node's normal teardown never finishes (it hangs
 // after 'exit' fires; process.exit and app.exit hang the same way), so leave directly. Shells and agents are already
 // killed in before-quit and state.json is saved synchronously.
@@ -747,6 +785,7 @@ handle('agui:agents', () => Object.fromEntries(Object.entries(aguiSpecs()).map((
 const aguiRuns = new Map();
 handle('agui:run', async (id, key, body) => {
   const spec = aguiSpecs()[key]; if (!spec) return { error: `No AG-UI agent "${key}" is configured.` };
+  { const blocked = await gateSettings('agui', { key, explicit: true }); if (blocked) return { error: blocked }; }   // headers may carry ${env:NAME} secrets to spec.url
   const headers = { 'content-type': 'application/json', accept: 'text/event-stream' };
   for (const [h, v] of Object.entries(spec.headers || {})) headers[h] = withEnv(v);
   const ac = new AbortController(); aguiRuns.set(id, ac);
@@ -770,6 +809,55 @@ handle('agui:run', async (id, key, body) => {
 });
 handle('agui:cancel', id => { const r = aguiRuns.get(id); if (r) r.abort(); return true; });
 
+// ---------- trust-sensitive designc.json settings (trust-settings.js) ----------
+// designc.json is in the registry, so it can name a host that receives a secret, an environment variable to send, or a program to
+// run. Before the first use of such a setting, a native dialog lists every host + variable and every program + inherited variable
+// in the file. The approval is a hash of exactly those fields, kept per folder in state.json (the user profile, never the registry),
+// so any change to them (a git pull) asks again. Hosts in DESIGNC_ALLOWED_HOSTS or state.allowedHosts skip the question; programs never do.
+// e2e mode approves without a dialog (like trustAllFolders for folders) unless a test sets global.designcE2eEnforceSettingsGate.
+const allowedHosts = () => TS.parseAllowed(process.env.DESIGNC_ALLOWED_HOSTS, state.allowedHosts);
+const settingsKey = () => { try { return fs.realpathSync(root); } catch { return path.resolve(root); } };
+// The decision logic (refusals, quiet mode, one dialog at a time, a Cancel remembered per session and hash) is TS.createGate; this only
+// supplies the plan, the stored hash and the native dialog.
+const settingsGate = TS.createGate({
+  plan: () => TS.plan(readSettings(), { presets: ACP_PRESETS, allowedHosts: allowedHosts(), env: process.env }),
+  folder: settingsKey,
+  approved: () => (state.settingsApproved || {})[settingsKey()],
+  approve: h => { state.settingsApproved = state.settingsApproved || {}; state.settingsApproved[settingsKey()] = h; saveState(); },
+  bypass: () => E2E && !global.designcE2eEnforceSettingsGate,
+  ask: async d => (await dialog.showMessageBox(win, { type: 'warning', buttons: [d.approve, d.cancel], defaultId: 1, cancelId: 1, title: 'Approve this folder\'s settings?', message: d.message, detail: d.detail })).response === 0,
+});
+// {ok} or {ok:false, reason: 'refused'|'not_approved'|'declined', message}. `feature` (and `key`: llm 'llm' | 'llmProviders.openai', one ACP/AG-UI agent)
+// pick the settings this use depends on. quiet: an automatic use, never a dialog. explicit: the user just asked for this.
+const gateCheck = async (feature, opts = {}) => (root ? settingsGate.check(feature, opts) : { ok: true });
+// null when the feature may go ahead, else the sentence to show. Callers that run because the user asked pass explicit: true.
+async function gateSettings(feature, opts = {}) { const r = await gateCheck(feature, opts); return r.ok ? null : r.message; }
+// For the renderer: the error fields that let it offer "Approve this folder's settings" instead of a dead end.
+const gateErr = r => ({ message: r.message, needsApproval: r.reason !== 'refused' });
+handle('settings:status', () => (root ? settingsGate.status() : { needsApproval: false, declined: false, refused: [] }));
+handle('settings:approve', async () => { if (!root) return { error: 'no_folder' }; const r = await settingsGate.approveFolder(); return r.ok ? { ok: true } : { error: 'blocked', ...gateErr(r) }; });
+// A program from designc.json: the folder must be trusted (the exact command line is shown), then the settings approval.
+async function gateProgram(feature, cmdLine, { key, inherit } = {}) {
+  const more = inherit && inherit.length ? `\n\nSecret variables it receives: ${inherit.join(', ')}` : '';
+  if (!await ensureTrusted({ button: 'Trust folder and run', title: 'Run a program from this folder?', message: 'designc is about to start a program.',
+    detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nCommand:\n${cmdLine}${more}` })) return 'This folder is not trusted, so the program was not started.';
+  return gateSettings(feature, { key, explicit: true });
+}
+// The model call: the gateway/key settings, plus llm.command (a program that runs on every chat message) when the claude-code provider names one.
+async function gateLlm(cfg, prov) {
+  if (prov === 'claude-code' && typeof cfg.command === 'string' && cfg.command.trim()) return gateProgram('llm', cfg.command.trim());
+  return gateSettings('llm', { key: 'llm', explicit: true });
+}
+// A custom llm.command gets the filtered environment (inheritEnv only once approved), not the whole one.
+const llmEnv = (cfg, prov) => (prov === 'claude-code' && typeof cfg.command === 'string' && cfg.command.trim() ? childEnv(process.env, Array.isArray(readSettings().inheritEnv) ? readSettings().inheritEnv : []) : process.env);
+// inheritEnv from designc.json, or [] when the user declines the approval: the variables then simply are not handed over.
+// Check runs can start on their own, so by default this never asks (quiet): until the user approves (Approve this folder's settings, or any
+// explicit action that asks), the variables are simply not handed over. `explicit` is for a button the user pressed (the Factory check).
+async function inheritList(quiet = true, explicit = false) {
+  const l = readSettings().inheritEnv; if (!Array.isArray(l) || !l.length) return [];
+  return (await gateSettings('inherit', { quiet, explicit })) ? [] : l.map(String);
+}
+
 // One trust decision per folder covers decision checks and git. Asked at most once, saved in state.json.
 async function ensureTrusted({ button, title, message, detail }) {
   if (isTrusted(state.trusted, root, state.trustAllFolders)) return true;
@@ -791,10 +879,10 @@ handle('check:run', async (runId, cmd, cwd, opts) => {
   return runShell(runId, cmd, cwd ? inside(cwd) : root, !!(opts && opts.p === true));
 });
 // `p`: a P run (dotnet and the P tool), which gets DOTNET_ROLL_FORWARD unless the person set it (PRun.env). Decision checks never do.
-function runShell(runId, cmd, cwd, p = false) {
-  const t0 = Date.now();
+async function runShell(runId, cmd, cwd, p = false) {
+  const t0 = Date.now(), inh = await inheritList();   // secret variables the file asks to hand over: only once approved
   return new Promise(resolve => {
-    const child = spawn(cmd, { cwd, shell: true, env: p ? PRun.env(childEnv(process.env, readSettings().inheritEnv || [])) : childEnv(process.env, readSettings().inheritEnv || []) });
+    const child = spawn(cmd, { cwd, shell: true, env: p ? PRun.env(childEnv(process.env, inh)) : childEnv(process.env, inh) });
     running.set(runId, child);
     const out = chunk => win && win.webContents.send('check:output', runId, chunk.toString());
     child.stdout.on('data', out); child.stderr.on('data', out);
@@ -931,8 +1019,9 @@ handle('llm:chat', async (messages) => {
   const model = cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
+  { const blocked = await gateLlm(cfg, prov); if (blocked) return { error: 'blocked', message: blocked }; }
   if (prov !== 'openai') {
-    const r = await LlmNet.call(cfg, { model, messages, env: process.env });
+    const r = await LlmNet.call(cfg, { model, messages, env: llmEnv(cfg, prov) });
     return r.message ? { text: r.message.content || '' } : r;
   }
   if (!baseUrl || !model) return { error: 'not_configured' };
@@ -961,9 +1050,9 @@ handle('setup:command', async cmd => (typeof cmd === 'string' && root ? commandC
 handle('factory:check', async req => {
   if (!root) return { unavailable: 'no folder is open' };
   // It runs a program named in the folder's own designc.json, so it waits for the same trust as git and decision checks.
-  if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
   const d = FactoryCheck.derive(readSettings().dispatch);
   if (d.error) return { unavailable: d.error };
+  { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
   const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
   const id = req && typeof req.id === 'string' && /^[A-Za-z0-9._-]+$/.test(req.id) ? req.id : null;
   if (!id || !Array.isArray(req.files)) return { unavailable: 'the draft handover could not be staged' };
@@ -982,9 +1071,9 @@ handle('factory:check', async req => {
       fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data);
     }
     const repo = typeof req.repo === 'string' && req.repo && fs.existsSync(req.repo) ? req.repo : null;
-    const argv = FactoryCheck.argv(d, { dir, registry: root, repo });
+    const argv = FactoryCheck.argv(d, { dir, registry: root, repo }), inh = await inheritList(false, true);
     return await new Promise(resolve => {
-      execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, readSettings().inheritEnv || []) }, (err, stdout, stderr) => {
+      execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
         if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
         if (err && err.killed) return resolve({ unavailable: 'it did not finish in 30 seconds' });
         if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
@@ -994,12 +1083,123 @@ handle('factory:check', async req => {
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+// PeasyAI (P's own MCP server): AI generation of P with compile, model-check and fix loops. The server is started lazily, over stdio,
+// only for a trusted folder, from designc.json `p.ai` (default `peasyai-mcp` from PATH), and only by something the person did:
+// `peasyai:status` never starts a server in an untrusted folder and never asks; every action that runs it asks for folder trust
+// (ensureTrusted) first. It works in a scratch folder under the OS temp dir, never in the registry; the renderer writes the files
+// it keeps, one approval card at a time. Nothing here throws to the renderer: the answer is {unavailable: reason} or an outcome.
+// Only the listed tools are reachable from the renderer (PEASY_READ), plus the workflows draft/verify/resume, which run fixed calls.
+const PEASY_READ = new Set(['peasy-ai-syntax-help', 'peasy-ai-search-examples', 'peasy-ai-get-context', 'peasy-ai-list-workflows']);
+let peasy = null, peasyFail = null;   // peasy: {client, tools, env, key}; peasyFail: {at, reason}
+const peasyRuns = new Map();          // slug -> the latest run {dir, projectPath, busy, dead}; each run has its own scratch folder
+const peasyAll = new Set();           // every run's entry that still has a folder, so a stop removes them all
+function peasyStop() {
+  if (peasy) { try { peasy.client.close(); } catch { /* gone */ } peasy = null; }
+  for (const r of peasyAll) { try { fs.rmSync(r.dir, { recursive: true, force: true }); } catch { /* temp */ } }
+  peasyAll.clear(); peasyRuns.clear(); peasyFail = null;
+}
+async function peasyConnect(force, quiet) {
+  const cfg = PAiDraft.settings({ p: readSettings().p });
+  if (cfg.problem) return { unavailable: cfg.problem };
+  const key = JSON.stringify([root, cfg.command, cfg.args]);
+  if (peasy && peasy.key === key && !peasy.client.exited) return peasy;
+  if (peasy) { try { peasy.client.close(); } catch { /* gone */ } peasy = null; }
+  if (!force && peasyFail && peasyFail.key === key && Date.now() - peasyFail.at < 10000) return { unavailable: peasyFail.reason };
+  const c = await PeasyAI.connect({ command: cfg.command, args: cfg.args, cwd: root, env: PRun.env(childEnv(process.env, await inheritList(quiet))) });   // the filtered environment: credentials the server needs live in ~/.peasyai/settings.json, or are listed in designc.json inheritEnv
+  if (c.unavailable) { peasyFail = { at: Date.now(), reason: c.unavailable, key }; return { unavailable: c.unavailable }; }
+  peasyFail = null; peasy = { client: c.client, tools: c.tools, env: c.env, key };
+  return peasy;
+}
+async function peasyReady(ask) {
+  if (!root) return { unavailable: 'no folder is open' };
+  if (!gitTrusted()) {
+    if (!ask) return { unavailable: 'this folder is not trusted yet; the first PeasyAI action asks' };
+    const cfg = PAiDraft.settings({ p: readSettings().p });
+    if (!await ensureTrusted({ button: 'Trust folder and run PeasyAI', title: 'Run PeasyAI for this folder?',
+      message: 'PeasyAI is a program on this machine that calls an LLM and runs the P compiler. designc starts it for this folder.',
+      detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nProgram: ${cfg.command || PAiDraft.DEFAULT_COMMAND} ${(cfg.args || []).join(' ')}`.trim() })) return { unavailable: 'the folder was not trusted' };
+  }
+  // p.ai in designc.json names the program: the settings approval too. A status check never asks; it just reports not ready.
+  const blocked = await gateSettings('peasy', { quiet: !ask, explicit: ask }); if (blocked) return { unavailable: blocked };
+  return peasyConnect(false, !ask);
+}
+const peasyUnavail = r => ({ unavailable: r.unavailable });
+handle('peasyai:status', async () => {
+  try {
+    const r = await peasyReady(false);
+    return r.unavailable ? peasyUnavail(r) : { available: true, tools: r.tools.map(t => t.name), server: r.client.serverInfo || null };
+  } catch (e) { return { unavailable: String(e.message || e) }; }
+});
+// A read-only PeasyAI tool (syntax help, example search): {ok, text, data} or {unavailable}.
+handle('peasyai:tool', async (name, args) => {
+  try {
+    if (!PEASY_READ.has(name)) return { error: `${name} is not available from designc` };
+    const r = await peasyReady(true); if (r.unavailable) return peasyUnavail(r);
+    const x = await r.client.call(name, args && typeof args === 'object' ? args : {}, { timeoutMs: 60000 });
+    return { ok: x.ok, text: x.text.slice(0, 60000), data: x.data, error: x.error };
+  } catch (e) { return { unavailable: String(e.message || e) }; }
+});
+const peasyDeps = client => ({ call: (name, args, opts) => client.call(name, args, opts) });
+// A run's scratch folder goes when nothing is using it any more: a newer run for the same slug, or a discard, retires it, and it is removed at
+// once only when no call is still working in it (an overlapping run keeps its folder until it ends).
+function peasyRetire(e) {
+  if (!e) return;
+  e.dead = true;
+  if (!e.busy) { try { fs.rmSync(e.dir, { recursive: true, force: true }); } catch { /* temp */ } peasyAll.delete(e); }
+  if (peasyRuns.get(e.slug) === e) peasyRuns.delete(e.slug);
+}
+// fresh: start a new run with its own unique scratch folder (draft, verify); otherwise continue the slug's latest run (guide).
+async function peasyRun(slug, fn, fresh = true) {
+  const r = await peasyReady(true); if (r.unavailable) return { status: 'unavailable', reason: r.unavailable };
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(String(slug))) return { status: 'error', message: 'The folder name is not usable.' };
+  let e;
+  if (fresh) {
+    e = { slug, dir: fs.mkdtempSync(path.join(os.tmpdir(), 'designc-peasyai-')), projectPath: null, busy: 0, dead: false };
+    const old = peasyRuns.get(slug); peasyRuns.set(slug, e); peasyAll.add(e); peasyRetire(old);
+  } else e = peasyRuns.get(slug) || null;
+  if (e) e.busy++;
+  try {
+    let run;
+    try { run = await fn(r.client, e); } catch (x) { return { status: 'error', message: String(x.message || x) }; }
+    if (run && run.projectPath) {
+      if (e && !e.dead) e.projectPath = run.projectPath;
+      try { run.files = e ? scratchFiles(run.projectPath, e.dir) : []; } catch { run.files = []; }
+    }
+    if (run && !Array.isArray(run.files)) run.files = [];
+    return run;
+  } finally { if (e) { e.busy--; if (e.dead && !e.busy) { try { fs.rmSync(e.dir, { recursive: true, force: true }); } catch { /* temp */ } peasyAll.delete(e); } } }
+}
+// Generate a P project from the design doc in a scratch folder and verify it. Writes nothing in the registry.
+handle('peasyai:draft', req => peasyRun(req && req.slug, (client, e) => {
+  const r = req || {};
+  return PAiDraft.draft(peasyDeps(client), { designDoc: String(r.designDoc || ''), machines: Array.isArray(r.machines) ? r.machines.map(String) : [], scratch: e.dir,
+    projectName: PAiDraft.slug([r.slug]).replace(/(^|-)(\w)/g, (_m, _a, c) => c.toUpperCase()) || 'PProject', specName: r.specName, testName: r.testName, ensembleSize: Number(r.ensembleSize) || undefined });
+}));
+// Verify (and let PeasyAI fix) P files already in the registry: the renderer sends them, main stages them in a scratch folder.
+handle('peasyai:verify', req => peasyRun(req && req.slug, (client, e) => {
+  const files = Array.isArray(req.files) ? req.files : [], dir = e.dir;
+  for (const f of files) {
+    const parts = String(f && f.path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    if (!parts.length || parts.includes('..') || typeof f.text !== 'string' || !/\.(p|pproj)$/i.test(parts[parts.length - 1])) continue;
+    const to = path.join(dir, ...parts); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, f.text);
+  }
+  return PAiDraft.verify(peasyDeps(client), { projectPath: dir });
+}));
+handle('peasyai:guide', req => peasyRun(req && req.slug, (client, held) => {
+  if (!held || !held.projectPath) return { status: 'error', message: 'There is no run to continue. Draft the P model again.' };
+  return PAiDraft.resume(peasyDeps(client), { workflowId: String(req.workflowId || ''), guidance: String(req.guidance || ''), projectPath: held.projectPath });
+}, false));
+handle('peasyai:discard', slug => { peasyRetire(peasyRuns.get(slug)); return true; });
 handle('setup:adc', async () => { const t = await LlmNet.token(); return t.error ? { error: t.error, hint: t.hint } : { ok: true }; });
 // The gateway's model list for the agent panel's model picker. The settings are read here, so the renderer sends nothing to fetch from.
 handle('llm:models', async () => {
   const j = readSettings(), cur = j.llm || {};
-  const gw = Llm.provider(cur) === 'openai' && Object.keys(cur).length ? cur : (j.llmProviders && j.llmProviders.openai) || null;
-  return gw ? LlmNet.gatewayModels(gw) : { models: [] };
+  const own = Llm.provider(cur) === 'openai' && Object.keys(cur).length;
+  const gw = own ? cur : (j.llmProviders && j.llmProviders.openai) || null;
+  if (!gw) return { models: [] };
+  // Opening the picker is not a request to send a key: quiet. The picker shows "Approve this folder's settings" (settings:approve).
+  const g = await gateCheck('llm', { key: own ? 'llm' : 'llmProviders.openai', quiet: true }); if (!g.ok) return { error: 'blocked', ...gateErr(g) };
+  return LlmNet.gatewayModels(gw);
 });
 handle('setup:test', async (kind, draft) => {
   const d = draft && typeof draft === 'object' ? draft : {};
@@ -1008,6 +1208,8 @@ handle('setup:test', async (kind, draft) => {
   const host = new URL(p.url).host, names = Setup.envNames({ [kind]: d[kind] });
   const saved = readSettings()[kind] || {};
   const known = Setup.hostOf(kind, saved) === host && names.every(n => Setup.envNames({ [kind]: saved }).includes(n));
+  // "Known" means the folder's own designc.json already names this host and variable, and that file may be someone else's: it still needs the settings approval.
+  if (known) { const blocked = await gateSettings(kind === 'llm' ? 'llm' : 'langfuse', { explicit: true }); if (blocked) return { error: 'Blocked.', hint: blocked }; }
   if (!known) {
     const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Send', 'Cancel'], defaultId: 1, cancelId: 1,
       message: p.vertex ? `Send a Google access token from gcloud to ${host}?` : `Send the value of ${names.join(' and ')} to ${host}?`,

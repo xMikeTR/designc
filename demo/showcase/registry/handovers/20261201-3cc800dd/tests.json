@@ -1,0 +1,62 @@
+{
+  "schema": "designc.handover.tests/1",
+  "facts": null,
+  "elements": [
+    {
+      "element": "Fares Platform/Fares Portal",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    },
+    {
+      "element": "Fares Platform/Fares API",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    },
+    {
+      "element": "Fares Platform/Surcharge Engine",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    },
+    {
+      "element": "Fares Platform/Weather Feed Adapter",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    },
+    {
+      "element": "Fares Platform/Escalation Worker",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    },
+    {
+      "element": "Fares Platform/Bookings DB",
+      "fail_to_pass": [],
+      "pass_to_pass": []
+    }
+  ],
+  "unmapped": [
+    {
+      "element": "Fares Platform/Fares Portal",
+      "reason": "no as-built facts: run Extract"
+    },
+    {
+      "element": "Fares Platform/Fares API",
+      "reason": "no as-built facts: run Extract"
+    },
+    {
+      "element": "Fares Platform/Surcharge Engine",
+      "reason": "no as-built facts: run Extract"
+    },
+    {
+      "element": "Fares Platform/Weather Feed Adapter",
+      "reason": "no as-built facts: run Extract"
+    },
+    {
+      "element": "Fares Platform/Escalation Worker",
+      "reason": "no as-built facts: run Extract"
+    },
+    {
+      "element": "Fares Platform/Bookings DB",
+      "reason": "no as-built facts: run Extract"
+    }
+  ]
+}

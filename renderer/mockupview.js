@@ -121,7 +121,8 @@ async function mockupAgentEdit(a) {
   if (A.active !== 'special:mockups' || MV.name !== name) toast(`The agent updated mockup ${name}. Open Mockups to see it.`, 'info', [{ label: 'Open', run: () => mockupOpen(name) }]);
   mvRefresh();
   const v = MV.stacks[name];
-  return { done: `Wrote ${mvPath(name)} (version ${v.at + 1}; the person can undo it). ${r.newCount ? `${plural(r.newCount, 'component')} not in the pack, drawn as placeholders: ${r.newComponents.join(', ')}.` : 'Every component is in the pack.'}` };
+  const graph = c.notes && c.notes.length ? ` State graph advice: ${c.notes.join(' ')}` : '';
+  return { done: `Wrote ${mvPath(name)} (version ${v.at + 1}; the person can undo it).${graph} ${r.newCount ? `${plural(r.newCount, 'component')} not in the pack, drawn as placeholders: ${r.newComponents.join(', ')}.` : 'Every component is in the pack.'}` };
 }
 
 function mockupsSidebar() {
@@ -184,6 +185,7 @@ function renderMockups() {
         : '<button class="btn" data-mk="agree" title="Mark this mockup agreed: it becomes read-only">Agreed</button>'}
       <span class="tag ${r.newCount ? 'warning' : ''}" id="mkNew" title="${r.newCount ? `Components the pack does not have: ${esc(r.newComponents.join(', '))}` : 'Every placement is a component of the pack (or there is no pack)'}">${r.newCount ? `${plural(r.newCount, 'new component')}` : 'no new components'}</span></div>
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
+    ${r.graphNotes && r.graphNotes.length ? `<div class="note" style="padding:4px 12px" title="State graph checks (advice, nothing is blocked)"><b>State graph:</b> ${r.graphNotes.map(esc).join(' ')}</div>` : ''}
     <div class="mk-body"><iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe>
     <aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
   const f = $('#mkFrame'); if (f) f.addEventListener('load', mvPostMode);

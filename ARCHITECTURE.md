@@ -194,7 +194,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 | MCP bridge | HTTP on 127.0.0.1, random port, bearer token per app run | Inbound | designc MCP | Started at module load |
 | AG-UI services | HTTP POST + SSE | Outbound | AG-UI agent (MAF host) | Header values may use `${env:NAME}` |
 | Decision checks | `spawn(cmd, {shell: true})` in the registry root | Outbound | Check runner | Behind the folder-trust dialog; trust stored per root path in `state.json` |
-| git | — | — | — | Not integrated. No `execFile` use anywhere today |
+| git | `execFile('git', argv)` | Local | `git.js` (Source control view) | Fixed argument arrays, hooks and fsmonitor off, cleaned env; behind the folder-trust dialog |
 
 ## Domain Rules Extracted
 

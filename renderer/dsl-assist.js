@@ -28,6 +28,7 @@ const DslAssist = (() => {
     ['d.aka', 'element', null, 'Other names, used to match code in the as-built diff.'],
     ['d.code', 'element', null, 'Repo paths or globs where this element\'s code lives, comma-separated: * and ? within a folder name, ** as a whole folder (src/Api is one file; write src/Api/**). A coding agent keeps task writes inside them. Needs d.risk; areas must not overlap or nest (DC009).'],
     ['d.risk', 'element', ['low', 'medium', 'high'], 'How risky a change here is. A coding agent may use it to gate merges.'],
+    ['d.p.machine', 'element', null, 'The P machine(s) in behaviour/*.p that model this element, comma-separated. A P proof goes stale when this element or a relationship touching it changes. Each name must be a declared machine.'],
     ['d.suppress', 'both', null, 'Accept findings here: "DCnnn: reason; DCnnn: reason". A reason is required.'],
   ];
 

@@ -21,6 +21,7 @@ async function mpOpen() {
   mpRender(); $('#agPickInput').focus();
   const r = await host.llmModels().catch(() => null);
   MP.fetched = r && r.models ? { openai: r.models } : {};
+  MP.approve = !!(r && r.error === 'blocked' && r.needsApproval); MP.note = r && r.error === 'blocked' && !r.needsApproval ? r.message : '';
   if (MP.open && MP.mode === 'list') mpRender();
 }
 function mpClose() { MP.open = false; const m = $('#agPick'); if (m) m.hidden = true; }
@@ -37,6 +38,7 @@ function mpRender() {
   const mm = Llm.menu(A.cfg, { fetched: MP.fetched, filter: MP.filter });
   MP.items = [];
   let html = '';
+  if (MP.approve) { MP.items.push({ kind: 'approve' }); html += mpRow(0, `<span class="ck"></span>Approve this folder's settings to list the gateway's models`, false); }
   for (const g of mm.groups) {
     html += `<div class="agpickgrp">${esc(g.label)}</div>`;
     for (const it of g.items) { MP.items.push({ kind: 'model', provider: g.provider, id: it.id }); html += mpRow(MP.items.length - 1, `<span class="ck">${it.current ? '✓' : ''}</span>${esc(it.label)}${it.label !== it.id ? ` <span class="muted">${esc(it.id)}</span>` : ''}`, it.current); }
@@ -74,6 +76,7 @@ async function mpChoose(provider, model) {
 function mpActivate(i) {
   const it = MP.items[i]; if (!it) return;
   if (it.kind === 'model') return mpChoose(it.provider, it.id);
+  if (it.kind === 'approve') return approveSettings().then(ok => { if (ok) { MP.approve = false; return mpOpen(); } });
   if (it.kind === 'other') { MP.mode = 'other'; MP.filter = ''; MP.note = ''; return mpRender(); }
   if (it.kind === 'manage') { mpClose(); return openSetup().then(() => { const s = $('#suSec-llm') || document.querySelector('#special [data-su="llm.provider"]'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'start' }); }); }
 }

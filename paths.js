@@ -324,4 +324,53 @@ async function writeAtomic(abs, text, { encoding = 'utf8' } = {}) {
   }
 }
 
-module.exports = { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };
+// Folders a P project leaves around (build output, generated C#, the checker's runs) or that are not content: never read when behaviour/ is walked.
+const TREE_SKIP = new Set(['PGenerated', 'PCheckerOutput', 'POutput', 'bin', 'obj', 'node_modules']);
+// The files under base/relDir, recursively, as registry-relative paths with `/`: a folder's own files first (sorted), then each
+// subfolder (sorted). Every folder and file is confined again (realpath), so a symlink cannot lead out of `base`; hidden folders and
+// TREE_SKIP are not entered. exts: file name endings, or null for all. A folder that is not there gives [].
+function treeFiles(base, relDir, exts) {
+  const out = [], top = confine(base, relDir);
+  const walk = abs => {
+    let ents = []; try { ents = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    ents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const dirs = [];
+    for (const e of ents) {
+      const full = path.join(abs, e.name);
+      let isDir = e.isDirectory(), isFile = e.isFile();
+      if (e.isSymbolicLink()) { try { const st = fs.statSync(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; } }
+      if (isDir) { if (!e.name.startsWith('.') && !TREE_SKIP.has(e.name)) dirs.push(full); continue; }
+      if (!isFile || (exts && !exts.some(x => e.name.endsWith(x)))) continue;
+      try { const f = confine(base, path.relative(base, full)); out.push(path.relative(base, f).split(path.sep).join('/')); } catch { /* outside the folder: skipped */ }
+    }
+    for (const d of dirs) { try { confine(base, path.relative(base, d)); } catch { continue; } walk(d); }
+  };
+  walk(top);
+  return out;
+}
+
+// treeFiles with each file's text: [{path, text}] (utf8, confined again at read). What the app's fs:listTree answers.
+async function readTree(base, relDir, exts) {
+  const out = [];
+  for (const rel of treeFiles(base, relDir, exts)) { try { out.push({ path: rel, text: await fs.promises.readFile(confine(base, rel), 'utf8') }); } catch { /* skipped */ } }
+  return out;
+}
+
+// The P files (.p, .pproj; under 500 kB each, at most 200) of a project folder that a PeasyAI run reports, paths relative to it. `dir` comes from
+// the MCP server, so it is only read when its real path is the run's scratch folder or below it (symlinks resolved); anything else throws.
+// PeasyAI's own output folders and symlinks are not followed.
+function scratchFiles(dir, scratch) {
+  const within = (r, a) => a === r || a.startsWith(r + path.sep);
+  let rd, rs; try { rd = fs.realpathSync(String(dir)); rs = fs.realpathSync(String(scratch)); } catch { throw new Error('the project folder is not in the scratch folder'); }
+  if (!within(rs, rd)) throw new Error('the project folder is outside the scratch folder');
+  const out = [];
+  (function walk(d, rel) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) { if (!/^(PGenerated|POutput|PCheckerOutput|\.git|node_modules)$/.test(e.name)) walk(path.join(d, e.name), rel + e.name + '/'); }
+      else if (e.isFile() && /\.(p|pproj)$/i.test(e.name) && fs.statSync(path.join(d, e.name)).size < 500000) out.push({ path: rel + e.name, text: fs.readFileSync(path.join(d, e.name), 'utf8') });
+    }
+  })(rd, '');
+  return out.slice(0, 200);
+}
+
+module.exports = { scratchFiles, readTree, treeFiles, TREE_SKIP, imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };

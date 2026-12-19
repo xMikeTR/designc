@@ -72,3 +72,7 @@ A side panel beside the frame. **Write acceptance** opens the by-hand acceptance
 `mockupDrafts(name)` (mockupview.js) returns `[{kind: 'acceptance'|'scenario', id, path, target, text}]`: `path` is the draft, `target` is where the real writer puts it (`acceptance/<id>.yaml`, `test-scenarios/<id>.yaml`), `text` is the file. Start change carries these over.
 
 **Copy for Jira** copies markdown: screen, states, placements (component, role "name"), new components, acceptance and scenarios. The Jira key is the key of the work item that holds a draft's requirement, else the spec's `ticket`.
+
+## State graph advice
+
+`render()` also returns `graphNotes`, and `checkDraft()` returns `notes`: warnings from the screen's state graph (a loading state with no way out, a screen with no failure state, a click that matches no placement). They never block a draft. See `docs/ui-state-graph.md`.

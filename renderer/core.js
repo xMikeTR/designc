@@ -6,6 +6,7 @@ const Core = (() => {
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const PR = typeof require === 'function' && typeof module === 'object' ? require('./prun.js') : PRun;
+  const PG = typeof require === 'function' && typeof module === 'object' ? require('./pgate.js') : PGate;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
   // Every token carries `line`, `c`, `n` (column, length) and `s`, `e` (absolute offsets, end exclusive). canvas/dsl-edit.js uses this tokenizer too.
@@ -339,6 +340,7 @@ const Core = (() => {
       'd.code': { k: 'list' }, 'd.repo': { k: 'str' }, 'd.risk': { k: 'enum', v: ['low', 'medium', 'high'] },
       'd.style': { k: 'enum', v: ['event-driven', 'request-response'] }, 'd.api': { k: 'enum', v: ['api-first', 'none'] }, 'd.ui': { k: 'enum', v: ['thin', 'none'] }, // N5 principles, inherited
       'd.idempotent': { k: 'enum', v: YN }, 'd.cached': { k: 'str' },
+      'd.p.machine': { k: 'list' }, // the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change
       'd.idempotent.p': { k: 'str' }, 'd.idempotency.key': { k: 'str' }, // the P test case that proves d.idempotent in the model; the request header carrying the idempotency key
       // claims the health overlay checks; see docs/health.example.json
     },
@@ -1008,7 +1010,9 @@ const Core = (() => {
     scopedOnly.push(...todoAcc.map(a => ({ kind: 'acceptance', requirement: a.requirement, todo: true, criterion: String(a.id), ...(a._path ? { path: a._path } : {}), text: `${a.id} is still a TODO: write what must be true and how it is checked` })));
     // A criterion verified by p names a P test case and the P events it covers; both are looked up in behaviour/*.p. Scoped like the line above:
     // it blocks the work items that carry the requirement, never the project-wide gate.
-    scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger }));
+    scopedOnly.push(...pClauses({ acceptance, requirements, behaviour: pFiles, ledger, design: model }));
+    // P gate: schedule counts in decision checks, d.p.machine naming a machine that is not declared, no liveness spec. Warnings only, never blocking.
+    for (const w of PG.problems({ model, behaviour: pFiles, decisions: decisions.filter(d => d && d.status !== 'superseded' && d.status !== 'retired'), schedules: PR.SCHEDULES })) warnings.push(w);
     // A d.idempotent.p that names no P test case is a note, never a clause: nothing is wrong with the design until the proof is asked for.
     const notes = propertyProblems({ model, behaviour: pFiles }).map(p => p.text);
     // U2: designc.json ui.required. Every UI element (itself or an ancestor tagged UI: Ui.uiElementNames) of a work item needs a bound screen spec
@@ -1125,7 +1129,7 @@ const Core = (() => {
 
   // ---------- P links ----------
   // behaviour: [{path, text}] (behaviour/*.p and *.pproj). One clause per problem PModel.link finds, carrying the requirement; then PRun.clauses (no run, failed, could not run, stale) from the ledger's check events with a criterion.
-  function pClauses({ acceptance = [], requirements = [], behaviour = [], ledger = [] }) {
+  function pClauses({ acceptance = [], requirements = [], behaviour = [], ledger = [], design = null }) {
     const model = PM.read(behaviour), out = [];
     for (const a of acceptance) {
       if (!a || typeof a !== 'object' || !a.id || a.requirement == null || !Array.isArray(a.cases) || !requirements.some(r => r.id === a.requirement)) continue;
@@ -1133,9 +1137,12 @@ const Core = (() => {
       if (l) for (const text of l.problems) out.push({ kind: 'acceptance', requirement: a.requirement, text });
     }
     // Slice 2: the criterion's P test case must have run and passed (PRun.clauses); same scope.
-    out.push(...PR.clauses({ acceptance, requirements, behaviour, ledger }));
+    out.push(...PR.clauses({ acceptance, requirements, behaviour, ledger, slice: pSlice(design) }));
     return out;
   }
+  // The model slice a P proof covers (renderer/pgate.js): machine names -> canonical text of the elements mapped to them by d.p.machine
+  // and the relationships touching them. Pass it as the last argument of PRun.plan / PRun.state. A model without d.p.machine gives ''.
+  const pSlice = model => PG.slicer(model && model.elements && typeof model.elements.values === 'function' ? model : null);
   // ---------- design properties proved in the P model ----------
   // The elements that declare d.idempotent: yes, as the handover and the app read them: {id (elements.json id), name, p, key}.
   // p is the P test case named by d.idempotent.p, key the header named by d.idempotency.key; each null when absent.
@@ -1509,7 +1516,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 
   // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
   const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, pSlice, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

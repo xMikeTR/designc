@@ -1,0 +1,5 @@
+id: DEMO-1195
+title: Back off and retry weather feed submissions to the vendor
+source: https://your-jira/browse/DEMO-1195
+version: 1
+status: done

@@ -27,6 +27,11 @@ def _is_type(v, t):
     return False
 
 
+_PROGRESS_STATES = {'ready': 'running', 'running': 'running', 'verifying': 'running', 'reviewing': 'running', 'blocked': 'blocked', 'passed': 'passed', 'failed': 'failed'}
+_PROGRESS_COUNTS = ('turns', 'max_turns', 'verify_attempts', 'max_verify_attempts', 'review_rounds', 'max_review_rounds', 'open_findings')
+_PROGRESS_KEYS = {'state', 'phase', 'started', *_PROGRESS_COUNTS}
+
+
 def _is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
@@ -145,6 +150,18 @@ def _rule(rid, ev):
         if c in ('stalled', 'abandoned') and st != 'failed': return f'cause: {c} needs status failed'
         if c == 'parked' and st != 'blocked': return 'cause: parked needs status blocked'
         if c.startswith('gate_failed:') and st not in ('failed', 'blocked'): return 'cause: gate_failed needs status failed or blocked'
+    elif rid == 'progress_shape':
+        if 'progress' not in ev: return None
+        p = ev['progress']
+        if not isinstance(p, dict): return 'progress: must be an object'
+        for k in p:
+            if k not in _PROGRESS_KEYS: return f'progress.{k}: unknown field'
+        if p.get('state') not in _PROGRESS_STATES: return 'progress.state: must be one of ' + '|'.join(_PROGRESS_STATES)
+        if 'status' in ev and _PROGRESS_STATES[p['state']] != ev['status']: return f"progress.state: {p['state']} needs status {_PROGRESS_STATES[p['state']]}"
+        if 'phase' in p and p['phase'] not in ('tests', 'implementing'): return 'progress.phase: must be tests or implementing'
+        for k in _PROGRESS_COUNTS:
+            if k in p and not (isinstance(p[k], int) and not isinstance(p[k], bool) and p[k] >= 0): return f'progress.{k}: must be a whole number of at least 0'
+        if 'started' in p and not (_is_num(p['started']) and p['started'] >= 0 and p['started'] == p['started'] and p['started'] != float('inf')): return 'progress.started: must be a time in ms since the epoch'
     elif rid == 'trace_shape':
         if isinstance(ev.get('models'), list):
             for i, m in enumerate(ev['models']):

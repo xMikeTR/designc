@@ -38,7 +38,7 @@ test('other npx calls reach the real npx and record nothing', () => {
 test('the default shim covers every preset package and command in main.js', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const block = main.slice(main.indexOf('const ACP_PRESETS'), main.indexOf('function readSettings'));
-  for (const p of block.match(/'(@[\w.-]+\/[\w.-]+)'/g).map(s => s.slice(1, -1))) assert.ok(AGENT_PACKAGES.includes(p), p);
+  for (const p of block.match(/'(@[\w.-]+\/[\w.-]+)@[\d.]+'/g).map(s => s.slice(1, -1).replace(/@[\d.]+$/, ''))) assert.ok(AGENT_PACKAGES.includes(p), p);
   assert.ok(AGENT_COMMANDS.includes('copilot'));
 });
 
@@ -54,5 +54,5 @@ test('isolated env also drops LANGFUSE_* variables', () => {
 
 test('in e2e mode main.js offers no built-in agent preset unless designc.json names the agent with a command', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  assert.match(main.slice(main.indexOf('function acpSpecs')), /\{ \.\.\.\(E2E \? \{\} : ACP_PRESETS\), \.\.\.cfg \}/);
+  assert.match(main.slice(main.indexOf('function acpSpecs')), /mergeAcp\(E2E \? \{\} : ACP_PRESETS, /);
 });
