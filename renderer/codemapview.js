@@ -63,6 +63,20 @@ async function extractCodebase() {
   }
   await loadAsbuilt(); recompile(); if (A.active !== 'special:wizard') openSpecial('special:codemap'); renderAll();
   toast(`Mapped ${plural(r.stats.deployables, 'deployable')}, ${plural(r.stats.edges, 'dependency', )} from ${plural(r.stats.projects, 'project')}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}.`);
+  if (A.cfg.audit && A.cfg.audit.onExtract === true) securityScan();
+}
+// designc.json audit.onExtract: after the map, scan the code for secrets, vulnerable dependencies and insecure patterns and put the
+// findings on the design (health.json, Badges: health). Runs in the background; the map is already done.
+async function securityScan() {
+  if (A.securityScanning) return;
+  A.securityScanning = true;
+  toast('Scanning the code for secrets, vulnerable dependencies and insecure patterns...');
+  let r;
+  try { r = await host.auditSecurity(); } finally { A.securityScanning = false; }
+  if (!r || r.unavailable) return toast(`Security scan not run: ${(r && r.unavailable) || 'no answer'}`, 'warning');
+  await loadHealth(); renderAll();
+  const show = [{ label: 'Show on the map', run: async () => { A.badges = 'health'; const s = $('#sheetBadges'); if (s) s.value = 'health'; A.sheetOpen = true; await openFile(A.cfg.model); renderAll(); } }];
+  toast(SecuritySummary.text(r), SecuritySummary.level(r), Object.keys(r.byCategory || {}).length ? show : []);
 }
 async function adoptAsDesign() {
   if (modelSpans()) return toast(spansRefusal(), 'error');
