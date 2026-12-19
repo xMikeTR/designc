@@ -1,0 +1,183 @@
+{
+  "screen": "booking-status",
+  "component": "BookingStatus",
+  "intent": "A traveller opens their booking and sees where its escalation stands, when it last changed, and what happens next.",
+  "ticket": "DEMO-1301",
+  "template": "list-detail",
+  "data": {
+    "bookings": {
+      "shape": "table",
+      "source": "GET /api/bookings?mine=true",
+      "sample": [
+        {
+          "Booking": "BK-20418",
+          "Traveller": "A. Costa",
+          "Route": "LIS → LHR",
+          "Status": "Under review",
+          "Updated": "2026-12-17 14:02"
+        },
+        {
+          "Booking": "BK-20431",
+          "Traveller": "J. Mendes",
+          "Route": "OPO → AMS",
+          "Status": "Approved",
+          "Updated": "2026-12-17 11:40"
+        },
+        {
+          "Booking": "BK-20455",
+          "Traveller": "R. Silva",
+          "Route": "LIS → JFK",
+          "Status": "Escalated",
+          "Updated": "2026-12-18 09:15"
+        }
+      ]
+    },
+    "openEscalations": {
+      "shape": "number",
+      "source": "GET /api/bookings/summary",
+      "sample": 1
+    },
+    "selected": {
+      "shape": "record",
+      "source": "GET /api/bookings/:id/status",
+      "sample": {
+        "Booking": "BK-20455",
+        "Status": "Escalated",
+        "Reason": "Fare over the referral limit",
+        "Since": "2026-12-18 09:15",
+        "Next step": "An underwriter reviews it within 4 working hours"
+      }
+    }
+  },
+  "slots": {
+    "header": [
+      {
+        "id": "hdr",
+        "component": "PageHeader",
+        "props": {
+          "title": "My bookings"
+        }
+      }
+    ],
+    "header.actions": [
+      {
+        "id": "refresh",
+        "component": "Button",
+        "props": {
+          "label": "Refresh status",
+          "variant": "secondary",
+          "onClick": "refreshStatus"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Refresh status"
+        }
+      }
+    ],
+    "summary": [
+      {
+        "id": "open",
+        "component": "MetricCard",
+        "props": {
+          "label": "Bookings under review",
+          "tone": "warning"
+        },
+        "bind": {
+          "value": "openEscalations"
+        },
+        "why": "The one number a traveller wants first"
+      }
+    ],
+    "main": [
+      {
+        "id": "table",
+        "component": "DataTable",
+        "props": {
+          "density": "comfortable",
+          "rowAction": "selectBooking"
+        },
+        "bind": {
+          "rows": "bookings"
+        },
+        "why": "A traveller has a handful of bookings and compares their status"
+      }
+    ],
+    "aside": [
+      {
+        "id": "detail",
+        "component": "DetailPanel",
+        "props": {
+          "title": "Escalation"
+        },
+        "bind": {
+          "record": "selected"
+        },
+        "why": "Reason, since when and the next step, in plain words"
+      }
+    ]
+  },
+  "states": {
+    "loading": {
+      "initial": true,
+      "pending": [
+        "bookings",
+        "openEscalations",
+        "selected"
+      ]
+    },
+    "ready": {
+      "description": "Bookings loaded, an escalated booking selected"
+    },
+    "none-escalated": {
+      "description": "Nothing under review",
+      "data": {
+        "openEscalations": 0,
+        "selected": null
+      }
+    },
+    "error": {
+      "failed": [
+        "bookings",
+        "openEscalations"
+      ],
+      "error": "Booking status could not be loaded",
+      "data": {
+        "selected": null
+      }
+    }
+  },
+  "transitions": [
+    {
+      "from": "loading",
+      "to": "ready",
+      "on": {
+        "event": "data arrives"
+      }
+    },
+    {
+      "from": "loading",
+      "to": "error",
+      "on": {
+        "event": "request fails"
+      }
+    },
+    {
+      "from": "ready",
+      "to": "loading",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Refresh status"
+        }
+      }
+    },
+    {
+      "from": "loading",
+      "to": "none-escalated",
+      "on": {
+        "event": "no booking under review"
+      }
+    }
+  ],
+  "status": "minted"
+}

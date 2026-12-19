@@ -1,0 +1,22 @@
+id: 20261201-3cc800dd
+revision: r-14101503
+created: "2026-12-01T09:30:00.000Z"
+by: "mike"
+model: "model/workspace.dsl"
+elements: "elements.json"
+dependencies: "dependencies.json"
+build: "BUILD.md"
+tests: "tests.json"
+requirements: ["DEMO-1234"]
+decisions: ["D-0001"]
+evals: {}
+scenarios: []
+forecast: {"currency":"GBP","baseline":"20261103-42cf249c","tokens":{"expected":2793103.5,"high":3471568},"cost":{"expected":10.23865,"high":12.7338},"coverage":{"priced":3,"changed":3},"elements":[{"name":"Fares API","why":"relationship","status":"measured","samples":4,"tokens":{"expected":889487.5,"high":1099579},"cost":{"expected":3.26475,"high":4.0358}},{"name":"Bookings DB","why":"relationship","status":"measured","samples":3,"tokens":{"expected":1189260,"high":1198143},"cost":{"expected":4.3439,"high":4.3763}},{"name":"Escalation Worker","why":"relationship","status":"measured","samples":3,"tokens":{"expected":714356,"high":1173846},"cost":{"expected":2.63,"high":4.3217}}],"removed":[]}
+files:
+  - { path: "BUILD.md", hash: 1cef12cb0d57bf3f }
+  - { path: "decisions/D-0001.yaml", hash: b9a44ea3973b7627 }
+  - { path: "dependencies.json", hash: 0997ce090b64bbc5 }
+  - { path: "elements.json", hash: c2373f6a256a246e }
+  - { path: "model/workspace.dsl", hash: 1410150395f0f50f }
+  - { path: "requirements/DEMO-1234.yaml", hash: e079a7ae2bf3b7aa }
+  - { path: "tests.json", hash: 509039c64d898b32 }

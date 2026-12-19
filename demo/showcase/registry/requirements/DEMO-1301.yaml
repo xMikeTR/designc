@@ -1,0 +1,5 @@
+id: DEMO-1301
+title: Travellers see the escalation status of their booking in the portal
+source: https://your-jira/browse/DEMO-1301
+version: 2
+elements: [Fares Portal, Fares API, Escalation Worker]

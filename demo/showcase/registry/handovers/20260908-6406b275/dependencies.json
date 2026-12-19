@@ -1,0 +1,57 @@
+{
+  "schema": "designc.handover.dependencies/1",
+  "elements": [
+    {
+      "element": "Fares Platform/Bookings DB",
+      "code": [
+        "src/Fares.Data/**",
+        "db/migrations/**",
+        "tests/Fares.Data.Tests/**"
+      ],
+      "allows": []
+    },
+    {
+      "element": "Fares Platform/Escalation Worker",
+      "code": [
+        "src/Escalation.Worker/**"
+      ],
+      "allows": []
+    },
+    {
+      "element": "Fares Platform/Fares API",
+      "code": [
+        "src/Fares.Api/**",
+        "tests/Fares.Api.Tests/**"
+      ],
+      "allows": [
+        "Fares Platform/Bookings DB",
+        "Fares Platform/Surcharge Engine"
+      ]
+    },
+    {
+      "element": "Fares Platform/Fares Portal",
+      "code": [
+        "src/Fares.Portal/**"
+      ],
+      "allows": [
+        "Fares Platform/Fares API"
+      ]
+    },
+    {
+      "element": "Fares Platform/Surcharge Engine",
+      "code": [
+        "src/Surcharge.Engine/**"
+      ],
+      "allows": [
+        "Fares Platform/Weather Feed Adapter"
+      ]
+    },
+    {
+      "element": "Fares Platform/Weather Feed Adapter",
+      "code": [
+        "src/WeatherFeed.Adapter/**"
+      ],
+      "allows": []
+    }
+  ]
+}
