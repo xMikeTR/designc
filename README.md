@@ -814,6 +814,37 @@ This appends to `evidence.json`, stamped with the repo's HEAD commit. Re-run rol
 
 The sample registry ships the fixture: `behaviour/idempotent-consumer.p` (monitor `AtMostOnceEffect`; `tcIdempotent` passes, `tcNoDedupe` fails), run by the selfcheck `p-behaviour` stage.
 
+### Security scan on Extract Code Map
+
+Turn it on in `designc.json`:
+
+```json
+"audit": { "onExtract": true }
+```
+
+After **Extract Code Map** finishes, designc scans the committed tree of the codebase (or each of `repos`) in the background and puts the findings on the design: **Badges: health** shows them per element, by category.
+
+| Category | Tool | Finds |
+| --- | --- | --- |
+| `secret` | [gitleaks](https://github.com/gitleaks/gitleaks) | API keys, tokens, passwords and connection strings in files. Always an error. Run with `--redact`: the secret itself is never stored |
+| `vulnerable-dependency` | [osv-scanner](https://github.com/google/osv-scanner) | Packages with known vulnerabilities, from lockfiles (`package-lock.json`, `packages.lock.json`, ...). Needs api.osv.dev |
+| `security` | [semgrep](https://semgrep.dev) | Insecure code: SQL built from strings, TLS checks off, unsafe deserializers, weak hashes, `eval`, raw HTML in React, shell commands from values, tokens in localStorage, and Python equivalents |
+
+Install the three on PATH, or name each one with `DESIGNC_GITLEAKS`, `DESIGNC_OSV_SCANNER`, `DESIGNC_SEMGREP`. A missing tool, or one that cannot reach its database, is skipped and named in the result; the others still run. The scan runs programs over the code, so the folder must be trusted, as for git.
+
+Semgrep uses the local pack in `audit/semgrep/`: no rules are fetched, and metrics and the version check are off. For a bigger pack where the network allows it, set `DESIGNC_SEMGREP_CONFIG=p/default`.
+
+The scan writes `health.json` in the registry (counts and categories only, never the finding text) and the SARIF to `.designc/audit/security.sarif`, which is git-ignored. To keep a full audit's lint on the overlay too, list its SARIF: `"audit": { "onExtract": true, "include": ["../audit/findings.sarif"] }` (with split repos, `{"repo": "Api", "sarif": "..."}`). Findings in no `d.code` area are counted as unmapped, never guessed onto an element.
+
+The same from the command line, or in CI:
+
+```
+node audit/audit.js security --registry /path/to/registry      # JSON summary on stdout
+node audit/audit.js scan /path/to/repo --out /tmp/audit --security   # add the three to a full scan
+```
+
+Limits: gitleaks reads the files at HEAD, not git history (run `gitleaks git` on the repo for that). osv-scanner needs lockfiles: for .NET, turn on `RestorePackagesWithLockFile`. The local semgrep pack is small and high-signal; it is not a full SAST.
+
 ### Gate a branch in CI
 
 ```

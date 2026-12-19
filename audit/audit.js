@@ -10,13 +10,18 @@
 //   audit record --out <dir> --element <id> --property <idempotent|cached> --by <check name> --result <pass|fail> [--repo <dir>]
 //                                                                        appends a `check` to <dir>/evidence.json, stamped with the repo's HEAD
 //   audit diff <repo> --base <ref> [--project ...] [--tools ...]            SARIF of findings new since <ref>, on stdout
+//   audit security --registry <dir> [--semgrep-config <cfg>]                secrets, vulnerable dependencies and insecure code in the
+//                                                                        registry's codebase (or each of its repos), rolled up into
+//                                                                        <dir>/health.json; prints a JSON summary on stdout
 // Exit: 0 done (diff: no new findings), 1 (diff only) new findings, 2 could not run (bad arguments, no tool output).
 // Analyzers: dotnet's own (a build of the copy), and eslint/jscpd/knip from audit/tools, installed once into ~/.cache/designc-audit.
+// Security: gitleaks, osv-scanner and semgrep from PATH (audit/security.js); a missing one is skipped with the reason.
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const HealthMap = require('../renderer/health-map.js');
 const Rollup = require('./rollup.js');
+const Security = require('./security.js');
 
 const SONAR_VERSION = '10.6.0.109712'; // SonarAnalyzer.CSharp; confirm against nuget.org before bumping
 
@@ -61,6 +66,15 @@ const gitIn = (repo, ...a) => run('git', ['-C', repo, ...a]);
 // tracked and untracked-but-not-ignored files, so an uncommitted change is seen). The repo itself is only read.
 function materialize(repo, ref, dest) {
   fs.rmSync(dest, { recursive: true, force: true }); fs.mkdirSync(dest, { recursive: true });
+  if (ref) { // git archive + tar, no shell: works where bash does not (tar ships with Windows 10 and later)
+    const tarFile = `${dest}.tar`;
+    const a = gitIn(repo, 'archive', '--format=tar', '-o', tarFile, ref);
+    if (a.status !== 0) die(`could not copy the tree at ${ref}: ${a.stderr}`);
+    const x = run('tar', ['-xf', tarFile, '-C', dest]);
+    fs.rmSync(tarFile, { force: true });
+    if (x.status !== 0) die(`could not unpack the tree at ${ref}: ${x.stderr || (x.error && x.error.message)}`);
+    return;
+  }
   const cmd = ref
     ? `git -C "${repo}" archive "${ref}" | tar -x -C "${dest}"`
     : `git -C "${repo}" ls-files -z --cached --others --exclude-standard | tar -c -C "${repo}" --null --ignore-failed-read -T - | tar -x -C "${dest}"`;
@@ -160,21 +174,28 @@ function stamp(sarif, work) {
 function scanTree(work, out, o) {
   const has = f => fs.existsSync(path.join(work, f));
   const want = o.tools ? o.tools.split(',') : [...(findTarget(work) || o.project ? ['dotnet'] : []), ...(has('package.json') ? ['eslint', 'jscpd', 'knip'] : [])];
+  if (o.security) for (const t of Security.SECURITY_TOOLS) if (!want.includes(t)) want.push(t);
   if (!want.length) die('nothing to analyse: no .sln/.csproj and no package.json (see --tools)');
   fs.mkdirSync(out, { recursive: true });
-  const tools = want.some(t => t !== 'dotnet') ? toolsDir() : null;
+  const tools = want.some(t => !['dotnet', ...Security.SECURITY_TOOLS].includes(t)) ? toolsDir() : null;
   let runs = [];
   for (const t of want) {
     if (t === 'dotnet') runs.push(...dotnetRuns(work, o));
     else if (t === 'eslint') runs.push(...eslintRuns(work, tools, out));
     else if (t === 'jscpd') runs.push(...jscpdRuns(work, tools, out));
     else if (t === 'knip') runs.push(...knipRuns(work, tools));
-    else die(`unknown tool ${t} (dotnet, eslint, jscpd, knip)`);
+    else if (Security.SECURITY_TOOLS.includes(t)) {
+      console.error(`audit: ${t}`);
+      const r = Security.scanWith(t, work, path.join(out, 'security'), { semgrepConfig: o['semgrep-config'] });
+      if (r.skipped) { console.error(`audit: ${t} skipped: ${r.skipped}`); if (o.skipped) o.skipped.push({ tool: t, reason: r.skipped }); }
+      else runs.push(...r.runs);
+    }
+    else die(`unknown tool ${t} (dotnet, eslint, jscpd, knip, ${Security.SECURITY_TOOLS.join(', ')})`);
   }
   runs = relativise({ runs }, work).runs;
   const byTool = new Map(); // one run per tool: projects of one solution share a compiler
   for (const r of runs) { const k = (r.tool && r.tool.driver && r.tool.driver.name) || 'unknown'; if (!byTool.has(k)) byTool.set(k, r); else byTool.get(k).results.push(...(r.results || [])); }
-  const merged = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [...byTool.values()] };
+  const merged = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [...byTool.values()].map(r => ({ ...r, results: r.results || [] })) };
   const seen = new Set(); // projects share files, so dedupe again after the merge
   for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const k = JSON.stringify([r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); if (seen.has(k)) return false; seen.add(k); return true; });
   return stamp(merged, work);
@@ -190,15 +211,16 @@ function repoArg(o, usage) {
 const outside = (out, repo) => { if (out === repo || out.startsWith(repo + path.sep)) die('--out must be outside the analysed repo'); };
 
 function scan(argv) {
-  const o = parseArgs(argv, ['sonar']);
-  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip] [--sonar]');
+  const o = parseArgs(argv, ['sonar', 'security']);
+  o.skipped = [];
+  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip,gitleaks,osv,semgrep] [--security] [--sonar]');
   const { repo, commit } = repoArg(o, 'usage: audit scan <repo> --out <dir>');
   const out = path.resolve(o.out); outside(out, repo);
   const work = path.join(out, 'work');
   materialize(repo, commit, work); // the committed tree: the audit says which commit it is about
   const merged = scanTree(work, out, o);
   fs.writeFileSync(path.join(out, 'findings.sarif'), JSON.stringify(merged, null, 1));
-  fs.writeFileSync(path.join(out, 'scan.json'), JSON.stringify({ repo: path.basename(repo), commit, tools: Rollup.toolsOf(merged), at: new Date().toISOString() }, null, 2));
+  fs.writeFileSync(path.join(out, 'scan.json'), JSON.stringify({ repo: path.basename(repo), commit, tools: Rollup.toolsOf(merged), ...(o.skipped.length ? { skipped: o.skipped } : {}), at: new Date().toISOString() }, null, 2));
   fs.rmSync(work, { recursive: true, force: true });
   const n = merged.runs.reduce((a, r) => a + r.results.length, 0);
   console.error(`audit: ${n} findings from ${merged.runs.length} run(s) -> ${path.join(out, 'findings.sarif')}`);
@@ -208,7 +230,7 @@ function scan(argv) {
    stderr; exit 1 if there are any. A finding is the same finding when rule, path and the code around it match, so a
    moved block is not new; a second identical smell next to the first is (counted, not set-compared). */
 function diff(argv) {
-  const o = parseArgs(argv, ['sonar']);
+  const o = parseArgs(argv, ['sonar', 'security']);
   if (!o.base) die('usage: audit diff <repo> --base <ref> [--project <sln|csproj>] [--tools ...]');
   const { repo } = repoArg(o, 'usage: audit diff <repo> --base <ref>');
   if (gitIn(repo, 'rev-parse', '--verify', '--quiet', `${o.base}^{commit}`).status !== 0) die(`no such ref: ${o.base}`);
@@ -269,8 +291,10 @@ function modelElements(dir) {
     const dst = new Set(m.rels.filter(r => r.src === id).map(r => r.dst));
     // an edge to a database, or to a system outside this one, is where a cache could pay off
     const external = [...dst].some(d => { const t = m.elements.get(d); return t && (t.tags.has('Database') || (t.kind === 'softwareSystem' && t.id !== e.parent)); });
+    let repo = null;
+    for (let c = e; c; c = c.parent ? m.elements.get(c.parent) : null) if (c.props && c.props['d.repo'] != null) { repo = String(c.props['d.repo']).trim() || null; break; }
     out.push({ id: m.label(id), kind: e.kind, parent: e.parent ? m.label(e.parent) : undefined,
-      paths: raw ? String(raw).split(',').map(s => s.trim()).filter(Boolean) : [], externalRead: external });
+      paths: raw ? String(raw).split(',').map(s => s.trim()).filter(Boolean) : [], externalRead: external, ...(repo ? { repo } : {}) });
   }
   return out;
 }
@@ -305,6 +329,7 @@ function defaultConfig() {
   return {
     exclude: ['**/bin/**', '**/obj/**', '**/node_modules/**', '**/*.g.cs', '**/*.Designer.cs', '**/Migrations/**'],
     categories: [
+      ...Security.CATEGORIES,
       { prefix: 'CA2100', category: 'security' }, { prefix: 'CA3', category: 'security' }, { prefix: 'CA5', category: 'security' }, { prefix: 'S2068', category: 'security' }, { prefix: 'S5', category: 'security' },
       { prefix: 'IDE0051', category: 'dead-code' }, { prefix: 'IDE0052', category: 'dead-code' }, { prefix: 'IDE0059', category: 'dead-code' }, { prefix: 'CS8019', category: 'dead-code' }, { prefix: 'S1144', category: 'dead-code' }, { prefix: 'S1481', category: 'dead-code' },
       { prefix: 'S1172', category: 'dead-code' }, { prefix: 'jscpd', category: 'duplication' }, { prefix: 'knip', category: 'dead-code' },
@@ -330,9 +355,90 @@ function record(argv) {
   console.log(`${o.element}.${o.property}: ${o.result} by ${o.by} @ ${entry.commit.slice(0, 12)}`);
 }
 
+/* security: what the app runs after "Extract Code Map" (designc.json audit.onExtract), and a command of its own.
+   For the registry's codebase, or each of its repos, scan the committed tree with gitleaks, osv-scanner and semgrep, then roll
+   the findings onto the model's elements by d.code (d.repo picks the repo) and write <registry>/health.json. SARIF files named in
+   designc.json audit.include (a full `audit scan`, say) are merged in, so the overlay keeps lint and the rest beside security.
+   The merged SARIF goes to <registry>/.designc/audit/ (git-ignored there). health.json holds counts and categories only.
+   A repo that is not a git repo with a commit, and a tool that is missing or offline, are skipped and named in the summary. */
+function securityAudit({ registry, semgrepConfig, now = new Date() }) {
+  const reg = path.resolve(registry);
+  let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')); } catch { /* defaults */ }
+  const multi = cfg.repos && typeof cfg.repos === 'object' && !Array.isArray(cfg.repos) && Object.keys(cfg.repos).length ? cfg.repos : null;
+  const targets = multi ? Object.entries(multi) : cfg.codebase ? [[null, cfg.codebase]] : [];
+  if (!targets.length) throw new Error('designc.json names no codebase or repos');
+  const dirOf = key => path.resolve(reg, multi ? multi[key] : cfg.codebase);
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-security-'));
+  const repos = [], runs = [];
+  try {
+    for (const [key, rel] of targets) {
+      const dir = path.resolve(reg, rel), entry = { key, path: rel, skipped: [] };
+      repos.push(entry);
+      const head = fs.existsSync(dir) ? gitIn(dir, 'rev-parse', 'HEAD') : null;
+      if (!head || head.status !== 0) { entry.error = `${rel} is not a git repository with a commit`; continue; }
+      entry.commit = head.stdout.trim();
+      const work = path.join(tmp, `work-${key || 'codebase'}`);
+      materialize(dir, entry.commit, work);
+      const o = { tools: Security.SECURITY_TOOLS.join(','), skipped: entry.skipped, 'semgrep-config': semgrepConfig };
+      const merged = scanTree(work, path.join(tmp, `out-${key || 'codebase'}`), o);
+      entry.tools = Rollup.toolsOf(merged);
+      runs.push(...(key ? Security.prefixUris(merged.runs, key) : merged.runs));
+    }
+    // Other SARIF to keep in the overlay: a path (single codebase) or {repo, sarif} (split repos), relative to the registry.
+    const include = (cfg.audit && Array.isArray(cfg.audit.include)) ? cfg.audit.include : [];
+    for (const inc of include) {
+      const file = typeof inc === 'string' ? inc : inc && inc.sarif, key = typeof inc === 'object' && inc ? inc.repo : null;
+      if (!file) continue;
+      try { const s = JSON.parse(fs.readFileSync(path.resolve(reg, file), 'utf8')); runs.push(...(multi && key ? Security.prefixUris(s.runs || [], key) : s.runs || [])); }
+      catch (e) { repos.push({ key: null, path: file, error: `audit.include ${file} could not be read: ${e.message}` }); }
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
+  const sarif = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs };
+  const elements = modelElements(reg).map(e => (multi && e.repo ? { ...e, paths: e.paths.map(p => `${e.repo}/${p}`) } : e));
+  const readContext = (p, line) => {
+    let dir, rel = p;
+    if (multi) { const i = p.indexOf('/'); const k = p.slice(0, i); if (!multi[k]) return undefined; dir = dirOf(k); rel = p.slice(i + 1); } else dir = dirOf(null);
+    try { const ls = fs.readFileSync(path.join(dir, rel), 'utf8').split('\n'); const i = (line || 1) - 1; return ls.slice(Math.max(0, i - 2), i + 3).join('\n'); } catch { return undefined; }
+  };
+  const read = f => { const p = path.join(reg, f); try { return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : undefined; } catch { return undefined; } };
+  const config = defaultConfig();
+  const scanned = repos.filter(r => r.commit);
+  const { health, mapped } = Rollup.build({
+    sarif, elements, config, baseline: read('baseline.json'), evidence: read('evidence.json') || {}, readContext, now,
+    repo: { name: multi ? Object.keys(multi).join('+') : path.basename(dirOf(null)), commit: scanned.length === 1 ? scanned[0].commit.slice(0, 7) : undefined },
+    sources: Rollup.toolsOf(sarif).map(t => ({ tool: t, sarif: '.designc/audit/security.sarif' })),
+  });
+  const auditDir = path.join(reg, '.designc', 'audit');
+  fs.mkdirSync(auditDir, { recursive: true });
+  fs.writeFileSync(path.join(auditDir, '.gitignore'), '*\n');
+  fs.writeFileSync(path.join(auditDir, 'security.sarif'), JSON.stringify(sarif, null, 1));
+  fs.writeFileSync(path.join(reg, 'health.json'), JSON.stringify(health, null, 2) + '\n');
+
+  const HealthMap = require('../renderer/health-map.js');
+  const SEC = new Set(Security.CATEGORIES.map(c => c.category).concat('security'));
+  const byCategory = {}, byElement = {};
+  for (const m of mapped) if (SEC.has(m.category)) { byCategory[m.category] = (byCategory[m.category] || 0) + 1; (byElement[m.id] = byElement[m.id] || {})[m.category] = (byElement[m.id][m.category] || 0) + 1; }
+  const all = Security.summarise(runs, id => HealthMap.categoryOf(id, config.categories));
+  const unmappedSecurity = Object.entries(all).filter(([c]) => SEC.has(c)).reduce((a, [c, n]) => a + n, 0) - Object.values(byCategory).reduce((a, n) => a + n, 0);
+  return { repos, byCategory, byElement, unmappedSecurity, total: mapped.length, newSecurity: mapped.filter(m => m.new && SEC.has(m.category)).length,
+    health: 'health.json', sarif: '.designc/audit/security.sarif' };
+}
+
+function security(argv) {
+  const o = parseArgs(argv);
+  if (!o.registry) die('usage: audit security --registry <dir> [--semgrep-config <cfg>]');
+  let r; try { r = securityAudit({ registry: o.registry, semgrepConfig: o['semgrep-config'] }); } catch (e) { die(e.message); }
+  process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  const n = Object.values(r.byCategory).reduce((a, x) => a + x, 0);
+  console.error(`audit: ${n} security finding(s) on the design${r.unmappedSecurity ? `, ${r.unmappedSecurity} outside any d.code area` : ''}; health.json written`);
+  for (const x of r.repos) { if (x.error) console.error(`audit: ${x.key || x.path}: ${x.error}`); for (const s of x.skipped || []) console.error(`audit: ${x.key ? x.key + ': ' : ''}${s.tool} skipped: ${s.reason}`); }
+}
+
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'scan') scan(rest); else if (cmd === 'rollup') rollup(rest); else if (cmd === 'diff') diff(rest); else if (cmd === 'record') record(rest);
-  else die('usage: audit <scan|rollup|diff|record> ...');
+  else if (cmd === 'security') security(rest);
+  else die('usage: audit <scan|rollup|diff|record|security> ...');
 }
-module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs };
+module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs, securityAudit };

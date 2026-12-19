@@ -1,0 +1,158 @@
+# designc's local security pack for `audit security` and `audit scan --security`. Runs offline: no rules are fetched and
+# no code leaves the machine. Deliberately small and high-signal, for the stacks designc maps (C#, TypeScript/React, Python).
+# For a wider pack where the network allows it: DESIGNC_SEMGREP_CONFIG=p/default (or --semgrep-config).
+rules:
+  # ------------------------------------------------------------------ C#
+  - id: csharp-sql-built-from-strings
+    languages: [csharp]
+    severity: ERROR
+    message: SQL text is built from strings. Use parameters (SqlParameter, EF's FromSqlInterpolated, Dapper's anonymous parameters).
+    metadata: { cwe: "CWE-89: SQL Injection", owasp: "A03:2021 Injection" }
+    pattern-either:
+      - pattern: new SqlCommand($A + $B, ...)
+      - pattern: new SqlCommand(string.Format(...), ...)
+      - pattern: $DB.ExecuteSqlRaw($A + $B, ...)
+      - pattern: $DB.FromSqlRaw($A + $B, ...)
+      - pattern: $DB.ExecuteSqlRaw(string.Format(...), ...)
+      - pattern: $DB.FromSqlRaw(string.Format(...), ...)
+      - pattern: $CMD.CommandText = $A + $B
+      - pattern: $CON.Query<$T>($A + $B, ...)
+      - pattern: $CON.Execute($A + $B, ...)
+
+  - id: csharp-tls-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: Server certificate validation is turned off, so any certificate is accepted (man-in-the-middle).
+    metadata: { cwe: "CWE-295: Improper Certificate Validation" }
+    pattern-either:
+      - pattern: HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+      - pattern: "$H.ServerCertificateCustomValidationCallback = (...) => true"
+      - pattern: "ServicePointManager.ServerCertificateValidationCallback += (...) => true"
+      - pattern: "ServicePointManager.ServerCertificateValidationCallback = (...) => true"
+
+  - id: csharp-insecure-deserialization
+    languages: [csharp]
+    severity: ERROR
+    message: This deserializer can run code chosen by whoever controls the data. Use System.Text.Json or TypeNameHandling.None.
+    metadata: { cwe: "CWE-502: Deserialization of Untrusted Data" }
+    pattern-either:
+      - pattern: new BinaryFormatter()
+      - pattern-regex: \bnew\s+(?:[\w.]+\.)?(?:BinaryFormatter|NetDataContractSerializer|LosFormatter)\s*\(
+      - pattern: new NetDataContractSerializer(...)
+      - pattern: new LosFormatter(...)
+      - pattern: TypeNameHandling.All
+      - pattern: TypeNameHandling.Auto
+      - pattern: TypeNameHandling.Objects
+
+  - id: csharp-weak-hash
+    languages: [csharp]
+    severity: WARNING
+    message: MD5 and SHA-1 are broken for security use. Use SHA-256 or better (and a password hasher for passwords).
+    metadata: { cwe: "CWE-328: Use of Weak Hash" }
+    pattern-either:
+      - pattern: MD5.Create(...)
+      - pattern: SHA1.Create(...)
+      - pattern: new MD5CryptoServiceProvider()
+      - pattern: new SHA1CryptoServiceProvider()
+      - pattern: new SHA1Managed()
+
+  - id: csharp-cors-any-origin
+    languages: [csharp]
+    severity: WARNING
+    message: CORS allows any origin. Name the origins that may call this API.
+    metadata: { cwe: "CWE-942: Permissive Cross-domain Policy" }
+    pattern: $P.AllowAnyOrigin()
+
+  # ------------------------------------------------------------------ TypeScript / JavaScript
+  - id: js-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Code is built and run from a string at run time.
+    metadata: { cwe: "CWE-95: Eval Injection" }
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+
+  - id: react-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: Raw HTML is put into the page. Sanitise it (DOMPurify) or render text instead.
+    metadata: { cwe: "CWE-79: Cross-site Scripting" }
+    pattern: <$EL dangerouslySetInnerHTML={$X} />
+
+  - id: dom-inner-html-assignment
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: A value is written into the page as HTML. Use textContent, or sanitise it first.
+    metadata: { cwe: "CWE-79: Cross-site Scripting" }
+    patterns:
+      - pattern-either:
+          - pattern: $E.innerHTML = $X
+          - pattern: $E.outerHTML = $X
+          - pattern: $E.insertAdjacentHTML($P, $X)
+      - pattern-not: $E.innerHTML = "..."
+      - pattern-not: $E.outerHTML = "..."
+      - pattern-not: $E.insertAdjacentHTML($P, "...")
+
+  - id: node-shell-command-from-input
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: A shell command is built from a value. Use execFile/spawn with an argument list.
+    metadata: { cwe: "CWE-78: OS Command Injection" }
+    patterns:
+      - pattern-either:
+          - pattern: $CP.exec($CMD, ...)
+          - pattern: $CP.execSync($CMD, ...)
+          - pattern: exec($CMD, ...)
+          - pattern: execSync($CMD, ...)
+      - pattern-not: $CP.exec("...", ...)
+      - pattern-not: $CP.execSync("...", ...)
+      - pattern-not: exec("...", ...)
+      - pattern-not: execSync("...", ...)
+
+  - id: node-tls-validation-disabled
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: TLS certificate checks are turned off.
+    metadata: { cwe: "CWE-295: Improper Certificate Validation" }
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+
+  - id: js-token-in-local-storage
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: A token is kept in localStorage, where any script on the page can read it.
+    metadata: { cwe: "CWE-922: Insecure Storage of Sensitive Information" }
+    patterns:
+      - pattern: localStorage.setItem($K, $V)
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i).*(token|jwt|secret|password|apikey|api_key).*
+
+  # ------------------------------------------------------------------ Python
+  - id: python-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess runs through a shell. Pass an argument list without shell=True.
+    metadata: { cwe: "CWE-78: OS Command Injection" }
+    pattern: subprocess.$F(..., shell=True, ...)
+
+  - id: python-tls-verify-off
+    languages: [python]
+    severity: ERROR
+    message: HTTPS certificate checks are turned off.
+    metadata: { cwe: "CWE-295: Improper Certificate Validation" }
+    pattern: requests.$F(..., verify=False, ...)
+
+  - id: python-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: This loader can run code from the data. Use yaml.safe_load or json.
+    metadata: { cwe: "CWE-502: Deserialization of Untrusted Data" }
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)

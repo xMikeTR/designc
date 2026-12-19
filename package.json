@@ -60,6 +60,10 @@
       "node_modules/monaco-editor/min/**",
       "lsp/**",
       "headless/**",
+      "audit/audit.js",
+      "audit/rollup.js",
+      "audit/security.js",
+      "audit/semgrep/**",
       "node_modules/js-yaml/**",
       "node_modules/vscode-jsonrpc/**",
       "node_modules/vscode-languageserver/**",
@@ -80,7 +84,8 @@
       "sample-registry/**",
       "sample-codebase/**",
       "designc-mcp.js",
-      "node_modules/node-pty/**"
+      "node_modules/node-pty/**",
+      "audit/semgrep/**"
     ],
     "win": {
       "target": "nsis"

@@ -428,6 +428,23 @@ handle('codebase:extract', async p => {
   const uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
   try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: uiWithPack(s.ui), uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
+// Security scan after Extract Code Map (designc.json audit.onExtract): gitleaks, osv-scanner and semgrep over the committed tree of the
+// codebase or each repo, rolled onto the model as health.json (audit/audit.js security). It runs programs from PATH over the code, so it waits
+// for the folder to be trusted, like git and decision checks. It runs as a child (Electron as node) so the window stays responsive.
+// Anything but a clean answer is {unavailable: reason}: the scan never blocks the map.
+handle('audit:security', async () => {
+  if (!root) return { unavailable: 'no folder is open' };
+  if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
+  const script = path.join(__dirname, 'audit', 'audit.js');
+  return await new Promise(resolve => {
+    execFile(process.execPath, [script, 'security', '--registry', root], { cwd: root, timeout: 10 * 60000, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8',
+      env: { ...childEnv(process.env, readSettings().inheritEnv || []), ELECTRON_RUN_AS_NODE: '1' } }, (err, stdout, stderr) => {
+      if (err && err.killed) return resolve({ unavailable: 'the security scan did not finish in 10 minutes' });
+      try { resolve(JSON.parse(stdout)); }
+      catch { resolve({ unavailable: String(stderr || (err && err.message) || 'the security scan printed nothing').trim().split('\n').filter(l => !/^audit: (gitleaks|osv|semgrep)$/.test(l)).slice(-2).join(' ').replace(/^audit: /, '') }); }
+    });
+  });
+});
 // Find screens: a read-only scan of each repo (the codebase or each repos key, then each references repo) for page, view,
 // screen and route folders of React files, and for a front-end framework designc cannot read. Writes nothing: the renderer
 // turns the answer into a diff card and writes designc.json only when a person approves it. {repos: {Key: {screens, note?}}, known}.
