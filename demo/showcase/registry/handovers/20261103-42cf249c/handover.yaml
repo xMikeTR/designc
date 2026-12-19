@@ -1,0 +1,20 @@
+id: 20261103-42cf249c
+revision: r-6095c517
+created: "2026-11-03T09:30:00.000Z"
+by: "mike"
+model: "model/workspace.dsl"
+elements: "elements.json"
+dependencies: "dependencies.json"
+build: "BUILD.md"
+tests: "tests.json"
+requirements: ["DEMO-1210"]
+decisions: []
+evals: {}
+scenarios: []
+files:
+  - { path: "BUILD.md", hash: 887b57270aeb7353 }
+  - { path: "dependencies.json", hash: 0997ce090b64bbc5 }
+  - { path: "elements.json", hash: c2373f6a256a246e }
+  - { path: "model/workspace.dsl", hash: 6095c5175b497273 }
+  - { path: "requirements/DEMO-1210.yaml", hash: 5a1c8f8cdd8eb158 }
+  - { path: "tests.json", hash: 509039c64d898b32 }
