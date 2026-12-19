@@ -51,6 +51,11 @@ const TOOLS = {
   get_telemetry: { d: 'Agent runs from Langfuse per design element and task: attempts, outcomes, tokens, cost, errors; plus tasks suggested as escapes and recorded escapes.', p: obj({}) },
   propose_model_edit: { d: 'Propose an edit to the design model. find must match the model text exactly once (copy it from read_model without the line number and the two spaces after it; leading or trailing whitespace may differ if the match is still unique). Nothing is written until the user approves the card; the result says what happened, including any new errors the edit caused. The user sees a diff and approves or declines.', p: obj({ find: { type: 'string' }, replace: { type: 'string' }, reason: { type: 'string' } }, ['find', 'replace', 'reason']) },
   set_check: { d: 'Put one check line on an existing accept or business decision that has no check. Only a design-level check: a shell command that exits 0 when the decision holds against the design or registry. Never a "TODO ..." placeholder, and never on a fix or build decision. If the proof needs built code, use mint_acceptance, mint_test_scenarios or mint_quality_scenario instead. One line, this decision only. The user approves the edit.', p: obj({ decision: { type: 'string' }, check: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'check', 'summary']) },
+  p_ai_help: { d: 'P language help from PeasyAI (the P toolchain\'s own AI assistant), read-only: kind "syntax" gives the P guide for a topic (state machines, events, types, enums, statements, specs, monitors, tests, send, goto, raise, compiler, errors); kind "examples" searches P example programs (category: machine, spec, test, types, documentation, full_project). Answers that PeasyAI is not installed when it is not; then use your own knowledge of P and say so.', p: obj({ kind: { type: 'string', enum: ['syntax', 'examples'] }, topic: { type: 'string', description: 'the P topic, or the natural-language query for examples' }, category: { type: 'string' } }, ['kind', 'topic']) },
+  p_ai_draft: { d: 'Draft a P model for chosen design elements with PeasyAI: it generates types and events, one state machine per name, a safety spec and a test driver from the design document, then compiles, model-checks (PChecker) and fixes in a loop. The user approves running it (it calls an LLM and runs the P compiler); it works in a temporary folder and writes nothing in the registry. The result says verified, did not compile, PChecker found a bug, or needs guidance, with the errors; with PeasyAI missing it falls back to a template draft that is NOT compiled or checked. Afterwards call p_ai_save to put the files in behaviour/generated/<slug>/ (another approval), then propose d.p.machine lines with propose_model_edit. elements are hierarchical ids (System/Container/Component) from read_model; machines defaults to each element\'s d.p.machine, else its name in PascalCase.', p: obj({ elements: { type: 'array', items: { type: 'string' } }, machines: { type: 'array', items: { type: 'string' }, description: 'P machine names to generate; default from d.p.machine or the element names' }, slug: { type: 'string', description: 'folder name under behaviour/generated/ (lower-case, digits, dashes); default from the element names' }, domain: { type: 'string', description: 'optional domain notes to add to the design document' } }, ['elements']) },
+  p_ai_verify: { d: 'Compile and model-check a P project that is already in behaviour/generated/<slug>/ with PeasyAI (the full verification workflow: compile, fix compile errors, run PChecker, fix bugs). The user approves running it. PeasyAI works on a temporary copy; changed files are offered by p_ai_save, never written by this tool. Hand-written P elsewhere in behaviour/ is never touched.', p: obj({ slug: { type: 'string' } }, ['slug']) },
+  p_ai_guide: { d: 'Give PeasyAI the user\'s answer after a run stopped with needs guidance (it tried a fix three times). Pass the question to the user first, in their words; never invent the guidance. The user approves continuing.', p: obj({ slug: { type: 'string' }, guidance: { type: 'string', description: 'what the user said' } }, ['slug', 'guidance']) },
+  p_ai_save: { d: 'Write the files of the last p_ai_draft, p_ai_verify or p_ai_guide run for this slug into behaviour/generated/<slug>/ . The user sees every file (new or changed) and approves once; a file there that a person wrote (no generated-by marker) is never overwritten and is listed as kept. Files from a run that did not verify may be saved as a starting point; say so.', p: obj({ slug: { type: 'string' } }, ['slug']) },
   write_check: { d: 'Draft the shell script for a design-level check on an accept or business decision that has no runnable check (empty checks list, or an old "TODO ..." placeholder). Not for proof that needs built code: that is a spec, so use mint_acceptance, mint_test_scenarios or mint_quality_scenario. designc picks the path (the one a TODO names, else checks/<decision id>.sh) and never replaces an existing script. The script must be bash, read-only (read model/, behaviour/, decisions/ and other registry files; no network, no deletes, no writes outside a temp dir), and able to fail: exit 1 and print why when the decision does not hold (a script that can only exit 0 is refused). summary is two plain lines for someone who does not read bash: "Passes when: ..." and "Fails when: ...". The user reads them above the script and approves once; only then is the script saved, the TODO replaced by the command that runs it, and the check run.', p: obj({ decision: { type: 'string' }, script: { type: 'string' }, summary: { type: 'string' } }, ['decision', 'script', 'summary']) },
   move_check_to_model: { d: 'Move one old "TODO ..." check off a decision and into the model. The TODO proves something about built code, so it is a spec: give target acceptance (behaviour a user or API sees; proposal = the arguments of mint_acceptance), quality_scenario (how well: latency, availability, security; proposal = the arguments of mint_quality_scenario) or test_scenarios (proposal = the arguments of mint_test_scenarios). Read the decision and its requirement first (the decision\'s requirement, else the one that fits; say which). todo is the exact TODO line from the decision. One call per TODO. If nothing in the model can hold it, do not call this: say so and propose record_model_gap. Never put a new check on the decision. The user approves one card; only then is the artifact written and that one TODO removed from the decision.', p: obj({ decision: { type: 'string' }, todo: { type: 'string', description: 'the exact TODO check line on the decision' }, target: { type: 'string', enum: ['acceptance', 'quality_scenario', 'test_scenarios'] }, proposal: { type: 'object', description: 'the arguments the matching mint_* tool takes' }, summary: { type: 'string', description: 'one plain line: why this TODO belongs to that artifact' } }, ['decision', 'todo', 'target', 'proposal', 'summary']) },
   propose_requirement_draft: { d: 'Propose the whole slice of one imported requirement as ONE reviewed change set, only when the person pressed Draft this requirement. parts lists, in any order (designc applies them model, then acceptance, then scenarios, then checks): {kind: "model_edit", find, replace, reason} (the arguments of propose_model_edit), {kind: "acceptance", ...} (the arguments of mint_acceptance, requirement is implied), {kind: "scenarios", ...} (the arguments of mint_test_scenarios, requirement is implied) and {kind: "check", decision, script, summary} (the arguments of write_check). Every part is validated by its own tool first, in order, on the registry as the earlier parts would leave it (an acceptance part may name an element a model_edit part adds). Then the whole set is checked against the gate for this requirement and, when an open work item covers it, against what Factory would refuse. Any problem comes back to you as this tool\'s result with nothing shown: fix every point and call again with the whole corrected set. Otherwise the person gets one card, accepts, edits or rejects each part, and presses Apply; only accepted parts are written. A part the person rejects is final: do not propose it again. Never invent behaviour: quote the page, as the single tools require.', p: obj({ requirement: { type: 'string' }, summary: { type: 'string', description: 'One plain line: what this draft covers' }, parts: { type: 'array', description: 'At most 12 parts', items: { type: 'object', properties: { kind: { type: 'string', enum: ['model_edit', 'acceptance', 'scenarios', 'check'] } }, required: ['kind'] } } }, ['requirement', 'parts']) },
@@ -145,6 +150,13 @@ async function loadPageConcerns() {
   }
 }
 const READERS = {
+  p_ai_help: async a => {
+    if (!['syntax', 'examples'].includes(a.kind)) return 'kind must be syntax or examples.';
+    const r = await host.peasyTool(a.kind === 'syntax' ? 'peasy-ai-syntax-help' : 'peasy-ai-search-examples', a.kind === 'syntax' ? { topic: String(a.topic || '') } : { query: String(a.topic || ''), ...(a.category ? { category: String(a.category) } : {}), top_k: 3 });
+    if (r.unavailable) return `PeasyAI is not available: ${r.unavailable}. Answer from your own knowledge of P and say it is unchecked.`;
+    if (r.error) return `PeasyAI: ${r.error}`;
+    return r.ok === false ? `PeasyAI could not answer: ${r.error || 'it failed'}` : String(r.text || '').slice(0, 20000);
+  },
   read_study: a => {
     const ts = A.studies || [];
     if (A.kind !== 'study') return 'This folder is not a study registry; there are no study topics here.';
@@ -658,6 +670,48 @@ function startMoveToModel(ids) {
 }
 // checker:end
 
+// ---------------------------------------------------------------- P through PeasyAI
+// PeasyAI runs in a temporary folder (main.js); what it made waits here, per slug, until the person approves p_ai_save. Nothing is
+// written to behaviour/ by a run. The files PeasyAI left, the run's status and the element -> machines map are all that is kept.
+const PAI = { pending: new Map() };
+const paiSlug = v => /^[a-z0-9][a-z0-9-]*$/.test(String(v || '')) ? String(v) : null;
+// Elements by hierarchical id, or by name when one element has it.
+function paiElements(list) {
+  const out = [], els = A.model ? [...A.model.elements.values()] : [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const q = String(raw || '').trim(), hit = A.model && A.model.elements.get(q) || (els.filter(e => e.name === q).length === 1 ? els.find(e => e.name === q) : null);
+    if (!hit) return { error: `${q || 'An empty element'} is not an element of the model (or its name is not unique). Use a hierarchical id such as System/Container/Component from read_model.` };
+    if (!out.includes(hit.id)) out.push(hit.id);
+  }
+  return out.length ? { ids: out } : { error: 'elements is empty. Name the elements to model in P.' };
+}
+// The template draft (renderer/pgen.js) when PeasyAI is not there; absent without that module.
+function paiTemplate(ids, domain) {
+  if (typeof PGen === 'undefined' || !PGen || typeof PGen.draft !== 'function') return null;
+  try { const d = PGen.draft(A.model, { elements: ids, domain: domain || null }); return d && Array.isArray(d.files) ? d : null; } catch { return null; }
+}
+function paiFinish(slug, run, ctx) {
+  let r = { ...run };
+  if (r.status === 'unavailable') {
+    const t = paiTemplate(ctx.ids, ctx.domain);
+    if (t) r = { status: 'template', reason: run.reason, steps: [], message: (t.notes ? String(t.notes) + ' ' : '') + `(PeasyAI: ${run.reason})`, files: t.files.map(f => ({ path: String(f.path).replace(/^behaviour\/generated\/[^/]+\//, ''), text: f.text })) };
+  }
+  r.files = Array.isArray(r.files) ? r.files : [];
+  const lines = PeasyAIDraft.suggestions(ctx.byElement);
+  const plain = [PeasyAIDraft.report(r), r.files.length && lines.length ? `To link them in the model, add: ${lines.map(l => `${l.element}: ${l.line}`).join('; ')}` : ''].filter(Boolean).join('\n');
+  PAI.pending.set(slug, { run: r, byElement: ctx.byElement, slug, plain });
+  const text = [PeasyAIDraft.report(r),
+    r.files.length ? `${r.files.length} file(s) are ready but NOT written. Call p_ai_save with slug "${slug}" to show them for approval.` : '',
+    r.files.length && lines.length ? `Once kept, link them in the model (propose_model_edit):\n${lines.map(l => `  ${l.element}: ${l.line}`).join('\n')}` : '',
+    r.status === 'needs_guidance' ? 'Ask the user the question above, then call p_ai_guide with their answer.' : '',
+  ].filter(Boolean).join('\n');
+  return { text, run: r };
+}
+const paiHtml = t => `<pre class="yamlprev">${esc(t)}</pre>`;
+// One run of a PeasyAI workflow as a card; apply() runs it and returns the outcome text.
+function paiRunCard(title, detail, note, runFn) {
+  return { title, detail, preview: `<div class="note">${esc(note)}</div>`, apply: async () => runFn() };
+}
 const WRITERS = {
   add_source: a => studyWriter(a.topic, t => Study.addSource(t, a), (r, t) => `Add source ${r.index} to ${t.id}`, a.url),
   add_finding: a => studyWriter(a.topic, t => Study.addFinding(t, a), (r, t) => `Add finding ${r.index} to ${t.id}`, `${a.good_or_bad}: ${a.pattern}`),
@@ -861,6 +915,66 @@ drafted_by: ide-agent
     const text = `id: ${id}\nelement: ${yamlStr(a.element.trim())}\nintent: ${yamlStr(a.intent.trim())}\nmissing: ${yamlStr(a.missing.trim())}\n${a.requirement ? `requirement: ${yamlStr(a.requirement)}\n` : ''}status: open\ndrafted_by: ide-agent\n`;
     return { title: `Record model gap ${id}`, detail: `${a.element}: ${a.intent}`.slice(0, 300), preview: `<pre class="yamlprev">${esc(text)}</pre><div class="note">A gap never blocks the gate. It is listed under Model gaps and the builder sees it in the handover.</div>`,
       apply: async () => { AG.approved.set(`gaps/${id}.yaml`, Date.now()); await host.write(`gaps/${id}.yaml`, text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return `Created gaps/${id}.yaml.`; } };
+  },
+  p_ai_draft: async a => {
+    if (!A.model) return { error: 'No model is loaded.' };
+    const el = paiElements(a.elements); if (el.error) return { error: el.error };
+    const mn = PeasyAIDraft.machineNames(A.model, el.ids);
+    const machines = Array.isArray(a.machines) && a.machines.length ? a.machines.map(String).filter(m => /^[A-Za-z_][A-Za-z0-9_]*$/.test(m)) : mn.all;
+    if (!machines.length || (Array.isArray(a.machines) && a.machines.length && machines.length !== a.machines.length)) return { error: 'machines must be P identifiers (letters, digits, underscore).' };
+    const slug = a.slug ? paiSlug(a.slug) : PeasyAIDraft.slug(el.ids.map(i => A.model.elements.get(i).name));
+    if (!slug) return { error: 'slug may only have lower-case letters, digits and dashes.' };
+    const doc = PeasyAIDraft.designDoc(A.model, { elements: el.ids, domain: a.domain || null }, typeof PGen !== 'undefined' ? PGen : null);
+    if (!doc.text.trim()) return { error: 'The design document for these elements is empty.' };
+    const byElement = mn.byElement;
+    const note = `PeasyAI will generate ${machines.join(', ')} plus types, a spec and a test driver from a design document of ${el.ids.length} element(s)${doc.source === 'fallback' ? ' (built by designc\'s fallback, not the P-draft builder)' : ''}, then compile and model-check it. It calls an LLM and runs the P compiler on this machine, in a temporary folder. Nothing is written to behaviour/ until you approve the files in the next step. Without PeasyAI installed, a template draft is made instead (not compiled or checked).`;
+    return { ...paiRunCard(`Draft P model with PeasyAI: ${slug}`, `${machines.join(', ')} for ${el.ids.join(', ')}`, note, async () => {
+      const run = await host.peasyDraft({ slug, designDoc: doc.text, machines });
+      return paiFinish(slug, run, { ids: el.ids, domain: a.domain, byElement }).text;
+    }), preview: `<div class="note">${esc(note)}</div><details><summary>Design document sent to PeasyAI</summary>${paiHtml(doc.text.slice(0, 6000))}</details>` };
+  },
+  p_ai_verify: async a => {
+    const slug = paiSlug(a.slug); if (!slug) return { error: 'slug may only have lower-case letters, digits and dashes.' };
+    // From disk, not the loaded registry list: the project may have been saved or edited since the registry was last loaded.
+    const base = `behaviour/generated/${slug}/`, files = (await host.listTree(`behaviour/generated/${slug}`, ['.p', '.pproj'])).filter(f => f.path.startsWith(base)).map(f => ({ path: f.path.slice(base.length), text: f.text }));
+    if (!files.some(f => /\.pproj$/i.test(f.path))) return { error: `${base} has no .pproj project file. Draft it with p_ai_draft first.` };
+    return paiRunCard(`Verify ${base} with PeasyAI`, `${files.length} file(s)`, 'PeasyAI compiles and model-checks a temporary copy and fixes what it can. The registry is not changed; changed files are offered afterwards for your approval.', async () => {
+      const run = await host.peasyVerify({ slug, files });
+      return paiFinish(slug, run, { ids: [], byElement: (PAI.pending.get(slug) || {}).byElement || {} }).text;
+    });
+  },
+  p_ai_guide: async a => {
+    const slug = paiSlug(a.slug); if (!slug) return { error: 'slug may only have lower-case letters, digits and dashes.' };
+    const held = PAI.pending.get(slug);
+    if (!held || !held.run || held.run.status !== 'needs_guidance' || !held.run.guidance) return { error: `Nothing is waiting for guidance under ${slug}.` };
+    if (!String(a.guidance || '').trim()) return { error: 'guidance is empty. Ask the user and pass their answer.' };
+    return { ...paiRunCard(`Continue ${slug} with your guidance`, 'PeasyAI asked a question', 'PeasyAI continues with this answer and re-runs compile and check.', async () => {
+      const run = await host.peasyGuide({ slug, workflowId: held.run.guidance.workflowId, guidance: String(a.guidance) });
+      return paiFinish(slug, run, { ids: [], byElement: held.byElement }).text;
+    }), preview: `<div class="note">PeasyAI asked:</div>${paiHtml(held.run.guidance.ask || '')}<div class="note">Your answer:</div>${paiHtml(String(a.guidance))}` };
+  },
+  p_ai_save: async a => {
+    const slug = paiSlug(a.slug); if (!slug) return { error: 'slug may only have lower-case letters, digits and dashes.' };
+    const held = PAI.pending.get(slug);
+    if (!held || !(held.run.files || []).length) return { error: `There is nothing to save under ${slug}. Run p_ai_draft first.` };
+    const base = `behaviour/generated/${slug}/`;
+    // What is on disk under the target folder decides new / changed / kept (a hand-written file is never overwritten), read now and again at Apply.
+    const plan = await PeasyAIDraft.planSave(slug, held.run.files, host.listTree);
+    if (plan.problem) return { error: plan.problem };
+    if (!plan.write.length) return { done: `Nothing to write: ${plan.unchanged ? `${plan.unchanged} file(s) are already identical` : ''}${plan.keep.length ? `${plan.unchanged ? '; ' : ''}${plan.keep.length} kept (${plan.keep.map(k => `${k.path}: ${k.why}`).join('; ')})` : ''}.` };
+    const kind = held.run.status === 'verified' ? 'verified by PeasyAI' : held.run.status === 'template' ? 'a template draft, not compiled or checked' : `NOT verified (${held.run.status.replace('_', ' ')})`;
+    const rows = plan.write.map(w => `<div class="item"><div class="l1"><span class="id">${esc(w.path)}</span><span class="tag ${w.status === 'new' ? 'open' : 'bound'}">${esc(w.status)}</span></div></div>`).join('')
+      + plan.keep.map(k => `<div class="item"><div class="l1"><span class="id">${esc(k.path)}</span><span class="tag">kept</span></div><div class="l2">${esc(k.why)}</div></div>`).join('');
+    return { title: `Write ${plan.write.length} P file(s) to ${base}`, detail: kind, preview: `<div class="note">These files are ${esc(kind)}. Each starts with a "${esc(PeasyAIDraft.MARKER)}" comment; a file without it is treated as hand-written and never overwritten.</div>${rows}`,
+      apply: async () => {
+        // Re-read the disk: a file a person wrote between the card and Apply is kept, not replaced.
+        const again = await PeasyAIDraft.planSave(slug, held.run.files, host.listTree), skipped = plan.write.filter(w => !again.write.some(x => x.path === w.path));
+        for (const w of again.write.filter(x => plan.write.some(w => w.path === x.path))) { AG.approved.set(w.path, Date.now()); await host.write(w.path, w.text); }
+        A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll();
+        host.peasyDiscard(slug);
+        const lines = PeasyAIDraft.suggestions(held.byElement);
+        return `Wrote ${plan.write.length - skipped.length} file(s) under ${base}.${skipped.length ? ` Left ${skipped.length} alone (changed or hand-edited since the card).` : ''}${plan.keep.length ? ` Kept ${plan.keep.length} hand-written file(s) untouched.` : ''}${lines.length ? ` Next, link the machines in the model with propose_model_edit: ${lines.map(l => `${l.element} ${l.line}`).join('; ')}.` : ''}`;
+      } };
   },
   mint_quality_scenario: async a => {
     const page = await importPage(a.requirement);
@@ -1225,7 +1339,7 @@ async function sendAcp(text, modelText = text) {
       AG.sessScopes[session] = scope;
       const r = await host.acpConnect(key, { session });
       c.items.splice(c.items.indexOf(status), 1);
-      if (r.error) { c.items.push({ kind: 'error', text: `Couldn't start ${agentLabel()}: ${r.error}. Check that it's installed and signed in; the command is in the agent menu's tooltip.` }); return; }
+      if (r.error) { c.items.push({ kind: 'error', text: /^(Blocked|This folder is not trusted)/.test(r.error) ? r.error : `Couldn't start ${agentLabel()}: ${r.error}. Check that it's installed and signed in; the command is in the agent menu's tooltip.` }); return; }
       AG.conns[key] = { ...r.info, scope, session, first: true };
       c.items.push({ kind: 'status', text: `Connected to ${r.info.agent ? (r.info.agent.title || r.info.agent.name) : agentLabel()} over ACP v${r.info.protocolVersion}. designc tools are available as the "designc" MCP server.` });
     }
@@ -1538,6 +1652,7 @@ async function loadAcpAgents() {
 }
 
 function agentError(r) {
+  if (r.error === 'blocked') { if (typeof refreshSettingsStatus === 'function') refreshSettingsStatus(); return r.message; }
   if (r.error === 'not_configured') return 'The agent panel needs a model. Open Help, Open settings, or use Set up this folder to choose a model provider.';
   if (r.error === 'no_key') return `Set the ${r.env} environment variable to your model key, then restart designc.`;
   if (r.error === 'no_gcloud' || r.error === 'no_adc') return `${r.error === 'no_gcloud' ? 'gcloud is not installed.' : 'Google credentials are not set up.'} ${r.hint}`;
@@ -1736,6 +1851,21 @@ function grillInPanel(text, skills = ['grill-me', 'shape-model']) {
   if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'error'); return true; }
   if (AG.agent === 'builtin') { const key = webAgent(); if (!key) return false; AG.agent = key; rememberAgent(); }
   toDesign(); toggleAgent(true); send(text, skills); return true;
+}
+// The "Draft P model with PeasyAI" action: p_ai_draft, then p_ai_save, each through its own approval card in the agent panel. It needs
+// no LLM agent of its own (PeasyAI calls its own LLM); the outcome is written into the panel in plain words.
+async function draftPWithPeasyAI(ids) {
+  if (AG.busy) { toast('The agent is still answering. Stop it or wait, then try again.', 'warning'); return 'busy'; }
+  if (!A.model || !ids || !ids.length) { toast('Select an element in the design first.', 'info'); return 'none'; }
+  const c = chat(), scope = agentScope(); toDesign(); toggleAgent(true);
+  const say = text => { c.items.push({ kind: 'assistant', text }); renderAgent(); };
+  const slug = PeasyAIDraft.slug(ids.map(i => (A.model.elements.get(i) || { name: i }).name));
+  const r = await runTool(scope, 'p_ai_draft', { elements: ids, slug }, c, { person: true });
+  if (!r.ok) return 'declined';
+  const held = PAI.pending.get(slug);
+  say(held ? held.plain : r.out);
+  if (held && held.run.files.length) { const s = await runTool(scope, 'p_ai_save', { slug }, c, { person: true }); if (s.out) say(s.out); }
+  return 'done';
 }
 // Grill-me drafts the P declaration for a pack event an owned aggregate publishes. The person approves any write.
 function askDomainEvent(aggregate, event) {

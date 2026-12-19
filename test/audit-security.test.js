@@ -148,7 +148,7 @@ test('a codebase that is not a git repo is named, not fatal', () => {
 });
 
 // ---------------------------------------------------------------- the local semgrep pack, when semgrep is installed
-const hasSemgrep = spawnSync(Security.exe('semgrep'), ['--version'], { encoding: 'utf8' }).status === 0;
+const hasSemgrep = spawnSync(Security.exe('semgrep'), ['--version', '--disable-version-check'], { encoding: 'utf8', env: { ...process.env, SEMGREP_ENABLE_VERSION_CHECK: '0', SEMGREP_SEND_METRICS: 'off' } }).status === 0;
 test('local semgrep pack: flags the unsafe lines and leaves the safe ones', { skip: !hasSemgrep && 'semgrep is not on PATH' }, () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-sg-'));
   try {
@@ -164,8 +164,10 @@ test('local semgrep pack: flags the unsafe lines and leaves the safe ones', { sk
       'export const P = ({ html, id }: any) => { exec(`git log ${id}`); exec("ls");',
       '  document.body.innerHTML = html; document.body.innerHTML = "<p>x</p>";',
       '  return <div dangerouslySetInnerHTML={{ __html: html }} />; };'].join('\n'));
-    const r = spawnSync(Security.exe('semgrep'), ['scan', '--config', Security.LOCAL_RULES, '--json', '--metrics', 'off', '--disable-version-check', '--quiet', tmp], { encoding: 'utf8', env: { ...process.env, SEMGREP_SEND_METRICS: 'off', SEMGREP_ENABLE_VERSION_CHECK: '0' } });
-    const hits = JSON.parse(r.stdout).results.map(x => `${path.basename(x.path)}:${x.start.line}:${x.check_id.split('.').pop()}`).sort();
+    // through the same call the audit makes (local pack, metrics and version check off)
+    const r = Security.scanWith('semgrep', tmp, path.join(tmp, '.out'));
+    assert.ok(r.runs, r.skipped);
+    const hits = r.runs.flatMap(run => run.results).map(x => `${path.basename(x.locations[0].physicalLocation.artifactLocation.uri)}:${x.locations[0].physicalLocation.region.startLine}:${x.ruleId.split('.').pop()}`).sort();
     assert.deepStrictEqual(hits, [
       'Q.cs:2:csharp-sql-built-from-strings', 'Q.cs:4:csharp-insecure-deserialization', 'Q.cs:5:csharp-weak-hash',
       'p.tsx:2:node-shell-command-from-input', 'p.tsx:3:dom-inner-html-assignment', 'p.tsx:4:react-dangerously-set-inner-html',

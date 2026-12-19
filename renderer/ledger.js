@@ -151,9 +151,9 @@ const Ledger = (() => {
     },
     task: {
       required: ['task', 'status'],
-      optional: ['title', 'element', 'reruns', 'turns', 'tokens', 'tokens_in', 'tokens_out', 'cost', 'model', 'tier', 'handover', 'run', 'usage', 'by_role', 'cause'],
+      optional: ['title', 'element', 'reruns', 'turns', 'tokens', 'tokens_in', 'tokens_out', 'cost', 'model', 'tier', 'handover', 'run', 'usage', 'by_role', 'cause', 'progress'],
       enums: { status: ['passed', 'failed', 'blocked', 'running'] },
-      rules: ['usage_shape', 'by_role_shape', 'cause_shape'],
+      rules: ['usage_shape', 'by_role_shape', 'cause_shape', 'progress_shape'],
     },
     needs_decision: {
       required: ['id', 'question', 'status'],
@@ -526,7 +526,10 @@ const Ledger = (() => {
     },
   };
 
-  const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
+  const PROGRESS_STATES = { ready: 'running', running: 'running', verifying: 'running', reviewing: 'running', blocked: 'blocked', passed: 'passed', failed: 'failed' };
+const PROGRESS_COUNTS = ['turns', 'max_turns', 'verify_attempts', 'max_verify_attempts', 'review_rounds', 'max_review_rounds', 'open_findings'];
+const PROGRESS_KEYS = new Set(['state', 'phase', 'started', ...PROGRESS_COUNTS]);
+const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
   const REF_KINDS = { outcome: ['ci', 'qa', 'parity', 'integration'], escape: ['jira'] };
   const isPlainObject = v => v != null && typeof v === 'object' && !Array.isArray(v);
   // Conditional rules named in a kind's `rules`; each returns an error (without the kind prefix) or null.
@@ -633,6 +636,21 @@ const Ledger = (() => {
       if ((ev.cause === 'stalled' || ev.cause === 'abandoned') && st !== 'failed') return `cause: ${ev.cause} needs status failed`;
       if (ev.cause === 'parked' && st !== 'blocked') return 'cause: parked needs status blocked';
       if (ev.cause.startsWith('gate_failed:') && st !== 'failed' && st !== 'blocked') return 'cause: gate_failed needs status failed or blocked';
+      return null;
+    },
+    // progress: where a task is inside the pipeline, for the Build view's live runs. state is the pipeline's own task state and
+    // must agree with status (ready, running, verifying and reviewing are all status running). Counts are whole numbers; a max_*
+    // is the budget the count runs against. started is when the task's first event happened (ms since the epoch).
+    progress_shape: ev => {
+      if (ev.progress === undefined) return null;
+      const p = ev.progress;
+      if (!isPlainObject(p)) return 'progress: must be an object';
+      for (const k of Object.keys(p)) if (!PROGRESS_KEYS.has(k)) return `progress.${k}: unknown field`;
+      if (!PROGRESS_STATES[p.state]) return `progress.state: must be one of ${Object.keys(PROGRESS_STATES).join('|')}`;
+      if (ev.status !== undefined && PROGRESS_STATES[p.state] !== ev.status) return `progress.state: ${p.state} needs status ${PROGRESS_STATES[p.state]}`;
+      if (p.phase !== undefined && p.phase !== 'tests' && p.phase !== 'implementing') return 'progress.phase: must be tests or implementing';
+      for (const k of PROGRESS_COUNTS) if (p[k] !== undefined && !(Number.isInteger(p[k]) && p[k] >= 0)) return `progress.${k}: must be a whole number of at least 0`;
+      if (p.started !== undefined && !(typeof p.started === 'number' && Number.isFinite(p.started) && p.started >= 0)) return 'progress.started: must be a time in ms since the epoch';
       return null;
     },
     trace_shape: ev => {
@@ -1257,7 +1275,12 @@ const Ledger = (() => {
         if (e.run != null ? e.run !== r.run : (e.handover !== r.handover || r.started == null || e._ts < r.started || (r.ended != null && e._ts > r.ended))) continue;
         // A task still running when its run ended did not finish: it stopped with the run.
         const status = r.ended != null && e.status === 'running' ? 'stopped' : e.status;
-        tasks.set(e.task, { task: e.task, status, element: e.element || null, title: e.title || null, tier: e.tier || null, tokens: totalTokens(e), usage: Array.isArray(e.usage) ? e.usage : null, by_role: Array.isArray(e.by_role) ? e.by_role : null, at: e._ts });
+        // progress (when the pipeline sends it): where the task is, and since when. A task that stopped with its run ends at the run's end.
+        const progress = e.progress && typeof e.progress === 'object' ? e.progress : null;
+        const begun = progress && typeof progress.started === 'number' ? progress.started : null;
+        const finished = status === 'running' ? null : status === 'stopped' ? r.ended : e._ts;
+        tasks.set(e.task, { task: e.task, status, element: e.element || null, title: e.title || null, tier: e.tier || null, tokens: totalTokens(e), usage: Array.isArray(e.usage) ? e.usage : null, by_role: Array.isArray(e.by_role) ? e.by_role : null, at: e._ts,
+          progress, started: begun, elapsed: begun == null ? null : Math.max(0, (finished != null ? finished : now) - begun) });
       }
       const ms = r.started == null ? null : (r.ended != null ? r.ended : now) - r.started;
       return { ...r, ms, stage, stages, tasks: [...tasks.values()], usage: sumUsage([...tasks.values()]), by_role: sumByRole([...tasks.values()]) };

@@ -15,6 +15,8 @@
 //   check    [<dir> | --registry <dir>] [--json] [--item <id>] [--record | --no-record] [--by <who>] [--source local|pipeline]
 //            lint the model and run the gate, the same JSON and exit codes as `python -m designc check` did: 0 ready, 1 not ready,
 //            2 cannot run. Records a gate event in ledger/ unless CI is detected (then pass --record), --no-record is given or --item is.
+//   p-draft  [<dir> | --registry <dir>] [--elements A,B] [--out <dir>] [--doc]   draft P models (machines, failure environment from d.delivery/d.retry/d.idempotent, safety and liveness specs, tests)
+//            under <out or registry>/behaviour/generated/<slug>/; a file that exists is never overwritten. --doc prints the design document for an AI P generator and writes nothing.
 //   eval     [<dir> | --registry <dir>] [--id <eval>] [--source local|pipeline] [--by <who>]
 //            run the evals that agents name, score the results against their thresholds and record pass/fail in ledger/checks.jsonl.
 //            Exit 0 all passing, 1 any failing, 2 the registry cannot be read (the same as `python -m designc eval` did).
@@ -27,13 +29,15 @@ const Core = require('../renderer/core.js');
 const Ledger = require('../renderer/ledger.js');
 const Domain = require('../renderer/domain.js');
 const yaml = require('js-yaml');
+const PGen = require('../renderer/pgen.js');
 const LedgerStore = require('../ledger-store.js');
 const Git = require('../git.js');
 const Headless = require('../headless/index.js');
 const Store = require('../headless/store.js');
 
-const USAGE = `usage: designc-core <check|eval|verdicts|bundle|episodes|procedures|health|conflicts|index|search|inbound|holdout-spec> --registry <dir> [options] [--json]
+const USAGE = `usage: designc-core <check|eval|p-draft|verdicts|bundle|episodes|procedures|health|conflicts|index|search|inbound|holdout-spec> --registry <dir> [options] [--json]
   check     [<dir>] [--item <id>] [--record | --no-record] [--by <who>] [--source local|pipeline]
+  p-draft   [<dir>] [--elements A,B] [--out <dir>] [--doc]
   eval      [<dir>] [--id <eval>] [--source local|pipeline] [--by <who>]
   verdicts  (--item <id> | --element <name>...) [--commit <sha>]
   bundle    --role <role> [--handover <id>] [--item <id>] [--task <id>] [--element <name>...] [--jira <key>...] [--commit <sha>] [--out <file>]
@@ -45,14 +49,14 @@ const USAGE = `usage: designc-core <check|eval|verdicts|bundle|episodes|procedur
   search    <words...> [--limit N]
   inbound   <id>
   holdout-spec --criterion <id> --case <n>`;
-const VALUE = new Set(['--by', '--source', '--requirement', '--registry', '--item', '--commit', '--handover', '--task', '--role', '--out', '--limit', '--criterion', '--case', '--id']);
+const VALUE = new Set(['--by', '--source', '--requirement', '--registry', '--item', '--commit', '--handover', '--task', '--role', '--out', '--limit', '--criterion', '--case', '--id', '--elements']);
 const MANY = new Set(['--element', '--jira', '--code']);
 
 function parseArgs(argv) {
   const o = { words: [], element: [], jira: [], code: [] };
   const [cmd, ...rest] = argv;
   if (cmd === '--help' || cmd === '-h' || !cmd) return { help: true };
-  if (!['check', 'eval', 'verdicts', 'bundle', 'episodes', 'procedures', 'health', 'conflicts', 'index', 'search', 'inbound', 'holdout-spec'].includes(cmd)) throw new Error(`unknown command ${cmd}`);
+  if (!['check', 'eval', 'p-draft', 'verdicts', 'bundle', 'episodes', 'procedures', 'health', 'conflicts', 'index', 'search', 'inbound', 'holdout-spec'].includes(cmd)) throw new Error(`unknown command ${cmd}`);
   o.cmd = cmd;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -61,12 +65,13 @@ function parseArgs(argv) {
       if (MANY.has(a)) o[a.slice(2)].push(rest[++i]); else o[a.slice(2)] = rest[++i];
     } else if (a === '--json') o.json = true;
     else if (a === '--business') o.business = true;
+    else if (a === '--doc') o.doc = true;
     else if (a === '--record') o.record = true;
     else if (a === '--no-record') o.noRecord = true;
     else if (a.startsWith('--')) throw new Error(`unknown argument ${a}`);
     else o.words.push(a);
   }
-  if (o.cmd === 'check' || o.cmd === 'eval') {
+  if (o.cmd === 'check' || o.cmd === 'eval' || o.cmd === 'p-draft') {
     if (o.words.length > 1) throw new Error(`${o.cmd} takes one registry folder`);
     if (o.words.length && o.registry) throw new Error('give the registry as an argument or with --registry, not both');
     o.registry = o.registry || o.words[0] || '.';
@@ -181,6 +186,35 @@ async function evalCommand(o, { log, err }) {
   return failed ? 1 : 0;
 }
 
+// Draft P from the model's async and retry semantics (renderer/pgen.js). Writes only files that do not exist; exit 0, or 2 when the registry cannot be read.
+function pDraftCommand(o, { log, err }) {
+  const dir = path.resolve(o.registry);
+  const st = Headless.checkState(dir);
+  if (st.error) { err(st.error); return 2; }
+  const domain = [];
+  const dm = st.assembled.gateInputs.domains;
+  for (const p of (dm && dm.packs) || []) { const r = Domain.read(p.text, p.load || yaml.load, p.key); if (r.pack) domain.push(r.pack); }
+  const elements = o.elements ? o.elements.split(',').map(x => x.trim()).filter(Boolean) : null;
+  if (o.doc) { log(PGen.designDoc(st.model, { elements, domain })); return 0; }
+  const d = PGen.draft(st.model, { elements, domain });
+  const base = path.resolve(o.out || dir), written = [], kept = [];
+  for (const f of d.files) {
+    const to = path.join(base, f.path);
+    try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, f.text, { flag: 'wx' }); written.push(f.path); }
+    catch (e) { if (e.code === 'EEXIST') kept.push(f.path); else { err(`could not write ${to}: ${e.message}`); return 2; } }
+  }
+  const lines = PGen.mappingLines(d.mapping);
+  if (o.json) log(JSON.stringify({ written, kept, mapping: d.mapping, notes: d.notes }, null, 2));
+  else {
+    for (const w of written) log(`wrote ${w}`);
+    for (const k of kept) log(`kept ${k} (exists, not overwritten)`);
+    if (!d.files.length) log('nothing drafted');
+    if (lines.length) log(['', 'Add these to the model, one property per element:', ...lines.map(l => '  ' + l)].join('\n'));
+    if (d.notes.length) log(['', 'Notes:', ...d.notes.map(n => '  - ' + n)].join('\n'));
+  }
+  return 0;
+}
+
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // A domain registry has packs and no model: check each domain/<key>.yaml, exit 0 clean, 1 with problems (cli.py domain_registry_cmd).
@@ -245,6 +279,7 @@ async function main(argv, { log = s => process.stdout.write(s + '\n'), err = s =
   if (o.help) { log(USAGE); return 0; }
   if (o.cmd === 'check') return checkCommand(o, { log, err });
   if (o.cmd === 'eval') return evalCommand(o, { log, err });
+  if (o.cmd === 'p-draft') return pDraftCommand(o, { log, err });
   let r;
   if (o.cmd === 'search') r = Store.search(o.registry, o.words.join(' '), { limit: o.limit });
   else if (o.cmd === 'inbound') r = Store.inbound(o.registry, o.words[0]);

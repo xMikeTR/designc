@@ -209,7 +209,12 @@ function holdoutSpec(reg, { criterion, case: index } = {}) {
 // ---------------------------------------------------------------- check (the compiler as a library)
 // The registry folder's text files, keyed as renderer/gate-inputs.js expects (the app's host.list, from disk).
 const GATE_EXTS = { yaml: ['.yaml', '.yml'], json: ['.json'], jsonl: ['.jsonl'], p: ['.p'], pAll: ['.p', '.pproj'] };
-function readFilesInto(files, dir, rel, exts) {
+function readFilesInto(files, dir, rel, exts, tree) {
+  if (tree) { // behaviour/: every file below, nested projects included (paths.treeFiles: confined, skips PGenerated, PCheckerOutput, bin, obj, hidden)
+    let list = []; try { list = Paths.treeFiles(dir, rel, exts); } catch { return; }
+    for (const p of list) { try { files[p] = fs.readFileSync(path.join(dir, p), 'utf8'); } catch { /* skipped */ } }
+    return;
+  }
   let names = []; try { names = fs.readdirSync(path.join(dir, rel)); } catch { return; }
   for (const n of names.sort()) {
     if (!exts.some(x => n.endsWith(x))) continue;
@@ -234,7 +239,7 @@ function gateFiles(dir, cfg) {
   readFilesInto(files, dir, 'ledger', GATE_EXTS.jsonl);
   readFilesInto(files, dir, 'work', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'domain', GATE_EXTS.yaml);
-  readFilesInto(files, dir, 'behaviour', GATE_EXTS.pAll);
+  readFilesInto(files, dir, 'behaviour', GATE_EXTS.pAll, true);
   // A kind: ui registry judges its own library (gate-inputs.js uiLibrary), as the app's loadUi does.
   if (cfg.kind === 'ui') { readFilesInto(files, dir, 'ui/components', GATE_EXTS.json); readFilesInto(files, dir, 'ui/templates', GATE_EXTS.json); }
   for (const d of ['ui/pack/components', 'ui/pack/templates', 'ui/specs', 'ui/holdout', 'ui/legacy']) readFilesInto(files, dir, d, GATE_EXTS.json);

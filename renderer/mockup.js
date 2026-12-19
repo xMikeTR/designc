@@ -6,6 +6,7 @@
    The page it returns is a whole document for a sandboxed frame: one fixed inline script (select mode, state clicks), and no
    spec text ever reaches that script except as escaped JSON data. docs/mockups.md has the message contract. */
 const Mockup = (() => {
+  const SG = typeof module === 'object' && typeof require === 'function' ? require('./ui-graph.js') : UiStateGraph;
   const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const NAME_RE = /^[a-z][a-z0-9-]*$/;
@@ -80,7 +81,7 @@ const Mockup = (() => {
      no pack: everything is plain HTML and nothing is marked new. */
   function render({ spec, components = [], templates = [], state = null, name = '' } = {}) {
     const problems = [];
-    if (!isMap(spec)) return { html: page(`<p class="mk-empty">${esc(name || 'This mockup')} has no spec yet.</p>`, {}), state: null, states: [], placements: [], newComponents: [], newCount: 0, problems: ['The spec is not an object.'] };
+    if (!isMap(spec)) return { html: page(`<p class="mk-empty">${esc(name || 'This mockup')} has no spec yet.</p>`, {}), state: null, states: [], placements: [], newComponents: [], newCount: 0, problems: ['The spec is not an object.'], graphNotes: [] };
     const comps = components instanceof Map ? components : new Map((components || []).filter(c => c && c.name).map(c => [c.name, c]));
     const tpls = templates instanceof Map ? templates : new Map((templates || []).filter(t => t && t.name).map(t => [t.name, t]));
     const hasPack = comps.size > 0;
@@ -122,7 +123,7 @@ const Mockup = (() => {
     if (!body) body = '<p class="mk-empty">No placements yet. Ask the agent to add some.</p>';
     const trans = (Array.isArray(spec.transitions) ? spec.transitions : []).filter(t => isMap(t) && t.from === cur && isMap(t.on) && isMap(t.on.click)).map(t => ({ to: t.to, role: t.on.click.role, name: t.on.click.name }));
     const head = `<header class="mk-top"><b>${esc(spec.screen || name)}</b> <span>${esc(spec.template || 'no template')}</span> <span class="mk-st">${esc(cur || 'no state')}</span>${news.size ? ` <span class="mk-badge">${news.size} new component${news.size === 1 ? '' : 's'}</span>` : ''}</header>`;
-    return { html: page(head + body, { state: cur, transitions: trans }), state: cur, states, placements, newComponents: [...news].sort(), newCount: news.size, problems };
+    return { html: page(head + body, { state: cur, transitions: trans }), state: cur, states, placements, newComponents: [...news].sort(), newCount: news.size, problems, graphNotes: SG.notes(spec) };
   }
 
   // The data the frame script reads: JSON with < escaped so no spec text can close the script element.
@@ -182,7 +183,7 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     if (errs.length) return { error: `The spec fails the screen spec schema:\n${errs.slice(0, 12).map(e => `- ${e.at}: ${e.msg}`).join('\n')}` };
     const init = Object.values(doc.states).filter(s => isMap(s) && s.initial).length;
     if (init !== 1) return { error: `Exactly one state must be initial, found ${init}.` };
-    return { spec: doc, text: JSON.stringify(doc, null, 2) + '\n' };
+    return { spec: doc, text: JSON.stringify(doc, null, 2) + '\n', notes: SG.notes(doc) };
   }
 
   /* Real-component mode. The registry's app serves its own preview page at designc.json ui.preview.url (its dev server). This page

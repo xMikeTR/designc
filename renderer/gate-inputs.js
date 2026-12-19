@@ -28,16 +28,26 @@ const GateInputs = (() => {
   const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenarios', 'evals', 'acceptance'];
   const TOKENS = 'design-tokens/tokens.json';
 
-  // host.list(dir, exts): the files directly in dir, sorted by name, as {path, text}.
-  const lister = files => (dir, exts) => {
+  // host.list(dir, exts): the files directly in dir, sorted by name, as {path, text}. With tree true (behaviour/): every file under dir, a folder's
+  // own files first, then each subfolder; folders PGenerated, PCheckerOutput, POutput, bin, obj, node_modules and hidden ones are not entered
+  // (the same rule as paths.treeFiles, which the app uses).
+  const TREE_SKIP = new Set(['PGenerated', 'PCheckerOutput', 'POutput', 'bin', 'obj', 'node_modules']);
+  const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const lister = files => (dir, exts, tree) => {
     const out = [], pre = dir + '/';
     for (const p of Object.keys(files)) {
       if (!p.startsWith(pre)) continue;
       const name = p.slice(pre.length);
-      if (!name || name.includes('/') || !(!exts || exts.some(x => name.endsWith(x)))) continue;
-      out.push({ name, path: p, text: files[p] });
+      if (!name || !(!exts || exts.some(x => name.endsWith(x)))) continue;
+      const parts = name.split('/');
+      if (!tree && parts.length > 1) continue;
+      if (tree && parts.slice(0, -1).some(d => d.startsWith('.') || TREE_SKIP.has(d))) continue;
+      out.push({ name, parts, path: p, text: files[p] });
     }
-    return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map(({ path, text }) => ({ path, text }));
+    // flat: by name. tree: by folder depth-first, each folder's own files before its subfolders'.
+    const key = x => x.parts.slice(0, -1).map(d => '1' + d).concat('0' + x.parts[x.parts.length - 1]);
+    const cmp = (a, b) => { const ka = key(a), kb = key(b); for (let i = 0; i < Math.max(ka.length, kb.length); i++) { if (ka[i] === undefined) return -1; if (kb[i] === undefined) return 1; const c = byName(ka[i], kb[i]); if (c) return c; } return 0; };
+    return out.sort(tree ? cmp : (a, b) => byName(a.name, b.name)).map(({ path, text }) => ({ path, text }));
   };
   const subdirs = (files, dir) => {
     const pre = dir + '/', out = new Set();
@@ -94,7 +104,7 @@ const GateInputs = (() => {
     for (const f of list('domain', ['.yaml', '.yml'])) packs.push({ key: f.path.split('/').pop().replace(/\.ya?ml$/, ''), path: f.path, text: f.text, load });
     let packBehaviour = [];
     if (packs.length || listed.length) {
-      packBehaviour = list('behaviour', ['.p']);
+      packBehaviour = list('behaviour', ['.p'], true);
       for (const [key, pin] of DM.pins(ledger)) { const r = registries[pin.registry]; packSources[key] = r && r[`domain/${key}.yaml`] != null ? r[`domain/${key}.yaml`] : null; }
     }
     const domains = packs.length || (Array.isArray(cfg.domains) && cfg.domains.length) ? { listed: cfg.domains || [], packs, sources: packSources, behaviour: packBehaviour } : null;
@@ -140,7 +150,7 @@ const GateInputs = (() => {
     const boundary = { operations, events: C.packEvents(packs) };
     const checkOptions = { chainHops: cfg.chainHops || 4, retryAmplification: cfg.retryAmplification || 4, repos: cfg.repos, boundary };
     const gateInputs = {
-      behaviour: list('behaviour', ['.p', '.pproj']),
+      behaviour: list('behaviour', ['.p', '.pproj'], true),
       model, decisions, requirements, ledger, registryErrors: yamlErrors.map(e => ({ path: e.path, message: e.msg })),
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,

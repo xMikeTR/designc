@@ -644,7 +644,7 @@ function depthElements(req) {
 }
 function depthFor(req) {
   const id = String(req.id), { els, elements } = depthElements(req);
-  const properties = (A.acceptance || []).filter(a => String(a.requirement) === id).map(a => ({ id: String(a.id), state: PRun.state(a, A.behaviourFiles || [], A.ledger || []) })).filter(x => x.state)
+  const properties = (A.acceptance || []).filter(a => String(a.requirement) === id).map(a => ({ id: String(a.id), state: PRun.state(a, A.behaviourFiles || [], A.ledger || [], Core.pSlice(A.model)) })).filter(x => x.state)
     .concat(typeof idemDeclared === 'function' && els.length ? idemDeclared().filter(x => els.some(e => e.name === x.name)).map(x => ({ id: `${x.name} idempotent`, element: x.name, state: idemInfo(x).model })) : []);
   const uf = unfinishedFor(id);
   return Flow.depth({

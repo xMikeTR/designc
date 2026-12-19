@@ -51,6 +51,25 @@
               }
             }
           },
+          "machine": {
+            "description": "The screen's state graph as a plain XState v5 machine config, derived from the spec's states and transitions (UiStateGraph.toXState): {id, initial, states: {name: {on: {EVENT: target}, meta}}}. Event names are upper case words from the transition trigger (data arrives -> DATA_ARRIVES, click Refresh status -> CLICK_REFRESH_STATUS), made unique per state with _2, _3. Each state's meta carries description, pending, failed, error from the spec, and `events`: EVENT -> {to, on}, where `on` is the spec's own trigger (event string or click/fill/select locator). Implement the screen with useMachine(createMachine(machine)). Optional: absent in handovers frozen before it existed.",
+            "type": "object",
+            "required": ["id", "states"],
+            "properties": { "id": { "type": "string" }, "initial": { "type": "string" }, "states": { "type": "object" } }
+          },
+          "paths": {
+            "description": "Deterministic test paths from the initial state (UiStateGraph.paths, cover transitions): the shortest path to every reachable state, then one path for every transition they did not take. Each step names the state it leaves, the XState event, the spec's own trigger (`on`) and the state it enters. One Playwright test per path. Optional, like machine.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["steps", "target"],
+              "additionalProperties": false,
+              "properties": {
+                "target": { "type": "string" },
+                "steps": { "type": "array", "items": { "type": "object", "required": ["from", "event", "on", "to"], "additionalProperties": false, "properties": { "from": { "type": "string" }, "event": { "type": "string" }, "on": { "type": "object" }, "to": { "type": "string" } } } }
+              }
+            }
+          },
           "holdout": {
             "description": "The holdout sample for the screen (ui/holdout/<screen>.json in the registry): hash only, never copied. null when the screen has none.",
             "oneOf": [

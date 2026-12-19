@@ -279,11 +279,11 @@ async function loadRegistry() {
 async function loadDomains() {
   A.packs = []; A.packSources = {}; A.packBehaviour = [];
   // behaviour/*.p and *.pproj, read for the P links of acceptance criteria whether or not domain packs are pinned.
-  A.behaviourFiles = (await host.list('behaviour', ['.p', '.pproj'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
+  A.behaviourFiles = (await host.listTree('behaviour', ['.p', '.pproj'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   const listed = Array.isArray(A.cfg.domains) ? A.cfg.domains : [];
   for (const f of await host.list('domain', ['.yaml', '.yml'])) A.packs.push({ key: f.path.split('/').pop().replace(/\.ya?ml$/, ''), path: f.path, text: textOf(f.path) ?? f.text, load: jsyaml.load });
   if (!A.packs.length && !listed.length) return;
-  A.packBehaviour = (await host.list('behaviour', ['.p'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
+  A.packBehaviour = (await host.listTree('behaviour', ['.p'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   const pins = Domain.pins(A.ledger || []);
   for (const [key, pin] of pins) {
     try { A.packSources[key] = await host.registryRead(pin.registry, `domain/${key}.yaml`); } catch { A.packSources[key] = null; }
@@ -821,13 +821,24 @@ async function reloadAll() {
 }
 
 // ---------------------------------------------------------------- telemetry (Langfuse)
+// "Approve this folder's settings": automatic loads never open the dialog; they report needsApproval and these buttons ask on a click.
+async function approveSettings() {
+  const r = await host.settingsApprove().catch(e => ({ error: 'blocked', message: e.message }));
+  if (r && r.error) toast(r.message || 'The settings were not approved.', 'warning');
+  await refreshSettingsStatus(); loadTelemetry();
+  return !(r && r.error);
+}
+async function refreshSettingsStatus() {
+  A.settingsPending = await host.settingsStatus().then(s => !!s.needsApproval, () => false);
+  renderStatus();
+}
 async function loadTelemetry() {
   if (!A.root || A.tel.loading) return;
   A.tel.loading = true; renderStatus();
   const r = await host.telemetry();
-  A.tel.loading = false;
+  A.tel.loading = false; refreshSettingsStatus();
   if (r.error) { A.tel = { runs: [], tasks: { spans: [], empty: 0 }, meta: null, error: r, loading: false }; }
-  else A.tel = { runs: r.runs, tasks: r.tasks || { spans: [], empty: 0 }, meta: r.meta, error: null, loading: false };
+  else A.tel = { runs: r.runs, tasks: r.tasks || { spans: [], empty: 0 }, meta: r.meta, error: null, loading: false, needsApproval: !!r.needsApproval };
   renderStatus(); renderSheet(); renderBadges();
   if (['special:build', 'special:improve', 'special:review', 'special:parity'].includes(A.active)) renderSpecial();
   if (A.activity === 'build' || A.activity === 'improve') renderSidebar();
@@ -874,6 +885,7 @@ function telErrorText(e) {
   if (e.error === 'not_configured') return 'Langfuse is not configured. Add a "langfuse" block to designc.json.';
   if (e.error === 'unreachable') return `Nothing is listening at ${e.baseUrl}. Langfuse is not running.`;
   if (e.error === 'no_keys') return `Set ${e.env.join(' and ')} in your environment, then refresh.`;
+  if (e.needsApproval) return "This folder's designc.json settings are not approved yet, so Langfuse was not contacted.";
   return e.message || e.error;
 }
 
@@ -1987,7 +1999,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   const inScope = new Set(item ? item.elements || [] : []);
   const touches = names => !item || (names || []).some(n => inScope.has(n));
   const boundIds = new Set(A.decisions.filter(d => d.status === 'bound' && touches(d.binds)).map(d => d.id));
-  const read = async (dir, exts) => DraftReq.merged((await host.list(dir, exts)).map(f => ({ path: f.path, text: f.text })), OV && OV.files[dir]);
+  const read = async (dir, exts) => DraftReq.merged((await (dir === 'behaviour' ? host.listTree : host.list)(dir, exts)).map(f => ({ path: f.path, text: f.text })), OV && OV.files[dir]);
   const acKeep = a => { if (!item) return true; if (!Work.reqs(item).includes(a.requirement)) return false; if (a.element == null || a.element === '') return true; const el = Core.resolveElement(MDL, a.element); return !!el && touches([el.name]); };
   const only = (files, loaded, keep) => { const ok = new Set(loaded.filter(keep).map(x => x._path)); return files.filter(f => ok.has(f.path)); };
   const decisions = [];
@@ -2051,7 +2063,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
       model: { path: A.cfg.model, text: modelText, files: modelFilesOnDisk },
       requirements: item ? only(reqs, A.requirements, r => Work.reqs(item).includes(r.id)) : reqs,
       decisions,
-      behaviour: await read('behaviour', ['.p', '.pproj']),
+      behaviour: await read('behaviour', ['.p', '.pproj']), pobserveExclude: PObserve.exclusions(A.cfg),
       vocabulary: await read('vocabulary', ['.yaml', '.yml']),
       evals: item ? only(evs, A.evals, e => touches([e.agent])) : evs,
       scenarios: item ? only(scs, A.scenarios, s => touches([s.artifact])) : scs,
@@ -2173,11 +2185,11 @@ async function runPPlans(plans, baseOf) {
   }
   return true;
 }
-const runPTargets = ids => runPPlans(ids.map(id => PRun.plan(A.acceptance.find(a => a.id === id), A.behaviourFiles || [])), pl => ({ criterion: pl.id }));
+const runPTargets = ids => runPPlans(ids.map(id => PRun.plan(A.acceptance.find(a => a.id === id), A.behaviourFiles || [], Core.pSlice(A.model))), pl => ({ criterion: pl.id }));
 // A design property proved in the P model (renderer/health-status.js says what the badge means): the element's d.idempotent.p names the P test case,
 // run like a criterion's. The ledger event is {element, property: idempotent, proof: model, p_hash}.
 const idemDeclared = () => (A.model && A.model.elements && A.model.elements.size ? Core.idempotentDeclared(A.model) : []).filter(x => x.p);
-const idemPlan = x => PRun.plan({ id: `${x.id} idempotent`, verified_by: ['p'], p: { test: x.p } }, A.behaviourFiles || []);
+const idemPlan = x => PRun.plan({ id: `${x.id} idempotent`, verified_by: ['p'], p: { test: x.p } }, A.behaviourFiles || [], Core.pSlice(A.model));
 const runIdemTargets = labels => {
   const by = new Map(idemDeclared().map(x => [x.id, x]));
   const plans = labels.filter(l => by.has(l)).map(l => ({ ...idemPlan(by.get(l)), element: l }));
@@ -2225,6 +2237,7 @@ async function runChecks(list, pIds, idemIds) {
 // ---------------------------------------------------------------- LLM (grill-me, proposal drafting)
 function parseJson(text) { const t = String(text || '').replace(/^[\s\S]*?```(?:json)?\s*/i, m => (m.includes('```') ? '' : m)).replace(/```[\s\S]*$/, ''); const s = t.indexOf('{'), e = t.lastIndexOf('}'); return JSON.parse(t.slice(s, e + 1)); }
 function llmError(r) {
+  if (r.error === 'blocked') return [r.message, []];
   if (r.error === 'not_configured') return ['The agent needs a model. Use Set up this folder to choose a model provider, or set llm in designc.json.', [{ label: 'Open designc.json', run: () => openFile('designc.json') }]];
   if (r.error === 'no_key') return [`Set the ${r.env} environment variable to your model key, then restart designc.`, []];
   if (r.error === 'no_gcloud' || r.error === 'no_adc') return [`${r.error === 'no_gcloud' ? 'gcloud is not installed.' : 'Google credentials are not set up.'} ${r.hint}`, []];
@@ -2366,6 +2379,7 @@ function renderStatus() {
     ${gitStatusButton()}
     <div class="spacer"></div>
     ${pos ? `<button>${pos}</button>` : ''}${lang ? `<button>${lang}</button>` : ''}
+    ${A.settingsPending ? '<button data-s="approve" title="designc.json names addresses that would receive secrets or programs to run. Review and approve them.">Approve settings</button>' : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
     ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="Definition of ready">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
@@ -2739,9 +2753,19 @@ function propertiesHtml() {
   const probs = Core.propertyProblems({ model: A.model, behaviour: A.behaviourFiles || [] });
   const body = list.map(x => {
     const i = idemInfo(x), note = probs.find(p => p.element === x.id);
-    return `<div class="item" data-prop="${esc(x.id)}"><div class="l1"><span class="dot ${i.status === 'violated' ? 'fail' : /^verified/.test(i.status) ? 'pass' : ''}"></span><span class="id">${esc(x.name)}</span><span class="tag" data-propstatus="${esc(x.id)}">idempotent: ${esc(i.label)}</span></div><div class="l2">P test case ${esc(x.p)}${i.model === 'stale' ? ' · the P model changed since the last run' : ''}${note ? ` · ⚠ ${esc(note.text.replace(/^[^:]*: /, ''))}` : ''}</div><div class="acts"><button class="lnk" data-proveidem="${esc(x.id)}" title="Runs p compile and p check on the P test case this element names, on this machine (the folder must be trusted)">Prove in model</button></div></div>`;
+    return `<div class="item" data-prop="${esc(x.id)}"><div class="l1"><span class="dot ${i.status === 'violated' ? 'fail' : /^verified/.test(i.status) ? 'pass' : ''}"></span><span class="id">${esc(x.name)}</span><span class="tag" data-propstatus="${esc(x.id)}">idempotent: ${esc(i.label)}</span></div><div class="l2">P test case ${esc(x.p)}${i.model === 'stale' ? ' · the P model or the design it covers changed since the last run' : ''}${note ? ` · ⚠ ${esc(note.text.replace(/^[^:]*: /, ''))}` : ''}</div><div class="acts"><button class="lnk" data-proveidem="${esc(x.id)}" title="Runs p compile and p check on the P test case this element names, on this machine (the folder must be trusted)">Prove in model</button></div></div>`;
   }).join('');
   return section('properties', `Properties (${list.length})`, body, '');
+}
+// The logging contract (P events the code of each element must log, for PObserve to check the logs against the spec monitors). Shown when behaviour announces events.
+function loggingHtml() {
+  const files = A.behaviourFiles || [];
+  const c = PObserve.contract({ files, exclude: PObserve.exclusions(A.cfg), mapping: A.model && A.model.elements && A.model.elements.size ? PObserve.mapping(A.model) : [] });
+  if (!c.events.length) return '';
+  const ev = x => `<span class="code">${esc(x.event)}</span>${x.specs.length ? ` <span class="tag" title="Spec monitors that observe this event; PObserve checks the logs against them">${esc(x.specs.join(', '))}</span>` : ''}`;
+  const rows = c.rows.map(r => `<div class="item"><div class="l1"><span class="id">${esc(r.element)}</span></div><div class="l2">must log ${r.events.map(ev).join(', ')}</div></div>`).join('');
+  const rest = c.unmapped.length ? `<div class="item"><div class="l1"><span class="id">${c.mapped ? 'No element declares it' : 'Not mapped to elements'}</span></div><div class="l2">${c.unmapped.map(ev).join(', ')}${c.mapped ? '' : ' · set d.p.machine on an element to name the P machine its code plays'}</div></div>` : '';
+  return section('logging', `Logging contract (${c.events.length} event${c.events.length === 1 ? '' : 's'})`, rows + rest, '');
 }
 // Warnings never block the gate. They sit apart, folded until the person opens them; each keeps its Record decision / Accept risk actions.
 function worthALookHtml(g) {
@@ -2895,6 +2919,8 @@ function designSidebar() {
     + section('acceptance', ArtifactIndex.headerText('Acceptance', rowsOf('acceptance')), acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
     + gapsSection()
     + propertiesHtml()
+    + loggingHtml()
+    + (typeof peasySection === 'function' ? peasySection() : '')
     + section('tokens', 'Design tokens', `<div class="item" ${A.tokens != null ? `data-open="${TOKENS}"` : ''}><div class="l1"><span class="id">${TOKENS}</span></div><div class="l2">${A.tokens != null ? 'W3C design tokens, copied into every handover. Text sizes below the minimum block the gate.' : 'None yet. A tokens file gives the build one set of sizes and colours, and the gate a minimum text size.'}</div></div>`, A.tokens == null ? `<button title="New design tokens file" data-a="newtokens">+</button>` : '')
     + section('evals', ArtifactIndex.headerText('Evals', rowsOf('eval')), evs, `<button title="New eval" data-a="neweval">+</button><button title="Run all evals" data-a="runevals">▶</button>`)
     + contractsSection()
@@ -3322,7 +3348,7 @@ function latestTag(d) {
 function telemetryBlock() {
   const T = A.tel;
   if (T.error || !T.meta) {
-    return `<div class="block"><h3>Agent runs from Langfuse<span class="spacer"></span><button class="btn" data-s="tel">Refresh</button></h3><div class="note">${esc(T.error ? telErrorText(T.error) : 'Loading…')} ${T.error && T.error.error === 'not_configured' ? '<button class="lnk" data-s="llm">Open designc.json</button>' : ''}${T.error && T.error.error === 'unreachable' && T.error.canStart ? '<button class="btn" data-s="lfstart">Start Langfuse</button>' : ''}</div></div>`;
+    return `<div class="block"><h3>Agent runs from Langfuse<span class="spacer"></span><button class="btn" data-s="tel">Refresh</button></h3><div class="note">${esc(T.error ? telErrorText(T.error) : 'Loading…')} ${T.error && T.error.error === 'not_configured' ? '<button class="lnk" data-s="llm">Open designc.json</button>' : ''}${T.error && T.error.needsApproval ? '<button class="btn" data-s="approve">Approve this folder\'s settings</button>' : ''}${T.error && T.error.error === 'unreachable' && T.error.canStart ? '<button class="btn" data-s="lfstart">Start Langfuse</button>' : ''}</div></div>`;
   }
   const g = telAgg();
   let h = `<div class="block"><h3>Agent runs from Langfuse${T.meta.source === 'sample' ? ' <span class="samplenote" style="margin:0">sample data</span>' : ''}<span class="spacer"></span><span class="muted" style="font-weight:400;font-size:12px">last ${T.meta.lookbackDays} days · fetched ${new Date(T.meta.fetchedAt).toLocaleTimeString()}${T.meta.truncated ? ' · truncated' : ''}</span><button class="btn" data-s="tel">Refresh</button></h3>
@@ -3372,6 +3398,23 @@ function runRoleNote(byRole) {
   return `<div class="note" data-spend-by-role>Spend by role: ${byRole.map(u => esc(`${u.role} ${plural(u.turns, 'turn')} · ${fmtN(u.tokens)}${all ? ` (${Math.round(100 * u.tokens / all)}%)` : ''}${u.cold ? ` · ${u.cold} cold` : ''}`)).join(', ')}</div>`;
 }
 // A running run's stages: those already left are ticked, the current one is marked with its detail and how long ago it began.
+// One task of a live run: what it is doing (state and phase), turns and test runs against their budgets, review rounds,
+// and how long it has taken. A running task's time ticks (tickRunClocks); the rest moves when the pipeline writes.
+function runTaskRow(t) {
+  const d = RunProgress.describe(t);
+  const tag = d.state === 'passed' ? 'pass' : d.state === 'failed' || d.state === 'blocked' ? 'fail' : 'open';
+  const meter = (b, what) => !b ? '' : `<div class="runmeter${b.near ? ' near' : ''}" title="${esc(`${b.n}${b.max ? ` of ${b.max}` : ''} ${what}`)}"><span class="runmeter-l">${esc(what)}</span><span class="runmeter-bar">${b.pct != null ? `<span style="width:${b.pct}%"></span>` : ''}</span><span class="runmeter-n">${esc(`${b.n}${b.max ? `/${b.max}` : ''}`)}</span></div>`;
+  const progress = t.progress ? `${meter(d.turns, 'turns')}${meter(d.verify, 'test runs')}${d.review && d.review.n ? meter(d.review, 'reviews') : ''}${d.warning ? `<div class="runwarn">${esc(d.warning)}</div>` : ''}` : '';
+  const status = `<span class="tag ${tag}">${esc(d.label)}</span>${d.phase ? `<div class="runphase">${esc(d.phase)}</div>` : ''}`;
+  const time = d.elapsed ? `<span${d.live && d.started != null ? ` data-run-clock="${d.started}"` : ''}>${esc(d.elapsed)}</span>` : '';
+  return `<tr data-run-task="${esc(t.task)}"><td><span class="id">${esc(t.task)}</span> ${esc(t.title || '')}</td><td>${esc(elementLabel(t.element))}</td><td>${status}</td><td>${progress}</td><td class="num">${time}</td><td>${t.usage && t.usage.length ? usageCell(t.usage) : esc(t.tier || '')}</td><td class="num">${t.tokens ? fmtN(t.tokens) : ''}</td></tr>`;
+}
+// While Build is open, running tasks' clocks move every few seconds without re-rendering the view.
+function tickRunClocks() {
+  if (A.active !== 'special:build') return;
+  for (const el of document.querySelectorAll('[data-run-clock]')) el.textContent = RunProgress.span(Date.now() - Number(el.dataset.runClock)) || '';
+}
+setInterval(tickRunClocks, 5000);
 function runStageLine(r) {
   if (!r.stage) return '';
   const cur = r.stage, running = r.status === 'running';
@@ -3389,8 +3432,9 @@ function runsBlock() {
   return `<div class="block" id="buildRuns"><h3>Runs</h3><div class="note">Reported by the pipeline as it works. A run with no end is shown as running; if the pipeline stopped without saying so, it stays that way.</div>${runs.map(r => {
     const done = r.tasks.filter(t => t.status === 'passed').length;
     const head = `<div class="runhead"><span class="id">${esc(r.run)}</span> · handover <span class="code">${esc(r.handover)}</span> · <span class="tag ${LIVE_RUN_TAG[r.status] || 'open'}">${esc(r.status)}</span>${r.started != null ? ` · started ${esc(new Date(r.started).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}` : ''} ${esc(runSpan(r.ms))}${r.tasks.length ? ` · ${esc(`${done} of ${plural(r.tasks.length, 'task')} passed`)}` : ''}</div>${r.reason || r.status === 'parked' ? `<div class="note">${esc(r.reason || '')}${r.status === 'parked' ? ` ${resumeButton(r.run)}` : ''}</div>` : ''}${r.status === 'running' ? runStageLine(r) : ''}${runUsageNote(r.usage)}${runRoleNote(r.by_role)}`;
-    const rows = r.tasks.map(t => `<tr><td><span class="id">${esc(t.task)}</span> ${esc(t.title || '')}</td><td>${esc(elementLabel(t.element))}</td><td><span class="tag ${t.status === 'passed' ? 'pass' : t.status === 'failed' ? 'fail' : 'open'}">${esc(t.status)}</span></td><td>${t.usage && t.usage.length ? usageCell(t.usage) : esc(t.tier || '')}</td><td class="num">${t.tokens ? fmtN(t.tokens) : ''}</td></tr>`).join('');
-    return head + (rows ? `<div class="tw2"><table class="t"><tr><th>Task</th><th>Element</th><th>Status</th><th>Tier</th><th class="num">Tokens</th></tr>${rows}</table></div>` : (r.stage ? `<div class="note">Current stage: ${esc(r.stage.stage)}</div>` : '<div class="note">No task reported yet.</div>'));
+    const rows = r.tasks.map(t => runTaskRow(t)).join('');
+    const tally = r.tasks.some(t => t.progress) ? `<div class="note" data-run-tally>${esc(RunProgress.tally(r.tasks))}</div>` : '';
+    return head + tally + (rows ? `<div class="tw2"><table class="t"><tr><th>Task</th><th>Element</th><th>Status</th><th>Progress</th><th class="num">Time</th><th>Tier</th><th class="num">Tokens</th></tr>${rows}</table></div>` : (r.stage ? `<div class="note">Current stage: ${esc(r.stage.stage)}</div>` : '<div class="note">No task reported yet.</div>'));
   }).join('')}</div>`;
 }
 async function closeHandover(id, outcome) {
@@ -3411,6 +3455,7 @@ function buildDash() {
   if (!L.length) return h + `<div class="block"><h3>No pipeline events yet</h3><div class="note">The pipeline appends one JSON object per line to <span class="code">ledger/*.jsonl</span>, each with a <span class="code">kind</span>: run_started, run_ended, task, check, needs_decision, asbuilt_edge, escape or false_positive. This view updates as the files change.</div></div></div>`;
   h += `<div class="stats"><div class="stat"><div class="v">${passed.length ? fmtN(tokens / passed.length) : 'n/a'}</div><div class="l">Tokens per passing task</div></div><div class="stat"><div class="v">${passed.length} of ${tasks.length}</div><div class="l">Tasks passed</div></div><div class="stat"><div class="v">${tasks.length ? (reruns / tasks.length).toFixed(1) : '0'}</div><div class="l">Reruns per task</div></div><div class="stat"><div class="v">${needs.filter(n => n.status === 'open').length}</div><div class="l">Waiting on a decision</div></div>${totalCost != null ? `<div class="stat"><div class="v">${money(totalCost)}</div><div class="l">Total task cost</div></div>` : ''}</div>`;
   h += handoversBlock();
+  h += PObserve.blockHtml(L, { esc, expected: Object.fromEntries(A.handovers.filter(x => x && Array.isArray(x.pobserve)).map(x => [String(x.id), x.pobserve.map(p => p && p.spec).filter(Boolean)])), ago: ts => `${runSpan(Math.max(0, Date.now() - ts)) || '0 s'} ago` });
   const decs = A.decisions.filter(d => d.status === 'bound' || Core.latestCheck(L, d.id));
   h += `<div class="grid2"><div class="block"><h3>Decision checks</h3>${decs.length ? `<div class="tw2"><table class="t"><tr><th>Decision</th><th>Check</th><th>Latest</th></tr>${decs.map(d => `<tr><td><span class="id">${esc(d.id)}</span> ${esc(trunc(d.statement || '', 56))}</td><td><span class="code">${esc(Records.runs(d)[0] || '')}</span></td><td>${latestTag(d)}</td></tr>`).join('')}</table></div>` : '<div class="note">No bound decisions have results yet.</div>'}</div>`;
   h += `<div class="block"><h3>Waiting on a decision</h3>${needs.length ? `<div class="tw2"><table class="t"><tr><th>Item</th><th>Question</th><th>Status</th></tr>${needs.map(n => `<tr><td><span class="id">${esc(n.id)}</span><div style="color:var(--fg3)">${esc(n.task || '')} · ${esc(elementLabel(n.element))}</div></td><td>${esc(n.question)}${n.status === 'open' ? ndOptionsHtml(n.id) : ''}</td><td><span class="tag ${n.status === 'open' ? 'open' : 'pass'}">${esc(n.status)}</span>${n.resolution ? `<div style="color:var(--fg3)">${esc(ndAnswerText(n.resolution))}</div>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="note">Nothing is blocked.</div>'}</div></div>`;
@@ -3558,6 +3603,7 @@ document.addEventListener('click', async e => {
     toast(`Recorded ${id}. Classify it in Improve.`); return;
   }
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
+  if (d.pai) { e.preventDefault(); e.stopPropagation(); return d.pai === 'draft' ? draftPWithPeasyAI(A.selected ? [A.selected] : []) : openPeasyDoc(); }
   if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
   if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
@@ -3622,10 +3668,11 @@ document.addEventListener('click', async e => {
     if (d.s === 'lfstart') {
       toast('Starting Langfuse… (the first start can take a minute)', 'info');
       const r = await host.startLangfuse('lf-' + Date.now());
-      if (r.error && r.error !== 'cancelled') toast(r.error === 'failed' ? 'Langfuse did not start. Run the start command in a terminal to see why.' : 'No langfuse.start command in designc.json.', 'warning');
+      if (r.error && r.error !== 'cancelled') toast(r.error === 'blocked' ? r.message : r.error === 'failed' ? 'Langfuse did not start. Run the start command in a terminal to see why.' : 'No langfuse.start command in designc.json.', 'warning');
       return loadTelemetry();
     }
-    if (d.s === 'tel') { if (A.tel.error && A.tel.error.error === 'not_configured') return openSetup(); if (A.tel.error) toast(telErrorText(A.tel.error), 'warning'); return loadTelemetry(); }
+    if (d.s === 'approve') return approveSettings();
+    if (d.s === 'tel') { if (A.tel.error && A.tel.error.needsApproval) return approveSettings(); if (A.tel.error && A.tel.error.error === 'not_configured') return openSetup(); if (A.tel.error) toast(telErrorText(A.tel.error), 'warning'); return loadTelemetry(); }
     if (d.s === 'folder') return showActivity('explorer');
   }
   if (d.panel) return showPanel(d.panel);
@@ -3778,6 +3825,7 @@ async function onFolder(info) {
   if (!info) return;
   lspStop();
   for (const [, b] of A.buffers) b.model.dispose();
+  A.peasy = undefined;
   A.buffers.clear(); A.tabs = []; A.active = null; A.selected = null; A.zoom = 'fit'; A.cmSel = null; A.cmZoom = 'fit'; A.grill = { busy: false, questions: [], error: null };
   A.canvasApi = null; A.canvasLayout = null;
   A.cmLevel = 'container'; A.cmScope = null; A.asbuiltFull = null;

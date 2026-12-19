@@ -5,6 +5,7 @@
   const { parse, check, gate, domainOwners, blastRadius, evalHash, fingerprint, modelRevision, resolveElement } = Core;
   const { hash16, RESERVED_TEST_PATH, DM, PP, get, structural } = Core._shared;
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
+  const SG = typeof require === 'function' && typeof module === 'object' ? require('./ui-graph.js') : UiStateGraph;
   // ---------- handover ----------
   // The model resolved for whatever coding agent takes the handover (docs/handover-elements.schema.json), so
   // none of them has to parse the DSL: every element under its hierarchical id (System/Container/Component),
@@ -381,6 +382,8 @@ export { expect };
         template: { path: tpl.file, sha256: UI.sha256(tplText) },
         components: comps.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text), ...(UI.isPlanned({ text: c.text }) ? { status: 'planned' } : {}) })),
         previews: { approved_ts: prev.approved_ts == null ? null : prev.approved_ts, files: Object.fromEntries(Object.keys(prev.files).sort().map(k => [k, prev.files[k]])) },
+        machine: SG.toXState(spec),
+        paths: SG.paths(spec),
         holdout: hold ? { path: `ui/holdout/${screen}.json`, sha256: hold } : null,
         holdout_cases: holdoutCases.filter(h => h.element != null && resolveElementName(model, h.element) === spec.component).map(h => ({ criterion: h.criterion, case: h.index, state: h.state, sha256: h.sha256 })),
         _hold: hold || null,
@@ -696,7 +699,7 @@ export { expect };
     return `change: ${q(changeId)}\nunits:\n${units.map(u => `  - id: ${q(u.id)}\n    kind: ${u.kind}\n    order: ${u.order}\n${u.jira ? `    jira: ${q(u.jira)}\n` : ''}    requirements: ${q(u.requirements)}\n    elements: ${q(u.elements)}\n    in_scope: ${q(u.in_scope)}\n    touches: ${q(u.touches)}\n`).join('')}`;
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, uiRequired = false, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [], gaps = [] }) {
+  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, uiRequired = false, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [], gaps = [], pobserveExclude = [] }) {
     // A change (C5): N units as one handover. The whole is cut like an item whose scope is the union of the units' (so the model, requirements,
     // evals... are filtered once), and the manifest names each unit. `work_item` stays for one-item freezes only; a one-item freeze never passes `change`.
     const changeId = change ? String(change && change.id != null ? change.id : change) : null;
@@ -759,6 +762,11 @@ export { expect };
     const PR = typeof PRun !== 'undefined' ? PRun : require('./prun.js');
     const pTests = (criteria || []).filter(a => a && a._path && handed.has(a._path)).map(a => ({ a, l: PM.link(a, pModel) })).filter(x => x.l && x.l.test)
       .map(({ a, l }) => ({ criterion: String(a.id), test: l.test, events: l.events, file: l.file, pproj: PR.plan(a, behaviourIn).pproj || null })).sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : 0));
+    // The P spec monitors the logs of the built code must satisfy (PObserve, run by the Factory): every spec that observes an event the code must log,
+    // less designc.json p.pobserve.exclude. Derived from the copied .p files and the in-scope elements, so it is not in the id; omitted when empty.
+    const PO = typeof PObserve !== 'undefined' ? PObserve : require('./pobserve.js');
+    const pobserve = PO.select({ files: behaviour, vocabulary: elementsDoc.events, exclude: pobserveExclude, mapping: PO.mapping(parsedModel),
+      inScope: item ? elementsDoc.elements.filter(e => e.in_scope).map(e => e.id) : null });
     // Property tests: an element in scope that declares d.idempotent: yes and serves an HTTP operation (a resolved, pinned OpenAPI operation on an incoming relationship).
     // The Factory generates the test from the operation and the scenario rows; the key (the header carrying the idempotency key) is left out when the element names none.
     const propertyTests = elementsDoc.elements.filter(e => (e.in_scope === undefined || e.in_scope) && e.properties && e.properties.idempotent)
@@ -796,7 +804,7 @@ ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ re
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
-${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
+${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${pobserve.length ? `pobserve: ${q(pobserve)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 ${changeId ? manifestYaml(changeId, unitList) : ''}`;
     return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };
