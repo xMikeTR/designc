@@ -102,26 +102,8 @@
   const propsList = () => [...PROP.values()].map(p => [p.key, p.target, p.values, `${p.doc} (${p.source})`]);
 
   // Built-in designc properties, so the inspector can edit them too.
-  const CORE_PROPS = [
-    ['d.interaction', 'relationship', 'enum', ['sync', 'async'], 'Design', 'Call style.'],
-    ['d.delivery', 'relationship', 'enum', ['at-most-once', 'at-least-once', 'exactly-once'], 'Design', 'Delivery guarantee (async).'],
-    ['d.idempotent', 'relationship', 'enum', YN, 'Design', 'Receiver handles this idempotently.'],
-    ['d.retry', 'relationship', 'enum', ['none', 'fixed', 'backoff'], 'Design', 'Caller retry policy.'],
-    ['d.retry.max', 'relationship', 'int', null, 'Design', 'Max retry attempts.'],
-    ['d.encrypted', 'relationship', 'enum', YN, 'Design', 'Encrypted in transit.'],
-    ['d.authenticated', 'relationship', 'enum', YN, 'Design', 'Caller is authenticated.'],
-    ['d.writes', 'relationship', 'list', null, 'Design', 'Entities written to the destination store.'],
-    ['d.concurrency', 'relationship', 'enum', ['none', 'optimistic', 'pessimistic'], 'Design', 'Concurrency control on writes.'],
-    ['d.instances', 'element', 'int', null, 'Design', 'Running instances.'],
-    ['d.critical', 'element', 'enum', YN, 'Design', 'On a critical path.'],
-    ['d.zone', 'element', 'str', null, 'Design', 'Trust zone; children inherit it.'],
-    ['d.availability', 'element', 'float', null, 'Design', 'Availability as a fraction, e.g. 0.999.'],
-    ['d.owns', 'element', 'list', null, 'Design', 'Entities this element owns writes to.'],
-    ['d.store', 'element', 'enum', YN, 'Design', 'Is a data store.'],
-    ['d.aka', 'element', 'list', null, 'Design', 'Other names, for matching code.'],
-    ['d.code', 'element', 'list', null, 'Design', 'Repo paths or globs where this element\'s code lives (a coding agent\'s task scope).'],
-    ['d.risk', 'element', 'enum', ['low', 'medium', 'high'], 'Design', 'How risky a change here is (a coding agent may gate merges on it).'],
-  ].map(([key, target, kind, values, group, doc]) => ({ key, target, kind, values, group, doc, source: 'designc' }));
+  // Built from metamodel/designc.yaml (the one place properties are defined) via renderer/metamodel.js.
+  const CORE_PROPS = (typeof require === 'function' && typeof module === 'object' ? require('../metamodel.js') : Metamodel).load().CORE_PROPS;
   function inspectorProps(target, el) {
     const all = [...CORE_PROPS, ...PROP.values()].filter(p => p.target === target);
     return all.filter(p => {

@@ -60,6 +60,7 @@
       "llm-net.js",
       "sample-codebase/**",
       "renderer/**",
+      "metamodel/**",
       "docs/guide.html",
       "docs/guide/**",
       "sample-registry/**",

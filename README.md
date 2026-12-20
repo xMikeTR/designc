@@ -426,7 +426,7 @@ For offline demos, `node dev/mock-gateway.js` serves a scripted session: set `ll
 
 | Path | Holds |
 | --- | --- |
-| `model/workspace.dsl` | C4 model with `d.*` design properties |
+| `model/workspace.dsl` | C4 model with `d.*` design properties. The properties themselves (kind, allowed values, inspector help) are defined once, in designc's own `metamodel/designc.yaml`; after editing it run `node scripts/gen-metamodel.js` (a test fails while the generated `renderer/metamodel-data.js` is stale) |
 | `behaviour/*.p` | P models, one per protocol |
 | `requirements/*.yaml` | Jira keys the design answers |
 | `decisions/*.yaml` | Decisions: `minted`, then `bound` by a human, each with `checks`; optional `item: <work item id>` names the spike this decision is the finding of |
