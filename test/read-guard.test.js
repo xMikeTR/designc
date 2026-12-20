@@ -90,7 +90,7 @@ test('redaction masks each pattern and leaves normal code alone', () => {
     ant: 'sk-ant-api03-abcdefghijklmnop1234',
     sk: 'sk-abcdefghijklmnopqrstuvwx',
     ghp: 'ghp_' + 'a'.repeat(36), gho: 'gho_' + 'b'.repeat(36), pat: 'github_pat_' + 'c'.repeat(40),
-    pw: 'password = "hunter2hunter2hunter2"', secret: "client_secret: 'abcdefghijklmnop'", token: 'token=abcdefghijklmnopqrst',
+    pw: 'password = "hunter2hunter2hunter2"', secret: "client_secret: 'abc4efgh1jklmnop'", token: 'token=abcd3fghijk7mnopqrst',
   };
   for (const [k, v] of Object.entries(cases)) {
     const r = G.redact(`before\n${v}\nafter`);
@@ -106,4 +106,12 @@ test('an ACP read masks secrets in the text', async () => {
   const { reg, code } = layout();
   fs.writeFileSync(path.join(code, 'src', 'cfg.js'), 'const k = "AKIAIOSFODNN7EXAMPLE";\n');
   assert.equal((await read(hubFor(reg, [code]), path.join(code, 'src', 'cfg.js'))).content, 'const k = "[redacted]";\n');
+});
+
+test('redaction leaves code that only names a token or password alone', () => {
+  const { redact } = require('../read-guard');
+  for (const line of ['this.tokenService = tokenServiceFactory.create()', 'const tokenUrl = "https://login.example.com/oauth2/token"',
+    'const passwordPolicy = makePasswordPolicy(12)', 'secretName: kv-reinsurance-prod'])
+    assert.equal(redact(line), line);
+  assert.equal(redact('DB_PASSWORD=aB3dE5gH7jK9mN1pQ'), 'DB_PASSWORD=[redacted]');
 });

@@ -68,7 +68,9 @@ const REDACTIONS = [
   [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}/g, MASK],
   [/\bgithub_pat_[A-Za-z0-9_]{30,}/g, MASK],
   // password = "long value", secret: 'x', token=abc...; the name stays so the reader sees what was there.
-  [/\b((?:[A-Za-z0-9_.-]*)(?:password|passwd|secret|token)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"'`,;]{12,})/gi, `$1${MASK}`],
+  // The value must look like a secret (16+ chars, letters and digits, no `.`/`(`/`:`/`/`), so code such as
+  // `token = tokenFactory.create()` or a token URL is left alone: an agent that reads a file to edit it must get real code.
+  [/\b([A-Za-z0-9_.-]*(?:password|passwd|secret|token)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)(?=[A-Za-z0-9+=_!@#$%^&*-]*\d)(?=[A-Za-z0-9+=_!@#$%^&*-]*[A-Za-z])([A-Za-z0-9+=_!@#$%^&*-]{16,})(?=["'`\s,;]|$)/gim, `$1${MASK}`],
 ];
 function redact(text) {
   let t = String(text);
