@@ -1044,6 +1044,11 @@ handle('git:baseMoved', async (base, branch) => (gitTrusted() ? git.baseMoved(ro
 handle('git:rebase', async onto => (gitTrusted() ? git.rebase(root, onto) : NOT_TRUSTED));
 handle('git:rebaseAbort', async () => (gitTrusted() ? git.rebaseAbort(root) : NOT_TRUSTED));
 handle('git:rebaseState', async () => (gitTrusted() ? git.rebaseState(root) : NOT_TRUSTED));
+// F2 H1: send a change off as a registry PR (push the branch, open or find the PR through az or gh). The CLI runs as the person
+// signed in to it; designc stores no token. Same trust gate as git.
+const RegistryPr = require('./registry-pr');
+handle('registrypr:check', async () => (gitTrusted() && root ? RegistryPr.check(root) : root ? NOT_TRUSTED : { host: null, problems: ['Open a folder first.'] }));
+handle('registrypr:send', async req => (gitTrusted() ? RegistryPr.send(root, req && typeof req === 'object' ? req : {}) : NOT_TRUSTED));
 handle('git:deleteBranch', async name => (gitTrusted() ? git.deleteBranch(root, name) : NOT_TRUSTED));
 handle('git:diffNames', async (a, b) => (gitTrusted() ? git.diffNames(root, a, b) : NOT_TRUSTED));
 handle('git:changeRecords', async () => (gitTrusted() ? git.changeRecords(root) : NOT_TRUSTED));

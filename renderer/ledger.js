@@ -496,14 +496,15 @@ const Ledger = (() => {
       types: { change: 'string', by: 'string', commit: 'string', findings: 'array' },
       rules: [],
     },
-    // A person sent a change off (C5): its handover was frozen on the change branch and the branch merged into the base with a merge
-    // commit (`merge_commit`). Written on the base after the merge. Human only.
+    // A person sent a change off: its handover was frozen on the change branch, the branch pushed and a registry PR opened (F2 H1).
+    // `pr` is the PR url and `commit` the pushed head the PR shows. Nothing is merged: the Factory merges after the code is built.
+    // Rows written before F2 carry `merge_commit` (the local merge into the base) instead of pr and commit; they stay valid. Human only.
     change_sent: {
-      required: ['change', 'handover', 'merge_commit'],
-      optional: [],
+      required: ['change', 'handover'],
+      optional: ['pr', 'commit', 'merge_commit'],
       enums: {},
-      types: { change: 'string', handover: 'string', merge_commit: 'string' },
-      rules: [],
+      types: { change: 'string', handover: 'string', pr: 'string', commit: 'string', merge_commit: 'string' },
+      rules: ['change_sent_shape'],
     },
     // A person said a failing parity scenario differs from legacy on purpose, tied to the requirement that says so (C4). From then
     // on the scenario is judged against that requirement's acceptance criteria, not legacy, and does not block a send-off. Human only.
@@ -540,6 +541,8 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     check_needs_subject: ev => (ev.decision === undefined && ev.criterion === undefined && !(ev.element !== undefined && ev.property !== undefined)
       ? 'decision: required (or criterion, for an acceptance criterion)' : null),
     fail_needs_evidence: ev => (ev.outcome === 'fail' && ev.exit_code === undefined && !ev.reason ? "exit_code: required when outcome is 'fail' (or give reason)" : null),
+    // change_sent: a new row names its PR and the pushed commit; an old one names the merge commit.
+    change_sent_shape: ev => (ev.merge_commit !== undefined ? null : ev.pr === undefined ? 'pr: required (or merge_commit, on a row from before the registry PR)' : ev.commit === undefined ? 'commit: required with pr' : null),
     // parity_result.failures: at most 50 of {step, key, kind, msg}; a fail names at least one.
     failures_shape: ev => {
       if (!Array.isArray(ev.failures)) return null;

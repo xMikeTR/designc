@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const { APP, copyRegistry, launch, readLedger, cleanup } = require('./helpers');
+const { APP, copyRegistry, launch, makeFakeAz, readLedger, cleanup } = require('./helpers');
 
 let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
@@ -3616,7 +3616,7 @@ test('user can see a change with two units on the code map, focus one and add a 
 test('user sees what blocks a change before it merges (design checks only), fixes each reason and the blockers clear', async () => {
   test.setTimeout(180000);
   const { execFileSync } = require('child_process');
-  const { reg } = copyRegistry('fixtures/parity-registry');
+  const { reg, dir } = copyRegistry('fixtures/parity-registry');
   fs.mkdirSync(path.join(reg, 'changes'), { recursive: true });
   const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
@@ -3634,13 +3634,13 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   const pm = page.locator('#sbBody [data-pm-body]');
   const blockers = () => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker));
   await expect(pm).toBeVisible();
-  // Blocked, with each reason named. Merge design is there, and disabled. Parity and "unit has work" are code facts: listed, never blocking.
-  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled();
+  // Blocked, with each reason named. Send off is there, and disabled. Parity and "unit has work" are code facts: listed, never blocking.
+  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled();
   await expect.poll(async () => (await blockers()).filter(k => k !== 'gate')).toEqual(['review', 'rebase']); // (the gate: the fixture's own findings)
   await expect(pm.locator('[data-pm-checked]')).toContainText('every gap this change creates owned');
   await expect(pm.locator('[data-pm-after]')).toContainText('Code is not checked here; it blocks Built on the work items');
-  await expect(page.locator('#sbBody [data-pm-head]')).toHaveText('Merge design');
-  await expect(pm.locator('[data-chg="sendoff"]')).toHaveText('Merge design');
+  await expect(page.locator('#sbBody [data-pm-head]')).toHaveText('Send off');
+  await expect(pm.locator('[data-chg="sendoff"]')).toHaveText('Send off');
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveText('main moved: rebase this change onto it.');
   await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('fail');
   await expect(pm.locator('[data-blocker^="parity:"], [data-blocker^="unit:"]')).toHaveCount(0);
@@ -3680,7 +3680,7 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   const left = await blockers();
   expect(left.filter(k => k !== 'gate')).toEqual([]);
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
-  await expect(pm.getByRole('button', { name: 'Merge design' })).toBeDisabled(); // the fixture's own gate findings remain
+  await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled(); // the fixture's own gate findings remain
   // A commit after the approval makes it stale again.
   fs.writeFileSync(path.join(reg, 'NOTES.md'), 'more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more');
   await page.evaluate(async () => { await onFolder(A.root); await gitRefresh(); });
@@ -3723,13 +3723,24 @@ test('a rebase conflict lists the conflicted files with Open and Abort rebase', 
   expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('change/orders');
 });
 
-// C5: send off a two-unit change. Every blocker is cleared from the section, then Send off freezes one handover on the branch, merges the
-// branch into main with a merge commit, deletes it and records change_sent. Main then shows the change's new element dashed (planned, not built).
-test('user sends off a two-unit change as one handover and sees its new element dashed on main', async () => {
+// F2 H1: an Azure DevOps-looking origin that pushes to a local bare repo (insteadOf), and the fake az that answers for it.
+function sendOffRemote(reg, dir) {
+  const { execFileSync } = require('child_process');
+  const az = makeFakeAz(), bare = path.join(dir, 'origin.git');
+  fs.mkdirSync(bare); execFileSync('git', ['init', '-q', '--bare', '-b', 'main'], { cwd: bare });
+  execFileSync('git', ['remote', 'add', 'origin', az.remote], { cwd: reg });
+  execFileSync('git', ['config', `url.${bare}.insteadOf`, az.remote], { cwd: reg });
+  return { az, bare };
+}
+
+// C5, F2 H1: send off a two-unit change. Every blocker is cleared from the section, then Send off freezes one handover on the branch, merges the
+// branch, opens a registry PR (fake az) and records change_sent with the PR and the pushed commit. Nothing is merged: the branch stays and the
+// change reads "sent, awaiting build". Sending again after another commit pushes it and reports the PR updated.
+test('user sends off a two-unit change as one handover; it is pushed with a PR and waits for the build', async () => {
   test.setTimeout(240000);
   const { execFileSync } = require('child_process');
   const yaml = require('js-yaml');
-  const { reg } = copyRegistry('fixtures/parity-registry');
+  const { reg, dir } = copyRegistry('fixtures/parity-registry');
   fs.mkdirSync(path.join(reg, 'changes'), { recursive: true }); fs.mkdirSync(path.join(reg, 'landings'), { recursive: true });
   const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
@@ -3745,13 +3756,14 @@ test('user sends off a two-unit change as one handover and sees its new element 
   fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
   git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
 
-  session = await launch(reg);
+  const { az, bare } = sendOffRemote(reg, dir);
+  session = await launch(reg, { az });
   const { page } = session;
   const dialogs = []; page.on('dialog', d => dialogs.push(d.message())); // launch() already accepts them
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const pm = page.locator('#sbBody [data-pm-body]');
   await expect(pm).toBeVisible();
-  const send = pm.getByRole('button', { name: 'Merge design' });
+  const send = pm.getByRole('button', { name: 'Send off' });
   await expect(send).toBeDisabled();
   await pm.getByRole('button', { name: 'Approve the design' }).click();
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
@@ -3759,14 +3771,12 @@ test('user sends off a two-unit change as one handover and sees its new element 
   await expect(send).toBeEnabled();
 
   await send.click();
-  await expect(page.getByText(/^Design merged: orders as handover \d{8}-[0-9a-f]{8}, merged into main; change\/orders is deleted\./)).toBeVisible({ timeout: 60000 });
-  expect(dialogs.join('\n')).toMatch(/Merge design for change orders\?[\s\S]*2 units in build order: QT-1, W-parity/);
+  await expect(page.getByText(/^Sent: orders as handover \d{8}-[0-9a-f]{8}\. PR opened at https:\/\/dev\.azure\.com\/org\/proj\/_git\/registry\/pullrequest\/42\. Awaiting build; change\/orders stays\./)).toBeVisible({ timeout: 60000 });
+  expect(dialogs.join('\n')).toMatch(/Send off change orders\?[\s\S]*2 units in build order: QT-1, W-parity/);
 
-  // Git: on main, a merge commit, the branch gone, the freeze and the record on it.
-  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
-  expect(git('branch', '--list', 'change/*')).toBe('');
-  const mergeSha = git('log', '-1', '--format=%H', '--merges', '--grep=^Merge change/orders');
-  expect(mergeSha).toMatch(/^[0-9a-f]{40}$/);
+  // Git: still on the branch, nothing merged, the freeze and the record on it, and the branch pushed to the remote.
+  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('change/orders');
+  expect(git('log', '--merges', '--format=%H')).toBe('');
   const rec = yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8'));
   expect(rec.status).toBe('sent');
   const ho = fs.readdirSync(path.join(reg, 'handovers'));
@@ -3776,23 +3786,38 @@ test('user sends off a two-unit change as one handover and sees its new element 
   expect(manifest.work_item).toBeUndefined();
   expect(manifest.units.map(u => [u.id, u.kind, u.order])).toEqual([['QT-1', 'requirement', 1], ['W-parity', 'item', 2]]);
   expect(manifest.units[0].touches).toEqual(['Bookings API/TagsFilter']);
-  // The ledger: the handover event names the change and its units; change_sent names the handover and the merge commit.
+  // The pushed head is the record commit (the ledger line of change_sent is committed after, and goes with the next push).
   const led = readLedger(reg, 'designc.jsonl');
+  const sent = led.filter(e => e.kind === 'change_sent');
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ change: 'orders', handover: rec.handover, pr: `${az.remote}/pullrequest/42` });
+  expect(sent[0].merge_commit).toBeUndefined();
+  expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(sent[0].commit);
+  expect(git('rev-parse', 'HEAD~1')).toBe(sent[0].commit);
   const hv = led.filter(e => e.kind === 'handover');
   expect(hv.map(e => [e.handover, e.change, e.units])).toEqual([[rec.handover, 'orders', ['QT-1', 'W-parity']]]);
-  expect(led.filter(e => e.kind === 'change_sent').map(e => [e.change, e.handover, e.merge_commit])).toEqual([['orders', rec.handover, mergeSha]]);
   expect(git('status', '--porcelain')).toBe('');
+  const prCalls = az.calls().filter(c => c[0] === 'repos');
+  expect(prCalls.map(c => c.slice(0, 3).join(' '))).toEqual(['repos pr list', 'repos pr create']);
+  expect(prCalls[1]).toEqual(['repos', 'pr', 'create', '--source-branch', 'change/orders', '--target-branch', 'main', '--title', `Design change orders (handover ${rec.handover})`, '--description', expect.stringContaining('Units in build order: QT-1, W-parity.'), '--detect', 'true', '--output', 'json']);
 
-  // Main: the sent change's new element is drawn dashed, planned and not built (the requirement's layer on the code map).
-  await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await expect(page.locator('#sbBody [data-pm-body]')).toHaveCount(0); // no open change any more
-  await page.locator('[data-reqmap="QT-1"]').dispatchEvent('click');
-  await expect(page.locator('[data-rl-count]')).toHaveText(/^QT-1: 1 will change/);
-  await page.locator('.cm-seg button[data-level="component"]').click();
-  await expect(page.locator('#cmcanvas')).toContainText(/not on the map/i);
+  // The change shows "sent, awaiting build" with the PR link, not merged.
+  await expect(pm.locator('[data-pm-sent]')).toContainText('Sent, awaiting build');
+  await expect(pm.locator('[data-pm-pr]')).toHaveAttribute('href', `${az.remote}/pullrequest/42`);
+  await expect(pm.getByRole('button', { name: 'Send off again' })).toBeVisible();
+
+  // Sending again after one more commit pushes it and finds the active PR: updated, no second create.
+  fs.writeFileSync(path.join(reg, 'notes.txt'), 'one more\n'); git('add', '-A'); git('commit', '-q', '-m', 'one more commit');
+  await expect(pm.getByRole('button', { name: 'Approve the design' })).toBeVisible({ timeout: 15000 }); // a new commit needs a new approval
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect(pm.getByRole('button', { name: 'Send off again' })).toBeEnabled({ timeout: 15000 });
+  await pm.getByRole('button', { name: 'Send off again' }).click();
+  await expect(page.getByText(/^PR updated: orders \(handover \d{8}-[0-9a-f]{8}\) is pushed to the open PR/)).toBeVisible({ timeout: 60000 });
+  expect(az.calls().filter(c => c[0] === 'repos' && c[2] === 'create')).toHaveLength(1);
+  expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
 });
 
-// S2: the design merges before the code is built. A red-until-built check and a failing parity scenario do not stop Merge design; they
+// S2: the design merges before the code is built. A red-until-built check and a failing parity scenario do not stop Send off; they
 // block the work item's Done instead, until the check is green and the divergence is recorded.
 test('the design merges while the code is not built; then the item\'s Done is blocked by a red check until it is green', async () => {
   test.setTimeout(240000);
@@ -3821,7 +3846,8 @@ test('the design merges while the code is not built; then the item\'s Done is bl
   fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
   git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
 
-  session = await launch(reg);
+  const { az } = sendOffRemote(reg, dir);
+  session = await launch(reg, { az });
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const pm = page.locator('#sbBody [data-pm-body]');
@@ -3830,16 +3856,16 @@ test('the design merges while the code is not built; then the item\'s Done is bl
   await pm.getByRole('button', { name: 'Approve the design' }).click();
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
   await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
-  const send = pm.getByRole('button', { name: 'Merge design' });
+  const send = pm.getByRole('button', { name: 'Send off' });
   await expect(send).toBeEnabled();
   await send.click();
-  await expect(page.getByText(/^Design merged: orders as handover \d{8}-[0-9a-f]{8}, merged into main/)).toBeVisible({ timeout: 60000 });
-  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  await expect(page.getByText(/^Sent: orders as handover \d{8}-[0-9a-f]{8}\. PR opened at /)).toBeVisible({ timeout: 60000 });
+  expect(git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('change/orders'); // sent, not merged: the Factory merges after the build
 
   // The code is not built: the item's Built gate says what is still red.
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   const item = page.locator('[data-workitem="W-parity"]');
-  // The three gates read the same everywhere: Start work (the item's line), Merge design (done above), Built (the item's last step).
+  // The three gates read the same everywhere: Start work (the item's line), Send off (done above), Built (the item's last step).
   await expect(item.locator('[data-startline]')).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Built \(\d+\)/ })).toBeVisible();
   await item.getByRole('button', { name: 'Start', exact: true }).click();

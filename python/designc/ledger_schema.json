@@ -77,6 +77,7 @@
   "rules": [
     "check_needs_subject",
     "fail_needs_evidence",
+    "change_sent_shape",
     "failures_shape",
     "journeys_shape",
     "budget_shape",
@@ -231,17 +232,24 @@
       "stream": "designc.jsonl",
       "required": [
         "change",
-        "handover",
+        "handover"
+      ],
+      "optional": [
+        "pr",
+        "commit",
         "merge_commit"
       ],
-      "optional": [],
       "enums": {},
       "types": {
         "change": "string",
         "handover": "string",
+        "pr": "string",
+        "commit": "string",
         "merge_commit": "string"
       },
-      "rules": []
+      "rules": [
+        "change_sent_shape"
+      ]
     },
     "change_started": {
       "stream": "designc.jsonl",

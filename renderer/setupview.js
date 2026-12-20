@@ -51,7 +51,7 @@ async function openSetup() {
     uiPacks: null,
     data: { adapter: (c.data && c.data.adapter) || 'auto', roots: Setup.dataRoots(c.data && c.data.roots).join('\n'), manifest: (c.data && c.data.manifest) || '' } };
   SU.draft.uiPacks = c.registries === undefined || (c.registries && typeof c.registries === 'object' && !Array.isArray(c.registries)) ? await setupUiPackDraft(c) : null;
-  SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.errors = []; SU.busy = '';
+  SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.sendoff = null; SU.errors = []; SU.busy = '';
   await setupCheckModel();
   await setupRefreshEnv();
   openSpecial('special:setup');
@@ -186,6 +186,16 @@ function setupDataHtml() {
     ${d.adapter === 'dbt-manifest' ? `<label class="su-row${bad('manifest')}"><span>Manifest</span><input data-su="data.manifest" ${aria('manifest')} value="${esc(d.manifest)}" placeholder="Choose the manifest.json" spellcheck="false" readonly><small>${esc(errs.get('data.manifest') || 'The manifest.json that dbt parse wrote. It is read only when you choose it here.')}</small></label><div class="su-act"><button class="btn" data-su-manifest>Choose manifest…</button></div>` : ''}
     </div></div>`;
 }
+// Sending a change off opens a registry PR through az (Azure DevOps) or gh (GitHub), signed in as you. Checked here and by Send off itself.
+async function setupSendOffCheck() { SU.sendoff = await host.registryPrCheck().catch(e => ({ problems: [String(e.message || e)] })); }
+function setupSendOffHtml() {
+  const r = SU.sendoff;
+  const body = !r ? '<div class="su-res">Not checked yet (az can take a few seconds). Choose Check.</div>' : r.error ? `<div class="su-env"><span class="dot fail"></span>${esc(r.error)}</div>`
+    : r.problems && r.problems.length ? r.problems.map(p => `<div class="su-env"><span class="dot fail"></span>${esc(p)}</div>`).join('')
+    : `<div class="su-env ok"><span class="dot pass"></span><code>${esc(r.tool)}</code> is installed and signed in${r.host === 'ado' ? ', with the azure-devops extension' : ''}. Send off opens the PR for ${esc(r.remote)}.</div>`;
+  return `<div class="block su-sec" id="suSec-sendoff"><h3>Sending a change off</h3><div class="note">Send off pushes the change branch and opens a PR into the base. Nothing merges until the Factory has built it. For Azure DevOps this needs the Azure CLI (<code>az login</code>, then <code>az extension add --name azure-devops</code>); designc acts as you and stores no token.</div>
+    <div class="su-body">${body}<div class="su-act"><button class="btn" data-su-sendoff>${r ? 'Check again' : 'Check'}</button></div></div></div>`;
+}
 // UI screen specs: designc.json ui.required. One switch; saving writes or removes the key (Setup.merge) and keeps the rest of `ui`.
 function setupUiHtml() {
   if (!SU.draft.uiOk) return '<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">designc.json <code>ui</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
@@ -232,6 +242,7 @@ function renderSetup() {
     ${SU.draft.kind === 'design' ? setupUiPackHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDataHtml() : ''}
     ${SU.draft.kind === 'design' ? setupUiHtml() : ''}
+    ${SU.draft.kind === 'design' ? setupSendOffHtml() : ''}
     ${['design', 'ui'].includes(SU.draft.kind) ? setupUxHtml() : ''}
     ${setupSection('llm', 'Model provider (LLM)', 'Used by grill-me, drafting and the built-in agent. The model must support tool calling.')}
     ${setupSection('langfuse', 'Langfuse', 'Where Build reads agent runs from. designc only reads; it needs a project\'s public and secret key.')}
@@ -323,7 +334,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
-  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
+  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-sendoff], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
   if (t.matches('[data-su-refadd]')) { const data = t.dataset.suRefadd === 'data'; SU.draft.references.push({ key: SU.draft.references.length ? '' : data ? 'warehouse' : 'wpf', path: '', kind: data ? 'data' : 'legacy', adapter: 'auto', roots: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
@@ -339,6 +350,7 @@ document.addEventListener('click', e => {
     SU.cmdCheck = await host.setupCommand(SU.draft.dispatch.command).catch(() => null); renderSetup();
   });
   if (t.matches('[data-su-cmdcheck]')) return host.setupCommand(SU.draft.dispatch.command).then(r => { SU.cmdCheck = r; renderSetup(); });
+  if (t.matches('[data-su-sendoff]')) return setupSendOffCheck().then(renderSetup);
   if (t.matches('[data-su-adc]')) return setupRefreshEnv().then(renderSetup);
   if (t.dataset.suTest) return setupTest(t.dataset.suTest);
   if (t.matches('[data-su-save]')) return setupSave();

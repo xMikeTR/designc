@@ -53,6 +53,7 @@
       "skills/**",
       "ledger-store.js",
       "git.js",
+      "registry-pr.js",
       "testdeps.js",
       "terminal.js",
       "peasyai-client.js",
