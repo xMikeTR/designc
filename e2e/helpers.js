@@ -50,10 +50,32 @@ function copyRegistry(registry, { codebase = false, siblings = [] } = {}) {
   return { dir, reg };
 }
 
+// A stand-in `az` for send off: logs every call (one JSON argv per line in az.log) and answers like a signed-in az with the azure-devops
+// extension. `repos pr list` is empty until `repos pr create` has run once, so a second send off finds the PR and updates it.
+// Returns {bin, log, remote}: bin goes on PATH; `remote` is the Azure DevOps url the registry's origin should read as.
+const FAKE_AZ_REMOTE = 'https://dev.azure.com/org/proj/_git/registry';
+function makeFakeAz() {
+  const bin = scratch('designc-e2e-az-'), log = path.join(bin, 'az.log'), made1 = path.join(bin, 'pr-created');
+  const body = `#!${process.execPath}
+const fs = require('fs'); const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
+const say = v => { console.log(typeof v === 'string' ? v : JSON.stringify(v)); };
+const pr = [{ pullRequestId: 42, repository: { webUrl: ${JSON.stringify(FAKE_AZ_REMOTE)} } }];
+if (a[0] === '--version') say('azure-cli 2.0');
+else if (a[0] === 'account') say({ user: { name: 'me' } });
+else if (a[0] === 'extension') say([{ name: 'azure-devops' }]);
+else if (a[1] === 'pr' && a[2] === 'list') say(fs.existsSync(${JSON.stringify(made1)}) ? pr : []);
+else if (a[1] === 'pr' && a[2] === 'create') { fs.writeFileSync(${JSON.stringify(made1)}, '1'); say(pr[0]); }
+else { console.error('fake az: unexpected ' + a.join(' ')); process.exit(2); }
+`;
+  fs.writeFileSync(path.join(bin, 'az'), body, { mode: 0o755 });
+  return { bin, log, remote: FAKE_AZ_REMOTE, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
+}
+
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
 // `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep } = {}) {
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az } = {}) {
   const userData = keep || scratch('designc-e2e-ud-');
   if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
@@ -62,7 +84,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   const app = await electron.launch({
     args: [APP, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu', reg],
     cwd: APP,
-    env: { ...isolatedEnv(process.env, shim.bin), DESIGNC_E2E: '1' },
+    env: { ...isolatedEnv(process.env, az ? `${az.bin}${path.delimiter}${shim.bin}` : shim.bin), DESIGNC_E2E: '1' },
   });
   const page = await app.firstWindow();
   page.on('dialog', d => d.accept());
@@ -78,4 +100,4 @@ const readLedger = (reg, file) => {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 };
 
-module.exports = { APP, copyRegistry, launch, readLedger, cleanup };
+module.exports = { APP, copyRegistry, launch, makeFakeAz, readLedger, cleanup };

@@ -57,6 +57,10 @@ def _rule(rid, ev):
                 if not (isinstance(v, str) and hexre.match(v)): return f"files: '{k}' must map to 64 hex characters"
     elif rid == 'spec_bound_shape':
         if isinstance(ev.get('hash'), str) and not re.match(r'^[0-9a-f]{64}$', ev['hash']): return 'hash: must be 64 hex characters'
+    elif rid == 'change_sent_shape':
+        if 'merge_commit' in ev: return None
+        if 'pr' not in ev: return 'pr: required (or merge_commit, on a row from before the registry PR)'
+        if 'commit' not in ev: return 'commit: required with pr'
     elif rid == 'failures_shape':
         fs = ev.get('failures')
         if not isinstance(fs, list): return None

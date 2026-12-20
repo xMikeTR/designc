@@ -187,7 +187,7 @@ function changeButton(kind, id, cls = 'lnk') {
   if (cur && Change.unitsOf(CH.current.rec).some(u => Change.unitKey(u) === Change.unitKey(unit))) return `<span class="tag pass" title="In ${esc(CH.current.branch)}">in change</span>`;
   if (where) return `<span class="tag" title="This ${kind} is in the open change ${esc(where)}">in ${esc(where)}</span>`;
   if (cur) return `<button class="${cls}" data-chg="add" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Add this ${kind} to ${esc(CH.current.branch)}">Add to change</button>`;
-  return `<button class="${cls}" data-chg="start" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Start a change: a branch of the registry that holds this ${kind} and more, merged as one handover (Merge design)">Start change</button>`;
+  return `<button class="${cls}" data-chg="start" data-kind="${esc(kind)}" data-id="${esc(unit.id)}" title="Start a change: a branch of the registry that holds this ${kind} and more, sent as one handover (Send off)">Start change</button>`;
 }
 
 // The Design sidebar, top: the open change's units, each with its state, and the existing requirement flow for the selected one.
@@ -516,7 +516,7 @@ function premergeCheck() {
 function premergeHtml() {
   const c = changeNow(); if (!c) return '';
   const r = premergeCheck();
-  if (!r) return `<h4 class="hint" data-pm-head>Merge design</h4><div class="hint">Checking git…</div>`;
+  if (!r) return `<h4 class="hint" data-pm-head>Send off</h4><div class="hint">Checking git…</div>`;
   const tag = (cls, t) => `<span class="tag ${cls}">${esc(t)}</span>`;
   const row = (key, label, status, detail) => `<div class="item" data-pm="${key}"><div class="l1"><b>${esc(label)}</b> ${status}</div>${detail ? `<div class="l2" style="white-space:normal">${detail}</div>` : ''}</div>`;
   // gate
@@ -536,27 +536,29 @@ function premergeHtml() {
   // journeys (C6)
   const jr = r.journeys || [], jg = jr.filter(x => x.mode === 'gate'), ja = jr.filter(x => x.mode === 'advice');
   const jrow = x => `<div data-pm-journey="${esc(x.key)}" data-mode="${x.mode}"><b>${esc(x.key)}</b> ${journeyTag(x.state)} <span class="desc">through ${esc(x.screens.join(', '))}${x.units.length ? `, touched by ${esc(x.units.map(k => k.replace(/^[a-z]+:/, '')).join(', '))}` : ''}</span></div>`;
-  const jDetail = `${jg.length ? `<div>Needed for the unit's Built, not for Merge design.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
+  const jDetail = `${jg.length ? `<div>Needed for the unit's Built, not for Send off.</div>${jg.map(jrow).join('')}` : ''}${ja.length ? `<div>Advice (never blocks): the screen is only affected.</div>${ja.map(jrow).join('')}` : ''}`;
   // rebase
   const pm = CH.pm;
   const rebaseStatus = pm.inProgress ? tag('fail', 'conflict') : pm.moved ? tag('fail', `${c.base} moved`) : pm.error ? tag('open', 'unknown') : tag('pass', 'up to date');
   const rebaseDetail = pm.inProgress
     ? `<div>Stopped on a conflict. Nothing was resolved for you.</div><ul data-pm-conflicts>${pm.conflicts.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><button class="btn" data-chg="rebase-abort">Abort rebase</button><div class="desc" data-pm-agent>Agent-proposed resolution: skipped for now (not built yet).</div>`
     : pm.moved ? `<div>${esc(c.base)} has commits this branch lacks.</div><button class="btn" data-chg="rebase">Rebase onto ${esc(c.base)}</button>` : pm.error ? `<div style="color:var(--warn)">${esc(pm.error)}</div>` : '';
-  const sc = CH.sendConflict && CH.sendConflict.change === c.id ? CH.sendConflict : null;
-  const sendDetail = sc ? `<div data-pm-merge-conflict style="color:var(--warn)">Merging into ${esc(sc.base)} stopped on a conflict. Nothing was merged or deleted; the handover stays frozen. Conflicting files:</div><ul data-pm-conflicts>${sc.files.map(f => `<li>${esc(f)} <button class="lnk" data-chg="open-file" data-file="${esc(f)}">Open</button></li>`).join('')}</ul><div class="desc">Rebase onto ${esc(sc.base)} (above), settle each file, then Merge design again.</div>` : '';
+  // After a send off: the PR and what it shows. The record says sent, the ledger holds the PR url and the pushed commit.
+  const last = (A.ledger || []).filter(e => e.kind === 'change_sent' && e.change === c.id).pop();
+  const sent = Change.read(CH.current.rec).status === 'sent';
+  const sendDetail = sent ? `<div data-pm-sent>Sent, awaiting build${last && last.pr ? `: PR ${/^https?:\/\//.test(last.pr) ? `<a href="${esc(last.pr)}" target="_blank" rel="noreferrer" data-pm-pr="${esc(last.pr)}">${esc(last.pr)}</a>` : esc(last.pr)}${last.commit ? ` at ${esc(String(last.commit).slice(0, 7))}` : ''}` : ''}. The design merges into ${esc(c.base)} when the Factory has built it. Commit more on this branch and Send off again to update the PR.</div>` : '';
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
-  return `<h4 class="hint" data-pm-head>Merge design</h4><div data-pm-body>
+  return `<h4 class="hint" data-pm-head>Send off</h4><div data-pm-body>
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
-    ${row('parity', 'Parity (blocks Built, not Merge design)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
+    ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
     ${r.unowned.length || A.asbuiltFull ? row('gaps', 'Gaps owned', r.unowned.length ? tag('fail', `${r.unowned.length} with no owner`) : tag('pass', 'all owned'), r.unowned.length ? `<ul>${r.unowned.map(g => `<li data-pm-gap="${esc(g.name)}"><b>${esc(g.name)}</b> <span class="desc">${esc(g.reasons.map(x => x.text).join(' '))}</span></li>`).join('')}</ul>` : '<div>Every element this change touches either matches the code or has an open work item owning the difference.</div>') : ''}
     ${units ? row('units', 'Units with no work', tag('open', 'none placed'), `<ul>${units}</ul><div class="desc">Advice. Built needs a commit on main and passing gates.</div>`) : ''}
-    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, merge it into ' + esc(c.base) + ' and delete the branch.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">Merge design</button>
+    <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, push the branch and open a PR into ' + esc(c.base) + '. Nothing is merged until it is built.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">${sent ? 'Send off again' : 'Send off'}</button>
       ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}${b.action ? ` <button class="lnk" data-chg="addunit" data-el="${esc(b.action.element)}">${esc(b.action.label)}</button>` : ''}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Merge design freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}
       <div class="desc" data-pm-after>Code is not checked here; it blocks Built on the work items:  failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
 }
@@ -601,7 +603,6 @@ async function premergeDiverge(scenario, reqs) {
 
 async function premergeRebase() {
   const c = changeNow(); if (!c || !changeGitReady()) return;
-  CH.sendConflict = null;
   if (dirtyBuffers()) return toast('Save or close your unsaved edits before rebasing.', 'warning');
   await changeCommitLedger();
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control). A rebase needs a clean tree.`, 'warning');
@@ -619,10 +620,12 @@ async function premergeAbort() {
   toast(r && r.error ? `Abort rebase: ${r.error}` : 'Rebase aborted: the branch is as it was.', r && r.error ? 'warning' : 'info');
 }
 
-// ---------------------------------------------------------------- send off (C5)
-// The change goes off as one handover: freeze it on the branch (one commit), mark the record sent (one commit), merge the branch into its base
-// with a merge commit, delete the branch, record change_sent. Each step is a commit, so a stop in the middle leaves the work in git. A merge
-// that conflicts is given up (nothing merged, nothing deleted), the record goes back to open, and the files are listed.
+// ---------------------------------------------------------------- send off (C5, F2 H1)
+// The change goes off as one handover: freeze it on the branch (one commit), mark the record sent (one commit), push the branch and open
+// (or update) the registry PR into the base through az or gh, then record change_sent with the PR and the pushed commit. Nothing is merged
+// and the branch stays: registry main holds only designs that were built, so the Factory completes the PR after the code is built.
+// Each step is a commit, so a stop in the middle leaves the work in git. Sending again after more commits pushes them and updates the PR.
+// change_sent is committed on the branch but not pushed: the PR keeps showing the commit that was sent, and the next send carries it.
 const CH_JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
 // The change as freezePrepare wants it: {id, base, units: [{id, kind, order, jira?, requirements, elements, in_scope, touches}]}.
 function sendoffChange(c) {
@@ -637,10 +640,10 @@ function sendoffChange(c) {
 async function changeSendoff() {
   const c = changeNow(); if (!c || !CH.pm || !CH.current || A.freezing) return;
   const r = premergeCheck();
-  if (!r || !r.ready) return toast(`Merge design is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
+  if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');
   await changeCommitLedger();
-  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Merge design merges a clean branch.`, 'warning');
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Send off pushes a clean branch.`, 'warning');
   const branch = CH.current.branch, ch = sendoffChange(c);
   A.freezing = true;
   try {
@@ -660,30 +663,21 @@ async function changeSendoff() {
       if (!ev || !ev.ok) return;
       await host.gitStage([`handovers/${id}`, ledgerFileFor('handover')]);
       const f = await host.gitCommit(`Freeze handover ${id}`);
-      if (f.error) { toast(`Merge design: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Merge design again.`, 'error'); return gitRefresh(); }
+      if (f.error) { toast(`Send off: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Send off again.`, 'error'); return gitRefresh(); }
     }
-    // The record says sent, on the branch, so main gets it with the merge.
+    // The record says sent, on the branch, so the PR carries it.
     const rec = { ...CH.current.rec, status: 'sent', handover: id };
-    await host.write(CH.current.path, Change.toYaml(rec));
-    const sent = await changeStageCommit([CH.current.path], `Send off change ${c.id} as handover ${id}`);
-    if (sent.error) { toast(`Merge design: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
-    const sw = await host.gitSwitch(c.base);
-    if (sw && sw.error) { toast(`Merge design: could not switch to ${c.base} (${sw.error}). The handover is frozen on ${branch}.`, 'error'); return onFolder(A.root); }
-    const m = await host.gitMerge(branch, { abort: true });
-    if (m && !m.ok) {
-      // Nothing was merged. Back on the branch, the record goes back to open (the frozen handover stays: a retry reuses it).
-      await host.gitSwitch(branch);
-      await host.write(CH.current.path, Change.toYaml({ ...rec, status: 'open', handover: '' }));
-      await changeStageCommit([CH.current.path], `Merge design of ${c.id} stopped: ${c.base} could not be merged`);
-      CH.sendConflict = { change: c.id, base: c.base, files: (m && m.conflicts) || [] };
-      await onFolder(A.root); showActivity('design');
-      return toast(m && m.conflicts ? `Merging ${branch} into ${c.base} stopped: ${plural(m.conflicts.length, 'file')} conflict. Nothing was merged or deleted.` : `Merge: ${(m && m.error) || 'failed'}. Nothing was merged or deleted.`, 'warning');
+    if (CH.current.rec.status !== 'sent' || CH.current.rec.handover !== id) {
+      await host.write(CH.current.path, Change.toYaml(rec));
+      const sent = await changeStageCommit([CH.current.path], `Send off change ${c.id} as handover ${id}`);
+      if (sent.error) { toast(`Send off: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
     }
-    const del = await host.gitDeleteBranch(branch);
-    await recordEvent('change_sent', { change: c.id, handover: id, merge_commit: m.hash });
+    const pr = await host.registryPrSend({ branch, base: c.base, title: `Design change ${c.id} (handover ${id})`,
+      body: `Registry change ${c.id}, handover ${id}.\n\nUnits in build order: ${ch.units.map(u => u.id).join(', ')}.\n\nSent from designc. Merge only after the code is built: the Factory completes this PR.` });
+    if (!pr || !pr.ok) { toast(`Send off: ${(pr && pr.error) || 'the PR could not be opened'}. The handover is frozen on ${branch}; send off again once that is fixed.`, 'error'); return onFolder(A.root); }
+    await recordEvent('change_sent', { change: c.id, handover: id, pr: pr.url, commit: pr.commit });
     await changeStageCommit([ledgerFileFor('change_sent')], `Record change ${c.id} sent`);
-    CH.sendConflict = null;
     await onFolder(A.root); showActivity('design');
-    toast(del && del.error ? `Design merged: ${c.id} as handover ${id}, merged into ${c.base}. The branch ${branch} was not deleted: ${del.error}` : `Design merged: ${c.id} as handover ${id}, merged into ${c.base}; ${branch} is deleted.`);
+    toast(pr.updated ? `PR updated: ${c.id} (handover ${id}) is pushed to the open PR ${pr.url}. Sent, awaiting build.` : `Sent: ${c.id} as handover ${id}. PR opened at ${pr.url}. Awaiting build; ${branch} stays.`);
   } finally { A.freezing = false; if (A.activity === 'design') renderSidebar(); }
 }
