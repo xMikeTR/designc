@@ -7,6 +7,8 @@ let nextId = 1; const pending = new Map(); let cwd = null, sessionId = null, mcp
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 const req = (method, params) => new Promise((res, rej) => { const id = nextId++; pending.set(id, { res, rej }); out({ id, method, params }); });
 const update = u => out({ method: 'session/update', params: { sessionId, update: u } });
+// Tool results arrive framed as <untrusted-data> (D10); this script parses them, so it takes the frame off.
+const unframe = t => (/^<untrusted-data [^>]*id="([0-9a-f]+)">\n([^]*)\n<\/untrusted-data id="\1">$/.exec(t) || [])[2] ?? t;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function say(text) { for (const w of text.split(/(?<= )/)) { update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: w } }); await sleep(10); } }
 
@@ -50,7 +52,7 @@ async function quietTurn() {
 // MOCK_SCRIPT=study: the Researcher in a study notebook. Lists the topics, then adds a source and a finding
 // citing it to the first open one, each through designc's approval card.
 async function studyTurn() {
-  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   await say('Reading the study topics through designc. ');
   let topic = null;
   await tool('s1', 'designc: read_study', 'read', async () => { const list = JSON.parse(await call('read_study', {})); topic = (list.find(t => t.status === 'open') || {}).id; return `${list.length} topics`; });
@@ -63,7 +65,7 @@ async function studyTurn() {
 
 // MOCK_SCRIPT=compose: the Compose stage. Reads the pack, tries a spec that fails its checks (refused, no card), then mints a good one.
 async function composeTurn() {
-  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   await say('Reading the pinned pack through designc. ');
   await tool('c1', 'designc: read_ui_pack', 'read', async () => `${JSON.parse(await call('read_ui_pack', {})).components.length} components`);
   const base = JSON.parse(require('fs').readFileSync(path.join(cwd, 'ui/specs/bordereaux.json'), 'utf8'));
@@ -77,7 +79,7 @@ async function composeTurn() {
 // MOCK_SCRIPT=addpack: Compose needs DataTable and the pack has no manifest for it. The spec is refused (no card), the agent offers the
 // manifest in MOCK_COMPONENT_FILE (status none) through add_pack_component, and when that is approved the same spec mints behind a card.
 async function addPackTurn() {
-  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   const fs = require('fs');
   await say('Reading the pinned pack through designc. ');
   await tool('a1', 'designc: read_ui_pack', 'read', async () => `${JSON.parse(await call('read_ui_pack', {})).components.length} components`);
@@ -95,7 +97,7 @@ async function addPackTurn() {
 
 // MOCK_SCRIPT=legacy: drafts the legacy spec of a screen (invoices): asks for the skeleton, then mints it as ui/legacy/invoices.json.
 async function legacyTurn() {
-  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   await say('Drafting the legacy spec. ');
   await tool('l1', 'designc: draft_legacy', 'read', () => call('draft_legacy', { screen: 'invoices', from: 'graph' }).catch(e => String(e.message)));
   const base = JSON.parse(require('fs').readFileSync(path.join(cwd, 'ui/specs/bordereaux.json'), 'utf8'));
@@ -107,7 +109,7 @@ async function legacyTurn() {
 // MOCK_SCRIPT=scenarios: Grill-me drafts a structured test scenario for ORD-1. The first try quotes a sentence the page does not
 // have (refused, no card); the second is valid and carries an open question, so it is minted but cannot be bound.
 async function scenariosTurn() {
-  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.content[0].text; };
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   await say('Reading the page of ORD-1. ');
   await tool('s1', 'designc: read_import_page', 'read', () => call('read_import_page', { requirement_id: 'ORD-1' }));
   const scenario = {
@@ -174,7 +176,7 @@ async function turn(prompt) {
   const tools = await mcp.call('tools/list', {});
   const findings = await tool('t1', `designc: get_findings (${tools.tools.length} designc tools available)`, 'read', async () => {
     const r = await mcp.call('tools/call', { name: 'get_findings', arguments: {} });
-    const list = JSON.parse(r.content[0].text); return `${list.filter(f => f.severity === 'error' && !f.suppressed).length} errors, ${list.filter(f => f.severity === 'warning' && !f.suppressed).length} warnings; first: ${list[0].code} ${list[0].where}`;
+    const list = JSON.parse(unframe(r.content[0].text)); return `${list.filter(f => f.severity === 'error' && !f.suppressed).length} errors, ${list.filter(f => f.severity === 'warning' && !f.suppressed).length} warnings; first: ${list[0].code} ${list[0].where}`;
   });
   plan(['completed', 'in_progress', 'pending', 'pending']);
   update({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'Run `dotnet test Fares.sln`', kind: 'execute', status: 'pending', rawInput: { command: 'dotnet test Fares.sln' } });
