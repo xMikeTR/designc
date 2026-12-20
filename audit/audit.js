@@ -4,12 +4,13 @@
 // docs: "designc health overlay: schema and first slice", section "Audit CLI". The analysed repo is NEVER written to:
 // scan works on a copy of the committed tree inside --out.
 //
-//   audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip] [--sonar]      findings.sarif
+//   audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip] [--sonar] [--trust-repo]      findings.sarif
+//                                                                        dotnet (MSBuild) and knip run the repo's own build files and config, so they run only with --trust-repo
 //   audit rollup --sarif <file> --model <registry dir> --out <dir> [--repo <dir>] [--config <file>] [--baseline <file>] [--write-baseline] [--evidence <file>]
 //                                                                        health.json
 //   audit record --out <dir> --element <id> --property <idempotent|cached> --by <check name> --result <pass|fail> [--repo <dir>]
 //                                                                        appends a `check` to <dir>/evidence.json, stamped with the repo's HEAD
-//   audit diff <repo> --base <ref> [--project ...] [--tools ...]            SARIF of findings new since <ref>, on stdout
+//   audit diff <repo> --base <ref> [--project ...] [--tools ...] [--trust-repo]            SARIF of findings new since <ref>, on stdout
 //   audit security --registry <dir> [--semgrep-config <cfg>]                secrets, vulnerable dependencies and insecure code in the
 //                                                                        registry's codebase (or each of its repos), rolled up into
 //                                                                        <dir>/health.json; prints a JSON summary on stdout
@@ -170,12 +171,26 @@ function stamp(sarif, work) {
   return sarif;
 }
 
+// dotnet (MSBuild evaluates and builds the repo's projects, targets, analyzers) and knip (loads the repo's config and plugins)
+// execute code the repo supplies. They run only when the person says the repo is trusted (--trust-repo). The other tools read files.
+const EXECUTES_REPO_CODE = { dotnet: 'MSBuild (evaluates and builds the repo\'s projects)', knip: 'knip (loads the repo\'s config files)' };
+function gateTools(want, o) {
+  const held = want.filter(t => EXECUTES_REPO_CODE[t]);
+  if (!held.length || o['trust-repo']) return want;
+  const why = `${held.map(t => EXECUTES_REPO_CODE[t]).join(' and ')} would run code from the repo. Add --trust-repo to run ${held.join(' and ')} if you trust this repo.`;
+  const rest = want.filter(t => !EXECUTES_REPO_CODE[t]);
+  if (!rest.length) die(`refused: ${why} Nothing else to run, so nothing was scanned.`);
+  for (const t of held) { console.error(`audit: ${t} skipped: not trusted (${why})`); if (o.skipped) o.skipped.push({ tool: t, reason: 'repo not trusted; use --trust-repo' }); }
+  return rest;
+}
+
 // Analyse one materialised tree: the requested tools, merged into one SARIF log with repo-relative uris.
 function scanTree(work, out, o) {
   const has = f => fs.existsSync(path.join(work, f));
-  const want = o.tools ? o.tools.split(',') : [...(findTarget(work) || o.project ? ['dotnet'] : []), ...(has('package.json') ? ['eslint', 'jscpd', 'knip'] : [])];
+  let want = o.tools ? o.tools.split(',') : [...(findTarget(work) || o.project ? ['dotnet'] : []), ...(has('package.json') ? ['eslint', 'jscpd', 'knip'] : [])];
   if (o.security) for (const t of Security.SECURITY_TOOLS) if (!want.includes(t)) want.push(t);
   if (!want.length) die('nothing to analyse: no .sln/.csproj and no package.json (see --tools)');
+  want = gateTools(want, o);
   fs.mkdirSync(out, { recursive: true });
   const tools = want.some(t => !['dotnet', ...Security.SECURITY_TOOLS].includes(t)) ? toolsDir() : null;
   let runs = [];
@@ -211,9 +226,9 @@ function repoArg(o, usage) {
 const outside = (out, repo) => { if (out === repo || out.startsWith(repo + path.sep)) die('--out must be outside the analysed repo'); };
 
 function scan(argv) {
-  const o = parseArgs(argv, ['sonar', 'security']);
+  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo']);
   o.skipped = [];
-  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip,gitleaks,osv,semgrep] [--security] [--sonar]');
+  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip,gitleaks,osv,semgrep] [--security] [--sonar] [--trust-repo]');
   const { repo, commit } = repoArg(o, 'usage: audit scan <repo> --out <dir>');
   const out = path.resolve(o.out); outside(out, repo);
   const work = path.join(out, 'work');
@@ -230,8 +245,8 @@ function scan(argv) {
    stderr; exit 1 if there are any. A finding is the same finding when rule, path and the code around it match, so a
    moved block is not new; a second identical smell next to the first is (counted, not set-compared). */
 function diff(argv) {
-  const o = parseArgs(argv, ['sonar', 'security']);
-  if (!o.base) die('usage: audit diff <repo> --base <ref> [--project <sln|csproj>] [--tools ...]');
+  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo']);
+  if (!o.base) die('usage: audit diff <repo> --base <ref> [--project <sln|csproj>] [--tools ...] [--trust-repo]');
   const { repo } = repoArg(o, 'usage: audit diff <repo> --base <ref>');
   if (gitIn(repo, 'rev-parse', '--verify', '--quiet', `${o.base}^{commit}`).status !== 0) die(`no such ref: ${o.base}`);
   const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'audit-diff-'));
@@ -441,4 +456,4 @@ if (require.main === module) {
   else if (cmd === 'security') security(rest);
   else die('usage: audit <scan|rollup|diff|record|security> ...');
 }
-module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs, securityAudit };
+module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs, securityAudit, gateTools };
