@@ -31,27 +31,6 @@ function childEnv(env, inherit = []) {
   return out;
 }
 
-// VS Code workspace trust: a folder is trusted if it, or any ancestor, was trusted.
-// `all` is the user-level trust-everything switch (state.json `trustAllFolders`). It is never read from
-// designc.json: a repository must not be able to switch off the question about itself.
-function isTrusted(trusted, root, all = false) {
-  if (all === true) return true;
-  const base = path.resolve(root), real = realish(base);
-  return trusted.some(t => { const a = path.resolve(t); return [base, real].some(p => p === a || p.startsWith(a + path.sep)); });
-}
-
-// What the trust dialog may offer: this folder, the repository holding it, and its parent. Never the
-// filesystem root or the home folder, and no duplicates.
-function trustChoices(root, repoRoot, home) {
-  const out = [{ kind: 'folder', path: root }];
-  const add = (kind, p) => {
-    if (!p || out.some(o => o.path === p) || p === path.parse(p).root || p === home) return;
-    out.push({ kind, path: p });
-  };
-  add('repo', repoRoot); add('parent', path.dirname(root));
-  return out;
-}
-
 // Exported pages for requirement import: .html, .htm, .md and .markdown files directly in `dir` (no recursion).
 // A symlink is skipped, as is a file over `maxBytes`; both are named in `skipped` so the review can say so.
 // A page's images sit in `<stem>.assets/` beside it (the fetch scripts write them there; a person can too): each page carries
@@ -373,4 +352,4 @@ function scratchFiles(dir, scratch) {
   return out.slice(0, 200);
 }
 
-module.exports = { scratchFiles, readTree, treeFiles, TREE_SKIP, imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };
+module.exports = { scratchFiles, readTree, treeFiles, TREE_SKIP, imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, copyPreviews, commandCheck, confine, childEnv, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage };

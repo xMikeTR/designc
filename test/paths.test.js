@@ -30,33 +30,6 @@ test('childEnv drops secret-looking names unless inherited explicitly', () => {
   assert.equal(childEnv(env, ['ANTHROPIC_API_KEY']).GH_TOKEN, undefined);
 });
 
-const { isTrusted, trustChoices } = require('../paths.js');
-
-test('isTrusted: the folder itself or any trusted ancestor, never a sibling or a lookalike prefix', () => {
-  const t = [path.join(tmp, 'work')];
-  assert.equal(isTrusted(t, path.join(tmp, 'work')), true);
-  assert.equal(isTrusted(t, path.join(tmp, 'work', 'repo', 'registry')), true);
-  assert.equal(isTrusted(t, path.join(tmp, 'work2')), false);
-  assert.equal(isTrusted(t, tmp), false);
-  assert.equal(isTrusted([], root), false);
-});
-
-test('trustChoices: folder first, then the repository, then the parent; no duplicates, never the home or filesystem root', () => {
-  const home = os.homedir();
-  const c = trustChoices('/w/repo/registry', '/w/repo', '/nohome');
-  assert.deepEqual(c.map(x => x.path), ['/w/repo/registry', '/w/repo']);
-  assert.deepEqual(trustChoices('/w/repo', '/w/repo', '/nohome').map(x => x.path), ['/w/repo', '/w']);
-  assert.deepEqual(trustChoices('/w', null, '/w').map(x => x.path), ['/w']);
-  assert.deepEqual(trustChoices(path.join(home, 'x'), null, home).map(x => x.path), [path.join(home, 'x')]);
-});
-
-test('isTrusted: the user-level trust-everything switch trusts any folder, nothing else does', () => {
-  assert.equal(isTrusted([], '/w/repo'), false);
-  assert.equal(isTrusted([], '/w/repo', true), true);
-  assert.equal(isTrusted([], '/w/repo', 'yes'), false, 'only the boolean true counts');
-  assert.equal(isTrusted([], '/w/repo', undefined), false);
-});
-
 const { registryDir } = require('../paths.js');
 
 test('registryDir resolves a listed key relative to the open folder; reads inside it go through confine', () => {

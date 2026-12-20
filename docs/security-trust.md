@@ -26,7 +26,16 @@ designc computes one fingerprint (a SHA-256 of exactly these values, key order i
 - **One dialog at a time.** If several things need the answer at once, they wait for the same dialog. A **Cancel** is remembered until you quit designc (for that exact set of settings): check runs then simply do not hand over `inheritEnv` and do not ask again. Pressing the button, or doing one of the deliberate actions above, asks again. A changed file is a new question.
 - **Only what the feature uses.** An unused `llmProviders.*` entry with an http address does not block plain chat; it is refused when the model picker would use it. The same holds for each ACP and AG-UI agent and for Langfuse. The approval dialog still lists the whole file, because one approval covers one fingerprint.
 
-Programs also need **folder trust** (the existing "Trust folder" dialog, with the exact command line). That covers connecting an ACP agent, `llm.command`, and the Factory check.
+Programs also need **folder trust** (the "Trust folder" dialog). That covers connecting an ACP agent, `llm.command`, the Factory check, decision checks, work gate commands, installs, PeasyAI, git and the terminal.
+
+## Folder trust
+
+- **Exact folder only.** Trust is stored for the one folder you chose it in. A trusted parent folder does not cover its subfolders, and the dialog no longer offers the repository or the parent. An entry stored by an older designc for a parent folder now counts only for that exact folder (and, like every old entry, asks once more, see below).
+- **Bound to the commands.** designc fingerprints (SHA-256) every command the folder defines that runs under folder trust: the program fields of `designc.json` (`llm.command`, `acpAgents.*`, `dispatch.*`, `langfuse.start`, `p.ai`, `work.gate`), every decision's `checks` and every work item's `done_when` gate. The fingerprint is stored beside the folder in designc's `state.json`. If the set changes, for example after `git pull` adds a check, the trust no longer applies: git, checks and programs are blocked until you trust again, and the dialog says the commands changed.
+- **Every command is listed.** The dialog shows each command with the file it is written in, not only the one you are about to run.
+- **Same asking rules.** The dialog opens only on a deliberate action, one at a time, as above. Opening the folder or a `git pull` never asks and never runs anything: git shows "Trust this folder" until you trust again.
+- **Old entries ask once.** An entry saved before this change has no fingerprint. It is not honoured: the next deliberate action asks, and trusting replaces the old entry.
+- Not covered by the fingerprint: what a listed command runs (a script it calls can change without the list changing), and the terminal, which runs only what you type.
 
 ## Built-in agents cannot be redefined
 
@@ -59,8 +68,8 @@ Versions were read with `npm view <package> version` on 2026-12-19. To update: r
 
 ## Limits
 
-- `trustAllFolders: true` skips the folder-trust question but not this approval.
-- Decision checks, work gate commands and the terminal run shell text from the repository under the existing folder trust; this document does not change that.
+- `trustAllFolders: true` (in `state.json` only, never read from `designc.json`) skips the folder-trust question entirely, including the command-set check, but not the settings approval above.
+- Decision checks, work gate commands and the terminal run shell text from the repository under folder trust, so they are part of the fingerprint above; a changed decision file asks again.
 - The Set up page's "Test connection" asks before sending to a new address; when the host and variable are already in the folder's file, it now needs this approval too.
 
 ## Page policy and IPC sender

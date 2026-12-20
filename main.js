@@ -68,7 +68,8 @@ function inside(rel) {
 }
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
 const TS = require('./trust-settings');
-const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, treeFiles, readTree, scratchFiles, childEnv, isTrusted, trustChoices, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
+const TC = require('./trust-commands');
+const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, treeFiles, readTree, scratchFiles, childEnv, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
 async function tree(abs, depth = 0) {
@@ -862,16 +863,18 @@ async function inheritList(quiet = true, explicit = false) {
   return (await gateSettings('inherit', { quiet, explicit })) ? [] : l.map(String);
 }
 
-// One trust decision per folder covers decision checks and git. Asked at most once, saved in state.json.
+// One trust decision per exact folder, bound to the set of commands the folder defines (trust-commands.js). Saved in state.json.
+// A changed set (for example after git pull) or an old entry with no fingerprint asks again, only on a deliberate action.
+const folderTrusted = () => TC.covers(state.trusted, root, TC.fingerprint(TC.collect(root)));
 async function ensureTrusted({ button, title, message, detail }) {
-  if (isTrusted(state.trusted, root, state.trustAllFolders)) return true;
-  // Like VS Code: trust this folder, the repository around it, or its parent. A trusted ancestor covers its subfolders.
-  const choices = trustChoices(root, git.findRepo(root), os.homedir());
-  const label = c => c.kind === 'folder' ? button : c.kind === 'repo' ? `Trust the whole repository (${path.basename(c.path)})` : `Trust the parent folder (${path.basename(c.path)})`;
-  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [...choices.map(label), 'Cancel'], defaultId: choices.length, cancelId: choices.length, title, message,
-    detail: `${detail || ''}\n\nTrusting a folder also trusts everything inside it.`.trim() });
-  if (r.response >= choices.length) return false;
-  state.trusted.push(choices[r.response].path); saveState();
+  if (state.trustAllFolders === true) return true;
+  const list = TC.collect(root), fp = TC.fingerprint(list);
+  if (TC.covers(state.trusted, root, fp)) return true;
+  const known = state.trusted.some(e => path.resolve(typeof e === 'string' ? e : e && e.path || '') === path.resolve(root));
+  const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [button, 'Cancel'], defaultId: 1, cancelId: 1, title, message,
+    detail: `${detail || ''}\n\n${known ? 'This folder was trusted before, but the commands it can run have changed (or were never recorded). ' : ''}${TC.describe(list)}\n\nTrust applies to this exact folder and these commands. If they change, designc asks again.`.trim() });
+  if (r.response !== 0) return false;
+  state.trusted = TC.remember(state.trusted, root, fp); saveState(); trustMemo = { at: 0, root: null, ok: false };
   return true;
 }
 // Decision checks are shell commands from the repository, so the folder must be trusted first.
@@ -977,7 +980,14 @@ handle('term:resize', (id, cols, rows) => !!terminals && terminals.resize(id, co
 handle('term:close', id => !!terminals && terminals.close(id));
 
 // Git. Finding a repo runs nothing; every call that runs git waits for the folder to be trusted.
-const gitTrusted = () => !!root && isTrusted(state.trusted, root, state.trustAllFolders);
+// Git reads run often, so the command scan is cached for a moment; ensureTrusted always rescans.
+let trustMemo = { at: 0, root: null, ok: false };
+const gitTrusted = () => {
+  if (!root) return false;
+  if (state.trustAllFolders === true) return true;
+  if (trustMemo.root !== root || Date.now() - trustMemo.at > 1500) trustMemo = { at: Date.now(), root, ok: folderTrusted() };
+  return trustMemo.ok;
+};
 const NOT_TRUSTED = { error: 'Trust this folder before using git here.' };
 handle('git:status', async () => {
   if (!root) return { repo: false };
