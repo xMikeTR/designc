@@ -23,3 +23,12 @@ test('other pages, schemes and a gone frame are rejected', () => {
   assert.equal(isOwnSender(null, idx), false);
   assert.equal(isOwnSender({}, idx), false);
 });
+
+test('one file in different spellings is accepted: percent-encoding, and on Windows the drive letter case', () => {
+  const own = 'file:///C:/Program%20Files/designc/resources/app.asar/renderer/index.html';
+  assert.equal(isOwnSender({ url: 'file:///c:/Program Files/designc/resources/app.asar/renderer/index.html', parent: null }, own, true), true);
+  assert.equal(isOwnSender({ url: 'file:///c:/Program%20Files/designc/resources/app.asar/renderer/index.html', parent: null }, own, false), false);
+  assert.equal(isOwnSender({ url: 'file:///C:/Program%20Files/designc/resources/app.asar/renderer/other.html', parent: null }, own, true), false);
+  assert.equal(isOwnSender({ url: 'file://server/share/designc/renderer/index.html', parent: null }, 'file://server/share/designc/renderer/index.html', true), true);
+  assert.equal(isOwnSender({ url: 'file://evil/share/designc/renderer/index.html', parent: null }, 'file://server/share/designc/renderer/index.html', true), false);
+});
