@@ -3852,7 +3852,7 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   const handover = yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover;
   await expect(pm.locator('[data-pm="factory"]')).toContainText('Sent, awaiting build');
 
-  // The Factory builds, then parks at unit W-parity (rows as RegistryLedgerProjector writes them: run_started, run_ended parked with the checkpoint message).
+  // The Factory builds, then parks at unit W-parity (rows as RegistryLedgerProjector writes them: run_started, run_ended parked with the checkpoint field and message).
   const t = Date.now();
   const row = (n, kind, o) => JSON.stringify({ schema_version: 1, event_id: `fs${n}`, ts: t + n, kind, by: 'factory-s2', system: 'factory-s2', payload: { run_id: 'run-7' }, ...o });
   const pipe = path.join(reg, 'ledger/pipeline.jsonl');
@@ -3861,7 +3861,7 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   await page.evaluate(() => onFolder(A.root));
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-pm="factory"]')).toContainText('Building');
-  fs.appendFileSync(pipe, row(2, 'run_ended', { run: 'run-7', handover, status: 'parked', reason: 'unit W-parity failed its gates (tags filter test red). Earlier units stay on factory/run-7. Next: fix the design on change/orders, re-send, approve the new head on the PR, then re-run with --run-id run-7' }) + '\n');
+  fs.appendFileSync(pipe, row(2, 'run_ended', { run: 'run-7', handover, status: 'parked', reason: 'unit W-parity failed its gates (tags filter test red). Earlier units stay on factory/run-7. Next: fix the design on change/orders, re-send, approve the new head on the PR, then re-run with --run-id run-7', checkpoint: { kind: 'unit', unit: 'W-parity', findings: 'unit W-parity failed its gates (tags filter test red). Earlier units stay on factory/run-7. Next: fix the design on change/orders, re-send, approve the new head on the PR, then re-run with --run-id run-7' } }) + '\n');
   await page.evaluate(() => onFolder(A.root));
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const fx = pm.locator('[data-pm="factory"]');

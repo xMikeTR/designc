@@ -147,3 +147,31 @@ test('a run with no run_stage rows has no stage', () => {
   assert.equal(r.stage, null);
   assert.deepEqual(r.stages, []);
 });
+
+test('run_ended may carry a checkpoint, code_merged names the code PR; old rows stay valid', () => {
+  const e = { kind: 'run_ended', by: 'p', run: 'r1', handover: H, status: 'parked', reason: 'unit W-1 failed its gates (x)' };
+  assert.deepEqual(Ledger.validate(e), []);
+  assert.deepEqual(Ledger.validate({ ...e, checkpoint: { kind: 'unit', unit: 'W-1', findings: 'x' } }), []);
+  assert.deepEqual(Ledger.validate({ ...e, checkpoint: { kind: 'drift' } }), []);
+  assert.ok(Ledger.validate({ ...e, checkpoint: { kind: 'later' } }).some(x => /checkpoint\.kind/.test(x)));
+  assert.ok(Ledger.validate({ ...e, checkpoint: { kind: 'unit', findings: ['x'] } }).some(x => /checkpoint\.findings/.test(x)));
+  assert.ok(Ledger.validate({ ...e, checkpoint: 'unit' }).length > 0);
+  assert.ok(Ledger.PIPELINE_KINDS.includes('code_merged'));
+  const m = { kind: 'code_merged', by: 'p', run: 'r1', code_pr: 'https://x/pr/9' };
+  assert.deepEqual(Ledger.validate(m), []);
+  assert.deepEqual(Ledger.validate({ ...m, registry_pr: 'u', registry_commit: 'abc', handover: H }), []);
+  assert.ok(Ledger.validate({ ...m, code_pr: undefined }).length > 0);
+});
+
+test('Python judges the checkpoint and code_merged rows the same way', () => {
+  const { execFileSync } = require('node:child_process');
+  const base = { schema_version: 1, event_id: 'e', ts: 1, by: 'p', run: 'r1' };
+  const ended = { ...base, kind: 'run_ended', handover: H, status: 'parked', reason: 'x' };
+  const lines = [ended, { ...ended, checkpoint: { kind: 'unit', unit: 'W-1', findings: 'f' } }, { ...ended, checkpoint: { kind: 'other' } },
+    { ...ended, checkpoint: { kind: 'unit', findings: ['f'] } }, { ...ended, checkpoint: 'unit' },
+    { ...base, kind: 'code_merged', code_pr: 'u' }, { ...base, kind: 'code_merged', code_pr: 'u', registry_pr: 'r', registry_commit: 'c' }, { ...base, kind: 'code_merged' }];
+  const py = 'import json,sys; from designc import ledger; print(json.dumps([len(ledger.validate(json.loads(l))) > 0 for l in sys.stdin.read().splitlines()]))';
+  const out = JSON.parse(execFileSync('python3', ['-c', py], { cwd: require('node:path').join(__dirname, '..', 'python'), input: lines.map(l => JSON.stringify(l)).join('\n') }).toString());
+  assert.deepEqual(out, lines.map(l => Ledger.validate(l).length > 0));
+  assert.deepEqual(out, [false, false, true, true, true, false, false, true]);
+});

@@ -66,6 +66,7 @@
     "run_started",
     "run_stage",
     "run_ended",
+    "code_merged",
     "parity_result",
     "ui_result",
     "ui_skipped",
@@ -94,6 +95,7 @@
     "preview_approved_shape",
     "spec_bound_shape",
     "hash_not_blank",
+    "checkpoint_shape",
     "ended_needs_reason",
     "aborted_needs_reason",
     "caught_by_member",
@@ -310,6 +312,27 @@
         "check_needs_subject",
         "fail_needs_evidence"
       ]
+    },
+    "code_merged": {
+      "stream": "pipeline.jsonl",
+      "required": [
+        "run",
+        "code_pr"
+      ],
+      "optional": [
+        "handover",
+        "registry_pr",
+        "registry_commit"
+      ],
+      "enums": {},
+      "types": {
+        "run": "string",
+        "handover": "string",
+        "code_pr": "string",
+        "registry_pr": "string",
+        "registry_commit": "string"
+      },
+      "rules": []
     },
     "decision_promoted": {
       "stream": "designc.jsonl",
@@ -1010,7 +1033,8 @@
         "status"
       ],
       "optional": [
-        "reason"
+        "reason",
+        "checkpoint"
       ],
       "enums": {
         "status": [
@@ -1024,10 +1048,12 @@
         "run": "string",
         "handover": "string",
         "status": "string",
-        "reason": "string"
+        "reason": "string",
+        "checkpoint": "object"
       },
       "rules": [
-        "ended_needs_reason"
+        "ended_needs_reason",
+        "checkpoint_shape"
       ]
     },
     "run_stage": {

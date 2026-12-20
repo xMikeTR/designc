@@ -591,7 +591,7 @@ function factoryPane(c, lastSent, pm) {
       <div data-fs-resume>${code(fs.resume)}</div>`;
   } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>`;
   else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>`;
-  else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)}). Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
+  else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.
   const mv = pm && pm.main && pm.main.moved && fs.state !== 'done';

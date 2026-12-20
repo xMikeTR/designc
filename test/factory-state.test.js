@@ -58,3 +58,22 @@ test('succeeded is built; a failed run says so; done needs the handover on main 
   assert.equal(derive([...ev, row('handover_closed', { outcome: 'merged' })]).state, 'done');
   assert.equal(derive([], { onMain: true }).state, 'done', 'main has it even with no row');
 });
+
+test('the checkpoint field wins over the reason text, and the Next advice is dropped from its findings', () => {
+  const cp = { kind: 'unit', unit: 'W-9', findings: 'unit W-9 failed its gates (red). Earlier units stay on x. Next: fix the design' };
+  const s = derive([row('run_started'), row('run_ended', { status: 'parked', reason: 'text that matches nothing', checkpoint: cp })]);
+  assert.deepEqual([s.state, s.kind, s.unit], ['checkpoint', 'unit', 'W-9']);
+  assert.equal(s.findings, 'unit W-9 failed its gates (red). Earlier units stay on x');
+  const d = derive([row('run_started'), row('run_ended', { status: 'parked', reason: unitMsg, checkpoint: { kind: 'drift', findings: 'registry main has moved' } })]);
+  assert.deepEqual([d.kind, d.unit, d.label], ['drift', undefined, 'Checkpoint: main moved'], 'the field beats a reason that says unit');
+  const bad = derive([row('run_started'), row('run_ended', { status: 'parked', reason: unitMsg, checkpoint: { kind: 'nonsense' } })]);
+  assert.equal(bad.unit, 'W-2', 'a malformed field falls back to the text');
+});
+
+test('built shows the code PR from code_merged of the same run; none is fine', () => {
+  const ev = [row('run_started'), row('code_merged', { handover: undefined, code_pr: 'https://x/pr/9', registry_pr: 'https://x/pr/3', registry_commit: 'abc' }), row('run_ended', { status: 'succeeded' })];
+  const s = derive(ev);
+  assert.deepEqual([s.state, s.codePr, s.registryPr, s.registryCommit], ['built', 'https://x/pr/9', 'https://x/pr/3', 'abc']);
+  assert.equal(derive([row('run_started'), row('code_merged', { code_pr: 'p', run: 'other' }), row('run_ended', { status: 'succeeded' })]).codePr, undefined);
+  assert.equal(derive([row('run_started'), row('run_ended', { status: 'succeeded' })]).codePr, undefined);
+});
