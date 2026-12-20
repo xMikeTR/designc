@@ -5,6 +5,7 @@
    applied in, the overlay (the registry as it would be), what the gate says new about it, the per-part decisions and the apply
    loop that stops at the first failure. renderer/agent.js does the validating (the writers) and the writing. */
 const DraftReq = (() => {
+  const UT = typeof Untrusted !== 'undefined' ? Untrusted : require('./untrusted.js');
   // Apply order is model -> acceptance -> scenarios -> checks: each part may name something an earlier kind created.
   const KINDS = {
     model_edit: { tool: 'propose_model_edit', order: 0, label: 'Model edit' },
@@ -141,7 +142,7 @@ const DraftReq = (() => {
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
   // The message the button sends (with the draft-requirement skill): on request only, never started by the app on its own.
-  const request = (id, title) => `Draft requirement ${id}${title ? ` ("${title}")` : ''} as one change set: read its page and images with read_import_page, the model, the gate and what already exists, then call propose_requirement_draft once with the parts the page supports (model edit, acceptance, scenarios, and a decision check only if one is needed). Do not invent behaviour: leave out what the page does not say and tell me. This requirement only.`;
+  const request = (id, title) => `Draft requirement ${id}${title ? ` (${UT.wrap(`title of ${id}`, title)})` : ''} as one change set: read its page and images with read_import_page, the model, the gate and what already exists, then call propose_requirement_draft once with the parts the page supports (model edit, acceptance, scenarios, and a decision check only if one is needed). Do not invent behaviour: leave out what the page does not say and tell me. This requirement only.`;
 
   return { KINDS, MAX_PARTS, shape, label, ordered, merged, record, acceptanceWith, scenariosWith, clauseKey, gateDelta, clauseLine, refusal, init, decide, accepted, editText, parseEdit, replaceArgs, applyAll, report, request };
 })();

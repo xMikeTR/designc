@@ -96,6 +96,8 @@ function rpc(requests, { args = [], env = {}, cwd } = {}) {
     p.stdin.write(requests.map(r => JSON.stringify({ jsonrpc: '2.0', ...r })).join('\n') + '\n');
   });
 }
+// Headless reads come back framed as untrusted data (D10); the framed body is the core's text.
+const unwrap = t => { const m = /^<untrusted-data source="[^"]*" id="([0-9a-f]+)">\n([^]*)\n<\/untrusted-data id="\1">$/.exec(t); assert.ok(m, 'framed'); return m[2]; };
 const REQS = [
   { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
   { id: 2, method: 'tools/list' },
@@ -108,15 +110,15 @@ test('stdio, no URL, --registry: initialize, tools/list (4) and get_gate match t
   assert.match(r[1].result.instructions, /^designc app not running: headless mode/);
   assert.deepEqual(r[2].result.tools.map(t => t.name), ['read_model', 'get_findings', 'get_gate', 'get_code_map']);
   assert.equal(r[3].result.isError, false);
-  assert.equal(r[3].result.content[0].text, Headless.callTool(SAMPLE, 'get_gate').text);
+  assert.equal(unwrap(r[3].result.content[0].text), Headless.callTool(SAMPLE, 'get_gate').text);
   assert.equal(r[4].result.isError, true);
   assert.match(r[4].result.content[0].text, /^designc app not running: list_decisions needs the designc app open/);
 });
 
 test('stdio: DESIGNC_REGISTRY and then the cwd choose the registry', async () => {
   const want = Headless.callTool(SAMPLE, 'get_gate').text;
-  assert.equal((await rpc(REQS.slice(2, 3), { env: { DESIGNC_REGISTRY: SAMPLE } }))[3].result.content[0].text, want);
-  assert.equal((await rpc(REQS.slice(2, 3), { cwd: SAMPLE }))[3].result.content[0].text, want);
+  assert.equal(unwrap((await rpc(REQS.slice(2, 3), { env: { DESIGNC_REGISTRY: SAMPLE } }))[3].result.content[0].text), want);
+  assert.equal(unwrap((await rpc(REQS.slice(2, 3), { cwd: SAMPLE }))[3].result.content[0].text), want);
 });
 
 test('stdio: a URL with nothing listening falls back to headless', async () => {
@@ -124,7 +126,7 @@ test('stdio: a URL with nothing listening falls back to headless', async () => {
   const r = await rpc(REQS, { args: ['--registry', SAMPLE], env: { DESIGNC_MCP_URL: `http://127.0.0.1:${port}`, DESIGNC_MCP_TOKEN: 't' } });
   assert.match(r[1].result.instructions, /^designc app not running: headless mode/);
   assert.equal(r[2].result.tools.length, 4);
-  assert.equal(r[3].result.content[0].text, Headless.callTool(SAMPLE, 'get_gate').text);
+  assert.equal(unwrap(r[3].result.content[0].text), Headless.callTool(SAMPLE, 'get_gate').text);
 });
 
 test('stdio: with an app listening, calls are forwarded unchanged (app mode)', async () => {
