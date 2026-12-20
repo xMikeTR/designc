@@ -1059,7 +1059,7 @@ handle('handover:replace', async (name, files) => {
   if (!gitTrusted()) return NOT_TRUSTED;
   if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name) || !Array.isArray(files) || !files.length) return { error: 'Not a handover to replace.' };
   const prefix = `handovers/${name}/`;
-  if (!files.every(f => f && typeof f.path === 'string' && f.path.startsWith(prefix) && typeof f.text === 'string')) return { error: `Every file must be under ${prefix}.` };
+  if (!files.every(f => f && typeof f.path === 'string' && f.path.startsWith(prefix) && !f.path.split(/[\\/]/).includes('..') && typeof f.text === 'string')) return { error: `Every file must be under ${prefix}.` };
   const have = await git.refs(root); if (have.error) return { error: have.error };
   const cur = have.branches.find(b => b.current);
   if (!cur || !/^change\//.test(cur.name)) return { error: 'A handover is only re-frozen on a change branch.' };
