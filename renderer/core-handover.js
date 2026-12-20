@@ -699,7 +699,7 @@ export { expect };
     return `change: ${q(changeId)}\nunits:\n${units.map(u => `  - id: ${q(u.id)}\n    kind: ${u.kind}\n    order: ${u.order}\n${u.jira ? `    jira: ${q(u.jira)}\n` : ''}    requirements: ${q(u.requirements)}\n    elements: ${q(u.elements)}\n    in_scope: ${q(u.in_scope)}\n    touches: ${q(u.touches)}\n`).join('')}`;
   }
 
-  function handoverPlan({ date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, uiRequired = false, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [], gaps = [], pobserveExclude = [] }) {
+  function handoverPlan({ reuseId = null, date, now, by, model, requirements = [], decisions = [], behaviour: behaviourIn = [], vocabulary = [], evals = [], scenarios = [], acceptance: acceptanceIn = [], tokens = null, specs = { files: [], loop: null }, forecast = null, item: itemIn = null, change = null, units = null, focus = [], domain = [], references = [], referenceMaps = {}, contracts = null, apiContracts: apiIn = [], ui: uiIn = null, uiRequired = false, criteria = null, yamlDump = null, facts = null, testScenarios = [], landings = [], evidence = [], features = [], gaps = [], pobserveExclude = [] }) {
     // A change (C5): N units as one handover. The whole is cut like an item whose scope is the union of the units' (so the model, requirements,
     // evals... are filtered once), and the manifest names each unit. `work_item` stays for one-item freezes only; a one-item freeze never passes `change`.
     const changeId = change ? String(change && change.id != null ? change.id : change) : null;
@@ -775,7 +775,7 @@ export { expect };
     // The .pproj files those test cases run through travel with the .p files, so the Factory can run them; a project no handed-over criterion uses is not copied (a handover without p criteria is unchanged).
     const pprojCopies = projects.filter(f => pTests.some(t => t.pproj === f.path));
     const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...pprojCopies, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const id = `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item && !item._change ? [`work_item\0${item.id}`] : []), ...(changeId ? [`change\0${changeId}`, ...unitList.map(u => `unit\0${JSON.stringify(u)}`)] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(uiUnchecked.length ? [`ui_unchecked\0${JSON.stringify(uiUnchecked)}`] : []), ...(uiRequired === true ? ['ui_required\0true'] : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
+    const id = reuseId || `${String(date).replace(/-/g, '')}-${hash16([...content.map(f => `${f.path}\0${f.text}`), ...(item && !item._change ? [`work_item\0${item.id}`] : []), ...(changeId ? [`change\0${changeId}`, ...unitList.map(u => `unit\0${JSON.stringify(u)}`)] : []), ...refs.map(r => `reference\0${r.key}\0${r.kind}`), ...(uiPart ? uiPart.idEntries : []), ...(uiUnchecked.length ? [`ui_unchecked\0${JSON.stringify(uiUnchecked)}`] : []), ...(uiRequired === true ? ['ui_required\0true'] : []), ...(scn ? scn.idEntries : []), ...(testsDoc && testsDoc.facts ? [`tests-facts\0${testsDoc.facts.sha256}`] : []), ...landingItems.map(l => `landing\0${lkey(l)}\0${l.hash}`), ...(evidenceFile ? [`evidence\0${hash16(evidenceFile.text)}`] : [])].join('\0\0')).slice(0, 8)}`;
     const dir = `handovers/${id}/`;
     const elements = { path: 'elements.json', text: JSON.stringify(elementsDoc, null, 2) + '\n' };
     const idOf = f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); };
@@ -892,6 +892,13 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
     return last && hashOf(last.id) === hashOf(id) ? last.id : null;
   }
 
+  // F2 H2: a change re-sent after a Factory checkpoint keeps its handover folder name (the Factory run names it), so the folder is re-frozen in
+  // place. Two handover.yaml texts describe the same design when they differ only in who froze it and when: the file list carries every hash.
+  function sameHandover(a, b) {
+    const norm = t => String(t || '').split('\n').filter(l => !/^(created|by):/.test(l)).join('\n');
+    return norm(a) === norm(b);
+  }
+
   // Decisions the gate blocks on promotion (no fingerprint, or what they bind changed): a human can re-bind them.
   function rebindable(g) {
     const ids = [];
@@ -906,5 +913,5 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
   }
 
 
-  Object.assign(Core, { elementRisk, holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
+  Object.assign(Core, { sameHandover, elementRisk, holdoutCaseHash, holdoutSpec, acceptanceCopies, handoverUi, handoverElements, uncodedElements, handoverAgents, acceptanceSpecs, buildBrief, handoverDomain, handoverTests, handoverDependencies, handoverScenarioTests, handoverPlan, frozenAs, rebindable, latestHandoverModel });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

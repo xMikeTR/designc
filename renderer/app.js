@@ -2053,6 +2053,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   let plan;
   try {
     plan = Core.handoverPlan({
+      reuseId: change && change.reuse ? change.reuse : null,
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
       features: await read('features', ['.yaml', '.yml']),
       landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: ACC, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
@@ -2076,7 +2077,11 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
       focus: item ? [] : [...new Set([...A.requirements.flatMap(r => r.elements || []), ...A.decisions.filter(d => boundIds.has(d.id)).flatMap(d => d.binds || [])].map(String))],
     });
   } catch (e) { return say(String(e.message || e), 'error'); }
-  const already = Core.frozenAs(plan.id, A.handovers);
+  // A change re-sent after a Factory checkpoint keeps its handover name (F2 H2): same design as the folder holds is already frozen; a changed one is re-frozen in place.
+  const reuse = change && change.reuse && (A.handovers || []).some(h => h && h.id === change.reuse) ? change.reuse : null;
+  const oldHead = reuse ? await readText(`handovers/${reuse}/handover.yaml`) : null;
+  const sameReuse = reuse && oldHead != null && Core.sameHandover(oldHead, plan.files[0].text) ? reuse : null;
+  const already = Core.frozenAs(plan.id, reuse ? [] : A.handovers) || sameReuse;
   if (already && !dry) { if (!preview) toast(`This design is already frozen as ${already}: nothing a handover copies has changed since. A frozen handover is never rewritten.`, 'info', [{ label: 'Open handover', run: () => openFile(`handovers/${already}/handover.yaml`) }]); return { refused: `already frozen as ${already}`, already }; }
   if (needScreen && wasSettled) return refuseScreen();
   const bud = Core.budgetCheck(frozen, A.cfg.budget);
@@ -2084,14 +2089,14 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   // Named in the confirmation, not checked: a missing folder never refuses a freeze.
   const refNote = refs && refs.refs.length ? `\n\nRead-only references named in it (paths stay on this machine): ${refs.refs.map(r => `${r.key} (${r.kind}) at ${r.path}`).join('; ')}. designc does not check that they exist.` : '';
   const ask = (change
-    ? `Send off change ${change.id}?\n\n${plural(change.units.length, 'unit')} in build order: ${change.units.map(u => u.id).join(', ')}.\nOne handover is frozen on the change branch, the branch is pushed and a registry PR into ${change.base || 'main'} is opened or updated (nothing merges until the code is built). The gate over its elements and requirements is green; ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.`
+    ? `Send off change ${change.id}?\n\n${plural(change.units.length, 'unit')} in build order: ${change.units.map(u => u.id).join(', ')}.\n${reuse ? `The design changed since handover ${reuse} was frozen, so that handover is re-frozen in place under the same name (the Factory run names it), and ` : 'One handover is frozen on the change branch, and '} the branch is pushed and a registry PR into ${change.base || 'main'} is opened or updated (nothing merges until the code is built). The gate over its elements and requirements is green; ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.`
     : item
     ? `Freeze work item ${item.id}?\n\nIn scope: ${(item.elements || []).join(', ')}.\nThe handover holds the whole model with these elements marked, and only the requirement, decisions, scenarios and evals they touch. ${scoped.outside} blocking clause${scoped.outside === 1 ? '' : 's'} outside them ${scoped.outside === 1 ? 'is' : 'are'} not counted.${scoped.warnings.length ? `\n\n${plural(scoped.warnings.length, 'warning')} on these elements ${scoped.warnings.length === 1 ? 'is' : 'are'} still unanswered. They do not block this freeze.` : ''}`
     : `Freeze the whole design (${A.cfg.model}) as one handover?\n\n${priced}\n\nThe forecast is written into the handover and compared with the actual spend in Build.`) + refNote;
   const uncovered = plan.testsUnmapped && plan.testsUnmapped.length ? `\n\nNo existing test covers: ${plan.testsUnmapped.map(u => u.element).join(', ')}. The tests the agent writes are their only cover (tests.json).` : '';
   const unlanded = lr.skipped.length ? `\n\n${lr.skipped.map(s => `Landing ${s.requirement} is not approved (${s.reason}), so the handover does not carry its landing.`).join(' ')}` : '';
   const noted = (plan.notes || []).length ? `\n\n${plan.notes.join(' ')}` : '';
-  return { plan, st, lr, frozen, confirmText: ask + uncovered + unlanded + noted };
+  return { plan, st, lr, frozen, reuse, confirmText: ask + uncovered + unlanded + noted };
 }
 // The approved landings a change's handover carries: each unit's own (an item's layer, a requirement's), without repeats.
 function changeLandings(change) {

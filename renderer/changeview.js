@@ -230,6 +230,8 @@ document.addEventListener('click', async e => {
   if (k === 'rebase') return premergeRebase();
   if (k === 'rebase-abort') return premergeAbort();
   if (k === 'sendoff') return changeSendoff();
+  if (k === 'bring-main') return changeBringInMain();
+  if (k === 'fs-refresh') return changeCheckFactory();
   if (k === 'open-file') return openFile(t.dataset.file);
 });
 
@@ -476,6 +478,9 @@ async function premergeRead(c, branch, rb) {
     const m = await host.gitBaseMoved(c.base, branch);
     if (m && m.error) out.error = m.error; else out.moved = !!(m && m.moved);
   }
+  // After a send off: what the remote's base holds (moved past the branch? the handover on it?). No fetch here; "Check the Factory" fetches.
+  out.main = null;
+  if (c.status === 'sent') { const ms = await host.gitMainState(c.base, branch, c.handover); out.main = ms && !ms.error ? ms : null; }
   return out;
 }
 // The files changed between the commit that was approved and the tip, asked once per pair. The ledger may load after git does, so this
@@ -548,6 +553,7 @@ function premergeHtml() {
   const sent = Change.read(CH.current.rec).status === 'sent';
   const sendDetail = sent ? `<div data-pm-sent>Sent, awaiting build${last && last.pr ? `: PR ${/^https?:\/\//.test(last.pr) ? `<a href="${esc(last.pr)}" target="_blank" rel="noreferrer" data-pm-pr="${esc(last.pr)}">${esc(last.pr)}</a>` : esc(last.pr)}${last.commit ? ` at ${esc(String(last.commit).slice(0, 7))}` : ''}` : ''}. The design merges into ${esc(c.base)} when the Factory has built it. Commit more on this branch and Send off again to update the PR.</div>` : '';
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
+  const factoryDetail = sent ? factoryPane(c, last, CH.pm) : '';
   return `<h4 class="hint" data-pm-head>Send off</h4><div data-pm-body>
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
@@ -556,11 +562,62 @@ function premergeHtml() {
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
+    ${factoryDetail}
     ${r.unowned.length || A.asbuiltFull ? row('gaps', 'Gaps owned', r.unowned.length ? tag('fail', `${r.unowned.length} with no owner`) : tag('pass', 'all owned'), r.unowned.length ? `<ul>${r.unowned.map(g => `<li data-pm-gap="${esc(g.name)}"><b>${esc(g.name)}</b> <span class="desc">${esc(g.reasons.map(x => x.text).join(' '))}</span></li>`).join('')}</ul>` : '<div>Every element this change touches either matches the code or has an open work item owning the difference.</div>') : ''}
     ${units ? row('units', 'Units with no work', tag('open', 'none placed'), `<ul>${units}</ul><div class="desc">Advice. Built needs a commit on main and passing gates.</div>`) : ''}
     <div class="item" data-pm="sendoff"><button class="btn primary" data-chg="sendoff" ${r.ready && !A.freezing ? '' : 'disabled'} title="${r.ready ? 'Freeze the change as one handover, push the branch and open a PR into ' + esc(c.base) + '. Nothing is merged until it is built.' : esc(plural(r.blockers.length, 'thing')) + ' to fix first.'}">${sent ? 'Send off again' : 'Send off'}</button>
       ${r.blockers.length ? `<ul data-pm-blockers>${r.blockers.map(b => `<li data-blocker="${esc(b.key)}">${esc(b.text)}${b.action ? ` <button class="lnk" data-chg="addunit" data-el="${esc(b.action.element)}">${esc(b.action.label)}</button>` : ''}</li>`).join('')}</ul>` : '<div class="desc" data-pm-ready>Nothing blocks. Merge design freezes one handover, merges the change into ' + esc(c.base) + ' and deletes the branch.</div>'}
       <div class="desc" data-pm-after>Code is not checked here; it blocks Built on the work items:  failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
+}
+
+// F2 H2: where the Factory is with a sent change, read from the registry ledger (renderer/factorystate.js), and what to do about it.
+function factoryPane(c, lastSent, pm) {
+  const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null });
+  const tagc = { awaiting: 'open', building: 'open', checkpoint: 'fail', parked: 'fail', failed: 'fail', built: 'pass', done: 'pass' }[fs.state] || '';
+  const branch = CH.current.branch, code = t => `<code>${esc(t)}</code>`;
+  let body = '';
+  if (fs.state === 'awaiting') body = `<div>No Factory run has started for handover ${esc(c.handover)}. Approve the PR on the PR host (at the commit sent); the Factory builds it from that commit.</div>`;
+  else if (fs.state === 'building') body = `<div>Run ${esc(fs.runId)} is building${fs.stage ? `: ${esc(fs.stage)}${fs.detail ? ` (${esc(fs.detail)})` : ''}` : ''}.</div>`;
+  else if (fs.state === 'checkpoint') {
+    const what = fs.kind === 'unit' ? `Unit <b>${esc(fs.unit)}</b> failed its gates in run ${esc(fs.runId)}.`
+      : fs.kind === 'full_check' ? `The full check of the built units against the re-approved design failed in run ${esc(fs.runId)}.`
+      : fs.kind === 'drift' ? `Registry ${esc(c.base)} has moved since this design was approved (run ${esc(fs.runId)}).`
+      : `The Factory needs a re-plan for run ${esc(fs.runId)}.`;
+    const steps = fs.kind === 'drift'
+      ? ['Bring in main (the button below).', `Send off again, so the same PR carries the merge.`]
+      : [`Fix the design on ${esc(branch)}, then Send off again (the same PR and handover ${esc(c.handover)} are updated).`];
+    body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>
+      <div>${fs.resent ? 'You sent again after this. ' : ''}What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')} ${steps.length + 1}. Approve the new commit on the PR. ${steps.length + 2}. Resume the Factory run ${esc(fs.runId)}:</div>
+      <div data-fs-resume>${code(fs.resume)}</div>`;
+  } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>`;
+  else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>`;
+  else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)}). Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
+  else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
+  // Drift seen from git: the remote's base has commits this branch lacks.
+  const mv = pm && pm.main && pm.main.moved && fs.state !== 'done';
+  const drift = mv ? `<div data-pm-main-moved>origin/${esc(c.base)} has ${plural(pm.main.total, 'commit')} this branch lacks:<ul>${pm.main.commits.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn" data-chg="bring-main">Bring in main</button> <span class="desc">Merges origin/${esc(c.base)} into ${esc(branch)} here; nothing is pushed. Then Send off again.</span></div>` : '';
+  const conf = CH.mainConflicts && CH.mainConflicts.length ? `<div style="color:var(--warn)" data-pm-main-conflicts>Bringing in main stopped on ${plural(CH.mainConflicts.length, 'conflicting file')}; the merge was given up and nothing changed. Resolve by hand (merge origin/${esc(c.base)} in a terminal, fix these, commit):<ul>${CH.mainConflicts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : '';
+  return `<div class="item" data-pm="factory" data-fs-state="${esc(fs.state)}"><div class="l1"><b>Factory</b> <span class="tag ${tagc}">${esc(fs.label)}</span></div><div class="l2" style="white-space:normal">${body}${drift}${conf}<div><button class="lnk" data-chg="fs-refresh" title="Fetch ${esc(c.base)} from origin and read the ledger again">Check the Factory</button></div></div></div>`;
+}
+async function changeBringInMain() {
+  const c = changeNow(); if (!c || !changeGitReady()) return;
+  if (dirtyBuffers()) return toast('Save or close your unsaved edits before bringing in main.', 'warning');
+  await changeCommitLedger();
+  if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): a merge needs a clean tree.`, 'warning');
+  G.busy = true;
+  const r = await host.gitBringInMain(c.base);
+  G.busy = false;
+  CH.mainConflicts = r && r.conflicts ? r.conflicts : null;
+  await onFolder(A.root); showActivity('design');
+  if (r && r.conflicts) return toast(`Bring in main stopped: ${plural(r.conflicts.length, 'file')} conflict. Nothing was resolved for you and nothing changed. Resolve them by hand.`, 'warning');
+  if (!r || r.error) return toast(`Bring in main: ${(r && r.error) || 'failed'}`, 'warning');
+  toast(r.upToDate ? `${CH.current.branch} already has everything on ${c.base}.` : `Brought ${c.base} into ${CH.current.branch} (not pushed). Send off again to update the PR.`);
+}
+async function changeCheckFactory() {
+  const c = changeNow(); if (!c) return;
+  const r = await host.gitFetchBase(c.base);
+  if (r && r.error) toast(r.error, 'warning');
+  await onFolder(A.root); showActivity('design');
 }
 
 // Commit the ledger line a record just made, so the tree stays clean and switching away works. A ledger that git ignores stays out.
@@ -645,6 +702,8 @@ async function changeSendoff() {
   await changeCommitLedger();
   if ((G.state.files || []).length) return toast(`Commit or stash your ${plural(G.state.files.length, 'changed file')} first (Source control): Send off pushes a clean branch.`, 'warning');
   const branch = CH.current.branch, ch = sendoffChange(c);
+  // Sent before: the handover keeps its name, so the Factory run that names it can resume (F2 H2).
+  if (CH.current.rec.status === 'sent' && CH.current.rec.handover) ch.reuse = String(CH.current.rec.handover);
   A.freezing = true;
   try {
     const p = await freezePrepare(null, { change: ch });
@@ -653,16 +712,20 @@ async function changeSendoff() {
     if (p.already) id = p.already; // frozen on an earlier try that stopped part way: carry on from there
     else {
       if (!confirm(p.confirmText)) return;
+      if (p.reuse) {
+        const rp = await host.handoverReplace(p.reuse, p.plan.files);
+        if (!rp || rp.error) return toast(`Not sent: ${(rp && rp.error) || 'the handover could not be re-frozen'}`, 'error');
+      }
       if ((p.plan.binaryCopies || []).length) {
         try { await host.uiCopyPreviews(p.plan.binaryCopies); } catch (e) { return toast(`Not sent: ${String(e.message || e)}`, 'error'); }
       }
-      for (const f of p.plan.files) await host.write(f.path, f.text);
+      if (!p.reuse) for (const f of p.plan.files) await host.write(f.path, f.text);
       const rev = p.plan.files[0].text.match(/^revision: r-(\w+)/m)[1];
       id = p.plan.id;
       const ev = await recordEvent('handover', { handover: id, revision: rev, commit: p.st.repo ? p.st.head || null : null, dirty: false, change: c.id, units: ch.units.map(u => u.id) });
       if (!ev || !ev.ok) return;
       await host.gitStage([`handovers/${id}`, ledgerFileFor('handover')]);
-      const f = await host.gitCommit(`Freeze handover ${id}`);
+      const f = await host.gitCommit(p.reuse ? `Re-freeze handover ${id}` : `Freeze handover ${id}`);
       if (f.error) { toast(`Send off: the handover ${id} is written but not committed (${f.error}). Commit it in Source control, then Send off again.`, 'error'); return gitRefresh(); }
     }
     // The record says sent, on the branch, so the PR carries it.

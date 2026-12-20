@@ -92,3 +92,19 @@ test('item_done is keyed by the unit id, and a requirement id is a unit id', () 
   const states = Work.states ? Work.states([{ id: 'RE-1' }], [{ kind: 'item_pulled', item: 'RE-1' }, { ...done, item: 'RE-1' }]) : null;
   if (states) assert.equal(states['RE-1'], 'done');
 });
+
+// F2 H2: a change re-sent after a Factory checkpoint keeps its handover folder name: reuseId names the folder and the BUILD.md, and
+// sameHandover tells a changed design from an unchanged one without being fooled by who froze it or when.
+test('reuseId keeps the handover name for a changed design; sameHandover ignores created and by', () => {
+  const first = planOf();
+  const edited = planOf({ requirements: [{ path: 'requirements/RE-1.yaml', text: 'id: RE-1\ntitle: Orders list, with filters\n' }] });
+  assert.notEqual(edited.id, first.id, 'a changed design is a new id by content');
+  const kept = planOf({ requirements: [{ path: 'requirements/RE-1.yaml', text: 'id: RE-1\ntitle: Orders list, with filters\n' }], reuseId: first.id });
+  assert.equal(kept.id, first.id);
+  assert.ok(kept.files.every(f => f.path.startsWith(`handovers/${first.id}/`)), 'every file is in the same folder');
+  assert.match(manifest(kept).id, new RegExp(first.id));
+  const head = p => p.files[0].text;
+  assert.equal(Core.sameHandover(head(first), head(planOf({ now: '2026-12-02T09:00:00Z', by: 'someone-else' }))), true);
+  assert.equal(Core.sameHandover(head(first), head(kept)), false, 'a changed design is not the same handover');
+  assert.equal(Core.sameHandover(head(planOf({ reuseId: first.id })), head(first)), true, 'reuse of an unchanged design is byte for byte the same');
+});
