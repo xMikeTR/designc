@@ -97,3 +97,24 @@ test('doctor check: reports each missing prerequisite in words, and is clean whe
   assert.equal(bad.problems.length, 2);
   assert.equal((await RegistryPr.check(fixture(null).reg, { run: runner({}).run })).problems.length, 1);
 });
+
+test('resolveAz: plain az off Windows; on Windows az.cmd on PATH becomes its python.exe with -IBm azure.cli', () => {
+  assert.deepEqual(RegistryPr.resolveAz({ platform: 'linux' }), { cmd: 'az', prefix: [] });
+  assert.deepEqual(RegistryPr.resolveAz({ platform: 'darwin' }), { cmd: 'az', prefix: [] });
+  // A fake layout: C:\\tools\\other has no az.cmd, C:\\az\\CLI2\\wbin has it and C:\\az\\CLI2\\python.exe exists.
+  const files = new Set(['C:\\az\\CLI2\\wbin\\az.cmd', 'C:\\az\\CLI2\\python.exe']);
+  const env = { PATH: 'C:\\tools\\other;"C:\\az\\CLI2\\wbin";C:\\Windows' };
+  assert.deepEqual(RegistryPr.resolveAz({ platform: 'win32', env, exists: f => files.has(f) }), { cmd: 'C:\\az\\CLI2\\python.exe', prefix: ['-IBm', 'azure.cli'] });
+  // az.cmd found, python.exe missing: an error naming both paths.
+  const r = RegistryPr.resolveAz({ platform: 'win32', env, exists: f => f === 'C:\\az\\CLI2\\wbin\\az.cmd' });
+  assert.match(r.error, /C:\\az\\CLI2\\wbin\\az\.cmd/); assert.match(r.error, /C:\\az\\CLI2\\python\.exe/);
+  // No az.cmd anywhere: missing.
+  assert.deepEqual(RegistryPr.resolveAz({ platform: 'win32', env, exists: () => false }), { missing: true });
+});
+
+test('check names the missing python.exe when az.cmd is found without it (Windows)', async () => {
+  const f = fixture(ADO);
+  const run = (cmd, args, o) => RegistryPr.runTool(cmd, args, { ...o, platform: 'win32', env: { PATH: 'C:\\az\\CLI2\\wbin' }, exists: p => p.endsWith('az.cmd') });
+  const r = await RegistryPr.check(f.reg, { run });
+  assert.equal(r.problems.length, 1); assert.match(r.problems[0], /python\.exe/);
+});

@@ -3,6 +3,8 @@
 // registry main holds only designs that were built, so the Factory completes the PR after the code is built.
 // Azure DevOps goes through the `az` CLI, signed in as the operator (az login, no token stored); a GitHub remote through `gh`.
 // Every call is a fixed argument array through execFile (no shell). The runner is injectable so the tests can assert the exact vectors.
+const fs = require('fs');
+const nodePath = require('path');
 const { execFile } = require('child_process');
 const git = require('./git.js');
 const { childEnv } = require('./paths.js');
@@ -18,8 +20,29 @@ function classify(url) {
   return 'other';
 }
 
+// On Windows az is az.cmd, which execFile cannot run without a shell. Its whole content is `@"%~dp0\..\python.exe" -IBm azure.cli %*`,
+// so find az.cmd on PATH and run that python.exe with the same arguments. Other systems run `az` as it is.
+// -> {cmd, prefix} | {missing: true} (no az.cmd on PATH) | {error} (az.cmd found, its python.exe is not).
+function resolveAz({ platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return { cmd: 'az', prefix: [] };
+  const w = nodePath.win32, pathVar = env.PATH || env.Path || '';
+  for (const dir of pathVar.split(';').map(d => d.trim().replace(/^"|"$/g, '')).filter(Boolean)) {
+    const cmdFile = w.join(dir, 'az.cmd');
+    if (!exists(cmdFile)) continue;
+    const py = w.resolve(dir, '..', 'python.exe');
+    return exists(py) ? { cmd: py, prefix: ['-IBm', 'azure.cli'] } : { error: `Found ${cmdFile}, but the python.exe it runs (${py}) is not there. Reinstall the Azure CLI.` };
+  }
+  return { missing: true };
+}
+
 // The real runner: {out, code, missing}. A non-zero exit is data, not a throw.
-function runTool(cmd, args, { cwd } = {}) {
+function runTool(cmd, args, { cwd, platform, env, exists } = {}) {
+  if (cmd === 'az') {
+    const r = resolveAz({ platform, env, exists });
+    if (r.error) return Promise.resolve({ out: '', err: r.error, code: 1, missing: false });
+    if (r.missing) return Promise.resolve({ out: '', err: 'az.cmd is not on PATH', code: 1, missing: true });
+    cmd = r.cmd; args = [...r.prefix, ...args];
+  }
   return new Promise(resolve => {
     execFile(cmd, args, { cwd, env: childEnv(process.env, []), encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => resolve(err ? { out: stdout || '', err: (stderr || err.message || '').trim(), code: typeof err.code === 'number' ? err.code : 1, missing: err.code === 'ENOENT' } : { out: stdout, err: '', code: 0, missing: false }));
@@ -60,6 +83,7 @@ async function check(root, { run = runTool } = {}) {
   }
   out.tool = 'az';
   const v = await run('az', ['--version'], { cwd: root });
+  if (!v.missing && v.code && /python\.exe/.test(v.err || '')) { out.problems.push(v.err); return out; }
   if (v.missing || v.code) { out.problems.push('The Azure CLI (az) is not installed. Install it, then run az login and az extension add --name azure-devops.'); return out; }
   out.installed = true;
   const acc = await run('az', ['account', 'show', '--output', 'json'], { cwd: root });
@@ -115,4 +139,4 @@ async function send(root, { branch, base, title, body }, { run = runTool } = {})
   return { ok: true, url, updated: false, commit, host: c.host };
 }
 
-module.exports = { classify, check, send, remoteOf, runTool };
+module.exports = { resolveAz, classify, check, send, remoteOf, runTool };
