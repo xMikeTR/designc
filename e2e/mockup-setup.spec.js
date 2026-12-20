@@ -60,7 +60,7 @@ test('user can set up real components: add the preview page, the vite line, the 
   const url = `http://localhost:${port}/ui-contract/preview/mockup.html`;
   await expect(special.getByLabel('Preview page address')).toHaveValue(url);
   await special.getByRole('button', { name: 'Save address' }).click();
-  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui.preview.url).toBe(url);
+  await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui?.preview?.url).toBe(url);
   expect(JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).ui.tsconfig).toBeTruthy(); // the rest is kept
   await special.getByRole('button', { name: 'Add it to vite.config.ts' }).click();
   await page.getByRole('button', { name: 'Write the file' }).click();
