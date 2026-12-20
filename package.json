@@ -43,6 +43,7 @@
       "acp.js",
       "paths.js",
       "trust-settings.js",
+      "ipc-guard.js",
       "mockup-serve.js",
       "mockup-setup-io.js",
       "designc-mcp.js",

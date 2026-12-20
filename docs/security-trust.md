@@ -62,3 +62,9 @@ Versions were read with `npm view <package> version` on 2026-12-19. To update: r
 - `trustAllFolders: true` skips the folder-trust question but not this approval.
 - Decision checks, work gate commands and the terminal run shell text from the repository under the existing folder trust; this document does not change that.
 - The Set up page's "Test connection" asks before sending to a new address; when the host and variable are already in the folder's file, it now needs this approval too.
+
+## Page policy and IPC sender
+
+The window's Content-Security-Policy allows scripts from `'self'` only (the page's own folder, no other `file:` path and no inline scripts). Mockup previews are framed from the `mockup:` scheme and carry their own stricter policy.
+
+Every main-process handler (`handle(...)`, `lsp:send`, `ui:reply`) first checks `event.senderFrame` with `ipc-guard.js`. It accepts a message only from the top-level frame whose URL is designc's own `renderer/index.html`. Sub-frames (mockup previews, embedded pages), other URLs and a frame that is already gone are refused. The check is one pure function, tested in `test/ipc-guard.test.js`.

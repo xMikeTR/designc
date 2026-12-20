@@ -1,4 +1,5 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
+const IpcGuard = require('./ipc-guard');
 const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
@@ -95,7 +96,10 @@ function startLsp() {
   child.stderr.on('data', d => console.error('designc-lsp:', String(d).trimEnd()));
   child.on('exit', code => { if (child === lsp) { lsp = null; if (win) win.webContents.send('lsp:exit', code); } });
 }
-ipcMain.on('lsp:send', (_e, m) => { if (lsp && lsp.connected) lsp.send(m); });
+ipcMain.on('lsp:send', (e, m) => { if (!fromOwnPage(e)) return; if (lsp && lsp.connected) lsp.send(m); });
+
+const INDEX_URL = IpcGuard.ownIndexUrl(path.join(__dirname, 'renderer', 'index.html'));
+const fromOwnPage = e => IpcGuard.isOwnSender(e.senderFrame, INDEX_URL);
 
 function setRoot(dir) {
   stopLsp();
@@ -219,7 +223,7 @@ function createWindow() {
 }
 
 // ---------- IPC ----------
-const handle = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => fn(...a));
+const handle = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { if (!fromOwnPage(e)) throw new Error('refused: ' + ch + ' only answers designc\'s own page'); return fn(...a); });
 handle('app:boot', async () => ({ recent: state.recent, root: root ? { root, name: path.basename(root) } : null, user: os.userInfo().username, platform: process.platform }));
 handle('folder:open', () => openFolderDialog());
 handle('folder:openPath', p => { const i = setRoot(p); return i; });
@@ -696,7 +700,7 @@ const uiWaits = new Map(); let uiSeq = 0;
 function askUi(channel, ...args) {
   return new Promise(resolve => { const id = ++uiSeq; uiWaits.set(id, resolve); if (!win) return resolve(null); win.webContents.send('ui:call', id, channel, ...args); });
 }
-ipcMain.handle('ui:reply', (_e, id, value) => { const r = uiWaits.get(id); if (r) { uiWaits.delete(id); r(value); } return true; });
+ipcMain.handle('ui:reply', (e, id, value) => { if (!fromOwnPage(e)) return false; const r = uiWaits.get(id); if (r) { uiWaits.delete(id); r(value); } return true; });
 
 // ---------- MCP bridge: designc's tools for ACP agents, on 127.0.0.1 with a per-run token ----------
 const MCP_TOKEN = crypto.randomBytes(24).toString('hex');
