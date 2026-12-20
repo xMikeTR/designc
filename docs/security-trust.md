@@ -66,10 +66,21 @@ The presets run an exact version, not "latest":
 
 Versions were read with `npm view <package> version` on 2026-12-19. To update: run that command, read the changelog, change the version in `ACP_PRESETS` in `main.js`, and test the agent. This pins the version, not a checksum; npm itself still verifies what it downloads, and a lockfile would be the next step. Copilot is a program you install yourself (`copilot`).
 
+## What an agent can read
+
+Every read an agent makes (an ACP agent's file read, the built-in agent's `read_code` and `search_codebase`) goes through `read-guard.js`, in the main process:
+
+- **Real paths.** The file is resolved through symlinks and must sit inside the registry or a declared code folder (`codebase`, `repos`, `references`). A symlink that points out is refused. The folders are decided in main from the opened registry's `designc.json`, never from a path the agent or the page passes.
+- **A codebase that is too wide is not used.** If `codebase` (after symlinks) is a filesystem root, your home folder or a parent of it, or a parent of the registry (for example `../..`), designc refuses it for agent reads and shows the reason when the folder opens. The registry itself stays readable.
+- **Secret files are refused**, even inside the base: `.env` and `.env.*` (not `.env.example` or `.env.sample`), `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `*.pfx`, `*.p12`, `credentials*.json`, `secrets.*`, and anything under `.aws/`, `.ssh/` or `.azure/`, and `.git/config`. The agent gets "refused: secret file" and no content. A symlink with an innocent name that points at one is refused too.
+- **Redaction.** Text sent to an agent has these masked: PEM private key blocks, AWS access keys (`AKIA...`), `sk-ant-...` and `sk-...` API keys, GitHub tokens (`ghp_`, `gho_`, `github_pat_`), and `password`, `secret` or `token` assignments with a value of 12 or more characters. The list is short on purpose and will miss other shapes.
+
 ## Limits
 
 - `trustAllFolders: true` (in `state.json` only, never read from `designc.json`) skips the folder-trust question entirely, including the command-set check, but not the settings approval above.
 - Decision checks, work gate commands and the terminal run shell text from the repository under folder trust, so they are part of the fingerprint above; a changed decision file asks again.
+- Redaction is pattern matching: a secret in a shape not listed above still reaches the agent. Keep real credentials out of the registry and the codebase.
+- The deny list and redaction apply to agent reads. The code map extraction, checks and the terminal read and run repository files as before, under folder trust.
 - The Set up page's "Test connection" asks before sending to a new address; when the host and variable are already in the folder's file, it now needs this approval too.
 
 ## Page policy and IPC sender

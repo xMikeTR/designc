@@ -42,6 +42,7 @@
       "telemetry.js",
       "acp.js",
       "paths.js",
+      "read-guard.js",
       "trust-settings.js",
       "trust-commands.js",
       "ipc-guard.js",

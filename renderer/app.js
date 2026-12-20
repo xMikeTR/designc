@@ -217,6 +217,8 @@ async function loadSettings() {
   A.cfg = { model: 'model/workspace.dsl', chainHops: 4, retryAmplification: 4, llm: {} };
   const t = await readText('designc.json');
   if (t) { try { Object.assign(A.cfg, JSON.parse(t)); } catch (e) { toast('designc.json is not valid JSON: ' + e.message, 'error'); } }
+  // A codebase that is a parent of the registry, home or a root is not offered to agents; say why (once per message).
+  try { const cp = await host.codebaseProblem(); if (cp && cp !== A.codebaseProblem) toast(cp, 'error'); A.codebaseProblem = cp; } catch { /* no folder yet */ }
   const k = Setup.kind(A.cfg);
   if (k.problem && k.problem !== A.kindProblem) toast(k.problem, 'warning');
   const ur = Ui.requiredSetting(A.cfg);

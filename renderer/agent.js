@@ -249,7 +249,7 @@ const READERS = {
   },
   read_code: async a => {
     if (!A.cfg.codebase) return 'No codebase is configured.';
-    try { return cap(numbered(await host.readCode(A.cfg.codebase, a.path), a.from || 1, a.to || Infinity)); } catch (e) { return `Can't read ${a.path}: ${e.message}`; }
+    try { return cap(numbered(await host.readCode(A.cfg.codebase, a.path, { redact: true }), a.from || 1, a.to || Infinity)); } catch (e) { return `Can't read ${a.path}: ${e.message}`; }
   },
   get_forecast: async () => {
     if (!A.modelText) return `No model at ${A.cfg.model} yet.`;
