@@ -7,6 +7,7 @@ const Core = (() => {
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const PR = typeof require === 'function' && typeof module === 'object' ? require('./prun.js') : PRun;
   const PG = typeof require === 'function' && typeof module === 'object' ? require('./pgate.js') : PGate;
+  const MM = typeof require === 'function' && typeof module === 'object' ? require('./metamodel.js') : Metamodel;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
   // Every token carries `line`, `c`, `n` (column, length) and `s`, `e` (absolute offsets, end exclusive). canvas/dsl-edit.js uses this tokenizer too.
@@ -320,31 +321,8 @@ const Core = (() => {
   }
 
   // ---------- schema ----------
-  const YN = ['yes', 'no'];
-  const SPECS = {
-    relationship: {
-      'd.interaction': { k: 'enum', v: ['sync', 'async'] },
-      'd.delivery': { k: 'enum', v: ['at-most-once', 'at-least-once', 'exactly-once'] },
-      'd.idempotent': { k: 'enum', v: YN }, 'd.retry': { k: 'enum', v: ['none', 'fixed', 'backoff'] },
-      'd.retry.max': { k: 'int' }, 'd.encrypted': { k: 'enum', v: YN }, 'd.authenticated': { k: 'enum', v: YN },
-      'd.writes': { k: 'list' }, 'd.concurrency': { k: 'enum', v: ['none', 'optimistic', 'pessimistic'] },
-      'd.timeout': { k: 'int' }, 'd.suppress': { k: 'suppress' },
-      'd.why': { k: 'str' }, // free text: why it is this way; never checked, never blocks
-      'd.operation': { k: 'str' }, 'd.message': { k: 'str' }, // R4: the OpenAPI operationId (sync) or pack event (async) this rel carries
-    },
-    element: {
-      'd.instances': { k: 'int' }, 'd.critical': { k: 'enum', v: YN }, 'd.zone': { k: 'str' },
-      'd.availability': { k: 'float' }, 'd.owns': { k: 'list' }, 'd.store': { k: 'enum', v: YN },
-      'd.latency.max': { k: 'int' }, 'd.fanout': { k: 'enum', v: ['sequential', 'parallel'] }, 'd.retry.budget': { k: 'int' },
-      'd.aka': { k: 'list' }, 'd.suppress': { k: 'suppress' }, 'd.why': { k: 'str' }, // d.why: free text rationale; never checked, never blocks
-      'd.code': { k: 'list' }, 'd.repo': { k: 'str' }, 'd.risk': { k: 'enum', v: ['low', 'medium', 'high'] },
-      'd.style': { k: 'enum', v: ['event-driven', 'request-response'] }, 'd.api': { k: 'enum', v: ['api-first', 'none'] }, 'd.ui': { k: 'enum', v: ['thin', 'none'] }, // N5 principles, inherited
-      'd.idempotent': { k: 'enum', v: YN }, 'd.cached': { k: 'str' },
-      'd.p.machine': { k: 'list' }, // the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change
-      'd.idempotent.p': { k: 'str' }, 'd.idempotency.key': { k: 'str' }, // the P test case that proves d.idempotent in the model; the request header carrying the idempotency key
-      // claims the health overlay checks; see docs/health.example.json
-    },
-  };
+  // d.* property specs: built from metamodel/designc.yaml (the one place properties are defined) via renderer/metamodel.js.
+  const SPECS = MM.load().SPECS;
   function parseSuppress(raw) {
     const out = {};
     for (const chunk of raw.split(/;\s*(?=DC\d{3}\s*:)/i).map(s => s.trim()).filter(Boolean)) {

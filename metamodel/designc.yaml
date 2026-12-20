@@ -1,0 +1,52 @@
+# designc metamodel: the d.* property profile, the one place properties are defined.
+# renderer/core.js (SPECS, the checker) and renderer/canvas/vocabulary.js (CORE_PROPS, the inspector) are both built from this.
+# After editing, run: node scripts/gen-metamodel.js   (writes renderer/metamodel-data.js; the tests fail while it is stale)
+#
+# Per property:
+#   kind:      enum | int | float | list | str | suppress
+#   values:    the allowed values (enum only)
+#   group:     present = shown in the inspector under this group; then doc is required
+#   doc:       the inspector's one-line help
+#   principle: true for a principle that elements inherit from their parents
+#   note:      free commentary, not used by the tools
+
+relationship:
+  d.interaction: {kind: enum, values: [sync, async], group: Design, doc: "Call style."}
+  d.delivery: {kind: enum, values: [at-most-once, at-least-once, exactly-once], group: Design, doc: "Delivery guarantee (async)."}
+  d.idempotent: {kind: enum, values: [yes, no], group: Design, doc: "Receiver handles this idempotently."}
+  d.retry: {kind: enum, values: [none, fixed, backoff], group: Design, doc: "Caller retry policy."}
+  d.retry.max: {kind: int, group: Design, doc: "Max retry attempts."}
+  d.encrypted: {kind: enum, values: [yes, no], group: Design, doc: "Encrypted in transit."}
+  d.authenticated: {kind: enum, values: [yes, no], group: Design, doc: "Caller is authenticated."}
+  d.writes: {kind: list, group: Design, doc: "Entities written to the destination store."}
+  d.concurrency: {kind: enum, values: [none, optimistic, pessimistic], group: Design, doc: "Concurrency control on writes."}
+  d.timeout: {kind: int}
+  d.suppress: {kind: suppress}
+  d.why: {kind: str, note: "free text: why it is this way; never checked, never blocks"}
+  d.operation: {kind: str, note: "R4: the OpenAPI operationId (sync) or pack event (async) this relationship carries"}
+  d.message: {kind: str, note: "R4: the pack event (async) this relationship carries"}
+
+element:
+  d.instances: {kind: int, group: Design, doc: "Running instances."}
+  d.critical: {kind: enum, values: [yes, no], group: Design, doc: "On a critical path."}
+  d.zone: {kind: str, group: Design, doc: "Trust zone; children inherit it."}
+  d.availability: {kind: float, group: Design, doc: "Availability as a fraction, e.g. 0.999."}
+  d.owns: {kind: list, group: Design, doc: "Entities this element owns writes to."}
+  d.store: {kind: enum, values: [yes, no], group: Design, doc: "Is a data store."}
+  d.latency.max: {kind: int}
+  d.fanout: {kind: enum, values: [sequential, parallel]}
+  d.retry.budget: {kind: int}
+  d.aka: {kind: list, group: Design, doc: "Other names, for matching code."}
+  d.suppress: {kind: suppress}
+  d.why: {kind: str, note: "free text: why it is this way; never checked, never blocks"}
+  d.code: {kind: list, group: Design, doc: "Repo paths or globs where this element's code lives (a coding agent's task scope)."}
+  d.repo: {kind: str}
+  d.risk: {kind: enum, values: [low, medium, high], group: Design, doc: "How risky a change here is (a coding agent may gate merges on it)."}
+  d.style: {kind: enum, values: [event-driven, request-response], principle: true, note: "N5 principle, inherited"}
+  d.api: {kind: enum, values: [api-first, none], principle: true, note: "N5 principle, inherited"}
+  d.ui: {kind: enum, values: [thin, none], principle: true, note: "N5 principle, inherited"}
+  d.idempotent: {kind: enum, values: [yes, no]}
+  d.cached: {kind: str}
+  d.p.machine: {kind: list, note: "the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change"}
+  d.idempotent.p: {kind: str, note: "the P test case that proves d.idempotent in the model"}
+  d.idempotency.key: {kind: str, note: "the request header carrying the idempotency key"}

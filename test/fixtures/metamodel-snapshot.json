@@ -1,0 +1,381 @@
+{
+ "SPECS": {
+  "relationship": {
+   "d.interaction": {
+    "k": "enum",
+    "v": [
+     "sync",
+     "async"
+    ]
+   },
+   "d.delivery": {
+    "k": "enum",
+    "v": [
+     "at-most-once",
+     "at-least-once",
+     "exactly-once"
+    ]
+   },
+   "d.idempotent": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.retry": {
+    "k": "enum",
+    "v": [
+     "none",
+     "fixed",
+     "backoff"
+    ]
+   },
+   "d.retry.max": {
+    "k": "int"
+   },
+   "d.encrypted": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.authenticated": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.writes": {
+    "k": "list"
+   },
+   "d.concurrency": {
+    "k": "enum",
+    "v": [
+     "none",
+     "optimistic",
+     "pessimistic"
+    ]
+   },
+   "d.timeout": {
+    "k": "int"
+   },
+   "d.suppress": {
+    "k": "suppress"
+   },
+   "d.why": {
+    "k": "str"
+   },
+   "d.operation": {
+    "k": "str"
+   },
+   "d.message": {
+    "k": "str"
+   }
+  },
+  "element": {
+   "d.instances": {
+    "k": "int"
+   },
+   "d.critical": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.zone": {
+    "k": "str"
+   },
+   "d.availability": {
+    "k": "float"
+   },
+   "d.owns": {
+    "k": "list"
+   },
+   "d.store": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.latency.max": {
+    "k": "int"
+   },
+   "d.fanout": {
+    "k": "enum",
+    "v": [
+     "sequential",
+     "parallel"
+    ]
+   },
+   "d.retry.budget": {
+    "k": "int"
+   },
+   "d.aka": {
+    "k": "list"
+   },
+   "d.suppress": {
+    "k": "suppress"
+   },
+   "d.why": {
+    "k": "str"
+   },
+   "d.code": {
+    "k": "list"
+   },
+   "d.repo": {
+    "k": "str"
+   },
+   "d.risk": {
+    "k": "enum",
+    "v": [
+     "low",
+     "medium",
+     "high"
+    ]
+   },
+   "d.style": {
+    "k": "enum",
+    "v": [
+     "event-driven",
+     "request-response"
+    ]
+   },
+   "d.api": {
+    "k": "enum",
+    "v": [
+     "api-first",
+     "none"
+    ]
+   },
+   "d.ui": {
+    "k": "enum",
+    "v": [
+     "thin",
+     "none"
+    ]
+   },
+   "d.idempotent": {
+    "k": "enum",
+    "v": [
+     "yes",
+     "no"
+    ]
+   },
+   "d.cached": {
+    "k": "str"
+   },
+   "d.p.machine": {
+    "k": "list"
+   },
+   "d.idempotent.p": {
+    "k": "str"
+   },
+   "d.idempotency.key": {
+    "k": "str"
+   }
+  }
+ },
+ "CORE_PROPS": [
+  {
+   "key": "d.interaction",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "sync",
+    "async"
+   ],
+   "group": "Design",
+   "doc": "Call style.",
+   "source": "designc"
+  },
+  {
+   "key": "d.delivery",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "at-most-once",
+    "at-least-once",
+    "exactly-once"
+   ],
+   "group": "Design",
+   "doc": "Delivery guarantee (async).",
+   "source": "designc"
+  },
+  {
+   "key": "d.idempotent",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "group": "Design",
+   "doc": "Receiver handles this idempotently.",
+   "source": "designc"
+  },
+  {
+   "key": "d.retry",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "none",
+    "fixed",
+    "backoff"
+   ],
+   "group": "Design",
+   "doc": "Caller retry policy.",
+   "source": "designc"
+  },
+  {
+   "key": "d.retry.max",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Max retry attempts.",
+   "source": "designc"
+  },
+  {
+   "key": "d.encrypted",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "group": "Design",
+   "doc": "Encrypted in transit.",
+   "source": "designc"
+  },
+  {
+   "key": "d.authenticated",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "group": "Design",
+   "doc": "Caller is authenticated.",
+   "source": "designc"
+  },
+  {
+   "key": "d.writes",
+   "target": "relationship",
+   "kind": "list",
+   "values": null,
+   "group": "Design",
+   "doc": "Entities written to the destination store.",
+   "source": "designc"
+  },
+  {
+   "key": "d.concurrency",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "none",
+    "optimistic",
+    "pessimistic"
+   ],
+   "group": "Design",
+   "doc": "Concurrency control on writes.",
+   "source": "designc"
+  },
+  {
+   "key": "d.instances",
+   "target": "element",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Running instances.",
+   "source": "designc"
+  },
+  {
+   "key": "d.critical",
+   "target": "element",
+   "kind": "enum",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "group": "Design",
+   "doc": "On a critical path.",
+   "source": "designc"
+  },
+  {
+   "key": "d.zone",
+   "target": "element",
+   "kind": "str",
+   "values": null,
+   "group": "Design",
+   "doc": "Trust zone; children inherit it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.availability",
+   "target": "element",
+   "kind": "float",
+   "values": null,
+   "group": "Design",
+   "doc": "Availability as a fraction, e.g. 0.999.",
+   "source": "designc"
+  },
+  {
+   "key": "d.owns",
+   "target": "element",
+   "kind": "list",
+   "values": null,
+   "group": "Design",
+   "doc": "Entities this element owns writes to.",
+   "source": "designc"
+  },
+  {
+   "key": "d.store",
+   "target": "element",
+   "kind": "enum",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "group": "Design",
+   "doc": "Is a data store.",
+   "source": "designc"
+  },
+  {
+   "key": "d.aka",
+   "target": "element",
+   "kind": "list",
+   "values": null,
+   "group": "Design",
+   "doc": "Other names, for matching code.",
+   "source": "designc"
+  },
+  {
+   "key": "d.code",
+   "target": "element",
+   "kind": "list",
+   "values": null,
+   "group": "Design",
+   "doc": "Repo paths or globs where this element's code lives (a coding agent's task scope).",
+   "source": "designc"
+  },
+  {
+   "key": "d.risk",
+   "target": "element",
+   "kind": "enum",
+   "values": [
+    "low",
+    "medium",
+    "high"
+   ],
+   "group": "Design",
+   "doc": "How risky a change here is (a coding agent may gate merges on it).",
+   "source": "designc"
+  }
+ ]
+}
