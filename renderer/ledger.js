@@ -68,6 +68,7 @@ const Ledger = (() => {
     run_started: 'pipeline.jsonl',
     run_stage: 'pipeline.jsonl',
     run_ended: 'pipeline.jsonl',
+    code_merged: 'pipeline.jsonl',
     trace: 'pipeline.jsonl',
     outcome: 'pipeline.jsonl',
     decision_promoted: 'designc.jsonl',
@@ -97,7 +98,7 @@ const Ledger = (() => {
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
-  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'parity_result', 'ui_result', 'ui_skipped', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
+  const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'code_merged', 'parity_result', 'ui_result', 'ui_skipped', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
   const PIPELINE_STREAM = 'pipeline.jsonl';
 
   const KINDS = Object.keys(STREAM).reduce((m, k) => { m[k] = { stream: STREAM[k] }; return m; }, {});
@@ -304,10 +305,18 @@ const Ledger = (() => {
     },
     run_ended: {
       required: ['run', 'handover', 'status'],
-      optional: ['reason'],
+      optional: ['reason', 'checkpoint'],
       enums: { status: ['succeeded', 'failed', 'parked', 'cancelled'] },
-      types: { run: 'string', handover: 'string', status: 'string', reason: 'string' },
-      rules: ['ended_needs_reason'],
+      types: { run: 'string', handover: 'string', status: 'string', reason: 'string', checkpoint: 'object' },
+      rules: ['ended_needs_reason', 'checkpoint_shape'],
+    },
+    // The code PR of a change run merged (F2 G5): the Factory's run-ledger `code_merged` row, projected so designc can show the code PR
+    // without parsing text. `registry_pr` is the registry PR still to complete at `registry_commit` (the approved head). Pipeline only.
+    code_merged: {
+      required: ['run', 'code_pr'],
+      optional: ['handover', 'registry_pr', 'registry_commit'],
+      enums: {},
+      types: { run: 'string', handover: 'string', code_pr: 'string', registry_pr: 'string', registry_commit: 'string' },
     },
     // One row per run and task (the latest per run and task wins; blocked is not final): what the attempt was given
     // (bundle_id, the procedures at their versions), which models it used, what it spent and how it ended.
@@ -686,6 +695,16 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     },
     spec_bound_shape: ev => (typeof ev.hash === 'string' && !/^[0-9a-f]{64}$/.test(ev.hash) ? 'hash: must be 64 hex characters' : null),
     hash_not_blank: ev => (typeof ev.hash === 'string' && !ev.hash.trim() ? 'hash: must not be blank' : null),
+    // run_ended.checkpoint: why a parked change run stopped, as fields. `findings` is one string (the Factory's own message);
+    // `unit` names the failed unit and goes with kind 'unit'. Rows from before F2 slice C have no checkpoint and stay valid.
+    checkpoint_shape: ev => {
+      const c = ev.checkpoint;
+      if (!isPlainObject(c)) return null;
+      if (!['unit', 'full_check', 'drift', 'replan'].includes(c.kind)) return 'checkpoint.kind: must be one of unit|full_check|drift|replan';
+      if (c.unit !== undefined && (typeof c.unit !== 'string' || !c.unit)) return 'checkpoint.unit: must be a non-empty string';
+      if (c.findings !== undefined && typeof c.findings !== 'string') return 'checkpoint.findings: must be a string';
+      return null;
+    },
     ended_needs_reason: ev => (ev.status !== undefined && ev.status !== 'succeeded' && !ev.reason ? "reason: required when status is not 'succeeded'" : null),
     aborted_needs_reason: ev => (ev.outcome === 'aborted' && !ev.reason ? "reason: required when outcome is 'aborted'" : null),
     caught_by_member: ev => ('caught_by' in ev && ev.caught_by !== undefined && ev.caught_by !== null && !CAUGHT_BY.includes(ev.caught_by) ? `caught_by: must be null or one of ${CAUGHT_BY.join('|')}` : null),
