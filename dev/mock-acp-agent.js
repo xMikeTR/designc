@@ -156,8 +156,27 @@ async function imagesTurn() {
   return 'end_turn';
 }
 
+// MOCK_SCRIPT=reads (needs MOCK_OUT, a file path): the agent reads code four ways through designc's read_code tool (MCP) and the same
+// paths through ACP fs/read_text_file, and writes what each returned to MOCK_OUT as JSON, so a test can check framing, refusals and masking.
+// Paths are relative to the codebase: ok.txt, link-out (a symlink that leaves it), .env, keys.txt (holds a fake sk-ant key).
+async function readsTurn() {
+  const fs = require('fs');
+  const got = {};
+  const viaMcp = async p => { const r = await mcp.call('tools/call', { name: 'read_code', arguments: { path: p } }); return { isError: !!r.isError, text: r.content[0].text }; };
+  const cb = path.resolve(cwd, require(path.join(cwd, 'designc.json')).codebase || '..');
+  const viaAcp = p => req('fs/read_text_file', { sessionId, path: path.join(cb, p) }).then(r => ({ ok: true, text: r.content }), e => ({ ok: false, text: e.message }));
+  for (const f of ['ok.txt', 'link-out', '.env', 'keys.txt']) {
+    await tool('r-' + f, `designc: read_code ${f}`, 'read', async () => { got['mcp ' + f] = await viaMcp(f); return got['mcp ' + f].text.slice(0, 80); });
+    await tool('a-' + f, `read ${f}`, 'read', async () => { got['acp ' + f] = await viaAcp(f); return got['acp ' + f].text.slice(0, 80); });
+  }
+  fs.writeFileSync(process.env.MOCK_OUT, JSON.stringify(got, null, 2));
+  await say('Done reading.');
+  return 'end_turn';
+}
+
 async function turn(prompt) {
   cancelled = false;
+  if (process.env.MOCK_SCRIPT === 'reads') return readsTurn();
   if (process.env.MOCK_SCRIPT === 'cause') return causeTurn(prompt);
   if (process.env.MOCK_SCRIPT === 'images') return imagesTurn();
   if (process.env.MOCK_SCRIPT === 'compose') return composeTurn();

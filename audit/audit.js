@@ -4,13 +4,14 @@
 // docs: "designc health overlay: schema and first slice", section "Audit CLI". The analysed repo is NEVER written to:
 // scan works on a copy of the committed tree inside --out.
 //
-//   audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip] [--sonar] [--trust-repo]      findings.sarif
-//                                                                        dotnet (MSBuild) and knip run the repo's own build files and config, so they run only with --trust-repo
+//   audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip] [--sonar] [--trust-repo | --sandbox]      findings.sarif
+//                                                                        dotnet (MSBuild) and knip run the repo's own build files and config, so they run only with --trust-repo (on this machine)
+//                                                                        or --sandbox (in a container: no network, no host environment; needs docker or podman)
 //   audit rollup --sarif <file> --model <registry dir> --out <dir> [--repo <dir>] [--config <file>] [--baseline <file>] [--write-baseline] [--evidence <file>]
 //                                                                        health.json
 //   audit record --out <dir> --element <id> --property <idempotent|cached> --by <check name> --result <pass|fail> [--repo <dir>]
 //                                                                        appends a `check` to <dir>/evidence.json, stamped with the repo's HEAD
-//   audit diff <repo> --base <ref> [--project ...] [--tools ...] [--trust-repo]            SARIF of findings new since <ref>, on stdout
+//   audit diff <repo> --base <ref> [--project ...] [--tools ...] [--trust-repo | --sandbox]            SARIF of findings new since <ref>, on stdout
 //   audit security --registry <dir> [--semgrep-config <cfg>]                secrets, vulnerable dependencies and insecure code in the
 //                                                                        registry's codebase (or each of its repos), rolled up into
 //                                                                        <dir>/health.json; prints a JSON summary on stdout
@@ -62,6 +63,28 @@ function relativise(sarif, root) {
 // ---- producers -------------------------------------------------------------------------------------------------
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts });
 const gitIn = (repo, ...a) => run('git', ['-C', repo, ...a]);
+
+// --sandbox: the tools that execute repo code run in a container instead of on this machine. No network, no host environment
+// (only the few variables set below), no capabilities, the host user (so the image is read-only to it), and only the scanned copy (and designc's own
+// tool folder, read-only) mounted, at the same path so every path in the output stays valid. The repo itself is never mounted.
+// Engine and image are the selfcheck's: DESIGNC_CONTAINER_ENGINE (podman by default), DESIGNC_RUNNER_IMAGE (designc-runner:latest).
+// `mounts`: [{ host, mode: 'ro' | 'rw' }]. Returns { cmd, args } for spawnSync; the caller's cwd is `work`.
+function sandboxed(work, mounts, cmd, args, env = {}) {
+  const engine = process.env.DESIGNC_CONTAINER_ENGINE || 'podman', image = process.env.DESIGNC_RUNNER_IMAGE || 'designc-runner:latest';
+  const a = ['run', '--rm', '--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--tmpfs', '/tmp:exec,mode=1777', '--tmpfs', '/tmp/home:exec,mode=1777',
+    '-e', 'HOME=/tmp/home', '-e', 'DOTNET_CLI_TELEMETRY_OPTOUT=1', '-e', 'DOTNET_NOLOGO=1'];
+  if (typeof process.getuid === 'function') a.push('--user', `${process.getuid()}:${process.getgid()}`);
+  for (const [k, v] of Object.entries(env)) a.push('-e', `${k}=${v}`);
+  for (const m of mounts) a.push('-v', `${m.host}:${m.host}:${m.mode}`);
+  a.push('-w', work, image, cmd, ...args);
+  return { engine, image, args: a };
+}
+function inContainer(work, mounts, cmd, args, env) {
+  const s = sandboxed(work, mounts, cmd, args, env);
+  const have = run(s.engine, ['image', 'inspect', s.image]);
+  if (have.error || have.status !== 0) die(`--sandbox needs the container engine "${s.engine}" and the image ${s.image}${have.error ? ` (${have.error.message})` : ''}. Build it with: DESIGNC_CONTAINER_ENGINE=${s.engine} docker/runner/build.sh. Nothing was run on this machine.`);
+  return run(s.engine, s.args);
+}
 
 // The tree to analyse, copied under `dest`. ref: a commit-ish (its committed tree), or null (the working copy:
 // tracked and untracked-but-not-ignored files, so an uncommitted change is seen). The repo itself is only read.
@@ -117,8 +140,12 @@ function dotnetRuns(work, o) {
 </Project>
 `);
   console.error(`audit: dotnet build ${path.relative(work, target)}`);
-  const b = run('dotnet', ['build', target, '-t:Rebuild', '-nologo', '-v:q', `-p:CustomAfterMicrosoftCommonTargets=${props}`, '-p:TreatWarningsAsErrors=false'],
-    { cwd: work, env: { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' } });
+  const dargs = ['build', target, '-t:Rebuild', '-nologo', '-v:q', `-p:CustomAfterMicrosoftCommonTargets=${props}`, '-p:TreatWarningsAsErrors=false'];
+  // The build writes bin/ and obj/ into the scanned copy (never the repo), so that copy is the one writable mount; the props file is read-only.
+  // No network: a project that needs NuGet packages from outside the SDK cannot restore here.
+  const b = o.sandbox
+    ? inContainer(work, [{ host: work, mode: 'rw' }, { host: props, mode: 'ro' }], 'dotnet', dargs)
+    : run('dotnet', dargs, { cwd: work, env: { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' } });
   const files = walk(work).filter(f => /[\\/]audit-[^\\/]+\.sarif$/.test(f)).sort();
   if (!files.length) die(`dotnet produced no SARIF (exit ${b.status}):\n${String(b.stdout + b.stderr).slice(-1500)}`);
   const runs = [];
@@ -143,9 +170,10 @@ function jscpdRuns(work, tools, out) {
 }
 
 // knip's JSON has no SARIF route; convert unused files and exports (dependencies need the repo's node_modules, so they are left out).
-function knipRuns(work, tools) {
+function knipRuns(work, tools, o = {}) {
   console.error('audit: knip (unused files and exports)');
-  const r = run(path.join(tools, 'node_modules/.bin/knip'), ['--reporter', 'json', '--include', 'files,exports,types', '--no-progress'], { cwd: work });
+  const kargs = ['--reporter', 'json', '--include', 'files,exports,types', '--no-progress'], knip = path.join(tools, 'node_modules/.bin/knip');
+  const r = o.sandbox ? inContainer(work, [{ host: work, mode: 'ro' }, { host: tools, mode: 'ro' }], knip, kargs) : run(knip, kargs, { cwd: work });
   let j; try { j = JSON.parse(r.stdout); } catch { console.error('audit: knip printed no JSON; skipped'); return []; }
   const results = [];
   const at = (rule, file, text, line) => results.push({ ruleId: rule, level: 'warning', message: { text }, locations: [{ physicalLocation: { artifactLocation: { uri: file }, ...(line ? { region: { startLine: line } } : {}) } }] });
@@ -176,11 +204,12 @@ function stamp(sarif, work) {
 const EXECUTES_REPO_CODE = { dotnet: 'MSBuild (evaluates and builds the repo\'s projects)', knip: 'knip (loads the repo\'s config files)' };
 function gateTools(want, o) {
   const held = want.filter(t => EXECUTES_REPO_CODE[t]);
-  if (!held.length || o['trust-repo']) return want;
-  const why = `${held.map(t => EXECUTES_REPO_CODE[t]).join(' and ')} would run code from the repo. Add --trust-repo to run ${held.join(' and ')} if you trust this repo.`;
+  if (o['trust-repo'] && o.sandbox) die('--trust-repo (run on this machine) and --sandbox (run in a container) exclude each other: pick one.');
+  if (!held.length || o['trust-repo'] || o.sandbox) return want;
+  const why = `${held.map(t => EXECUTES_REPO_CODE[t]).join(' and ')} would run code from the repo. Add --sandbox to run ${held.join(' and ')} in a container with no network, or --trust-repo to run them on this machine if you trust this repo.`;
   const rest = want.filter(t => !EXECUTES_REPO_CODE[t]);
   if (!rest.length) die(`refused: ${why} Nothing else to run, so nothing was scanned.`);
-  for (const t of held) { console.error(`audit: ${t} skipped: not trusted (${why})`); if (o.skipped) o.skipped.push({ tool: t, reason: 'repo not trusted; use --trust-repo' }); }
+  for (const t of held) { console.error(`audit: ${t} skipped: not trusted (${why})`); if (o.skipped) o.skipped.push({ tool: t, reason: 'repo not trusted; use --sandbox or --trust-repo' }); }
   return rest;
 }
 
@@ -198,7 +227,7 @@ function scanTree(work, out, o) {
     if (t === 'dotnet') runs.push(...dotnetRuns(work, o));
     else if (t === 'eslint') runs.push(...eslintRuns(work, tools, out));
     else if (t === 'jscpd') runs.push(...jscpdRuns(work, tools, out));
-    else if (t === 'knip') runs.push(...knipRuns(work, tools));
+    else if (t === 'knip') runs.push(...knipRuns(work, tools, o));
     else if (Security.SECURITY_TOOLS.includes(t)) {
       console.error(`audit: ${t}`);
       const r = Security.scanWith(t, work, path.join(out, 'security'), { semgrepConfig: o['semgrep-config'] });
@@ -226,16 +255,16 @@ function repoArg(o, usage) {
 const outside = (out, repo) => { if (out === repo || out.startsWith(repo + path.sep)) die('--out must be outside the analysed repo'); };
 
 function scan(argv) {
-  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo']);
+  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo', 'sandbox']);
   o.skipped = [];
-  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip,gitleaks,osv,semgrep] [--security] [--sonar] [--trust-repo]');
+  if (!o.out) die('usage: audit scan <repo> --out <dir> [--project <sln|csproj>] [--tools dotnet,eslint,jscpd,knip,gitleaks,osv,semgrep] [--security] [--sonar] [--trust-repo | --sandbox]');
   const { repo, commit } = repoArg(o, 'usage: audit scan <repo> --out <dir>');
   const out = path.resolve(o.out); outside(out, repo);
   const work = path.join(out, 'work');
   materialize(repo, commit, work); // the committed tree: the audit says which commit it is about
   const merged = scanTree(work, out, o);
   fs.writeFileSync(path.join(out, 'findings.sarif'), JSON.stringify(merged, null, 1));
-  fs.writeFileSync(path.join(out, 'scan.json'), JSON.stringify({ repo: path.basename(repo), commit, tools: Rollup.toolsOf(merged), ...(o.skipped.length ? { skipped: o.skipped } : {}), at: new Date().toISOString() }, null, 2));
+  fs.writeFileSync(path.join(out, 'scan.json'), JSON.stringify({ repo: path.basename(repo), commit, tools: Rollup.toolsOf(merged), ...(o.sandbox ? { sandbox: true } : {}), ...(o.skipped.length ? { skipped: o.skipped } : {}), at: new Date().toISOString() }, null, 2));
   fs.rmSync(work, { recursive: true, force: true });
   const n = merged.runs.reduce((a, r) => a + r.results.length, 0);
   console.error(`audit: ${n} findings from ${merged.runs.length} run(s) -> ${path.join(out, 'findings.sarif')}`);
@@ -245,8 +274,8 @@ function scan(argv) {
    stderr; exit 1 if there are any. A finding is the same finding when rule, path and the code around it match, so a
    moved block is not new; a second identical smell next to the first is (counted, not set-compared). */
 function diff(argv) {
-  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo']);
-  if (!o.base) die('usage: audit diff <repo> --base <ref> [--project <sln|csproj>] [--tools ...] [--trust-repo]');
+  const o = parseArgs(argv, ['sonar', 'security', 'trust-repo', 'sandbox']);
+  if (!o.base) die('usage: audit diff <repo> --base <ref> [--project <sln|csproj>] [--tools ...] [--trust-repo | --sandbox]');
   const { repo } = repoArg(o, 'usage: audit diff <repo> --base <ref>');
   if (gitIn(repo, 'rev-parse', '--verify', '--quiet', `${o.base}^{commit}`).status !== 0) die(`no such ref: ${o.base}`);
   const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'audit-diff-'));
@@ -456,4 +485,4 @@ if (require.main === module) {
   else if (cmd === 'security') security(rest);
   else die('usage: audit <scan|rollup|diff|record|security> ...');
 }
-module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs, securityAudit, gateTools };
+module.exports = { modelElements, stamp, relativise, defaultConfig, parseArgs, securityAudit, gateTools, sandboxed };
