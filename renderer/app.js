@@ -1747,7 +1747,7 @@ function draftRequirement(id) {
 function draftEdgeScenarios(id) {
   if (!A.importDir) { toast('Choose the folder the pages came from first (the ⇩ button in Requirements); designc remembers it for this registry from then on.', 'warning'); return; }
   const r = A.requirements.find(x => x.id === id); if (!r) return;
-  const text = `Draft edge-case test scenarios for requirement ${id} ("${r.title || id}"). Read its page with read_import_page and the existing scenarios in test-scenarios/, then call mint_test_scenarios once, with no run tag: only cases that are not the normal path (refused, invalid, empty, boundary or failure), each with edge_case true and quoting the sentence it comes from. Do not repeat an existing scenario, and do not invent behaviour: where the page states no edge case, say so in your reply instead of writing one. This requirement only.`;
+  const text = `Draft edge-case test scenarios for requirement ${id} (${Untrusted.wrap(`title of ${id}`, r.title || id)}). Read its page with read_import_page and the existing scenarios in test-scenarios/, then call mint_test_scenarios once, with no run tag: only cases that are not the normal path (refused, invalid, empty, boundary or failure), each with edge_case true and quoting the sentence it comes from. Do not repeat an existing scenario, and do not invent behaviour: where the page states no edge case, say so in your reply instead of writing one. This requirement only.`;
   if (!grillInPanel(text, ['acceptance-and-scenarios'])) toast('Drafting needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
 }
 // Map a requirement to elements by hand: a tick list of the model's elements, likely matches first (MapSuggest, no model call), what is
@@ -2253,23 +2253,23 @@ async function grill() {
   showActivity('design'); A.grill.busy = true; A.grill.error = null; renderSidebar();
   const live = A.diags.filter(f => !f.suppressed).map(f => `${f.code} ${f.sev} on ${f.loc.label} (line ${f.loc.line}): ${f.msg}`);
   const needs = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').map(e => `${e.id}: ${e.question} (task ${e.task}, element ${elementLabel(e.element)})`);
-  const sys = 'You are grill-me, the interrogation step of a system design compiler. The design (Structurizr DSL with d.* design properties) is the source of truth; code is generated from it. You ask questions; you never decide.';
+  const sys = 'You are grill-me, the interrogation step of a system design compiler. The design (Structurizr DSL with d.* design properties) is the source of truth; code is generated from it. You ask questions; you never decide. ' + Untrusted.RULE;
   const user = `Ask the 3 to 5 questions the designer most needs to answer before this design is handed to the coding pipeline. Prioritise error findings, undeclared properties on critical paths, open needs-decision items from the pipeline, and untraced requirements. Each question must be concrete and about this design. Set business=true only when a product owner, not an engineer, must answer.
 
 MODEL:
-${A.modelText.slice(0, 30000)}
+${Untrusted.wrap(A.cfg.model, A.modelText.slice(0, 30000))}
 
 OPEN FINDINGS:
-${live.join('\n') || 'none'}
+${Untrusted.wrap('findings', live.join('\n') || 'none')}
 
 DECISIONS:
-${A.decisions.map(d => `${d.id} [${d.status}, ${d.effect}] ${d.statement}`).join('\n') || 'none'}
+${Untrusted.wrap('decisions', A.decisions.map(d => `${d.id} [${d.status}, ${d.effect}] ${d.statement}`).join('\n') || 'none')}
 
 REQUIREMENTS:
-${A.requirements.map(r => `${r.id}: ${r.title} -> ${(r.elements || []).join(', ')}`).join('\n') || 'none'}
+${Untrusted.wrap('requirements', A.requirements.map(r => `${r.id}: ${r.title} -> ${(r.elements || []).join(', ')}`).join('\n') || 'none')}
 
 WAITING ON A DECISION:
-${needs.join('\n') || 'none'}
+${Untrusted.wrap('needs-decision items', needs.join('\n') || 'none')}
 
 Reply with JSON only:
 {"questions":[{"question":"...","why":"one sentence tying it to a finding, requirement or pipeline item","code":"DC00n or null","element":"exact element name or null","business":false,"suggested_decision":"...","suggested_edit":"the d.* properties and a d.why rationale to set on the element in the model"}]}`;
@@ -2288,11 +2288,11 @@ async function draftProposals() {
   if (!escapes.length) { toast('There are no escapes to learn from yet.'); return; }
   A.drafting = true; renderSidebar();
   const r = await host.chat([
-    { role: 'system', content: 'You are the analyst in Improve, the evals and improvement loop of a design-to-code factory. You propose changes to the factory, never to the product, and never apply them.' },
+    { role: 'system', content: 'You are the analyst in Improve, the evals and improvement loop of a design-to-code factory. You propose changes to the factory, never to the product, and never apply them. ' + Untrusted.RULE },
     { role: 'user', content: `Design is the design compiler (lint rules DC001-DC006, P behavioural models, grill-me questions, a definition-of-ready gate). Build is the agentic coding pipeline (planner, executor agents, routing, verify).
 RULES: ${JSON.stringify(Core.RULES.map(x => ({ code: x.code, title: x.title, source: x.source })))}
-ESCAPES: ${JSON.stringify(escapes)}
-EXISTING PROPOSALS: ${JSON.stringify(A.proposals.map(p => p.statement))}
+ESCAPES: ${Untrusted.wrap('escapes', JSON.stringify(escapes))}
+EXISTING PROPOSALS: ${Untrusted.wrap('proposals', JSON.stringify(A.proposals.map(p => p.statement)))}
 Propose up to 3 changes. Each cites one escape id, targets the stage that should have caught it, does not duplicate an existing proposal, and says how to prove it works.
 Reply with JSON only: {"proposals":[{"kind":"lint rule|P property|grill-me question|gate clause|eval case|routing","statement":"...","evidence":"escape id","check":"..."}]}` }]);
   A.drafting = false;

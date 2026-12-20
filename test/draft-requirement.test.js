@@ -98,7 +98,7 @@ test('report names rejected and undecided parts', async () => {
 });
 test('the button sends a request that names the tool and keeps it to one requirement', () => {
   const t = DR.request('R-7', 'Bookings');
-  assert.match(t, /R-7 \("Bookings"\)/); assert.match(t, /propose_requirement_draft once/); assert.match(t, /This requirement only/);
+  assert.match(t, /R-7 \(<untrusted-data source="title of R-7" id="[0-9a-f]+">\nBookings\n<\/untrusted-data id="[0-9a-f]+">\)/); assert.match(t, /propose_requirement_draft once/); assert.match(t, /This requirement only/);
 });
 
 // ---- the tool is wired like the other writers

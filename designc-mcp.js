@@ -3,6 +3,7 @@
 // 127.0.0.1 with a per-run token, where the role policy and the approval cards apply.
 // Runs under Electron's bundled Node (ELECTRON_RUN_AS_NODE=1), so Node need not be installed.
 const http = require('http');
+const Untrusted = require('./renderer/untrusted.js');
 
 // Two modes. App mode (DESIGNC_MCP_URL set and the app answers): forwards to the running app. Headless mode (no URL, or the
 // app refuses the connection): serves read_model, get_findings, get_gate and get_code_map from the registry on disk through
@@ -14,8 +15,8 @@ const URL_ = new URL(process.env.DESIGNC_MCP_URL || 'http://127.0.0.1:0');
 let headless = !process.env.DESIGNC_MCP_URL;
 const Headless = () => require('./headless/index.js');
 const unreachable = e => ['ECONNREFUSED', 'EHOSTUNREACH', 'ENOTFOUND'].includes(e && (e.code || (e.errors && e.errors[0] && e.errors[0].code)));
-const INSTR_APP = 'Tools for the designc system design IDE: the design model, lint findings, the ready gate, decisions, the as-built code map, codebase search and Langfuse telemetry. Changes are proposals the user approves in designc.';
-const INSTR_HEADLESS = `designc app not running: headless mode on ${REGISTRY}. Four read tools are available (read_model, get_findings, get_gate, get_code_map), read fresh from disk. Everything else needs the designc app open on this registry.`;
+const INSTR_APP = 'Tools for the designc system design IDE: the design model, lint findings, the ready gate, decisions, the as-built code map, codebase search and Langfuse telemetry. Changes are proposals the user approves in designc. ' + Untrusted.RULE;
+const INSTR_HEADLESS = `designc app not running: headless mode on ${REGISTRY}. Four read tools are available (read_model, get_findings, get_gate, get_code_map), read fresh from disk. Everything else needs the designc app open on this registry. ${Untrusted.RULE}`;
 const TOKEN = process.env.DESIGNC_MCP_TOKEN || '';
 const SESSION = process.env.DESIGNC_MCP_SESSION || '';
 
@@ -59,7 +60,8 @@ async function handle(msg) {
         } catch (e) { if (!unreachable(e)) throw e; headless = true; }
       }
       const r = Headless().callTool(REGISTRY, params.name, params.arguments || {});
-      return send({ id, result: { content: [{ type: 'text', text: String(r.text ?? '') }], isError: !!r.isError } });
+      // Registry text read from disk: framed as data (the app path frames it in runTool).
+      return send({ id, result: { content: [{ type: 'text', text: r.isError ? String(r.text ?? '') : Untrusted.wrap(params.name, r.text) }], isError: !!r.isError } });
     }
     send({ id, error: { code: -32601, message: `Method not found: ${method}` } });
   } catch (e) { send({ id, error: { code: -32603, message: `designc is not reachable: ${e.message}` } }); }

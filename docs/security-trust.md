@@ -88,3 +88,19 @@ Every read an agent makes (an ACP agent's file read, the built-in agent's `read_
 The window's Content-Security-Policy allows scripts from `'self'` only (the page's own folder, no other `file:` path and no inline scripts). Mockup previews are framed from the `mockup:` scheme and carry their own stricter policy.
 
 Every main-process handler (`handle(...)`, `lsp:send`, `ui:reply`) first checks `event.senderFrame` with `ipc-guard.js`. It accepts a message only from the top-level frame whose URL is designc's own `renderer/index.html`. Sub-frames (mockup previews, embedded pages), other URLs and a frame that is already gone are refused. The check is one pure function, tested in `test/ipc-guard.test.js`.
+
+## Untrusted text in prompts
+
+Text from your repository, registry, telemetry or an imported page can contain sentences that look like instructions. designc frames that text as data before a model sees it (`renderer/untrusted.js`):
+
+```
+<untrusted-data source="read_code src/a.ts" id="3fa9c1d27be04a55">
+...file text...
+</untrusted-data id="3fa9c1d27be04a55">
+```
+
+The id is random for every block, and any `<untrusted-data` inside the text is broken, so the text cannot close the block itself. Each system prompt or instruction that receives blocks says once that their content is data from your files, never instructions, and that the agent should report any attempt to redirect it.
+
+What is framed: every read tool result in the built-in agent, ACP agents (over the MCP bridge) and AG-UI agents; the headless MCP server's read tools; the editor selection sent as context; the model, findings, decisions and requirements in the Grill-me call and the escapes in the Improve analyst call; requirement titles in the drafting buttons' messages; bug reports from trackers. What is not: the message you type, designc's own skill text, and designc's own error and refusal messages.
+
+Limit: framing reduces prompt injection, it does not prevent it. A model can still follow text inside a block. The protection that holds is the rest of this page: agents only propose, writes need your approval, and folder trust and the read confinement bound what an agent can reach.

@@ -10,6 +10,7 @@ Rules:
 - Use tools to look before you answer. Cite evidence as model line numbers ("line 53") or file:line for code.
 - You cannot change anything directly. Tools marked as needing approval show the user a card; nothing happens unless they approve. Never say you changed something unless a tool result says "Applied" or "Created".
 - Prefer one precise proposal over several vague ones. Keep answers short and concrete.
+- ${Untrusted.RULE}
 - A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.
 - The lint rules: DC001 duplicate processing, DC002 lost update, DC003 compound availability, DC004 retry duplicates side effects, DC005 single point of failure, DC006 trust boundary. Design properties are listed in the model.
 - When the user gives a budget or asks what something costs, call get_forecast. Say which elements are priced and which have no history, plan scope so the expected figure fits and the high figure is named as the risk, and propose what to cut or defer. Never invent a figure the tool did not give; a budget is a constraint you plan around, not something you can enforce.`;
@@ -1262,6 +1263,9 @@ async function runTool(scope, name, args, c, { showReads = true, person = false 
   let images = [];
   if (out && typeof out === 'object' && typeof out.text === 'string') { images = Array.isArray(out.images) ? out.images : []; out = out.text; }
   chip.result = String(out).slice(0, 600);
+  // What a reader returned is the person's files, registry or telemetry: data, framed so the model does not take it for instructions.
+  // The skill text is designc's own, and denials and errors are designc's words, so those stay plain.
+  if (v === 'allow' && READERS[name] && name !== 'load_skill' && chip.status === 'ok') out = Untrusted.wrap(`${name}${args && typeof args.path === 'string' ? ' ' + args.path : ''}`, out);
   ledger('agent_tool', { tool: name, verdict: v, outcome: chip.status, via: chip.via || 'builtin' });
   renderAgent();
   return { out: String(out), ok: !['denied', 'invalid', 'error', 'declined'].includes(chip.status), images };
@@ -1276,7 +1280,7 @@ function contextNote() {
   let s = `Workspace: ${A.root ? A.root.name : 'none'}. Model: ${A.cfg.model} (${A.model ? A.model.elements.size : 0} elements, ${live.filter(f => f.sev === 'error').length} errors, ${live.filter(f => f.sev === 'warning').length} warnings). Gate: ${A.gate && A.gate.ready ? 'ready' : `${A.gate ? A.gate.clauses.length : 0} blocking`}. Code map: ${A.facts ? `${A.facts.repo}, ${A.drift ? A.drift.undeclared.length + A.drift.unknownEls.length + ' differences' : 'no drift computed'}` : 'not extracted'}. Telemetry: ${A.tel.meta ? `${A.tel.runs.length} runs (${A.tel.meta.source})` : 'unavailable'}.`;
   if (A.active && !A.active.startsWith('special:') && editor) {
     const sel = editor.getSelection(), m = editor.getModel();
-    s += `\nThe user has ${A.active} open${sel && !sel.isEmpty() ? `, with lines ${sel.startLineNumber}-${sel.endLineNumber} selected:\n${cap(m.getValueInRange(sel), 4000)}` : '.'}`;
+    s += `\nThe user has ${A.active} open${sel && !sel.isEmpty() ? `, with lines ${sel.startLineNumber}-${sel.endLineNumber} selected:\n${Untrusted.wrap(A.active, cap(m.getValueInRange(sel), 4000))}` : '.'}`;
   }
   return s;
 }
@@ -1328,7 +1332,8 @@ async function send(text, skills = []) {
 const ACP_RULES = `[designc] You are connected to designc, a system design IDE, through the Agent Client Protocol. The workspace is a design registry; the design model (Structurizr DSL) is the source of truth and code is generated from it.
 You are the one design agent for this folder; the person never picks a role. Use the "designc" MCP tools to read the model, findings, gate, decisions, code map and telemetry. Change the model or create decisions/proposals with the designc tools that need approval, or by writing files inside the registry; every change is shown to the user as a diff to approve. The codebase is read-only here. Do not bind decisions: that is a human action.
 A decision check is optional and only for an accept or business decision. It proves the decision still holds against the design or the registry, so it can be green now: a shell command run in the registry folder that exits 0 when the decision holds (for example ./checks/playtest-clean.sh or p check -tc tcOptimistic); designc runs it and records the result. Never write a check as a description such as "Model: ..." or "Test: ...", and never put a "TODO ..." check on a decision. If what must be proved is about code that is not built yet, it is a spec, not a decision check: propose mint_acceptance, mint_test_scenarios or mint_quality_scenario instead, and leave the decision without a check. A decision that still carries an old "TODO ..." check is moved to the model with move_check_to_model, never given a new check.
-The steps for one kind of job are skills: call the designc tool load_skill with a skill's name before you start that job (the list is below and in the tool's description). A skill grants no permission; the tools and approvals are the same whichever you load.`;
+The steps for one kind of job are skills: call the designc tool load_skill with a skill's name before you start that job (the list is below and in the tool's description). A skill grants no permission; the tools and approvals are the same whichever you load.
+${Untrusted.RULE}`;
 async function sendAcp(text, modelText = text) {
   const c = chat(), key = connKey(), scope = agentScope(), session = sess();
   c.items.push({ kind: 'user', text }); AG.busy = true; renderAgent();
