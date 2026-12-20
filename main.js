@@ -1049,6 +1049,26 @@ handle('git:rebaseState', async () => (gitTrusted() ? git.rebaseState(root) : NO
 const RegistryPr = require('./registry-pr');
 handle('registrypr:check', async () => (gitTrusted() && root ? RegistryPr.check(root) : root ? NOT_TRUSTED : { host: null, problems: ['Open a folder first.'] }));
 handle('registrypr:send', async req => (gitTrusted() ? RegistryPr.send(root, req && typeof req === 'object' ? req : {}) : NOT_TRUSTED));
+handle('git:mainState', async (base, branch, handover) => (gitTrusted() ? git.mainState(root, base, branch, handover) : NOT_TRUSTED));
+handle('git:bringInMain', async base => (gitTrusted() ? git.bringInMain(root, base) : NOT_TRUSTED));
+handle('git:fetchBase', async base => (gitTrusted() ? git.fetchBase(root, base) : NOT_TRUSTED));
+// F2 H2: a change re-sent after a Factory checkpoint re-freezes its handover in place (the run names the folder). The only way a frozen
+// handover is ever replaced: git must be trusted, the branch must be a change branch, and the folder must already be committed there (so the
+// old text stays in git). Every file stays under that one folder.
+handle('handover:replace', async (name, files) => {
+  if (!gitTrusted()) return NOT_TRUSTED;
+  if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(name) || !Array.isArray(files) || !files.length) return { error: 'Not a handover to replace.' };
+  const prefix = `handovers/${name}/`;
+  if (!files.every(f => f && typeof f.path === 'string' && f.path.startsWith(prefix) && !f.path.split(/[\\/]/).includes('..') && typeof f.text === 'string')) return { error: `Every file must be under ${prefix}.` };
+  const have = await git.refs(root); if (have.error) return { error: have.error };
+  const cur = have.branches.find(b => b.current);
+  if (!cur || !/^change\//.test(cur.name)) return { error: 'A handover is only re-frozen on a change branch.' };
+  const tracked = await git.run(root, ['ls-tree', '-d', 'HEAD', `handovers/${name}`]);
+  if (tracked.error || !tracked.out.trim()) return { error: `${prefix} is not committed on ${cur.name}, so it is not replaced.` };
+  await fsp.rm(inside(`handovers/${name}`), { recursive: true, force: true });
+  for (const f of files) { const abs = inside(f.path); await fsp.mkdir(path.dirname(abs), { recursive: true }); await fsp.writeFile(abs, f.text, 'utf8'); }
+  return { ok: true };
+});
 handle('git:deleteBranch', async name => (gitTrusted() ? git.deleteBranch(root, name) : NOT_TRUSTED));
 handle('git:diffNames', async (a, b) => (gitTrusted() ? git.diffNames(root, a, b) : NOT_TRUSTED));
 handle('git:changeRecords', async () => (gitTrusted() ? git.changeRecords(root) : NOT_TRUSTED));

@@ -1,0 +1,60 @@
+// F2 H2: where the Factory is with a sent change, read from the pipeline rows the Factory projects into the registry
+// (run_started, run_stage, run_ended with status parked for a checkpoint, handover_closed). Wording is Checkpoint.cs's.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const FS = require('../renderer/factorystate.js');
+
+const H = '20261220-abcd1234', run = 'r-1';
+let t = 1000;
+const row = (kind, f) => ({ kind, handover: H, run, _ts: (t += 10), ...f });
+const derive = (events, extra = {}) => FS.derive({ handover: H, sent: true, events, ...extra });
+const unitMsg = 'unit W-2 failed its gates (build failed: CS1002). Earlier units stay on factory/r-1. Next: fix the design on change/orders, re-send, approve the new head on the PR, then re-run with --run-id r-1';
+
+test('not sent is a draft; sent with no Factory row is awaiting build', () => {
+  assert.equal(FS.derive({ handover: H, sent: false, events: [] }).state, 'draft');
+  assert.equal(derive([]).state, 'awaiting');
+  assert.equal(derive([row('run_started', { handover: 'other' })]).state, 'awaiting', 'another handover\'s run is not ours');
+});
+
+test('a run started with no end is building, with its latest stage', () => {
+  const s = derive([row('run_started'), row('run_stage', { stage: 'building', detail: 'unit 2 of 3' })]);
+  assert.equal(s.state, 'building'); assert.equal(s.stage, 'building'); assert.equal(s.detail, 'unit 2 of 3'); assert.equal(s.runId, run);
+  assert.equal(derive([row('run_started'), row('run_stage', { handover: undefined, stage: 'review' })]).stage, 'review', 'a stage row may name only the run');
+});
+
+test('a unit checkpoint: the unit, the findings and the exact resume command', () => {
+  const s = derive([row('run_started'), row('run_ended', { status: 'parked', reason: unitMsg })]);
+  assert.equal(s.state, 'checkpoint'); assert.equal(s.kind, 'unit'); assert.equal(s.unit, 'W-2'); assert.equal(s.findings, 'build failed: CS1002');
+  assert.equal(s.runId, run); assert.match(s.resume, /--run-id r-1$/); assert.equal(s.resent, false);
+});
+
+test('a full-check checkpoint, a drift checkpoint and a re-plan checkpoint', () => {
+  const full = derive([row('run_started'), row('run_ended', { status: 'parked', reason: 'the full check of the units built so far against the re-approved design abcdef1234 failed (2 tests red). Next: fix the design on change/orders, re-send' })]);
+  assert.deepEqual([full.state, full.kind, full.findings], ['checkpoint', 'full_check', '2 tests red']);
+  const drift = derive([row('run_started'), row('run_ended', { status: 'parked', reason: 'registry main has moved since this design was approved; new on main: abc1 x. Next: bring main into change/orders (designc), re-send, approve, then re-run with --run-id r-1' })]);
+  assert.deepEqual([drift.state, drift.kind], ['checkpoint', 'drift']); assert.match(drift.findings, /new on main: abc1 x$/);
+  const re = derive([row('run_started'), row('run_ended', { status: 'parked', reason: 'the design change needs a re-plan: task t1 (element X is no longer in the design) no longer map. Built units are not rebuilt. Next: x' })]);
+  assert.deepEqual([re.state, re.kind], ['checkpoint', 'replan']);
+});
+
+test('a re-send after the checkpoint is noted; a park for another reason is just parked', () => {
+  const ev = [row('run_started'), row('run_ended', { status: 'parked', reason: unitMsg })];
+  assert.equal(derive(ev, { lastSentTs: ev[1]._ts + 5 }).resent, true);
+  assert.equal(derive(ev, { lastSentTs: ev[1]._ts - 5 }).resent, false);
+  const p = derive([row('run_started'), row('run_ended', { status: 'parked', reason: 'waiting on a decision D-0007' })]);
+  assert.equal(p.state, 'parked'); assert.equal(p.reason, 'waiting on a decision D-0007');
+});
+
+test('a resumed run is building again, and the latest attempt wins', () => {
+  const s = derive([row('run_started'), row('run_ended', { status: 'parked', reason: unitMsg }), row('run_started')]);
+  assert.equal(s.state, 'building');
+});
+
+test('succeeded is built; a failed run says so; done needs the handover on main or a handover_closed row', () => {
+  const ev = [row('run_started'), row('run_ended', { status: 'succeeded' })];
+  assert.equal(derive(ev).state, 'built');
+  assert.equal(derive([row('run_started'), row('run_ended', { status: 'failed', reason: 'qa_failed: x' })]).state, 'failed');
+  assert.equal(derive(ev, { onMain: true }).state, 'done');
+  assert.equal(derive([...ev, row('handover_closed', { outcome: 'merged' })]).state, 'done');
+  assert.equal(derive([], { onMain: true }).state, 'done', 'main has it even with no row');
+});

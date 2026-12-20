@@ -3817,6 +3817,80 @@ test('user sends off a two-unit change as one handover; it is pushed with a PR a
   expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
 });
 
+// F2 H2: the Factory parks the run at a checkpoint (a row in the registry's pipeline ledger, as its projector writes it). The change shows the
+// checkpoint with the unit, the findings and the resume command; after a design fix, Send off again updates the same PR and re-freezes the same
+// handover folder (a new name would break the Factory's resume).
+test('a Factory checkpoint shows the failed unit and resume command; fixing the design and sending again keeps the PR and the handover name', async () => {
+  test.setTimeout(240000);
+  const { execFileSync } = require('child_process');
+  const yaml = require('js-yaml');
+  const { reg, dir } = copyRegistry('fixtures/parity-registry');
+  fs.mkdirSync(path.join(reg, 'changes'), { recursive: true }); fs.mkdirSync(path.join(reg, 'landings'), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  fs.mkdirSync(path.join(reg, 'asbuilt')); fs.writeFileSync(path.join(reg, 'asbuilt/workspace.dsl'), fs.readFileSync(path.join(reg, 'model/workspace.dsl'), 'utf8').replace('"ASP.NET Core" {\n', '"ASP.NET Core" {\n        ctl = component "BookingsController" "Takes the request" "C#"\n')); // what is built: the model before the change, with one component
+  fs.cpSync(path.join(__dirname, 'fixtures/ready-registry/acceptance'), path.join(reg, 'acceptance'), { recursive: true });
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\n  - item: W-parity\nstatus: open\n');
+  fs.writeFileSync(path.join(reg, 'landings/W-parity.yaml'), yaml.dump({ item: 'W-parity', author: 'human', status: 'proposed', entry: null, path: [], changes: [{ node: 'Bookings API/TagsFilter', what: 'filter tags', requirement: 'QT-1' }], principle: null, proposed: {}, correction: {}, approved: {} }));
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "low"', '"d.risk" "medium"'));
+  git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
+
+  const { az, bare } = sendOffRemote(reg, dir);
+  session = await launch(reg, { az });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const pm = page.locator('#sbBody [data-pm-body]');
+  await expect(pm).toBeVisible();
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
+  await pm.getByRole('button', { name: 'Send off', exact: true }).click();
+  await expect(page.getByText(/^Sent: orders as handover /)).toBeVisible({ timeout: 60000 });
+  const handover = yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover;
+  await expect(pm.locator('[data-pm="factory"]')).toContainText('Sent, awaiting build');
+
+  // The Factory builds, then parks at unit W-parity (rows as RegistryLedgerProjector writes them: run_started, run_ended parked with the checkpoint message).
+  const t = Date.now();
+  const row = (n, kind, o) => JSON.stringify({ schema_version: 1, event_id: `fs${n}`, ts: t + n, kind, by: 'factory-s2', system: 'factory-s2', payload: { run_id: 'run-7' }, ...o });
+  const pipe = path.join(reg, 'ledger/pipeline.jsonl');
+  fs.mkdirSync(path.dirname(pipe), { recursive: true });
+  fs.appendFileSync(pipe, row(1, 'run_started', { run: 'run-7', handover }) + '\n');
+  await page.evaluate(() => onFolder(A.root));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(pm.locator('[data-pm="factory"]')).toContainText('Building');
+  fs.appendFileSync(pipe, row(2, 'run_ended', { run: 'run-7', handover, status: 'parked', reason: 'unit W-parity failed its gates (tags filter test red). Earlier units stay on factory/run-7. Next: fix the design on change/orders, re-send, approve the new head on the PR, then re-run with --run-id run-7' }) + '\n');
+  await page.evaluate(() => onFolder(A.root));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const fx = pm.locator('[data-pm="factory"]');
+  await expect(fx).toHaveAttribute('data-fs-state', 'checkpoint');
+  await expect(fx.locator('[data-fs-findings]')).toContainText('W-parity');
+  await expect(fx.locator('[data-fs-findings]')).toContainText('tags filter test red');
+  await expect(fx.locator('[data-fs-resume]')).toContainText('--run-id run-7');
+  await expect(fx).toContainText('Fix the design on change/orders, then Send off again');
+
+  // Fix the design and send again.
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"d.risk" "medium"', '"d.risk" "high"'));
+  git('add', '-A'); git('commit', '-q', '-m', 'Fix the design');
+  await expect(pm.getByRole('button', { name: 'Approve the design' })).toBeVisible({ timeout: 15000 });
+  await pm.getByRole('button', { name: 'Approve the design' }).click();
+  await expect(pm.getByRole('button', { name: 'Send off again' })).toBeEnabled({ timeout: 15000 });
+  const before = fs.readFileSync(path.join(reg, 'handovers', handover, 'handover.yaml'), 'utf8');
+  await pm.getByRole('button', { name: 'Send off again' }).click();
+  await expect(page.getByText(/^PR updated: orders \(handover /)).toBeVisible({ timeout: 60000 });
+  expect(az.calls().filter(c => c[0] === 'repos' && c[2] === 'create')).toHaveLength(1); // the same PR
+  expect(yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover).toBe(handover);
+  expect(fs.readdirSync(path.join(reg, 'handovers'))).toEqual([handover]); // one folder, same name
+  const after = fs.readFileSync(path.join(reg, 'handovers', handover, 'handover.yaml'), 'utf8');
+  expect(after).not.toBe(before); // re-frozen in place with the fixed design
+  expect(after).toContain(`id: ${handover}`);
+  expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
+  expect(git('status', '--porcelain')).toBe('');
+  await expect(pm.locator('[data-pm="factory"]')).toContainText('You sent again after this');
+});
+
 // S2: the design merges before the code is built. A red-until-built check and a failing parity scenario do not stop Send off; they
 // block the work item's Done instead, until the check is green and the divergence is recorded.
 test('the design merges while the code is not built; then the item\'s Done is blocked by a red check until it is green', async () => {

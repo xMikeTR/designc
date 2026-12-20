@@ -266,6 +266,56 @@ async function conflictedFiles(root) {
   return u.error ? [] : u.out.split('\0').filter(Boolean);
 }
 
+// ---- F2 H2: the registry's main as the remote has it, for a change that was sent off.
+// What the Factory needs to know about main: has it moved past this branch (drift), and does it now hold the change's handover (the registry
+// PR is completed squashed, so the branch's commit is never an ancestor: the handover folder on main is the sign). No fetch; the caller says so.
+// -> {remote: bool, moved, commits: [subject...], total, done}
+async function mainState(root, base, branch, handover) {
+  if (typeof base !== 'string' || !SAFE_REF.test(base)) return { error: `${base} is not a branch name` };
+  const rem = await resolveRef(root, `origin/${base}`);
+  if (rem.error) return { remote: false };
+  const t = await resolveRef(root, branch); if (t.error) return t;
+  const anc = await run(root, ['merge-base', '--is-ancestor', rem.hash, t.hash]);
+  const out = { remote: true, moved: !!anc.error, commits: [], total: 0, done: false };
+  if (out.moved) {
+    const l = await run(root, ['log', '--format=%h %s', `${t.hash}..${rem.hash}`]);
+    const lines = l.error ? [] : l.out.split('\n').filter(Boolean);
+    out.total = lines.length; out.commits = lines.slice(0, 5);
+  }
+  if (typeof handover === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(handover)) {
+    const h = await run(root, ['cat-file', '-e', `${rem.hash}:handovers/${handover}/handover.yaml`]);
+    out.done = !h.error;
+  }
+  return out;
+}
+
+// Fetch the base from origin (nothing else, nothing pushed).
+async function fetchBase(root, base) {
+  if (typeof base !== 'string' || !SAFE_REF.test(base)) return { error: `${base} is not a branch name` };
+  const r = await run(root, ['fetch', 'origin', base]);
+  return r.error ? { error: `Fetching ${base} from origin failed: ${r.error}` } : { ok: true };
+}
+
+// "Bring in main": fetch origin/<base>, then merge it into the change branch (the current branch). Never pushes. On a conflict the merge is
+// given up (git merge --abort) so the tree is as it was; the conflicting files come back to be resolved by hand.
+// -> {ok, hash, upToDate} | {conflicts, error} | {error}
+async function bringInMain(root, base) {
+  const have = await refs(root); if (have.error) return { error: have.error };
+  const cur = have.branches.find(b => b.current);
+  if (!cur || !/^change\//.test(cur.name)) return { error: 'Switch to the change branch first.' };
+  const st = await status(root); if (st.error) return { error: st.error };
+  if (st.files.length) return { error: 'Commit or stash your changes before bringing in main.' };
+  const f = await fetchBase(root, base); if (f.error) return f;
+  const rem = await resolveRef(root, `origin/${base}`); if (rem.error) return { error: rem.error };
+  const anc = await run(root, ['merge-base', '--is-ancestor', rem.hash, 'HEAD']);
+  if (!anc.error) return { ok: true, upToDate: true };
+  const r = await run(root, ['merge', '--no-ff', '--no-edit', '-m', `Bring in ${base}`, rem.hash]);
+  if (!r.error) { const h = await run(root, ['rev-parse', 'HEAD']); return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() }; }
+  const conflicts = await conflictedFiles(root);
+  await run(root, ['merge', '--abort']);
+  return conflicts.length ? { conflicts, error: `Merge conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` } : { error: r.error };
+}
+
 // Is a rebase stopped here? Reads .git/rebase-merge and .git/rebase-apply through git, not the file system.
 async function rebaseState(root) {
   const out = {};
@@ -403,4 +453,4 @@ async function changedSince(dir, commit, patterns) {
   return r.error ? null : r.out.split('\0').some(Boolean);
 }
 
-module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, baseMoved, rebase, rebaseAbort, rebaseState, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
+module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, baseMoved, mainState, fetchBase, bringInMain, rebase, rebaseAbort, rebaseState, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
