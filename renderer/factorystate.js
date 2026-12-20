@@ -4,7 +4,8 @@
    run_ended and code_merged rows, each naming the run, and handover_closed. A checkpoint is run_ended status "parked"; the kind of
    checkpoint and the failed unit come from its `checkpoint` field ({kind, unit?, findings?}). A row from before F2 slice C has no such
    field, so the kind and unit are then read from the Factory's wording in `reason` (Checkpoint.cs), as a fallback. `code_merged`
-   ({run, code_pr, registry_pr?, registry_commit?}) gives the built state its code PR.
+   ({run, code_pr, registry_pr?, registry_commit?}) gives the built state its code PR. A checkpoint's resume command is the whole command
+   when run_started carries `resume.args` (F2 C2), else a fallback that says "<the options of the first run>".
    derive({handover, sent, events, onMain, moved}) -> { state, label, ... }
      state: 'draft' (not sent) | 'awaiting' | 'building' | 'checkpoint' | 'parked' | 'built' | 'failed' | 'done'
      checkpoint also has kind: 'unit' | 'full_check' | 'drift' | 'replan', unit (for kind 'unit'), findings, runId, resent (sent again after it parked) */
@@ -38,7 +39,21 @@ const FactoryState = (() => {
       .sort((a, b) => ((Number.isFinite(a.e._ts) && Number.isFinite(b.e._ts) && a.e._ts !== b.e._ts) ? a.e._ts - b.e._ts : a.i - b.i)).map(x => x.e);
   }
 
-  function resumeCommand(runId) { return `dotnet run --project src/Factory.S2 -- run <the options of the first run> --run-id ${runId}`; }
+  // An arg with a space or a quote is wrapped in single quotes (a single quote inside is written '\'' ).
+  const shellQuote = a => (/[\s'"]/.test(a) ? `'${a.replace(/'/g, `'\\''`)}'` : a);
+
+  // The `run` command line the Factory recorded on the run's run_started (resume.args), or null (older rows, a malformed field).
+  function resumeArgsOf(rows, runId) {
+    const start = [...rows].reverse().find(e => e.kind === 'run_started' && e.run === runId && e.resume && Array.isArray(e.resume.args));
+    const a = start && start.resume.args;
+    return a && a.length && a.every(x => typeof x === 'string') ? a : null;
+  }
+
+  // The whole resume command when the Factory recorded the first run's options; else the fallback text with a placeholder.
+  function resumeCommand(runId, args) {
+    return args ? `dotnet run --project src/Factory.S2 -- ${args.map(shellQuote).join(' ')}`
+      : `dotnet run --project src/Factory.S2 -- run <the options of the first run> --run-id ${runId}`;
+  }
 
   function derive({ handover, sent, events, onMain, moved, lastSentTs } = {}) {
     if (!sent) return { state: 'draft', label: 'Not sent off yet' };
@@ -60,7 +75,7 @@ const FactoryState = (() => {
     }
     if (last.status === 'parked') {
       const k = fromField(last.checkpoint) || classifyPark(last.reason);
-      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId) };
+      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId)) };
       return { state: 'parked', label: 'Parked', runId, reason: str(last.reason) };
     }
     return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, reason: str(last.reason) };

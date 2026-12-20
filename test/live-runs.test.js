@@ -175,3 +175,20 @@ test('Python judges the checkpoint and code_merged rows the same way', () => {
   assert.deepEqual(out, lines.map(l => Ledger.validate(l).length > 0));
   assert.deepEqual(out, [false, false, true, true, true, false, false, true]);
 });
+
+test('run_started may carry resume.args; old rows stay valid, in JS and Python', () => {
+  const { execFileSync } = require('node:child_process');
+  const s = { kind: 'run_started', by: 'p', run: 'r1', handover: H };
+  assert.deepEqual(Ledger.validate(s), []);
+  assert.deepEqual(Ledger.validate({ ...s, resume: { args: ['run', '--run-id', 'r1'] } }), []);
+  assert.ok(Ledger.validate({ ...s, resume: { args: [] } }).some(x => /resume\.args/.test(x)));
+  assert.ok(Ledger.validate({ ...s, resume: { args: ['run', 3] } }).some(x => /resume\.args/.test(x)));
+  assert.ok(Ledger.validate({ ...s, resume: {} }).some(x => /resume\.args/.test(x)));
+  assert.ok(Ledger.validate({ ...s, resume: 'run' }).length > 0);
+  const base = { schema_version: 1, event_id: 'e', ts: 1 };
+  const lines = [s, { ...s, resume: { args: ['run'] } }, { ...s, resume: { args: [] } }, { ...s, resume: { args: ['run', 3] } }, { ...s, resume: {} }, { ...s, resume: 'run' }].map(l => ({ ...base, ...l }));
+  const py = 'import json,sys; from designc import ledger; print(json.dumps([len(ledger.validate(json.loads(l))) > 0 for l in sys.stdin.read().splitlines()]))';
+  const out = JSON.parse(execFileSync('python3', ['-c', py], { cwd: require('node:path').join(__dirname, '..', 'python'), input: lines.map(l => JSON.stringify(l)).join('\n') }).toString());
+  assert.deepEqual(out, lines.map(l => Ledger.validate(l).length > 0));
+  assert.deepEqual(out, [false, false, true, true, true, true]);
+});

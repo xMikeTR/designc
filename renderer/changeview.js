@@ -232,6 +232,7 @@ document.addEventListener('click', async e => {
   if (k === 'sendoff') return changeSendoff();
   if (k === 'bring-main') return changeBringInMain();
   if (k === 'fs-refresh') return changeCheckFactory();
+  if (k === 'fs-copy') { const el = t.closest('[data-fs-resume]'); const txt = el && el.querySelector('code') ? el.querySelector('code').textContent : ''; return navigator.clipboard.writeText(txt).then(() => toast('Resume command copied.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning')); }
   if (k === 'open-file') return openFile(t.dataset.file);
 });
 
@@ -588,7 +589,7 @@ function factoryPane(c, lastSent, pm) {
       : [`Fix the design on ${esc(branch)}, then Send off again (the same PR and handover ${esc(c.handover)} are updated).`];
     body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>
       <div>${fs.resent ? 'You sent again after this. ' : ''}What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')} ${steps.length + 1}. Approve the new commit on the PR. ${steps.length + 2}. Resume the Factory run ${esc(fs.runId)}:</div>
-      <div data-fs-resume>${code(fs.resume)}</div>`;
+      <div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>`;
   } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>`;
   else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>`;
   else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
