@@ -3857,7 +3857,8 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   const row = (n, kind, o) => JSON.stringify({ schema_version: 1, event_id: `fs${n}`, ts: t + n, kind, by: 'factory-s2', system: 'factory-s2', payload: { run_id: 'run-7' }, ...o });
   const pipe = path.join(reg, 'ledger/pipeline.jsonl');
   fs.mkdirSync(path.dirname(pipe), { recursive: true });
-  fs.appendFileSync(pipe, row(1, 'run_started', { run: 'run-7', handover }) + '\n');
+  const runArgs = ['run', '--repo', '/work/my repo', '--registry', reg, '--azdo', '--handover', handover, '--run-id', 'run-7']; // as the Factory records them (F2 C2)
+  fs.appendFileSync(pipe, row(1, 'run_started', { run: 'run-7', handover, resume: { args: runArgs } }) + '\n');
   await page.evaluate(() => onFolder(A.root));
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(pm.locator('[data-pm="factory"]')).toContainText('Building');
@@ -3868,7 +3869,8 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   await expect(fx).toHaveAttribute('data-fs-state', 'checkpoint');
   await expect(fx.locator('[data-fs-findings]')).toContainText('W-parity');
   await expect(fx.locator('[data-fs-findings]')).toContainText('tags filter test red');
-  await expect(fx.locator('[data-fs-resume]')).toContainText('--run-id run-7');
+  await expect(fx.locator('[data-fs-resume] code')).toHaveText(`dotnet run --project src/Factory.S2 -- run --repo '/work/my repo' --registry ${reg} --azdo --handover ${handover} --run-id run-7`); // the whole command, a space quoted
+  await expect(fx.locator('[data-fs-resume]').getByRole('button', { name: 'Copy' })).toBeVisible();
   await expect(fx).toContainText('Fix the design on change/orders, then Send off again');
 
   // Fix the design and send again.

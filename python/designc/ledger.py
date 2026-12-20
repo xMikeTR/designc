@@ -150,6 +150,11 @@ def _rule(rid, ev):
         if c.get('kind') not in ('unit', 'full_check', 'drift', 'replan'): return 'checkpoint.kind: must be one of unit|full_check|drift|replan'
         if 'unit' in c and (not isinstance(c['unit'], str) or not c['unit']): return 'checkpoint.unit: must be a non-empty string'
         if 'findings' in c and not isinstance(c['findings'], str): return 'checkpoint.findings: must be a string'
+    elif rid == 'resume_shape':
+        r = ev.get('resume')
+        if not isinstance(r, dict): return None
+        a = r.get('args')
+        if not isinstance(a, list) or not a or not all(isinstance(x, str) for x in a): return 'resume.args: must be a non-empty list of strings'
     elif rid == 'ended_needs_reason':
         if 'status' in ev and ev['status'] != 'succeeded' and not ev.get('reason'): return "reason: required when status is not 'succeeded'"
     elif rid == 'cause_shape':

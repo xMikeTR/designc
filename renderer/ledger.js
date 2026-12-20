@@ -289,11 +289,14 @@ const Ledger = (() => {
     },
     // A pipeline started building a handover, and how that run ended (Build's Runs). `run` is the pipeline's own
     // id for the attempt; the status is generic so any pipeline maps its own outcomes onto it.
+    // `resume.args` (F2 C2) is the `run` command line the pipeline was started with (secrets left out, `--run-id <id>` in it),
+    // so designc can show the whole resume command. Rows without it stay valid.
     run_started: {
       required: ['run', 'handover'],
-      optional: [],
+      optional: ['resume'],
       enums: {},
-      types: { run: 'string', handover: 'string' },
+      types: { run: 'string', handover: 'string', resume: 'object' },
+      rules: ['resume_shape'],
     },
     // The stage a run entered (planning, building, review...), written as it enters each: Build's Runs shows the latest.
     // `detail` is a short sentence ("building task 3 of 7"); `index` of `total` counts the steps inside the stage.
@@ -703,6 +706,12 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
       if (!['unit', 'full_check', 'drift', 'replan'].includes(c.kind)) return 'checkpoint.kind: must be one of unit|full_check|drift|replan';
       if (c.unit !== undefined && (typeof c.unit !== 'string' || !c.unit)) return 'checkpoint.unit: must be a non-empty string';
       if (c.findings !== undefined && typeof c.findings !== 'string') return 'checkpoint.findings: must be a string';
+      return null;
+    },
+    resume_shape: ev => {
+      const r = ev.resume;
+      if (r === undefined || !isPlainObject(r)) return null;
+      if (!Array.isArray(r.args) || !r.args.length || r.args.some(a => typeof a !== 'string')) return 'resume.args: must be a non-empty list of strings';
       return null;
     },
     ended_needs_reason: ev => (ev.status !== undefined && ev.status !== 'succeeded' && !ev.reason ? "reason: required when status is not 'succeeded'" : null),

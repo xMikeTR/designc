@@ -77,3 +77,20 @@ test('built shows the code PR from code_merged of the same run; none is fine', (
   assert.equal(derive([row('run_started'), row('code_merged', { code_pr: 'p', run: 'other' }), row('run_ended', { status: 'succeeded' })]).codePr, undefined);
   assert.equal(derive([row('run_started'), row('run_ended', { status: 'succeeded' })]).codePr, undefined);
 });
+
+test('the resume command is the whole command when run_started recorded the args, quoted where needed', () => {
+  const cp = () => row('run_ended', { status: 'parked', reason: unitMsg }); // called after the run_started row: rows are ordered by _ts
+  const args = ['run', '--repo', '/work/my repo', '--registry', '../reg', '--azdo', '--handover', "it's", '--run-id', run];
+  const s = derive([row('run_started', { resume: { args } }), cp()]);
+  assert.equal(s.resume, `dotnet run --project src/Factory.S2 -- run --repo '/work/my repo' --registry ../reg --azdo --handover 'it'\\''s' --run-id r-1`);
+  assert.equal(FS.resumeCommand(run, ['run', 'a"b']), `dotnet run --project src/Factory.S2 -- run 'a"b'`);
+});
+
+test('no recorded args (older rows, a malformed field, another run) keep the fallback command', () => {
+  const cp = () => row('run_ended', { status: 'parked', reason: unitMsg }); // called after the run_started row: rows are ordered by _ts
+  const fallback = 'dotnet run --project src/Factory.S2 -- run <the options of the first run> --run-id r-1';
+  assert.equal(derive([row('run_started'), cp()]).resume, fallback);
+  assert.equal(derive([row('run_started', { resume: { args: 'run' } }), cp()]).resume, fallback);
+  assert.equal(derive([row('run_started', { resume: { args: [] } }), cp()]).resume, fallback);
+  assert.equal(derive([row('run_started', { run: 'other', resume: { args: ['run'] } }), row('run_started'), cp()]).resume, fallback);
+});
