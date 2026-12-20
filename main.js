@@ -545,7 +545,7 @@ async function readCodeFile(p, relIn, redact) {
   const { base, rel } = codeTarget(p, relIn);
   const { bases, problem } = agentCodeBases();
   if (!bases.some(b => path.resolve(b) === path.resolve(base))) throw new Error(problem || 'Path is outside the codebase');
-  const real = Guard.readable([base], path.resolve(base, rel));
+  let real; try { real = Guard.readable([base], path.resolve(base, rel)); } catch (e) { throw new Error(/outside/.test(e.message) ? 'Path is outside the codebase (symlinks are followed)' : e.message); }
   const text = await fsp.readFile(real, 'utf8');
   return redact ? Guard.redact(text) : text;
 }
