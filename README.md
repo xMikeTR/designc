@@ -779,7 +779,7 @@ flowchart LR
    node audit/audit.js scan /path/to/repo --out /tmp/audit            # writes findings.sarif and scan.json
    node audit/audit.js scan /path/to/repo --out /tmp/audit --tools eslint,jscpd   # a subset
    ```
-   `--project <sln|csproj>` picks the .NET project; `--sonar` adds SonarAnalyzer.
+   `--project <sln|csproj>` picks the .NET project; `--sonar` adds SonarAnalyzer. `dotnet build` and knip run code from the repo (its project files and config), so they run only with `--trust-repo`; without it they are skipped and named in `scan.json`, and the read-only tools still run. See `docs/security-trust.md`.
 3. Roll up into the registry folder. `--model` is the registry folder, not its `model/` subfolder:
 
    ```
