@@ -23,3 +23,15 @@ test('build.files covers every module the language server loads', () => {
   const missing = rels.filter(r => !covered(r));
   assert.deepEqual(missing, []);
 });
+
+test('build.files covers every local module main.js requires', () => {
+  const src = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
+  const mods = [...src.matchAll(/require\(\s*['"]\.\/([^'"]+)['"]\s*\)/g)].map(m => m[1]);
+  assert.ok(mods.length > 5);
+  const rels = [...new Set(mods.map(m => {
+    const p = path.join(APP, m);
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return path.join(m, 'index.js').split(path.sep).join('/');
+    return fs.existsSync(p) ? m : m + '.js';
+  }))];
+  assert.deepEqual(rels.filter(r => !covered(r)), []);
+});
