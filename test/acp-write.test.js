@@ -11,7 +11,7 @@ function setup(reply = { ok: true }) {
   const root = path.join(parent, 'registry');
   fs.mkdirSync(path.join(root, 'model'), { recursive: true });
   const asked = [];
-  const hub = new AcpHub({ getRoot: () => root, getCodebase: () => null, mcpServer: () => ({}),
+  const hub = new AcpHub({ getRoot: () => root, getCodeBases: () => [], mcpServer: () => ({}),
     ui: async (channel, key, w) => { asked.push(w); return reply; } });
   const write = p => hub.handle('k', 'fs/write_text_file', { path: p, content: 'x' });
   return { parent, root, asked, write };
@@ -59,7 +59,7 @@ test('an ACP agent cannot read ui/holdout/, including through dot segments', asy
   fs.mkdirSync(path.join(root, 'ui', 'specs'), { recursive: true });
   fs.writeFileSync(path.join(root, 'ui', 'holdout', 'home.json'), '{"secret":1}');
   fs.writeFileSync(path.join(root, 'ui', 'specs', 'home.json'), '{"ok":1}');
-  const hub = new AcpHub({ getRoot: () => root, getCodebase: () => null, mcpServer: () => ({}), ui: async () => ({ ok: true }) });
+  const hub = new AcpHub({ getRoot: () => root, getCodeBases: () => [], mcpServer: () => ({}), ui: async () => ({ ok: true }) });
   const read = p => hub.handle('k', 'fs/read_text_file', { path: p });
   await assert.rejects(read(path.join(root, 'ui', 'holdout', 'home.json')), /never shown to an agent stage/);
   await assert.rejects(read(`${root}/ui/specs/../holdout/home.json`), /never shown to an agent stage/);

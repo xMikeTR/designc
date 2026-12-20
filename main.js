@@ -69,6 +69,7 @@ function inside(rel) {
 const toRel = abs => path.relative(root, abs).split(path.sep).join('/');
 const TS = require('./trust-settings');
 const TC = require('./trust-commands');
+const Guard = require('./read-guard');
 const { imageCandidates, linkImages, writeAtomic, isTempWrite, importAsset, commandCheck, confine, treeFiles, readTree, scratchFiles, childEnv, registryDir, registryCatalogueFile, relativeFolder, uiPackProblem, readPages, previewHashes, specHash, previewImage, copyPreviews } = require('./paths');
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'bin', 'obj', '.idea', '.vs']);
 
@@ -522,11 +523,33 @@ handle('reference:extract', async key => {
   await writeAtomic(abs, JSON.stringify(RefMap.document(key, r.facts), null, 2) + '\n');
   return { stats: r.stats, path: rel };
 });
-handle('codebase:read', async (p, relIn) => {
-  const { base, rel } = codeTarget(p, relIn), abs = path.resolve(base, rel);
-  if (abs !== base && !abs.startsWith(base + path.sep)) throw new Error('Path is outside the codebase');
-  return fsp.readFile(abs, 'utf8');
-});
+// Folders an agent may read for code, decided here from the open registry's designc.json (codebase, repos, references), never from
+// what the renderer or an agent passes. A folder that fails folderProblem (a parent of the registry, home, a root) is not offered.
+function declaredCodeFolders() {
+  const s = readSettings(), out = [];
+  if (typeof s.codebase === 'string' && s.codebase) out.push(s.codebase);
+  if (s.repos && typeof s.repos === 'object') for (const v of Object.values(s.repos)) if (typeof v === 'string' && v.trim()) out.push(v);
+  const refs = Dispatch.references(s.references);
+  if (refs && refs.refs) for (const r of refs.refs) if (r.path) out.push(r.path);
+  return out.map(f => ({ folder: f, abs: path.resolve(root, f), problem: Guard.folderProblem(root, f) }));
+}
+// The code folders agents may read, as absolute paths; the first problem found is returned as well so the caller can say why.
+function agentCodeBases() {
+  if (!root) return { bases: [], problem: null };
+  const all = declaredCodeFolders();
+  return { bases: all.filter(f => !f.problem).map(f => f.abs), problem: (all.find(f => f.problem) || {}).problem || null };
+}
+handle('codebase:problem', async () => (root ? agentCodeBases().problem : null));
+// Agent reads of code: only the declared folders, real paths (symlinks followed), no secret files. `redact` masks obvious secrets in the text.
+async function readCodeFile(p, relIn, redact) {
+  const { base, rel } = codeTarget(p, relIn);
+  const { bases, problem } = agentCodeBases();
+  if (!bases.some(b => path.resolve(b) === path.resolve(base))) throw new Error(problem || 'Path is outside the codebase');
+  let real; try { real = Guard.readable([base], path.resolve(base, rel)); } catch (e) { throw new Error(/outside/.test(e.message) ? 'Path is outside the codebase (symlinks are followed)' : e.message); }
+  const text = await fsp.readFile(real, 'utf8');
+  return redact ? Guard.redact(text) : text;
+}
+handle('codebase:read', async (p, relIn, opts) => readCodeFile(p, relIn, !!(opts && opts.redact)));
 
 // Set up real components (mockup-setup-io.js): read the codebase, take the kit's preview files from a folder the person chose, write
 // only the few files MockupSetup.writable names (from a person's Approve on a card), and check the preview URL. Nothing here runs a command.
@@ -675,7 +698,8 @@ handle('agent:cancel', id => { const s = streams.get(id); if (s) s.abort(); retu
 const SEARCH_EXT = /\.(cs|fs|fsx|fsi|json|csproj|fsproj|props|targets|ya?ml|md|ts|tsx|js|py|sql|bicep|tf|config|xml|http)$/i;
 handle('codebase:search', async (p, query, max = 60) => {
   const repos = repoRoots(), out = []; const q = String(query || '').toLowerCase(); if (!q) return out;
-  for (const [key, base] of repos ? Object.entries(repos) : [[null, codebaseDir(p)]]) await searchIn(base, key);
+  const ok = new Set(agentCodeBases().bases.map(b => path.resolve(b)));
+  for (const [key, base] of repos ? Object.entries(repos) : [[null, codebaseDir(p)]]) if (ok.has(path.resolve(base))) await searchIn(base, key);
   return out;
   async function searchIn(base, key) {
   const walk = async dir => {
@@ -687,7 +711,8 @@ handle('codebase:search', async (p, query, max = 60) => {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) await walk(abs);
       else if (SEARCH_EXT.test(e.name)) {
-        let t; try { t = await fsp.readFile(abs, 'utf8'); } catch { continue; }
+        let t; try { t = await fsp.readFile(Guard.readable([base], abs), 'utf8'); } catch { continue; } // a symlink out, or a secret file: skipped
+        t = Guard.redact(t);
         t.split(/\r?\n/).forEach((line, i) => { if (out.length < max && line.toLowerCase().includes(q)) out.push({ file: (key ? key + '/' : '') + path.relative(base, abs).split(path.sep).join('/'), line: i + 1, text: line.trim().slice(0, 200) }); });
       }
     }
@@ -751,7 +776,9 @@ function acpSpecs() {
 }
 const hub = new AcpHub({
   getRoot: () => root,
-  getCodebase: () => { const c = readSettings().codebase; return root && c ? path.resolve(root, c) : null; },
+  // Every declared code folder that passes the check, so a `codebase: ../..` gives the agent nothing.
+  getCodeBases: () => agentCodeBases().bases,
+  codebaseProblem: () => agentCodeBases().problem,
   mcpServer: meta => ({ name: 'designc', command: process.execPath, args: [mcpScript()], env: [
     { name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'DESIGNC_MCP_URL', value: mcpUrl || '' },
     { name: 'DESIGNC_MCP_TOKEN', value: MCP_TOKEN }, { name: 'DESIGNC_MCP_SESSION', value: (meta && meta.session) || '' }] }),

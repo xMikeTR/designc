@@ -5,6 +5,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { confine, childEnv, writeAtomic } = require('./paths');
+const Guard = require('./read-guard');
 const Policy = require('./renderer/policy.js');
 const fsp = fs.promises;
 
@@ -54,15 +55,17 @@ class AcpConnection {
 
 // Manages one connection per configured agent and routes agent→client requests.
 class AcpHub {
-  constructor({ getRoot, getCodebase, mcpServer, ui }) {
-    Object.assign(this, { getRoot, getCodebase, mcpServer, ui });
+  constructor({ getRoot, getCodeBases, codebaseProblem, mcpServer, ui }) {
+    Object.assign(this, { getRoot, getCodeBases, codebaseProblem, mcpServer, ui });
     this.conns = new Map();
   }
-  // Paths the agent may read: the registry and the configured codebase. Writes go to the UI for policy.
+  // The real path an agent may read (the registry and the checked code folders; symlinks followed, secret files refused), or a throw.
   readable(abs) {
-    const roots = [this.getRoot(), this.getCodebase()].filter(Boolean).map(r => path.resolve(r));
-    const p = path.resolve(abs);
-    return roots.some(r => p === r || p.startsWith(r + path.sep));
+    const bases = [this.getRoot(), ...(this.getCodeBases ? this.getCodeBases() : [])].filter(Boolean);
+    try { return Guard.readable(bases, abs); } catch (e) {
+      const why = this.codebaseProblem && this.codebaseProblem();
+      throw Object.assign(new Error(/outside/.test(e.message) && why ? `${e.message}. ${why}` : e.message), { code: -32001 });
+    }
   }
   // The path of a write relative to the registry, with forward slashes, or null when it is not a
   // file inside the registry. Resolved here so no later check sees `..` segments.
@@ -107,10 +110,10 @@ class AcpHub {
 
   async handle(key, method, p) {
     if (method === 'fs/read_text_file') {
-      if (!path.isAbsolute(p.path) || !this.readable(p.path)) throw Object.assign(new Error(`designc only lets agents read the registry and the codebase, not ${p.path}`), { code: -32001 });
+      const real = this.readable(p.path);
       const rel = this.registryRel(p.path), denied = Policy.readVerdict(null, rel || p.path);
       if (!denied.ok) throw Object.assign(new Error(denied.error), { code: -32001 });
-      let text = await fsp.readFile(p.path, 'utf8');
+      let text = Guard.redact(await fsp.readFile(real, 'utf8'));
       if (p.line || p.limit) { const lines = text.split('\n'); const s = Math.max(0, (p.line || 1) - 1); text = lines.slice(s, p.limit ? s + p.limit : undefined).join('\n'); }
       return { content: text };
     }
