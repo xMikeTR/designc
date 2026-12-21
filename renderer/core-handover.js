@@ -382,8 +382,9 @@ export { expect };
         template: { path: tpl.file, sha256: UI.sha256(tplText) },
         components: comps.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text), ...(UI.isPlanned({ text: c.text }) ? { status: 'planned' } : {}) })),
         previews: { approved_ts: prev.approved_ts == null ? null : prev.approved_ts, files: Object.fromEntries(Object.keys(prev.files).sort().map(k => [k, prev.files[k]])) },
-        machine: SG.toXState(spec),
-        paths: SG.paths(spec),
+        machine: null,
+        paths: null,
+        _spec: spec,
         holdout: hold ? { path: `ui/holdout/${screen}.json`, sha256: hold } : null,
         holdout_cases: holdoutCases.filter(h => h.element != null && resolveElementName(model, h.element) === spec.component).map(h => ({ criterion: h.criterion, case: h.index, state: h.state, sha256: h.sha256 })),
         _hold: hold || null,
@@ -391,6 +392,19 @@ export { expect };
       });
     }
     if (!screens.length) return null;
+    // A page with new-style overlays (host without state) gets one combined machine; the overlay screens get none of their own.
+    const specsHere = screens.map(x => x._spec);
+    for (const sc of screens) {
+      const spec = sc._spec;
+      if (SG.isNewOverlay(spec)) { delete sc.machine; delete sc.paths; }
+      else {
+        const ovs = SG.overlaysOf(specsHere, spec.screen);
+        sc.machine = SG.toXState(spec, { overlays: ovs });
+        sc.paths = SG.paths(spec, { overlays: ovs });
+        if (ovs.length) sc.overlays = ovs.map(o => o.screen);
+      }
+      delete sc._spec;
+    }
     const idEntries = [];
     for (const s of screens) {
       for (const [rel, h] of Object.entries(s.previews.files)) idEntries.push(`preview\0${s.screen}/${rel}\0${h}`);

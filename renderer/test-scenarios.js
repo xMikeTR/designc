@@ -284,12 +284,22 @@ const TestScenarios = (() => {
     if (typeof render.file !== 'string' || !render.file) throw refuse(`scenario ${id}: ui spec ${render.screen} has no \`file\` (the page the test renders)`);
     const op = typeof operations === 'function' ? operations(scenario.effect && scenario.effect.operation) : null;
     if (!op) throw refuse(`scenario ${id}: operation ${scenario.effect && scenario.effect.operation} is not in a pinned OpenAPI file`);
-    let prefix = [];
-    if (hosted) {
-      const anchor = Object.values(isObj(render.slots) ? render.slots : {}).flat().find(p => isObj(p) && p.id === own.host.anchor);
-      if (!anchor || !isObj(anchor.locator)) throw refuse(`scenario ${id}: host anchor ${own.host.anchor} has no locator on ${render.screen}`);
-      prefix = [{ verb: 'click', role: anchor.locator.role, name: anchor.locator.name }];
-    }
+    // The clicks that open the overlay: the page placement that anchors it; for a new-style overlay opened from another overlay
+    // (anchor '<overlay screen>/<placement id>'), the clicks that open that one first, then the option.
+    const openers = (spec, seen = []) => {
+      const h = spec.host, a = String(h.anchor), slash = a.indexOf('/');
+      if (slash >= 0) {
+        const src = specFor(specs, a.slice(0, slash));
+        if (!src || !isObj(src.host) || seen.includes(src.screen)) throw refuse(`scenario ${id}: host anchor ${a} of ${spec.screen} is not an overlay of ${render.screen}`);
+        const pl = Object.values(isObj(src.slots) ? src.slots : {}).flat().find(p => isObj(p) && p.id === a.slice(slash + 1));
+        if (!pl || !isObj(pl.locator)) throw refuse(`scenario ${id}: host anchor ${a} has no locator on ${src.screen}`);
+        return [...openers(src, [...seen, spec.screen]), { verb: 'click', role: pl.locator.role, name: pl.locator.name }];
+      }
+      const anchor = Object.values(isObj(render.slots) ? render.slots : {}).flat().find(p => isObj(p) && p.id === a);
+      if (!anchor || !isObj(anchor.locator)) throw refuse(`scenario ${id}: host anchor ${a} has no locator on ${render.screen}`);
+      return [{ verb: 'click', role: anchor.locator.role, name: anchor.locator.name }];
+    };
+    const prefix = hosted ? openers(own) : [];
     const path_ = `${serverPath(op.server)}${op.path}`.replace(/\{([^}]+)\}/g, ':$1');
     const examples = Array.isArray(scenario.examples) ? scenario.examples : [];
     const cases = examples.map((ex, i) => {

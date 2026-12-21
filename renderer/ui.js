@@ -471,6 +471,7 @@ const Ui = (() => {
     for (const [screen, s] of [...parsed].sort((a, b) => (a[0] < b[0] ? -1 : 1))) if (!held.has(screen)) coverage.push(`${s.path}: no holdout sample (ui/holdout/${screen}.json), so a page hard-coded to the visible sample would pass`);
     stateRules({ parsed, acceptance, scenarios, push, coverage });
     hostRules({ parsed, push });
+    overlayRules({ parsed, push });
     previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push });
     // U2: the same check 4 for UI elements that are UI through an ancestor, when the registry requires it. Not project-wide clauses: they come
     // back apart (`scoped`) and block only the work items that carry the element (Core.scopedGate).
@@ -499,6 +500,14 @@ const Ui = (() => {
       const host = mine.spec;
       if (isMap(host.host)) { say('/screen', `'${h.screen}' is itself hosted (by ${show(host.host.screen)}); an overlay cannot open over an overlay`, 'Host it on a page spec'); continue; }
       const names = isMap(host.states) ? Object.keys(host.states) : [];
+      if (h.state === undefined) {   // new style: an overlay beside the page's states (overlayRules does the rest)
+        if (typeof h.anchor === 'string' && h.anchor.includes('/')) continue;
+        const a = placements(host).find(p => p.id === h.anchor);
+        if (!a) say('/anchor', `'${show(h.anchor)}' is not a placement id in spec ${h.screen}`, `The spec has: ${placements(host).map(p => p.id).join(', ')}. To open from another overlay of the page, write <overlay screen>/<placement id>`);
+        else if (!isMap(a.locator)) say('/anchor', `placement '${h.anchor}' in spec ${h.screen} has no locator`, 'Give the anchor a role and name the host clicks');
+        for (const n of Array.isArray(h.from) ? h.from : []) if (!names.includes(n)) say('/from', `State '${show(n)}' is not in spec ${h.screen}`, `The spec has: ${names.join(', ')}`);
+        continue;
+      }
       if (!names.includes(h.state)) { say('/state', `State '${show(h.state)}' is not in spec ${h.screen}`, `The spec has: ${names.join(', ')}`); continue; }
       const anchor = placements(host).find(p => p.id === h.anchor);
       if (!anchor) { say('/anchor', `'${show(h.anchor)}' is not a placement id in spec ${h.screen}`, `The spec has: ${placements(host).map(p => p.id).join(', ')}`); continue; }
@@ -508,6 +517,83 @@ const Ui = (() => {
         const have = into.map(t => `${show(t.from)} → ${t.to} on ${isMap(t.on) && isMap(t.on.click) ? `click ${loc(t.on.click)}` : isMap(t.on) && t.on.event ? `event ${show(t.on.event)}` : 'another trigger'}`);
         say('', `spec ${h.screen} has no transition into '${h.state}' that clicks ${loc(anchor.locator)}`, have.length ? `Transitions into it: ${have.join('; ')}` : 'No transition leads into it');
       }
+    }
+  }
+  // Overlays beside the page's states (docs/ui-state-graph.md, Overlays): a spec with `host` and no `host.state`. Errors, one clause each,
+  // the same channel as hostRules. (1) what an overlay sends must be handled, or ignored on purpose, in every page state it can open in;
+  // (2) a replace anchor '<overlay>/<placement>' names a real overlay of the same page and placement, with no loop; (3) an overlay has a
+  // mode and a way to close; (4) a state marked `unsaved` has a way to a state that is not. `sends` and `closes` mean nothing elsewhere.
+  function overlayRules({ parsed, push }) {
+    const isNew = s => isMap(s) && isMap(s.host) && s.host.state === undefined;
+    const placements = spec => Object.values(isMap(spec.slots) ? spec.slots : {}).flatMap(l => (Array.isArray(l) ? l : [])).filter(isMap);
+    const all = [...parsed.values()].filter(x => isMap(x.spec)).sort(byPath2);
+    const byScreen = new Map(all.map(x => [x.spec.screen, x]));
+    const overlays = all.filter(x => isNew(x.spec) && typeof x.spec.host.screen === 'string');
+    const trans = spec => (Array.isArray(spec.transitions) ? spec.transitions : []);
+    for (const { path, spec } of all) {
+      const extra = { path, screen: spec.screen };
+      trans(spec).forEach((t, i) => {
+        if (isMap(t) && (t.sends !== undefined || t.closes !== undefined) && !isNew(spec))
+          push(fmt(path, `/transitions/${i}`, `'sends' and 'closes' are for an overlay, and ${spec.screen} is not one`, 'Add host {screen, anchor, mode} without host.state, or remove them'), extra);
+      });
+      // (4) unsaved
+      const states = isMap(spec.states) ? spec.states : {};
+      for (const [n, st] of Object.entries(states)) {
+        if (!isMap(st) || st.unsaved !== true) continue;
+        const seen = new Set([n]), todo = [n];
+        while (todo.length) { const at = todo.shift(); for (const t of trans(spec)) if (isMap(t) && t.from === at && typeof t.to === 'string' && !seen.has(t.to)) { seen.add(t.to); todo.push(t.to); } }
+        if (![...seen].some(x => x !== n && !(isMap(states[x]) && states[x].unsaved === true)))
+          push(fmt(path, `/states/${n}`, `State '${n}' is unsaved (leaving it warns) and no transition leads from it to a state that is not unsaved, so the warning can never be cleared`, `Add a transition from '${n}' to a saved state (a Save or a Revert), or remove unsaved`), extra);
+      }
+    }
+    for (const { path, spec } of overlays) {
+      const h = spec.host, extra = { path, screen: spec.screen }, say = (at, msg, fix) => push(fmt(path, at, msg, fix), extra);
+      const page = byScreen.get(h.screen);
+      if (!page || h.screen === spec.screen || isMap(page.spec.host)) continue;   // hostRules said so
+      const pageNames = isMap(page.spec.states) ? Object.keys(page.spec.states) : [];
+      if (h.mode !== 'anchored' && h.mode !== 'modal') say('/host/mode', `an overlay beside the page's states needs a mode, and ${spec.screen} has ${h.mode === undefined ? 'none' : `'${show(h.mode)}'`}`, 'Set host.mode to "anchored" (a menu: a click outside closes it) or "modal" (a dialog: the page behind is inert, Escape closes it)');
+      // (2) replace chain
+      const anchor = typeof h.anchor === 'string' ? h.anchor : '', slash = anchor.indexOf('/');
+      let chainOk = true;
+      if (slash >= 0) {
+        const name = anchor.slice(0, slash), id = anchor.slice(slash + 1), src = byScreen.get(name);
+        const others = overlays.filter(o => o.spec.host.screen === h.screen && o.spec.screen !== spec.screen).map(o => o.spec.screen);
+        if (!src || !isNew(src.spec) || src.spec.host.screen !== h.screen || name === spec.screen) {
+          chainOk = false;
+          say('/host/anchor', `'${name}' is not an overlay of ${h.screen}${name === spec.screen ? ' (an overlay cannot open itself)' : ''}`, others.length ? `The overlays of ${h.screen} are: ${others.join(', ')}` : `${h.screen} has no other overlay`);
+        } else {
+          const pl = placements(src.spec).find(p => p.id === id);
+          if (!pl) { chainOk = false; say('/host/anchor', `'${id}' is not a placement id in overlay ${name}`, `The overlay has: ${placements(src.spec).map(p => p.id).join(', ')}`); }
+          else if (!isMap(pl.locator)) { chainOk = false; say('/host/anchor', `placement '${id}' in overlay ${name} has no locator`, 'Give the option a role and name the user clicks'); }
+        }
+        if (chainOk) {   // a chain of replaces must start at a page placement
+          const seen = new Set([spec.screen]); let cur = byScreen.get(name);
+          while (cur && isNew(cur.spec) && typeof cur.spec.host.anchor === 'string' && cur.spec.host.anchor.includes('/')) {
+            if (seen.has(cur.spec.screen)) { say('/host/anchor', `'${anchor}' makes a loop: ${[...seen, cur.spec.screen].join(' → ')}`, `Open one of the overlays from a placement of ${h.screen} itself`); break; }
+            seen.add(cur.spec.screen); cur = byScreen.get(cur.spec.host.anchor.slice(0, cur.spec.host.anchor.indexOf('/')));
+          }
+        }
+      }
+      // (3) a way to close: a transition that closes, or being the one another overlay replaces
+      const closes = trans(spec).some(t => isMap(t) && t.closes === true), replaced = overlays.some(o => typeof o.spec.host.anchor === 'string' && o.spec.host.anchor.startsWith(`${spec.screen}/`) && o.spec.host.screen === h.screen);
+      if (!closes && !replaced) say('/transitions', `${h.mode === 'anchored' || h.mode === 'modal' ? h.mode : 'overlay'} overlay ${spec.screen} has no way to close: no transition has closes: true`, 'Mark the Cancel, Apply or Close transition with "closes": true');
+      // (1) what it sends must be handled in every page state it opens in
+      // Where it can open: its own host.from, narrowed by the overlay it replaces (and so on up to a page placement).
+      let from = pageNames; const chain = new Set();
+      for (let cur = spec; cur && isNew(cur) && !chain.has(cur.screen); ) {
+        chain.add(cur.screen);
+        if (Array.isArray(cur.host.from)) from = from.filter(n => cur.host.from.includes(n));
+        const a = typeof cur.host.anchor === 'string' ? cur.host.anchor : '', k = a.indexOf('/');
+        cur = k >= 0 && cur.host.screen === h.screen ? (byScreen.get(a.slice(0, k)) || {}).spec : null;
+      }
+      trans(spec).forEach((t, i) => {
+        if (!isMap(t) || typeof t.sends !== 'string' || !t.sends) return;
+        const label = isMap(t.on) && isMap(t.on.click) ? `'${show(t.on.click.name)}'` : `transition ${i}`;
+        for (const n of from) {
+          const handled = trans(page.spec).some(x => isMap(x) && x.from === n && isMap(x.on) && x.on.event === t.sends);
+          if (!handled) say(`/transitions/${i}`, `${label} sends '${t.sends}': what happens in '${n}'? Page ${h.screen} has no transition from '${n}' on event '${t.sends}'`, `Add a transition from '${n}' on event '${t.sends}', or a self transition ('${n}' to '${n}') to ignore it, or limit where the overlay opens with host.from (on the overlay that opens from the page)`);
+        }
+      });
     }
   }
   // D8, a spec copied from a legacy one (ui/legacy/<screen>.json exists next to ui/specs/<screen>.json). What changed from the legacy

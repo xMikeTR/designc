@@ -1,0 +1,75 @@
+{
+  "screen": "orders-grid-delete-confirm",
+  "component": "DeleteTagConfirm",
+  "intent": "Confirm deleting a tag; the staged changes are cleared first.",
+  "ticket": "ORD-1",
+  "template": "confirm-dialog",
+  "data": {},
+  "host": {
+    "screen": "orders-grid",
+    "anchor": "orders-grid-tags-menu/delete",
+    "mode": "modal"
+  },
+  "slots": {
+    "actions": [
+      {
+        "id": "confirm",
+        "component": "Button",
+        "props": {
+          "label": "Confirm",
+          "variant": "primary",
+          "onClick": "confirm"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Confirm"
+        }
+      },
+      {
+        "id": "cancel",
+        "component": "Button",
+        "props": {
+          "label": "Cancel",
+          "variant": "secondary",
+          "onClick": "cancel"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Cancel"
+        }
+      }
+    ]
+  },
+  "states": {
+    "confirming": {
+      "initial": true,
+      "description": "Asking before the tag is deleted"
+    }
+  },
+  "transitions": [
+    {
+      "from": "confirming",
+      "to": "confirming",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Confirm"
+        }
+      },
+      "sends": "clear staged",
+      "closes": true
+    },
+    {
+      "from": "confirming",
+      "to": "confirming",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Cancel"
+        }
+      },
+      "closes": true
+    }
+  ],
+  "status": "minted"
+}

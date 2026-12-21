@@ -1,0 +1,144 @@
+{
+  "screen": "orders-grid-bulk-tag",
+  "component": "BulkTagPopover",
+  "intent": "Stage one tag on every order whose reference matches; it adds to what is already staged.",
+  "ticket": "ORD-1",
+  "template": "popover-form",
+  "host": {
+    "screen": "orders-grid",
+    "anchor": "orders-grid-tags-menu/bulk",
+    "mode": "modal"
+  },
+  "data": {
+    "tags": {
+      "shape": "list",
+      "source": "GET /api/tags",
+      "sample": [
+        "Priority",
+        "Review",
+        "Hold"
+      ]
+    }
+  },
+  "slots": {
+    "fields": [
+      {
+        "id": "match",
+        "component": "TextField",
+        "props": {
+          "label": "Match",
+          "required": true,
+          "help": "Tag is staged on orders matching this"
+        },
+        "locator": {
+          "role": "textbox",
+          "name": "Match"
+        },
+        "why": "Selects the orders the tag is staged on"
+      },
+      {
+        "id": "tag",
+        "component": "Select",
+        "props": {
+          "label": "Tag",
+          "required": true
+        },
+        "bind": {
+          "options": "tags"
+        },
+        "locator": {
+          "role": "combobox",
+          "name": "Tag"
+        },
+        "why": "Which tag to stage"
+      }
+    ],
+    "actions": [
+      {
+        "id": "apply",
+        "component": "Button",
+        "props": {
+          "label": "Apply",
+          "variant": "primary",
+          "onClick": "apply"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Apply"
+        }
+      },
+      {
+        "id": "cancel",
+        "component": "Button",
+        "props": {
+          "label": "Cancel",
+          "variant": "secondary",
+          "onClick": "cancel"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Cancel"
+        }
+      }
+    ]
+  },
+  "states": {
+    "editing": {
+      "initial": true
+    },
+    "invalid": {
+      "description": "A required field is empty; Apply disabled"
+    }
+  },
+  "transitions": [
+    {
+      "from": "editing",
+      "to": "invalid",
+      "on": {
+        "event": "required field empty"
+      }
+    },
+    {
+      "from": "invalid",
+      "to": "editing",
+      "on": {
+        "event": "required fields filled"
+      }
+    },
+    {
+      "from": "editing",
+      "to": "editing",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Apply"
+        }
+      },
+      "sends": "stage",
+      "closes": true
+    },
+    {
+      "from": "editing",
+      "to": "editing",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Cancel"
+        }
+      },
+      "closes": true
+    },
+    {
+      "from": "invalid",
+      "to": "invalid",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Cancel"
+        }
+      },
+      "closes": true
+    }
+  ],
+  "status": "minted"
+}
