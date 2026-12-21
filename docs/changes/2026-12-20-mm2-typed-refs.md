@@ -10,3 +10,4 @@ Plan: `AgenticHarnessSystems/plans/metamodel-mm.md`, slice MM2.
 - **Canvas rename.** The merged-map and canvas rename (`mmRename`, canvas F2 via `host.renameElement`) go through `Refactor.renamePlan` too: an ambiguous name is refused, every record kind and the model are written together (model saved with the records), and a toast lists "Updated N references in: files".
 - **Tests changed.** None.
 - **New tests.** `test/refs-mm2.test.js` (resolver, rule, fix, rename across kinds, path form, delete, fixture sweep), refs cases in `test/metamodel.test.js`, and e2e `e2e/refs.spec.js`.
+- **Later change.** The `lint: off` kinds (feature, test scenario, parity, proposal) moved to `lint: gate`, and the ledger to `lint: warn`: see `2026-12-21-ps-quoting-and-ref-kinds.md`.

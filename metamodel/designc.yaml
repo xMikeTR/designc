@@ -62,9 +62,12 @@ element:
 #   by:      element targets only. name = the exact element name (binds are matched to findings by name); any = a name, a d.aka,
 #            or a System/Container path, as Core.resolveElement reads it (the default)
 #   when / unless: {field: value}: the entry applies only when (or not when) the record has that value
-#   lint:    gate = DC015 reports an unresolved or ambiguous value (default) | existing = another gate clause or Problems check
+#   lint:    gate = DC015 reports an unresolved or ambiguous value, and it blocks (default) | warn = the same, as an advisory warning that
+#            never blocks (the append-only ledger: an old row cannot be fixed) | existing = another gate clause or Problems check
 #            already reports it (named in note) | off = not checked (note says why)
 #   rewrite: false = rename never rewrites it (history, or an output frozen with a handover); default true
+#            A `screen` target is not judged in a registry with no ui/specs at all (parity-only and ui-library registries name screens
+#            that live in the apps, not here).
 #   note:    free commentary, not used by the tools
 refs:
   - {record: requirement, dir: requirements, field: elements, target: element, list: true, by: name}
@@ -92,21 +95,21 @@ refs:
   - {record: work, dir: work, field: "done_when[].feature", target: feature, lint: existing, note: "Work.validate"}
   - {record: work, dir: work, field: "done_when[].ui", target: screen, lint: existing, note: "Work.validate"}
   - {record: work, dir: work, field: "done_when[].parity", target: parity_scenario, lint: existing, note: "Work.validate"}
-  - {record: proposal, dir: proposals, field: elements, target: element, list: true, by: name, lint: off, note: "a proposal may name elements it would add"}
-  - {record: proposal, dir: proposals, field: binds, target: element, list: true, by: name, lint: off, note: "a proposal may name elements it would add"}
-  - {record: feature, dir: features, field: elements, target: element, list: true, lint: off, rewrite: false, note: "the feature map reports its own unresolved elements (featureview)"}
-  - {record: feature, dir: features, field: requirements, target: requirement, list: true, lint: off, note: "the feature map reports its own"}
-  - {record: feature, dir: features, field: acceptance, target: acceptance, list: true, lint: off, note: "the feature map reports its own"}
-  - {record: feature, dir: features, field: test_scenarios, target: test_scenario, list: true, lint: off, note: "the feature map reports its own"}
-  - {record: feature, dir: features, field: screens, target: screen, list: true, lint: off, note: "the feature map reports its own"}
-  - {record: test_scenario, dir: test-scenarios, field: screen, target: screen, lint: off, note: "checked at mint and bind (TestScenarios.mintProblems), not a gate input"}
-  - {record: test_scenario, dir: test-scenarios, field: requirement, target: requirement, lint: off, note: "checked at mint and bind"}
-  - {record: test_scenario, dir: test-scenarios, field: element, target: element, lint: off, rewrite: false, note: "display only"}
-  - {record: ui_spec, dir: ui/specs, field: component, target: element, by: name, lint: off, rewrite: false, note: "a React component name that joins the element by name; a spec may predate the element"}
-  - {record: parity_scenario, dir: parity/scenarios, field: screen, target: screen, lint: off, note: "parity reports its own"}
+  - {record: proposal, dir: proposals, field: elements, target: element, list: true, by: name, lint: gate, note: "a proposal may name elements it would add"}
+  - {record: proposal, dir: proposals, field: binds, target: element, list: true, by: name, lint: gate, note: "a proposal may name elements it would add"}
+  - {record: feature, dir: features, field: elements, target: element, list: true, lint: gate, rewrite: false, note: "the feature map reports its own unresolved elements (featureview)"}
+  - {record: feature, dir: features, field: requirements, target: requirement, list: true, lint: gate, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: acceptance, target: acceptance, list: true, lint: gate, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: test_scenarios, target: test_scenario, list: true, lint: gate, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: screens, target: screen, list: true, lint: gate, note: "the feature map reports its own"}
+  - {record: test_scenario, dir: test-scenarios, field: screen, target: screen, lint: gate, note: "checked at mint and bind (TestScenarios.mintProblems), not a gate input"}
+  - {record: test_scenario, dir: test-scenarios, field: requirement, target: requirement, lint: gate, note: "checked at mint and bind"}
+  - {record: test_scenario, dir: test-scenarios, field: element, target: element, lint: gate, rewrite: false, note: "display only"}
+  - {record: ui_spec, dir: ui/specs, field: component, target: element, by: name, lint: off, rewrite: false, note: "EXEMPT (MM2b): a React component name that joins an element by name only when the model has it. A spec is minted before its element (mockup Start change, docs/mockups.md) and an overlay or sub-component (OrdersTagPopover) is never an element; gating it blocked 3 fixture registries"}
+  - {record: parity_scenario, dir: parity/scenarios, field: screen, target: screen, lint: gate, note: "parity reports its own"}
   - {record: element, dir: model, field: d.owns, target: aggregate, list: true, lint: existing, note: "Domain.clauses: an aggregate of a pinned pack"}
   - {record: relationship, dir: model, field: d.operation, target: operation, lint: existing, note: "DC011"}
   - {record: relationship, dir: model, field: d.message, target: event, lint: existing, note: "DC011"}
-  - {record: ledger_event, dir: ledger, field: element, target: element, lint: off, rewrite: false, note: "append-only history (needs_decision, acceptance results); never rewritten"}
-  - {record: ledger_event, dir: ledger, field: decision, target: decision, lint: off, rewrite: false, note: "append-only history (checks)"}
-  - {record: ledger_event, dir: ledger, field: screen, target: screen, lint: off, rewrite: false, note: "append-only history (ui results)"}
+  - {record: ledger_event, dir: ledger, field: element, target: element, lint: warn, rewrite: false, note: "append-only history (needs_decision, acceptance results); never rewritten"}
+  - {record: ledger_event, dir: ledger, field: decision, target: decision, lint: warn, rewrite: false, note: "append-only history (checks)"}
+  - {record: ledger_event, dir: ledger, field: screen, target: screen, lint: warn, rewrite: false, note: "append-only history (ui results)"}

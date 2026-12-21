@@ -243,6 +243,7 @@ function gateFiles(dir, cfg) {
   // A kind: ui registry judges its own library (gate-inputs.js uiLibrary), as the app's loadUi does.
   if (cfg.kind === 'ui') { readFilesInto(files, dir, 'ui/components', GATE_EXTS.json); readFilesInto(files, dir, 'ui/templates', GATE_EXTS.json); }
   for (const d of ['ui/pack/components', 'ui/pack/templates', 'ui/specs', 'ui/holdout', 'ui/legacy']) readFilesInto(files, dir, d, GATE_EXTS.json);
+  readFilesInto(files, dir, 'features', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'parity/scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'test-scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'contracts/openapi', GATE_EXTS.yaml);

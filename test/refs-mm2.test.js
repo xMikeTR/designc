@@ -55,7 +55,7 @@ const refClauses = dir => stateOf(dir).s.gate.clauses.filter(c => c.kind === 're
 
 test('inventory: every entry has a record, field and target; lint kinds are named', () => {
   assert.ok(Core.REFS.length >= 40);
-  for (const r of Core.REFS) { assert.ok(r.record && r.field && r.target, JSON.stringify(r)); assert.ok(['gate', 'existing', 'off'].includes(r.lint)); }
+  for (const r of Core.REFS) { assert.ok(r.record && r.field && r.target, JSON.stringify(r)); assert.ok(['gate', 'warn', 'existing', 'off'].includes(r.lint)); }
   assert.ok(Core.REFS.some(r => r.record === 'acceptance' && r.field === 'element'));
 });
 
@@ -75,7 +75,7 @@ test('resolver: name, identifier path, aka, ambiguous and unresolved', () => {
   assert.equal(Core.resolveRef(reg, 'work', 'W-1').target.id, 'W-1');
   assert.equal(Core.resolveRef(reg, 'work', 'W-2').unresolved, true);
   assert.equal(Core.resolveRef(reg, 'element', '').unresolved, true);
-  assert.throws(() => Core.resolveRef(reg, 'screen', 'x'));
+  assert.throws(() => Core.resolveRef(reg, 'feature', 'x'));
   assert.equal(Core.resolveElement(model, 'Bookings API').name, 'Bookings API', 'resolveElement keeps its contract');
 });
 
@@ -110,6 +110,46 @@ test('DC015: exactly one candidate offers the fix; superseded decisions and lint
   assert.deepEqual(cs[0].ref.fix, { field: 'binds', from: 'bookingsapi', to: 'Bookings API' });
 });
 
+test('DC015: feature, test scenario, ui spec, parity and proposal refs block; each good ref passes', () => {
+  const good = registry({
+    'ui/specs/orders.json': JSON.stringify({ screen: 'orders', component: 'Bookings API' }),
+    'features/F-1.yaml': 'id: F-1\ntitle: t\nelements: [Bookings API]\nrequirements: [QT-1]\nacceptance: [AC-1]\nscreens: [orders]\ntest_scenarios: [QT-1-ts-01]\n',
+    'test-scenarios/QT-1-ts-01.yaml': 'id: QT-1-ts-01\nrequirement: QT-1\nscreen: orders\nelement: Bookings API\n',
+    'parity/scenarios/P-1.yaml': 'id: P-1\nscreen: orders\nsteps: []\n',
+    'proposals/P-1.yaml': 'id: P-1\nstatus: minted\nelements: [Bookings API]\nbinds: [Bookings API]\n',
+  });
+  assert.deepEqual(refClauses(good).map(c => c.text), []);
+  const bad = registry({
+    'ui/specs/orders.json': JSON.stringify({ screen: 'orders', component: 'Gone Component' }),
+    'features/F-1.yaml': 'id: F-1\ntitle: t\nelements: [Gone]\nrequirements: [QT-9]\nacceptance: [AC-9]\nscreens: [nope]\ntest_scenarios: [TS-9]\n',
+    'test-scenarios/TS-1.yaml': 'id: TS-1\nrequirement: QT-9\nscreen: nope\nelement: Gone\n',
+    'parity/scenarios/P-1.yaml': 'id: P-1\nscreen: nope\nsteps: []\n',
+    'proposals/P-1.yaml': 'id: P-1\nstatus: minted\nelements: [Gone]\nbinds: [Gone]\n',
+  });
+  // The ui spec's component (exempt: a spec may be minted before its element, or name an overlay) is not judged.
+  const cs = refClauses(bad);
+  assert.deepEqual(cs.map(c => `${c.file} ${c.ref.field}=${c.ref.value}`).sort(), [
+    'features/F-1.yaml acceptance=AC-9', 'features/F-1.yaml elements=Gone', 'features/F-1.yaml requirements=QT-9', 'features/F-1.yaml screens=nope', 'features/F-1.yaml test_scenarios=TS-9',
+    'parity/scenarios/P-1.yaml screen=nope', 'proposals/P-1.yaml binds=Gone', 'proposals/P-1.yaml elements=Gone',
+    'test-scenarios/TS-1.yaml element=Gone', 'test-scenarios/TS-1.yaml requirement=QT-9', 'test-scenarios/TS-1.yaml screen=nope'].sort());
+  assert.ok(stateOf(bad).s.gate.clauses.some(c => c.kind === 'ref') && !stateOf(bad).s.gate.ready);
+});
+
+test('DC015: a screen ref is not judged in a registry with no ui/specs at all', () => {
+  const dir = registry({ 'parity/scenarios/P-1.yaml': 'id: P-1\nscreen: tags\nsteps: []\n', 'features/F-1.yaml': 'id: F-1\ntitle: t\nscreens: [tags]\n' });
+  assert.deepEqual(refClauses(dir), []);
+});
+
+test('DC015: a ledger row naming something that is gone is a warning, once per value, and never blocks', () => {
+  const row = (o, i) => JSON.stringify({ ts: `2026-12-0${i}T00:00:00Z`, kind: 'needs_decision', ...o });
+  const dir = registry({ 'ledger/x.jsonl': [row({ element: 'Old Service' }, 1), row({ element: 'Old Service' }, 2), row({ element: 'Bookings API' }, 3)].join('\n') + '\n' });
+  const g = stateOf(dir).s.gate;
+  assert.deepEqual(g.clauses.filter(c => c.kind === 'ref'), []);
+  const w = g.warnings.filter(c => c.kind === 'ref');
+  assert.equal(w.length, 1, JSON.stringify(g.warnings));
+  assert.match(w[0].text, /2 ledger rows with element "Old Service" refer to an element that no longer exists/);
+});
+
 test('DC015: a model that does not parse reports no element ref clauses (the model error comes first)', () => {
   const dir = registry();
   write(dir, 'model/workspace.dsl', 'workspace { model { broken ');
@@ -118,9 +158,9 @@ test('DC015: a model that does not parse reports no element ref clauses (the mod
   assert.ok(!(gate && gate.clauses || []).some(c => c.kind === 'ref'));
 });
 
-test('every example and fixture registry: DC015 is raised only for the one fixture that dangles by design', () => {
+test('every example and fixture registry: DC015 blocks only the one fixture that dangles by design (feature, test scenario, parity, proposal refs included)', () => {
   const ROOT = path.join(__dirname, '..');
-  const found = [];
+  const found = [], warned = [];
   (function walk(d, depth) {
     if (depth > 4 || /node_modules|\.git$|app-work/.test(d)) return;
     if (fs.existsSync(path.join(d, 'designc.json'))) {
@@ -128,11 +168,14 @@ test('every example and fixture registry: DC015 is raised only for the one fixtu
       const g = st && (st.gate || (st.s && st.s.gate));
       const n = g ? g.clauses.filter(c => c.kind === 'ref').length : 0;
       if (n) found.push(path.relative(ROOT, d));
+      // MM2b: the ledger refs are advisory; the one fixture whose ledger names elements its model lacks warns and still never blocks.
+      if (g && (g.warnings || []).some(w => w.kind === 'ref')) warned.push(path.relative(ROOT, d));
       return;
     }
     for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) walk(path.join(d, e.name), depth + 1);
   })(ROOT, 0);
   assert.deepEqual(found, ['fixtures/records-convert']);
+  assert.deepEqual(warned, ['fixtures/system3-registry']);
 });
 
 test('rename: an element rename rewrites decision, requirement, acceptance refs together, lists the files, and the gate stays green', () => {

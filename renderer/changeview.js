@@ -573,7 +573,7 @@ function premergeHtml() {
 
 // F2 H2: where the Factory is with a sent change, read from the registry ledger (renderer/factorystate.js), and what to do about it.
 function factoryPane(c, lastSent, pm) {
-  const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null });
+  const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null, platform: A.platform });
   const tagc = { awaiting: 'open', building: 'open', checkpoint: 'fail', parked: 'fail', failed: 'fail', built: 'pass', done: 'pass' }[fs.state] || '';
   const branch = CH.current.branch, code = t => `<code>${esc(t)}</code>`;
   let body = '';
