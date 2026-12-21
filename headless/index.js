@@ -301,13 +301,20 @@ function checkState(dir, { overlay = {} } = {}) {
   return { cfg: a.cfg, modelText: a.modelText, model: a.model, diags, gate, assembled: a, files };
 }
 
+// A clause as the report prints it: kind and text, plus (on a UI clause) what a consumer needs to say whom it is about. `screen` and `path` name the UI
+// spec (Factory's preview reads them to judge only its own screen), `about` the elements (check 4's clauses, the preview lifecycle).
+function clauseOf(c) {
+  if (c.kind !== 'ui') return { kind: c.kind, text: c.text };
+  return { kind: c.kind, text: c.text, ...(typeof c.screen === 'string' ? { screen: c.screen } : {}), ...(typeof c.path === 'string' ? { path: c.path } : {}), ...(Array.isArray(c.about) && c.about.length ? { about: c.about.map(String) } : {}) };
+}
+
 // The report `python -m designc check --json` printed (cli.py report_of), key order included.
 function reportOf(s) {
   const g = s.gate;
   return {
     errors: s.model.errors.map(e => ({ line: e.line, file: e.file, msg: e.msg })),
     findings: s.diags.map(d => ({ code: d.code, sev: d.sev, msg: d.msg, label: d.loc.label, line: d.loc.line, file: d.loc.file, unknown: !!d.unknown, suppressed: d.suppressed || null })),
-    gate: { ready: g.ready, clauses: g.clauses.map(c => ({ kind: c.kind, text: c.text })), ...(g.notes && g.notes.length ? { notes: [...g.notes] } : {}), ...(g.coverage && g.coverage.length ? { coverage: [...g.coverage] } : {}) },
+    gate: { ready: g.ready, clauses: g.clauses.map(clauseOf), ...(g.notes && g.notes.length ? { notes: [...g.notes] } : {}), ...(g.coverage && g.coverage.length ? { coverage: [...g.coverage] } : {}) },
   };
 }
 
