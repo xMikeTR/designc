@@ -253,6 +253,12 @@ const UiStateGraph = (() => {
         const base = { overlay: o.screen, state: n, ...(typeof o.host.mode === 'string' ? { mode: o.host.mode } : {}) };
         node.meta = { ...base, ...(isMap(st) && typeof st.description === 'string' ? { description: st.description } : {}), ...meta };
       }
+      // Escape (modal) and a click outside (anchored) have no event in a spec: every overlay state gets DISMISS -> closed, so a page has one way
+      // to close it. The same form the Factory's brief adds (UiBrief.withDismiss), so there it changes nothing. Not in paths: a step cannot act on it.
+      for (const o of ovs) for (const n of Object.keys(isMap(o.states) ? o.states : {})) {
+        const node = overlay.states[ovName(o, n)];
+        if (!(node.on || {}).DISMISS) put(ovName(o, n), 'DISMISS', CLOSED, { to: CLOSED, on: { dismiss: o.host.mode === 'modal' ? 'escape' : 'outside' } });
+      }
       return { id: typeof g.sp.screen === 'string' ? g.sp.screen : 'screen', type: 'parallel', states: { page, overlay }, meta: { overlays: ovs.map(o => o.screen) } };
     }
 
