@@ -284,6 +284,17 @@ test('scenario-registry: the hosted popover spec gets no clause (no UI element i
   ]);
 });
 
+// The JSON gate keeps `screen`, `path` and `about` on a UI clause: Factory's preview judges only its own screen's clauses by them.
+test('check --json: a UI clause about a spec carries its screen, path and element', () => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/designc-core.js'), 'check', path.join(ROOT, 'fixtures/scenario-registry'), '--json', '--no-record'], { encoding: 'utf8', env: CLEAN_ENV });
+  const c = JSON.parse(r.stdout).gate.clauses.find(x => x.kind === 'ui' && /spec not bound/.test(x.text));
+  assert.equal(c.screen, 'orders');
+  assert.equal(c.path, 'ui/specs/orders.json');
+  assert.ok(Array.isArray(c.about) && c.about.length === 1, JSON.stringify(c));
+  const pack = JSON.parse(r.stdout).gate.clauses.find(x => /ui\/pack\/ is not pinned/.test(x.text));
+  assert.deepEqual(Object.keys(pack), ['kind', 'text']); // a pack-level clause names no screen
+});
+
 // ---- a kind: ui pack folder has no model, and its own ui/components + ui/templates are judged
 test('check on a kind: ui pack folder exits 0, and a broken manifest exits 1 with the ui clause', () => {
   const root = path.join(ROOT, 'fixtures/ui-pack-registry');
