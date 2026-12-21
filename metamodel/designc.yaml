@@ -50,3 +50,63 @@ element:
   d.p.machine: {kind: list, note: "the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change"}
   d.idempotent.p: {kind: str, note: "the P test case that proves d.idempotent in the model"}
   d.idempotency.key: {kind: str, note: "the request header carrying the idempotency key"}
+
+# refs: every record field that names a model element or another record (MM2). Refs only, not full schemas.
+# The resolver (Core.resolveRef), the DC015 gate rule and the rename (renderer/refactor.js) all read this list.
+# Per entry:
+#   record:  the record kind that holds the field
+#   dir:     the registry folder (or file pattern) of that kind
+#   field:   the field path; a[] means each item of the list a; a plain list field is marked list: true
+#   target:  what it names: element | requirement | decision | work | feature | screen | acceptance | test_scenario | parity_scenario | aggregate | operation | event
+#   list:    true when the field is a list (a scalar is read as a list of one either way)
+#   by:      element targets only. name = the exact element name (binds are matched to findings by name); any = a name, a d.aka,
+#            or a System/Container path, as Core.resolveElement reads it (the default)
+#   when / unless: {field: value}: the entry applies only when (or not when) the record has that value
+#   lint:    gate = DC015 reports an unresolved or ambiguous value (default) | existing = another gate clause or Problems check
+#            already reports it (named in note) | off = not checked (note says why)
+#   rewrite: false = rename never rewrites it (history, or an output frozen with a handover); default true
+#   note:    free commentary, not used by the tools
+refs:
+  - {record: requirement, dir: requirements, field: elements, target: element, list: true, by: name}
+  - {record: requirement, dir: requirements, field: binds, target: element, list: true, by: name, lint: off, note: "loaders accept binds on any registry file; no rule reads it on a requirement"}
+  - {record: decision, dir: decisions, field: binds, target: element, list: true, by: name, unless: {kind: business}}
+  - {record: decision, dir: decisions, field: binds, target: requirement, list: true, when: {kind: business}}
+  - {record: decision, dir: decisions, field: elements, target: element, list: true, by: name, lint: off, note: "legacy list; the loader normalises it, no rule reads it"}
+  - {record: decision, dir: decisions, field: "promoted_against[].element", target: element, lint: existing, note: "the gate says: binding <name> does not resolve; the rename leaves the hash alone (a person re-binds)"}
+  - {record: decision, dir: decisions, field: "promoted_against[].name", target: element, by: name, lint: existing, note: "same clause as promoted_against[].element"}
+  - {record: decision, dir: decisions, field: "promoted_against[].requirement", target: requirement, lint: existing, note: "gate: binding <id> does not resolve"}
+  - {record: decision, dir: decisions, field: requirement, target: requirement}
+  - {record: decision, dir: decisions, field: relies_on, target: decision, list: true}
+  - {record: decision, dir: decisions, field: supersedes, target: decision, list: true}
+  - {record: decision, dir: decisions, field: work, target: work, lint: off, note: "a build decision is a receipt that never blocks; its work item may not exist yet (test/build-decision.test.js pins it)"}
+  - {record: decision, dir: decisions, field: item, target: work, lint: off, note: "the spike a finding records; a receipt, never blocks"}
+  - {record: acceptance, dir: acceptance, field: element, target: element, lint: existing, note: "acceptanceClauses: element <x> is not in the model"}
+  - {record: acceptance, dir: acceptance, field: requirement, target: requirement, lint: existing, note: "acceptanceClauses: requirement <id> is not in the registry"}
+  - {record: acceptance, dir: acceptance, field: decision, target: decision, lint: existing, note: "acceptanceClauses: decision <id> is not in the registry"}
+  - {record: acceptance, dir: acceptance, field: "cases[].element", target: element, lint: off, rewrite: false, note: "display only (records.schema.json)"}
+  - {record: scenario, dir: scenarios, field: artifact, target: element, lint: existing, note: "gate: artifact <x> is not in the model"}
+  - {record: work, dir: work, field: elements, target: element, list: true, by: name}
+  - {record: work, dir: work, field: binds, target: element, list: true, by: name, lint: off, note: "loaders accept binds on any registry file; no rule reads it on a work item"}
+  - {record: work, dir: work, field: requirement, target: requirement, list: true}
+  - {record: work, dir: work, field: depends_on, target: work, list: true, lint: existing, note: "Work.validate (the Work view's Problems)"}
+  - {record: work, dir: work, field: "done_when[].feature", target: feature, lint: existing, note: "Work.validate"}
+  - {record: work, dir: work, field: "done_when[].ui", target: screen, lint: existing, note: "Work.validate"}
+  - {record: work, dir: work, field: "done_when[].parity", target: parity_scenario, lint: existing, note: "Work.validate"}
+  - {record: proposal, dir: proposals, field: elements, target: element, list: true, by: name, lint: off, note: "a proposal may name elements it would add"}
+  - {record: proposal, dir: proposals, field: binds, target: element, list: true, by: name, lint: off, note: "a proposal may name elements it would add"}
+  - {record: feature, dir: features, field: elements, target: element, list: true, lint: off, rewrite: false, note: "the feature map reports its own unresolved elements (featureview)"}
+  - {record: feature, dir: features, field: requirements, target: requirement, list: true, lint: off, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: acceptance, target: acceptance, list: true, lint: off, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: test_scenarios, target: test_scenario, list: true, lint: off, note: "the feature map reports its own"}
+  - {record: feature, dir: features, field: screens, target: screen, list: true, lint: off, note: "the feature map reports its own"}
+  - {record: test_scenario, dir: test-scenarios, field: screen, target: screen, lint: off, note: "checked at mint and bind (TestScenarios.mintProblems), not a gate input"}
+  - {record: test_scenario, dir: test-scenarios, field: requirement, target: requirement, lint: off, note: "checked at mint and bind"}
+  - {record: test_scenario, dir: test-scenarios, field: element, target: element, lint: off, rewrite: false, note: "display only"}
+  - {record: ui_spec, dir: ui/specs, field: component, target: element, by: name, lint: off, rewrite: false, note: "a React component name that joins the element by name; a spec may predate the element"}
+  - {record: parity_scenario, dir: parity/scenarios, field: screen, target: screen, lint: off, note: "parity reports its own"}
+  - {record: element, dir: model, field: d.owns, target: aggregate, list: true, lint: existing, note: "Domain.clauses: an aggregate of a pinned pack"}
+  - {record: relationship, dir: model, field: d.operation, target: operation, lint: existing, note: "DC011"}
+  - {record: relationship, dir: model, field: d.message, target: event, lint: existing, note: "DC011"}
+  - {record: ledger_event, dir: ledger, field: element, target: element, lint: off, rewrite: false, note: "append-only history (needs_decision, acceptance results); never rewritten"}
+  - {record: ledger_event, dir: ledger, field: decision, target: decision, lint: off, rewrite: false, note: "append-only history (checks)"}
+  - {record: ledger_event, dir: ledger, field: screen, target: screen, lint: off, rewrite: false, note: "append-only history (ui results)"}

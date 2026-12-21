@@ -66,3 +66,12 @@ test('the generator rejects a bad YAML key and names it', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /element d\.oops/);
 });
+
+test('MM2 refs: the inventory is validated and defaulted', () => {
+  const base = () => yaml.load(fs.readFileSync(path.join(ROOT, 'metamodel/designc.yaml'), 'utf8'));
+  assert.ok(MM.load().REFS.length >= 40);
+  const bad = patch => { const d = base(); patch(d); assert.throws(() => MM.build(d)); };
+  bad(d => { d.refs[0].target = 'nonsense'; });
+  bad(d => { d.refs.push({ ...d.refs[0] }); });
+  bad(d => { d.refs.push({ record: 'x', dir: 'x', field: 'f', target: 'element', lint: 'off' }); });
+});
