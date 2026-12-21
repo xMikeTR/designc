@@ -152,7 +152,8 @@ async function renameWithRefs(d, name) {
       else await host.write(f, after[f]);
     }
     if (others.length) await onDiskChanged(others);
-    if (plan.files.includes(A.cfg.model)) mmWrite(after[A.cfg.model], `Rename ${d.name}`);
+    // the model is saved with the records so the registry is never half renamed on disk
+    if (plan.files.includes(A.cfg.model)) { mmWrite(after[A.cfg.model], `Rename ${d.name}`); await save(A.cfg.model); }
     const el = [...A.model.elements.values()].find(x => d.ident ? x.ident === d.ident : x.name === name.trim()); mmSelectDesign(el); renderCodemap();
     toast(`Updated ${plan.edits.length} reference${plan.edits.length === 1 ? '' : 's'} in: ${plan.files.join(', ')}`, 'info');
   } catch (e) { toast(`Can't rename it: ${e.message}`, 'warning'); }

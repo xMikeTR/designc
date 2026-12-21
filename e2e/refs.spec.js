@@ -57,7 +57,7 @@ test('deleting an element makes the gate name the dangling reference', async () 
   await expect(page.locator('#sbBody').getByText(/AC-QT-1: element "Bookings API" is not in the model/).first()).toBeVisible();
 });
 
-test('renaming an element on the canvas rewrites every record kind and lists the files; an ambiguous name is refused', async () => {
+test('renaming an element on the canvas rewrites every record kind and lists the files', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   withRefs(reg);
   session = await launch(reg);
@@ -73,8 +73,7 @@ test('renaming an element on the canvas rewrites every record kind and lists the
   await expect.poll(() => read('acceptance/AC-QT-1.yaml'), { timeout: 15000 }).toMatch(/element: Pricing API/);
   expect(read('decisions/D-1.yaml')).toMatch(/binds: \[Pricing API\]/);
   expect(read('requirements/QT-1.yaml')).toMatch(/elements: \[Pricing API\]/);
-  await page.keyboard.press('Control+S');
   await expect.poll(() => read('model/workspace.dsl'), { timeout: 15000 }).toContain('"Pricing API"');
-  await page.getByRole('button', { name: 'Design' }).click();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(page.getByText('✓ Ready to hand over')).toBeVisible({ timeout: 15000 });
 });
