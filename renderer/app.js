@@ -807,7 +807,7 @@ function cmQualityBadge(e) {
 function compileState(text, ov = {}) {
   const model = Core.parse(text, { path: A.cfg.model, resolve: p => (p === A.cfg.model ? text : (A.modelFiles || {})[p] ?? null) });
   const diags = model.elements.size || model.errors.length ? Core.check(model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), workStates: Work.states(A.work || [], A.ledger || []), work: A.work || [], spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   return { model, diags, gate };
 }
 function recompile() {
@@ -2442,7 +2442,7 @@ function checkTag(d) {
   if (v === 'build') return '<span class="tag warning" title="Red until it\'s built. Blocks only at merge">to build</span>';
   return v === 'regressed' ? '<span class="tag fail" title="Was passing, now failing">failing</span>' : '';
 }
-const CLAUSE_LABEL = { parse: 'model', registry: 'file', duplicate: 'duplicate', finding: 'finding', decision: 'decision', evidence: 'evidence', check: 'check', promotion: 'promotion', assumption: 'assumption', requirement: 'requirement', scenario: 'scenario', acceptance: 'acceptance', domain: 'domain', ui: 'UI', tokens: 'tokens', contracts: 'contract', unpinned_contract: 'API contract', eval: 'eval', needs: 'pipeline' };
+const CLAUSE_LABEL = { parse: 'model', registry: 'file', duplicate: 'duplicate', finding: 'finding', decision: 'decision', evidence: 'evidence', check: 'check', promotion: 'promotion', assumption: 'assumption', requirement: 'requirement', scenario: 'scenario', acceptance: 'acceptance', domain: 'domain', ui: 'UI', tokens: 'tokens', contracts: 'contract', unpinned_contract: 'API contract', eval: 'eval', needs: 'pipeline', ref: 'reference' };
 const CLAUSE_ORDER = Object.keys(CLAUSE_LABEL);
 // Blocking items in the order they are best worked through; i stays the index into the gate's clauses.
 function gateOrder(clauses) {
@@ -2454,6 +2454,7 @@ function clauseHelp(c) {
   if (c.kind === 'evidence' && / without evidence$/.test(c.text)) return 'A business decision is agreed by whoever owns the business. If that is someone else, link to where they agreed it: a ticket, an issue or meeting notes. If it is you, say so and your bind is the record.';
   if (c.kind === 'decision' && / accepts a risk without a bound business decision$/.test(c.text)) return 'Keeping a risk is a business call, not a technical one. Point this decision at the business decision that agreed the risk, or draft one and get it agreed.';
   if (c.kind === 'acceptance' && / is a UI element with no acceptance criterion$/.test(c.text)) return 'A UI element needs a criterion with one case per state: ready, loading, empty and error (and forbidden behind a sign-in). Use New criterion in the Acceptance section.';
+  if (c.kind === 'ref') return c.ref && c.ref.fix ? `One candidate: ${c.ref.fix.to}. Use it, or fix the value by hand.` : c.ref && c.ref.kind === 'ambiguous' ? 'More than one thing has that name. Write the System/Container path, or rename one of them.' : 'The name is not in the model or registry any more (renamed, deleted or mistyped). Fix the value in the file, or restore what it names.';
   if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or lower Smallest text allowed in Set up if that is intended.';
   if (c.kind === 'acceptance' && /: no case for state /.test(c.text)) return 'Add a case for that state to the criterion file: what the user sees (given, then).';
   if (c.kind === 'parse') return 'Fix the model first: the errors are underlined in the editor and listed in Problems. Nothing else can be judged until it parses.';
@@ -2486,6 +2487,7 @@ function clauseActions(c) {
   if (c.kind === 'decision' && / is (minted|checked), not bound$/.test(c.text)) return b('data-bind', c.decision, 'Bind', 'Bind the decision after reading it');
   if (c.kind === 'domain' && c.pack && /not pinned|changed in its registry|edited after/.test(c.text)) return b('data-pin', c.pack, /edited after|changed in/.test(c.text) ? 'Re-pin' : 'Pin', 'Copies the pack from its registry into domain/ and records that you accepted it');
   if (c.kind === 'ui' && /No UI pack is pinned|is not pinned|edited after it was pinned|changed in its registry/.test(c.text)) return b('data-pinui', c.pack || '*', /edited after|changed in/.test(c.text) ? 'Re-pin' : 'Pin', 'Copies the UI pack from its registry into ui/pack/, after showing what changes, and records that you accepted it');
+  if (c.kind === 'ref' && c.file) return (c.ref && c.ref.fix ? b('data-fixref', `${c.file}|${c.ref.fix.field}|${c.ref.fix.from}|${c.ref.fix.to}`, `Use ${c.ref.fix.to}`, 'Replaces the value in the file with the one candidate') : '') + b('data-file', c.file, 'Open file');
   if (c.kind === 'promotion') return b('data-bind', c.decision, 'Re-bind', 'Records the current state of what the decision binds as accepted');
   if (c.kind === 'check') {
     const d = A.decisions.find(x => x.id === c.decision), runs = d ? Records.runs(d) : [];
@@ -3592,6 +3594,7 @@ document.addEventListener('click', async e => {
   if (d.bldfi) { e.stopPropagation(); return buildIt(A.diags[+d.bldfi]); }
   if (d.bind) { e.stopPropagation(); return bindDecision(A.decisions.find(x => x.id === d.bind)); }
   if (d.topo) { const e = A.model.elements.get(d.topo); if (e) openFile(Core.locFile(e, A.cfg.model), e.line); return; }
+  if (d.fixref) { e.stopPropagation(); const [file, field, from, to] = d.fixref.split('|'); return editYaml(file, t => { const r = Refactor.yamlRefs(file, t, jsyaml.load(t)); const hit = Array.isArray(r) && r.find(x => x.key === field && x.value === from); if (!hit) { toast(`Could not find ${field}: ${from} in ${file}.`, 'warning'); return null; } return Refactor.applyEdits({ [file]: t }, [{ path: file, range: { line0: hit.line - 1, c: hit.c, n: hit.n }, newText: Refactor.yamlScalar(to) }])[file]; }); }
   if (d.review) { e.stopPropagation(); return reviewAssumptions(A.decisions.find(x => x.id === d.review)); }
   if (d.run) { e.stopPropagation(); return runChecks(A.decisions.filter(x => x.id === d.run)); }
   if (d.runp) { e.stopPropagation(); return runChecks([], [d.runp]); }

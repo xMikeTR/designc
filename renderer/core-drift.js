@@ -7,18 +7,24 @@
   const key = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   // An element a pipeline names: its elements.json id (System/Container/Component, as `m.label` and handoverElements write it) first, then a
   // name or d.aka that exactly one element carries. Null when unknown or ambiguous.
-  function resolveElement(m, ref) {
-    if (ref == null || ref === '') return null;
+  // resolveElementDetail(m, ref, {by}) says why as well: {element} | {unresolved: true} | {ambiguous: true, candidates: [System/Container paths]}.
+  // by 'any' (default): the path first, then a name or d.aka compared without case and punctuation. by 'name': the exact element name only
+  // (what a decision's binds are matched to findings by). resolveElement below is the same lookup, with the null for both failures.
+  const pathOf = (m, e) => { const parts = []; for (let c = e; c; c = c.parent ? m.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
+  function resolveElementDetail(m, ref, { by = 'any' } = {}) {
+    if (ref == null || ref === '') return { unresolved: true };
     const text = String(ref);
     const all = [...m.elements.values()];
-    const path = e => { const parts = []; for (let c = e; c; c = c.parent ? m.elements.get(c.parent) : null) parts.unshift(c.name); return parts.join('/'); };
-    const byId = all.filter(e => path(e) === text);
-    if (byId.length === 1) return byId[0];
+    const out = list => (list.length === 1 ? { element: list[0] } : list.length ? { ambiguous: true, candidates: list.map(e => pathOf(m, e)) } : { unresolved: true });
+    if (by === 'name') return out(all.filter(e => e.name === text));
+    const byId = all.filter(e => pathOf(m, e) === text);
+    if (byId.length === 1) return { element: byId[0] };
     const k = key(text);
-    if (!k) return null;
+    if (!k) return { unresolved: true };
     const named = all.filter(e => [e.name, ...(get(e, 'd.aka') || [])].some(n => key(n) === k));
-    return named.length === 1 ? named[0] : null;
+    return out(named.length ? named : byId);
   }
+  function resolveElement(m, ref) { const r = resolveElementDetail(m, ref); return r.element || null; }
 
   function drift(m, ledger) {
     const find = ref => { const e = resolveElement(m, ref); return e && e.kind !== 'person' ? e : null; };
@@ -181,5 +187,5 @@
     });
   }
 
-  Object.assign(Core, { drift, driftModels, driftComponents, codeAreaDrift, intentDrift, resolveElement, fromExtraction, matchKey: key });
+  Object.assign(Core, { drift, driftModels, driftComponents, codeAreaDrift, intentDrift, resolveElement, resolveElementDetail, fromExtraction, matchKey: key });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);

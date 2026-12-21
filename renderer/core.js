@@ -843,15 +843,15 @@ const Core = (() => {
   // element). Shown before the bind is confirmed; never a gate clause. Business decisions bind a requirement, not elements.
   function bindProblems(dec, model, diags) {
     if (dec.kind === 'business') return [];
-    const arr = v => (Array.isArray(v) ? v : []), names = new Set([...model.elements.values()].map(e => e.name));
-    const out = arr(dec.binds).filter(b => !names.has(b)).map(b => `binds "${b}", which is not an element name in the model`);
+    const arr = v => (Array.isArray(v) ? v : []);
+    const out = arr(dec.binds).filter(b => Core.resolveRef({ model }, 'element', b, { by: 'name' }).unresolved).map(b => `binds "${b}", which is not an element name in the model`);
     if (dec.effect !== 'accept' && dec.effect !== 'build') return out;
     if (!arr(dec.resolves).length) return [...out, 'resolves lists no finding code, so it answers no finding'];
     const live = diags.filter(f => !f.suppressed && f.sev !== 'note');
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], spikes = [], workStates = {}, repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], spikes = [], workStates = {}, work = [], repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -920,9 +920,13 @@ const Core = (() => {
       }
     }
     for (const req of requirements) {
-      const traced = decisions.some(d => d.requirement === req.id) || (req.elements || []).some(n => [...model.elements.values()].some(e => e.name === n));
+      const traced = decisions.some(d => d.requirement === req.id) || (req.elements || []).some(n => !Core.resolveRef({ model }, 'element', n, { by: 'name' }).unresolved);
       if (!traced) clauses.push({ kind: 'requirement', text: `${req.id} is not traced to any element or decision`, requirement: req.id });
     }
+    // DC015 (MM2): a ref in the metamodel inventory (metamodel/designc.yaml refs:, lint: gate) that names nothing, or more than one thing. Critical: a
+    // dangling ref is a design that does not hold together. Element refs wait for a model that parses (the parse clause above is the blocker then).
+    const refReg = { model, decisions, requirements, work, workIds: Object.keys(workStates || {}) };
+    for (const p of Core.refProblems(refReg)) if (!(p.target === 'element' && model.errors.length)) clauses.push(Core.refClause(p, refReg));
     // Split repos (R4a): coverage, not existence. Each cross-repo rel of a requirement must name a d.operation found in exactly one
     // pinned OpenAPI file (or, async, a d.message a pinned pack defines). A rel is a requirement's only when BOTH ends are its elements or inside one (C-D11).
     const declared = Object.keys(repos || {});
@@ -1272,6 +1276,7 @@ const Core = (() => {
       if (c.kind === 'parse' || c.kind === 'registry' || c.kind === 'duplicate') return true;
       if (c.kind === 'requirement') return wanted.includes(c.requirement);
       if (c.kind === 'scenario' && c.requirement != null) return wanted.includes(c.requirement);
+      if (c.kind === 'ref' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.kind === 'acceptance' && c.requirement != null) return wanted.includes(c.requirement);
       if (c.decision != null) { const d = decisions.find(x => x.id === c.decision); return !d || touches(d.binds || []); }
       return Array.isArray(c.about) && c.about.length ? touches(c.about) : false;
@@ -1499,6 +1504,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 if (typeof module !== 'undefined') {
   module.exports = Core;
   require('./core-drift.js');
+  require('./core-refs.js');
   require('./core-deployment.js');
   require('./core-scenarios.js');
   require('./core-blast.js');

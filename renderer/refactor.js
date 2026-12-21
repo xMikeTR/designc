@@ -11,12 +11,14 @@ const Refactor = (() => {
 
   // ---------- YAML references ----------
   // Which keys are references, by folder. handovers/ is frozen and never scanned.
-  const YAML_PATH = /^(decisions|requirements|work|proposals|scenarios)\/[^/]+\.ya?ml$/;
+  // The folders and their keys come from the ref inventory (metamodel/designc.yaml refs:, via Core.renameKeys): acceptance/ is there too.
+  const YAML_PATH = /^(decisions|requirements|work|proposals|scenarios|acceptance)\/[^/]+\.ya?ml$/;
+  const dirOf = path => { const m = YAML_PATH.exec(path); return m ? m[1] : null; };
+  const refEntry = (path, key) => (CR.renameKeys(dirOf(path) || '').find(r => r.field === key) || null);
   function keysFor(path) {
-    const m = YAML_PATH.exec(path);
-    if (!m) return [];
-    if (m[1] === 'scenarios') return ['artifact'];
-    return m[1] === 'decisions' ? ['binds', 'elements', 'promoted_against'] : ['binds', 'elements'];
+    const dir = dirOf(path);
+    if (!dir) return [];
+    return [...new Set([...CR.renameKeys(dir).map(r => r.field), ...(dir === 'decisions' ? ['promoted_against'] : [])])];
   }
   const unsafe = (path, key) => ({ error: `${path}: ${key} is written in a form designc cannot edit safely; edit it by hand` });
 
@@ -160,8 +162,7 @@ const Refactor = (() => {
   const within = (at, line0, ch) => at.line - 1 === line0 && ch >= at.c && ch <= at.c + at.n;
 
   // What a YAML ref points at now: {element, kind} or null.
-  function resolveYaml(state, ref, parsed) {
-    const els = [...state.model.elements.values()];
+  function resolveYaml(state, ref, parsed, path) {
     if (ref.key.startsWith('promoted_against.')) {
       const entry = parsed.promoted_against && parsed.promoted_against[ref.index];
       if (!entry || typeof entry !== 'object') return null;
@@ -170,8 +171,9 @@ const Refactor = (() => {
       if (ref.key.endsWith('.element')) return el.ident && el.ident === ref.value ? { element: el, kind: 'ident' } : null;
       return el.name === ref.value ? { element: el, kind: 'name' } : null;
     }
-    const hit = els.filter(e => e.name === ref.value);
-    return hit.length === 1 ? { element: hit[0], kind: 'name' } : null;
+    const ent = refEntry(path, ref.key);
+    const r = CR.resolveElementDetail(state.model, ref.value, { by: ent ? ent.by : 'name' });
+    return r.element ? { element: r.element, kind: 'name' } : null;
   }
 
   // The symbol at a 0-based position of a registry file: {element, kind: 'ident'|'name', at} | {include, at} | null.
@@ -194,7 +196,7 @@ const Refactor = (() => {
       if (s.error) return null;
       for (const r of s.refs) {
         if (!within(r, line0, character)) continue;
-        const hit = r.value ? resolveYaml(state, r, s.parsed) : null;
+        const hit = r.value ? resolveYaml(state, r, s.parsed, rel) : null;
         return hit ? { element: hit.element, kind: hit.kind, at: { file: rel, line: r.line, c: r.c, n: r.n }, role: r.key, ref: r } : null;
       }
     }
@@ -226,7 +228,7 @@ const Refactor = (() => {
       const s = scan(state, p);
       if (s.error) continue;
       for (const r of s.refs) {
-        const hit = r.value ? resolveYaml(state, r, s.parsed) : null;
+        const hit = r.value ? resolveYaml(state, r, s.parsed, p) : null;
         if (hit && hit.element.id === elementId) out.push({ path: p, at: { file: p, line: r.line, c: r.c, n: r.n } });
       }
     }
@@ -280,7 +282,7 @@ const Refactor = (() => {
     const el = sym.element, kind = sym.kind;
     if (kind === 'ident' && !el.ident) return { error: `"${el.name}" has no identifier to rename` };
     const from = kind === 'ident' ? el.ident : el.name, to = newName;
-    if (to === from) return { kind, from, to, edits: [], rebind: [] };
+    if (to === from) return { kind, from, to, edits: [], rebind: [], files: [] };
     const els = [...model.elements.values()];
     if (kind === 'ident') {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(to)) return { error: `"${to}" is not a valid identifier: letters, digits and _, not starting with a digit` };
@@ -316,18 +318,37 @@ const Refactor = (() => {
       dsl(def.nameAt, dslQuote(to));
     }
     const rebind = [];
+    // The new text of one ref of the inventory (not promoted_against): by name, only the exact name of this element; by any, a System/Container path
+    // keeps its form (the segment that is this element changes, so do the paths of its descendants), a name or its punctuation-free spelling becomes the new
+    // name, and a d.aka is left alone (it still resolves).
+    const oldPath = []; for (let c = el; c; c = c.parent ? model.elements.get(c.parent) : null) oldPath.unshift(c.name);
+    const oldLabel = oldPath.join('/');
+    const newValueFor = (p, r) => {
+      const ent = refEntry(p, r.key);
+      if (!ent) return null;
+      const res = CR.resolveElementDetail(model, r.value, { by: ent.by });
+      if (!res.element) return null;
+      if (ent.by === 'name') return r.value === from && res.element.id === el.id ? to : null;
+      if (r.value.includes('/')) return r.value === oldLabel || r.value.startsWith(oldLabel + '/') ? [...oldPath.slice(0, -1), to].join('/') + r.value.slice(oldLabel.length) : null;
+      return res.element.id === el.id && normName(r.value) === normName(from) ? to : null;
+    };
+    const newValues = new Map();
     for (const p of yamlPaths(state)) {
       const sc = scan(state, p); if (sc.error) continue;
       const bound = sc.parsed.status === 'bound';
       for (const r of sc.refs) {
-        if (r.value !== from) continue;
-        const hit = resolveYaml(state, r, sc.parsed);
-        if (!hit || hit.element.id !== el.id) continue;
         const isPA = r.key.startsWith('promoted_against.');
-        if (isPA && !bound) continue;
         if (kind === 'ident' ? r.key !== 'promoted_against.element' : r.key === 'promoted_against.element') continue;
-        edits.push({ path: p, range: { line0: r.line - 1, c: r.c, n: r.n }, newText: isPA ? JSON.stringify(to) : yamlScalar(to) });
-        touched.add(`${p}:${r.line}:${r.c}`);
+        let value;
+        if (isPA) {
+          if (!bound || r.value !== from) continue;
+          const hit = resolveYaml(state, r, sc.parsed, p);
+          if (!hit || hit.element.id !== el.id) continue;
+          value = to;
+        } else value = newValueFor(p, r);
+        if (value == null) continue;
+        edits.push({ path: p, range: { line0: r.line - 1, c: r.c, n: r.n }, newText: isPA ? JSON.stringify(value) : yamlScalar(value) });
+        touched.add(`${p}:${r.line}:${r.c}`); newValues.set(`${p}:${r.line}:${r.c}`, value);
       }
     }
     sortEdits(edits);
@@ -344,7 +365,7 @@ const Refactor = (() => {
       let parsed; try { parsed = Y.load(text); } catch { return { error: `rename would break ${p}: it no longer parses as YAML` }; }
       const now = yamlRefs(p, text, parsed);
       if (!Array.isArray(now)) return { error: `rename would break ${p}: ${now.error}` };
-      const want = was.refs.map(r => [r.key, r.index, touched.has(`${p}:${r.line}:${r.c}`) ? to : r.value]);
+      const want = was.refs.map(r => [r.key, r.index, touched.has(`${p}:${r.line}:${r.c}`) ? newValues.get(`${p}:${r.line}:${r.c}`) : r.value]);
       if (JSON.stringify(now.map(r => [r.key, r.index, r.value])) !== JSON.stringify(want)) return { error: `rename would break ${p}: the edited references do not read back` };
     }
     // Which bound decisions the gate will then report as "changed since promotion" (fresh before, different fingerprint after).
@@ -358,7 +379,7 @@ const Refactor = (() => {
         if (e1 && CR.fingerprint(after, e1.id).hash !== entry.hash) rebind.push({ decision: String(sc.parsed.id != null ? sc.parsed.id : p), element: e1.name });
       }
     }
-    return { kind, from, to, edits, rebind };
+    return { kind, from, to, edits, rebind, files: [...new Set(edits.map(e => e.path))].sort() };
   }
 
   // ---------- code actions ----------

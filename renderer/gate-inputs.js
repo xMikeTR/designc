@@ -154,7 +154,7 @@ const GateInputs = (() => {
       model, decisions, requirements, ledger, registryErrors: yamlErrors.map(e => ({ path: e.path, message: e.msg })),
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,
-      apiContracts, operations, domains, ui, uiLibrary, testScenarios, workStates: WK.states(work, ledger), spikes: work.filter(i => WK.kindOf(i) === 'spike').map(i => String(i.id)),
+      apiContracts, operations, domains, ui, uiLibrary, testScenarios, workStates: WK.states(work, ledger), work, spikes: work.filter(i => WK.kindOf(i) === 'spike').map(i => String(i.id)),
       ...UIM.requiredInput(cfg), // U2: only when designc.json ui.required is on (or wrong): a registry without it gets the inputs it always had
     };
     return { cfg, modelText, model, checkOptions, gateInputs, yamlErrors, ledgerErrors, proposals, work, ledger, ledgerRaw };
