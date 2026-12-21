@@ -8,6 +8,8 @@
      toXState(spec) a plain XState v5 machine config (JSON, no xstate import)
      paths(spec)    test paths from the initial state
      mermaid(spec)  stateDiagram-v2 text
+   Overlays (new style: a spec with host {screen, anchor, mode} and no host.state) join their page's machine as a second, parallel
+   region: toXState(page, {overlays}), paths(page, {overlays}), analyse(page, {overlays}). overlaysOf(specs, screen) picks them.
    Findings are advice. Levels: 'error' for a graph that is broken (the schema checks in ui.js already refuse these),
    'warning' for a graph that is legal but leaves a user stuck or a case unspecified. Nothing here blocks. */
 const UiStateGraph = (() => {
@@ -88,7 +90,7 @@ const UiStateGraph = (() => {
 
   const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009'];
 
-  function analyse(spec) {
+  function analyse(spec, opts) {
     const g = read(spec), f = [];
     const add = (code, level, states, message, fix) => f.push({ code, level, states: [...states], message, fix });
     const adj = adjacency(g);
@@ -135,8 +137,19 @@ const UiStateGraph = (() => {
       const out = adj.get(n) || [];
       if (out.length && g.hasError(n) && !g.pendingOf(n).length && out.every(t => t.to === n)) add('UG009', 'warning', [n], `State '${n}' shows a failure and its only transitions lead back to itself, so the user is stuck there.`, `Add a transition from '${n}' to another state.`);
     }
+    // 10. with overlays: an overlay state that no combined path reaches
+    const ovs = overlayList(g, opts);
+    if (ovs.length && g.initial.length === 1) {
+      const m = combined(g, ovs), seenO = new Set(m.reach().map(x => x.o));
+      for (const o of ovs) for (const n of Object.keys(isMap(o.states) ? o.states : {})) {
+        const full = `${o.screen}/${n}`;
+        if (!seenO.has(full)) add('UG003', 'error', [full], `Overlay state '${full}' cannot be reached from '${g.initial[0]}': no path opens its overlay and gets to it.`, `Open the overlay from a placement of '${g.sp.screen}', or from another overlay, and add a transition into '${n}'.`);
+      }
+    }
     f.sort((a, b) => ORDER.indexOf(a.code) - ORDER.indexOf(b.code) || cmp(a.states.join(','), b.states.join(',')) || cmp(a.message, b.message));
-    return { findings: f, summary: summary(g, reach) };
+    const out = { findings: f, summary: summary(g, reach) };
+    if (ovs.length) out.summary.overlays = ovs.map(o => o.screen);
+    return out;
   }
 
   function summary(g, reach) {
@@ -150,23 +163,129 @@ const UiStateGraph = (() => {
   // ---- XState v5 machine config. Plain JSON: {id, initial, states: {name: {on: {EVENT: 'target'}, meta}}}.
   // Config shape per https://stately.ai/docs/machines (id, initial, states, on with a target string) and /docs/states (meta on a state).
   // Each state's meta holds what the spec says about it, plus `events`: EVENT -> {to, on}, the way back to the spec's locator.
-  function toXState(spec) {
-    const g = read(spec), ev = named(g), states = {};
+  function toXState(spec, opts) {
+    const g = read(spec), ovs = overlayList(g, opts);
+    if (ovs.length) return combined(g, ovs).machine();
+    return plainMachine(g);
+  }
+  function plainMachine(g) {
+    const machine = { id: isMap(g.sp) && typeof g.sp.screen === 'string' ? g.sp.screen : 'screen' };
+    if (g.initial.length) machine.initial = g.initial[0];
+    machine.states = pageStates(g, named(g));
+    return machine;
+  }
+  // The state nodes of a page for a list of edges [{from, to, event, on}].
+  function pageStates(g, ev) {
+    const states = {};
     for (const n of g.names) {
       const s = g.st(n), meta = {};
       if (typeof s.description === 'string') meta.description = s.description;
       if (g.pendingOf(n).length) meta.pending = g.pendingOf(n);
       if (g.failedOf(n).length) meta.failed = g.failedOf(n);
       if (typeof s.error === 'string' && s.error) meta.error = s.error;
+      if (s.unsaved === true) meta.unsaved = true;
       const mine = ev.filter(e => e.from === n), node = {};
       if (mine.length) { node.on = {}; meta.events = {}; for (const e of mine) { node.on[e.event] = e.to; meta.events[e.event] = { to: e.to, on: e.on }; } }
       if (Object.keys(meta).length) node.meta = meta;
       states[n] = node;
     }
-    const machine = { id: isMap(g.sp) && typeof g.sp.screen === 'string' ? g.sp.screen : 'screen' };
-    if (g.initial.length) machine.initial = g.initial[0];
-    machine.states = states;
-    return machine;
+    return states;
+  }
+
+  // ---- Overlays. A new-style overlay is a spec with host {screen, anchor, mode?, from?} and no host.state. It is not a page state: it
+  // runs in an overlay region next to the page's states. The combined machine is {type: 'parallel', page, overlay}; overlay states are
+  // named '<overlay screen>/<state>', plus 'closed'; overlay events '<overlay screen>/<EVENT>' (an open from a page placement is the
+  // placement's own click event, e.g. CLICK_MANAGE_TAGS). An overlay transition with `sends: 'x'` is keyed in the page region too: every
+  // page transition on {event: 'x'} is keyed on the overlay events that send it, so one event moves both regions. `closes: true` targets
+  // 'closed'. No guards, no actions: plain JSON. `host.from` (where it can open) is kept in meta and enforced by paths(), not by the JSON.
+  const isNewOverlay = s => isMap(s) && isMap(s.host) && s.host.state === undefined;
+  function overlaysOf(specs, screen) {
+    return arr(specs).filter(s => isNewOverlay(s) && typeof s.screen === 'string' && s.host.screen === screen && s.screen !== screen).sort((a, b) => cmp(a.screen, b.screen));
+  }
+  const overlayList = (g, opts) => (opts && Array.isArray(opts.overlays) ? overlaysOf(opts.overlays, g.sp.screen) : []);
+  const CLOSED = 'closed';
+  function placementOf(spec, id) {
+    for (const list of Object.values(isMap(spec.slots) ? spec.slots : {})) for (const pl of arr(list)) if (isMap(pl) && pl.id === id) return pl;
+    return null;
+  }
+  // Every edge of the combined machine, in a fixed order: page edges, opens, replaces, then overlay edges (overlays by screen).
+  function combined(g, ovs) {
+    const pageEv = named(g), pageNames = g.names, ovName = (o, n) => `${o.screen}/${n}`;
+    const initOf = o => { const og = read(o); return og.initial.length ? og.initial[0] : og.names[0]; };
+    const own = [], opens = [], replaces = [];
+    for (const o of ovs) {
+      const og = read(o), h = o.host;
+      for (const e of named(og)) {
+        const raw = arr(o.transitions)[e.index] || {};
+        own.push({ ov: o, from: ovName(o, e.from), key: `${o.screen}/${e.event}`, on: e.on, to: raw.closes === true ? CLOSED : ovName(o, e.to), ...(typeof raw.sends === 'string' && raw.sends ? { sends: raw.sends } : {}), ...(raw.closes === true ? { closes: true } : {}) });
+      }
+      const anchor = typeof h.anchor === 'string' ? h.anchor : '', slash = anchor.indexOf('/');
+      if (slash < 0) {
+        const pl = placementOf(g.sp, anchor);
+        if (pl && isMap(pl.locator)) opens.push({ ov: o, key: eventName({ click: pl.locator }), on: { click: pl.locator }, to: ovName(o, initOf(o)), pages: Array.isArray(h.from) ? h.from.filter(n => pageNames.includes(n)) : pageNames, restricted: Array.isArray(h.from) });
+      } else {
+        const src = ovs.find(x => x.screen === anchor.slice(0, slash)), pl = src && placementOf(src, anchor.slice(slash + 1));
+        if (src && src !== o && pl && isMap(pl.locator)) for (const n of read(src).names) replaces.push({ ov: o, src, from: ovName(src, n), key: `${src.screen}/${eventName({ click: pl.locator })}`, on: { click: pl.locator }, to: ovName(o, initOf(o)) });
+      }
+    }
+    // Page edges: a transition on {event: x} where some overlay sends x is keyed on those overlay events; the others keep their own key.
+    const sentBy = new Map();
+    for (const e of own) if (e.sends) { const l = sentBy.get(e.sends) || []; if (!l.includes(e.key)) l.push(e.key); sentBy.set(e.sends, l); }
+    const pageEdges = [];
+    for (const e of pageEv) {
+      const text = isMap(e.on) && typeof e.on.event === 'string' ? e.on.event : null;
+      if (text !== null && sentBy.has(text)) for (const key of sentBy.get(text)) pageEdges.push({ from: e.from, to: e.to, event: key, on: e.on, sent: true });
+      else pageEdges.push({ from: e.from, to: e.to, event: e.event, on: e.on, sent: false });
+    }
+    const oStates = ['closed', ...ovs.flatMap(o => Object.keys(isMap(o.states) ? o.states : {}).map(n => ovName(o, n)))];
+
+    function machine() {
+      const page = { states: pageStates(g, pageEdges) };
+      if (g.initial.length) page.initial = g.initial[0];
+      const overlay = { initial: CLOSED, states: {} };
+      for (const n of oStates) overlay.states[n] = {};
+      const put = (name, key, target, ev) => { const node = overlay.states[name]; (node.on ||= {})[key] = target; (node.meta ||= {}).events ||= {}; node.meta.events[key] = ev; };
+      for (const e of opens) put(CLOSED, e.key, e.to, { to: e.to, on: e.on, ...(e.restricted ? { from: e.pages } : {}) });
+      for (const e of replaces) if (!(overlay.states[e.from].on || {})[e.key]) put(e.from, e.key, e.to, { to: e.to, on: e.on });
+      for (const e of own) put(e.from, e.key, e.to, { to: e.to, on: e.on, ...(e.sends ? { sends: e.sends } : {}), ...(e.closes ? { closes: true } : {}) });
+      for (const o of ovs) for (const [n, st] of Object.entries(isMap(o.states) ? o.states : {})) {
+        const node = overlay.states[ovName(o, n)], meta = node.meta || (node.meta = {});
+        const base = { overlay: o.screen, state: n, ...(typeof o.host.mode === 'string' ? { mode: o.host.mode } : {}) };
+        node.meta = { ...base, ...(isMap(st) && typeof st.description === 'string' ? { description: st.description } : {}), ...meta };
+      }
+      return { id: typeof g.sp.screen === 'string' ? g.sp.screen : 'screen', type: 'parallel', states: { page, overlay }, meta: { overlays: ovs.map(o => o.screen) } };
+    }
+
+    // Pairs 'page|overlay'. Page triggers of its own need the overlay closed (a modal's page is inert, an anchored overlay closes on any
+    // click outside); a page event an overlay sends moves the page too.
+    const pairName = (p, o) => `${p}|${o}`;
+    function edgesFrom(p, o) {
+      const out = [], step = (ev, np, no, extra) => out.push({ from: pairName(p, o), event: ev.key || ev.event, on: ev.on, to: pairName(np, no), from_pair: { page: p, overlay: o }, to_pair: { page: np, overlay: no }, ...extra });
+      if (o === CLOSED) {
+        for (const e of pageEdges) if (e.from === p && !e.sent) step(e, e.to, CLOSED);
+        for (const e of opens) if (e.pages.includes(p)) step(e, p, e.to);
+      } else {
+        for (const e of replaces) if (e.from === o) step(e, p, e.to);
+        for (const e of own) if (e.from === o) {
+          const pe = e.sends ? pageEdges.find(x => x.from === p && x.event === e.key) : null;
+          step(e, pe ? pe.to : p, e.to, e.sends ? { sends: e.sends } : {});
+        }
+      }
+      return out;
+    }
+    function bfs() {
+      const start = pairName(g.initial[0], CLOSED), via = new Map([[start, []]]), q = [[g.initial[0], CLOSED]], order = [start], edges = [];
+      while (q.length) {
+        const [p, o] = q.shift(), here = pairName(p, o);
+        for (const e of edgesFrom(p, o)) {
+          edges.push({ at: here, e });
+          if (!via.has(e.to)) { via.set(e.to, [...via.get(here), e]); q.push([e.to_pair.page, e.to_pair.overlay]); order.push(e.to); }
+        }
+      }
+      return { via, order, edges };
+    }
+    const reach = () => (g.initial.length === 1 ? bfs().order.map(k => { const [p, ...r] = k.split('|'); return { p, o: r.join('|') }; }) : []);
+    return { machine, bfs, reach, pairName };
   }
 
   // ---- Test paths. BFS from the initial state, spec order, so the same spec always gives the same paths.
@@ -177,6 +296,8 @@ const UiStateGraph = (() => {
     const cover = opts && opts.cover === 'states' ? 'states' : 'transitions';
     const g = read(spec);
     if (g.initial.length !== 1) return [];
+    const ovs = overlayList(g, opts);
+    if (ovs.length) return combinedPaths(combined(g, ovs), cover);
     const ev = named(g), by = new Map(g.names.map(n => [n, []]));
     for (const e of ev) by.get(e.from).push(e);
     const step = e => ({ from: e.from, event: e.event, on: e.on, to: e.to });
@@ -196,6 +317,25 @@ const UiStateGraph = (() => {
     return out;
   }
 
+  // The same two covers over pairs. A step is {from, event, on, to, from_pair, to_pair, sends?}; from, to and target are 'page|overlay'.
+  function combinedPaths(m, cover) {
+    const { via, order, edges } = m.bfs();
+    const step = e => ({ from: e.from, event: e.event, on: e.on, to: e.to, from_pair: e.from_pair, to_pair: e.to_pair, ...(e.sends ? { sends: e.sends } : {}) });
+    const tgt = k => { const [p, ...r] = k.split('|'); return { page: p, overlay: r.join('|') }; };
+    const mk = (steps, target) => ({ steps, target, target_pair: tgt(target) });
+    const out = order.map(n => mk(via.get(n).map(step), n));
+    if (cover === 'transitions') {
+      const taken = new Set(out.flatMap(p => p.steps.map(s => `${s.from}\0${s.event}`)));
+      for (const { at, e } of edges) {
+        const k = `${e.from}\0${e.event}`;
+        if (taken.has(k)) continue;
+        taken.add(k);
+        out.push(mk([...via.get(at).map(step), step(e)], e.to));
+      }
+    }
+    return out;
+  }
+
   // ---- Mermaid stateDiagram-v2. State names are aliased (s0, s1...) so any spec name draws; labels lose characters Mermaid reads as syntax.
   function mermaid(spec) {
     const g = read(spec), ev = named(g), id = n => `s${g.names.indexOf(n)}`;
@@ -208,6 +348,6 @@ const UiStateGraph = (() => {
     return lines.join('\n') + '\n';
   }
 
-  return { analyse, summary: spec => analyse(spec).summary, notes, toXState, paths, mermaid, eventName, LOCATOR_VERBS };
+  return { analyse, summary: (spec, opts) => analyse(spec, opts).summary, notes, toXState, paths, mermaid, eventName, overlaysOf, isNewOverlay, LOCATOR_VERBS };
 })();
 if (typeof module === 'object' && module.exports) module.exports = UiStateGraph;

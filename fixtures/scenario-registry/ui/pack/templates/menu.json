@@ -1,0 +1,23 @@
+{
+  "name": "menu",
+  "description": "A short list of actions anchored to the button that opened it; a click outside closes it.",
+  "useWhen": [
+    "A few related actions on the current page, without leaving it"
+  ],
+  "avoidWhen": [
+    "A form or a question the user must answer: use popover-form or confirm-dialog"
+  ],
+  "slots": {
+    "options": {
+      "accepts": [
+        "action"
+      ],
+      "min": 1,
+      "max": 6
+    }
+  },
+  "status": "bound",
+  "reference": {
+    "screen": "src/components/menus/TagsMenu.tsx"
+  }
+}

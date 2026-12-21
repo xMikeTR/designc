@@ -1,0 +1,220 @@
+{
+  "screen": "orders-grid",
+  "component": "OrdersGrid",
+  "intent": "Clerks stage tag changes on the orders grid; nothing is written until Save, and Revert throws the staged changes away.",
+  "ticket": "ORD-1",
+  "template": "list-detail",
+  "data": {
+    "orders": {
+      "shape": "table",
+      "source": "GET /api/orders",
+      "sample": [
+        {
+          "Ref": "A-100",
+          "Customer": "Acme",
+          "Tag": ""
+        },
+        {
+          "Ref": "A-101",
+          "Customer": "Acme",
+          "Tag": ""
+        },
+        {
+          "Ref": "B-200",
+          "Customer": "Birch",
+          "Tag": ""
+        }
+      ]
+    }
+  },
+  "slots": {
+    "header": [
+      {
+        "id": "hdr",
+        "component": "PageHeader",
+        "props": {
+          "title": "Orders grid"
+        }
+      }
+    ],
+    "header.actions": [
+      {
+        "id": "manage-tags",
+        "component": "Button",
+        "props": {
+          "label": "Manage tags",
+          "variant": "secondary",
+          "onClick": "openTagsMenu"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Manage tags"
+        }
+      },
+      {
+        "id": "save",
+        "component": "Button",
+        "props": {
+          "label": "Save",
+          "variant": "primary",
+          "onClick": "save"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Save"
+        }
+      },
+      {
+        "id": "revert",
+        "component": "Button",
+        "props": {
+          "label": "Revert",
+          "variant": "secondary",
+          "onClick": "revert"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Revert"
+        }
+      }
+    ],
+    "main": [
+      {
+        "id": "table",
+        "component": "DataTable",
+        "props": {
+          "density": "compact"
+        },
+        "bind": {
+          "rows": "orders"
+        },
+        "why": "Many orders, compared by reference, customer and tag"
+      }
+    ]
+  },
+  "states": {
+    "viewing": {
+      "initial": true,
+      "description": "Orders listed; nothing staged"
+    },
+    "staging": {
+      "unsaved": true,
+      "description": "Tag changes staged on the grid; nothing written yet. Leaving the page warns"
+    },
+    "saving": {
+      "pending": [
+        "orders"
+      ],
+      "description": "Save in progress"
+    },
+    "failed": {
+      "failed": [
+        "orders"
+      ],
+      "error": "Save failed. Your staged changes are still here",
+      "unsaved": true,
+      "description": "The save failed; the staged changes are kept"
+    }
+  },
+  "transitions": [
+    {
+      "from": "viewing",
+      "to": "staging",
+      "on": {
+        "event": "stage"
+      }
+    },
+    {
+      "from": "staging",
+      "to": "staging",
+      "on": {
+        "event": "stage"
+      }
+    },
+    {
+      "from": "failed",
+      "to": "staging",
+      "on": {
+        "event": "stage"
+      }
+    },
+    {
+      "from": "viewing",
+      "to": "viewing",
+      "on": {
+        "event": "clear staged"
+      }
+    },
+    {
+      "from": "staging",
+      "to": "viewing",
+      "on": {
+        "event": "clear staged"
+      }
+    },
+    {
+      "from": "failed",
+      "to": "viewing",
+      "on": {
+        "event": "clear staged"
+      }
+    },
+    {
+      "from": "staging",
+      "to": "saving",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Save"
+        }
+      },
+      "commits": true
+    },
+    {
+      "from": "failed",
+      "to": "saving",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Save"
+        }
+      },
+      "commits": true
+    },
+    {
+      "from": "saving",
+      "to": "viewing",
+      "on": {
+        "event": "save succeeds"
+      }
+    },
+    {
+      "from": "saving",
+      "to": "failed",
+      "on": {
+        "event": "save fails"
+      }
+    },
+    {
+      "from": "staging",
+      "to": "viewing",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Revert"
+        }
+      }
+    },
+    {
+      "from": "failed",
+      "to": "viewing",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Revert"
+        }
+      }
+    }
+  ],
+  "status": "minted"
+}

@@ -1,0 +1,82 @@
+{
+  "screen": "orders-grid-tags-menu",
+  "component": "TagsMenu",
+  "intent": "The Manage tags menu: stage a tag by hand, or go on to the bulk or delete dialogs.",
+  "ticket": "ORD-1",
+  "template": "menu",
+  "data": {},
+  "host": {
+    "screen": "orders-grid",
+    "anchor": "manage-tags",
+    "mode": "anchored",
+    "from": [
+      "viewing",
+      "staging",
+      "failed"
+    ]
+  },
+  "slots": {
+    "options": [
+      {
+        "id": "manual",
+        "component": "Button",
+        "props": {
+          "label": "Manual apply",
+          "variant": "ghost",
+          "onClick": "manualApply"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Manual apply"
+        }
+      },
+      {
+        "id": "bulk",
+        "component": "Button",
+        "props": {
+          "label": "Bulk apply",
+          "variant": "ghost",
+          "onClick": "bulkApply"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Bulk apply"
+        }
+      },
+      {
+        "id": "delete",
+        "component": "Button",
+        "props": {
+          "label": "Delete tag",
+          "variant": "ghost",
+          "onClick": "deleteTag"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Delete tag"
+        }
+      }
+    ]
+  },
+  "states": {
+    "open": {
+      "initial": true,
+      "description": "The menu is open under Manage tags"
+    }
+  },
+  "transitions": [
+    {
+      "from": "open",
+      "to": "open",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Manual apply"
+        }
+      },
+      "sends": "stage",
+      "closes": true
+    }
+  ],
+  "status": "minted"
+}

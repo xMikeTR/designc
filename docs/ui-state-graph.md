@@ -57,3 +57,46 @@ How the Factory can use them:
 ## Mermaid
 
 `UiStateGraph.mermaid(spec)` returns `stateDiagram-v2` text, with state names aliased so any name draws. It is exported for docs and previews. No view draws it yet.
+
+## Overlays
+
+A page with a menu, a popover and a dialog over it has more states than the page's own list says. A **new-style overlay** is a spec of its own with `host {screen, anchor, mode}` and **no `host.state`**: it is not a page state, it runs beside the page's states, and the page and its overlays are one machine. (A spec with `host.state` is the old style and works as before: its own machine, the host has a state for it.)
+
+```
+ page region                      overlay region
+ viewing  staging  saving  failed     closed ──CLICK_MANAGE_TAGS──> tags-menu/open
+    ▲        ▲  unsaved     unsaved                                    │  │ replace
+    │        └──── same event moves both regions ──────┐               │  └─> bulk-tag/editing, delete-confirm/confirming
+    └── 'stage' is keyed on the overlay events that send it ◄──────────┘ closes ──> closed
+```
+
+Spec fields (schema `docs/ui-screen-spec.schema.json`):
+
+| Field | Where | Meaning |
+|---|---|---|
+| `host.state` | overlay | Absent in new style. |
+| `host.from: [page states]` | overlay | Where it can open. Default: every page state. A replace overlay can open only where the overlay it replaces can. |
+| `host.mode: anchored \| modal` | overlay | anchored: a menu, a click outside closes it, no change made. modal: a dialog, the page behind is inert, focus stays inside, Escape closes, no change made. Required in new style. |
+| `host.anchor` | overlay | A placement id of the page, or `<overlay screen>/<placement id>`: opened by that option of another overlay of the same page, which it **replaces** (one overlay is visible at a time). |
+| `sends: "<event>"` | overlay transition | The page handles it as `{on: {event: "<event>"}}`. |
+| `closes: true` | overlay transition | The overlay closes after it. |
+| `unsaved: true` | state | Leaving the page in this state must warn. |
+
+### Checks (errors, in the gate, `ui/specs/<overlay>.json ...`)
+
+- An overlay `sends` an event that some page state it can open in has no transition for: "'Apply' sends 'stage': what happens in 'saving'?" The fix is a transition from that state on the event, or a self transition to ignore it on purpose, or `host.from`.
+- A state marked `unsaved` with no way to a state that is not `unsaved`.
+- A replace anchor naming a missing overlay or placement (or one that loops); an overlay with no mode; a modal or anchored overlay with no transition that closes (or being replaced by another overlay does).
+- `sends` and `closes` on a spec that is not a new-style overlay.
+
+### The combined machine
+
+`UiStateGraph.toXState(page, {overlays})`, `paths(page, {overlays})` and `analyse(page, {overlays})` take the page's new-style overlays (`UiStateGraph.overlaysOf(specs, screen)` picks them from a list). The machine is XState v5 plain JSON, no guards and no actions:
+
+- `type: 'parallel'`, `states: {page, overlay}`. `page` holds the spec's states as before. `overlay` holds `closed` and one state per overlay state, named `<overlay screen>/<state>`.
+- Overlay events are `<overlay screen>/<EVENT>` (`orders-grid-bulk-tag/CLICK_APPLY`). Opening from a page placement is that placement's click event on `overlay.closed` (`CLICK_MANAGE_TAGS`); opening by replace is the option's event on the replaced overlay's states, `closes` targets `closed`.
+- A page transition on `{event: "stage"}` is keyed on every overlay event that sends `stage`, in each page state that has one. XState sends one event to both regions, so the overlay closes and the page moves together. Such a transition has no key of its own.
+- `meta`: overlay states carry `overlay`, `state`, `mode`; `events[EVENT]` is `{to, on, sends?, closes?}`; the open event also lists `from` when the spec limits it; page states carry `unsaved: true`. `host.from` is in `meta` only: plain JSON cannot guard an event by the other region's state, so a consumer enforces it (the paths already do).
+- `paths()` runs over pairs. `from`, `to` and `target` are `'page|overlay'` strings (`staging|orders-grid-bulk-tag/editing`), each also as `{page, overlay}` in `from_pair`, `to_pair`, `target_pair`; a step that sends has `sends`. The page's own triggers are taken only with the overlay closed (a modal's page is inert; an anchored overlay closes on any click outside).
+
+Handover: the page's entry in `ui.json` carries the combined `machine` and `paths`, and `overlays: [screen, ...]`. The overlay screens still have their spec, template, components and previews, and have no `machine` or `paths`. `docs/handover-ui.schema.json` stays additive.

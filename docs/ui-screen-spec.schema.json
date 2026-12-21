@@ -114,6 +114,10 @@
             "type": "string",
             "description": "Error message passed to components bound to a failed key."
           },
+          "unsaved": {
+            "type": "boolean",
+            "description": "Leaving the page in this state loses work: the page must warn before it unloads or navigates away."
+          },
           "pending": {
             "type": "array",
             "items": {
@@ -154,6 +158,15 @@
           "commits": {
             "type": "boolean",
             "description": "The action writes (Save, Apply, Delete). Cannot be recorded read-only; needs a mock and --allow-writes."
+          },
+          "sends": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Overlay only (host without host.state). The page handles this as {on: {event: <text>}}: the page's transition on that event runs when this one does. See docs/ui-state-graph.md, Overlays."
+          },
+          "closes": {
+            "type": "boolean",
+            "description": "Overlay only. The overlay closes after this transition."
           }
         }
       }
@@ -167,10 +180,9 @@
     },
     "host": {
       "type": "object",
-      "description": "Marks this spec as an overlay (a hosted spec): the screen and state it opens over, and the placement id in that screen that opens it. Cross-spec checks live in renderer/ui.js hostRules.",
+      "description": "Marks this spec as an overlay (a hosted spec): the screen it opens over, and the placement id in that screen that opens it. With `state` (old style) the overlay is one state of the host and its own machine stays separate. Without `state` (new style) the overlay runs in an overlay region beside the page's states, in one combined machine (docs/ui-state-graph.md, Overlays). Cross-spec checks live in renderer/ui.js hostRules and overlayRules.",
       "required": [
         "screen",
-        "state",
         "anchor"
       ],
       "additionalProperties": false,
@@ -181,11 +193,20 @@
         },
         "state": {
           "type": "string",
-          "description": "The host state the overlay is open in."
+          "description": "Old style: the host state the overlay is open in. Absent in new style: the overlay is not a page state."
+        },
+        "from": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "New style: the page states the overlay can open in. Default: all of them."
+        },
+        "mode": {
+          "enum": ["anchored", "modal"],
+          "description": "New style. anchored: a menu, a click outside closes it, no change made. modal: a dialog, the page behind is inert, focus stays inside, Escape closes, no change made."
         },
         "anchor": {
           "type": "string",
-          "description": "Placement id in the host spec whose locator opens the overlay (the host has a click transition into the state on it)."
+          "description": "Placement id in the host spec whose locator opens the overlay (old style: the host has a click transition into the state on it). New style may also be <overlay screen>/<placement id>: opened by that placement of another overlay of the same page, which it replaces (one overlay is visible at a time)."
         }
       }
     }
