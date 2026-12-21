@@ -178,3 +178,14 @@ test('delete: removing an element makes the gate name the dangling ref', () => {
   const cs = refClauses(dir);
   assert.ok(cs.some(c => c.file === 'decisions/D-1.yaml' && c.ref.value === 'Bookings API'), cs.map(c => c.text).join('\n'));
 });
+
+test('the canvas rename goes through Refactor.renamePlan and reads the record folders from the inventory', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer/mergedview.js'), 'utf8');
+  assert.match(src, /Refactor\.renamePlan\(/);
+  assert.doesNotMatch(src, /setField\(A\.modelText, \{ kind: 'element', ref: mmRef\(d\) \}, 'name'/);
+  const dirs = /for \(const dir of \[([^\]]+)\]\)/.exec(src)[1].split(',').map(x => x.trim().replace(/'/g, ''));
+  const inv = [...new Set(Core.REFS.filter(r => r.target === 'element' && r.rewrite !== false && !r.field.includes('[')).map(r => r.dir))].sort();
+  assert.deepEqual(dirs.slice().sort(), inv, 'the canvas rename reads exactly the folders the inventory rewrites');
+  const cv = fs.readFileSync(path.join(__dirname, '..', 'renderer/canvas/canvas.js'), 'utf8');
+  assert.match(cv, /host\.renameElement/);
+});

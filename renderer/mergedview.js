@@ -124,12 +124,37 @@ async function mmArrow() {
   try { const r = mmDsl().addRelationship(A.modelText, { src: mmRef(d), dst: mmRef(targets[i]), description: 'Uses' }); mmWrite(r.text, `Connect ${d.name}`); }
   catch (e) { toast(`Can't draw it: ${e.message}`, 'warning'); }
 }
+// Rename goes through Refactor.renamePlan (the editor's F2 path): the declaration and every inventoried ref in decisions, requirements, work,
+// proposals, scenarios and acceptance change together, an ambiguous name is refused, and the files touched are listed.
+async function mmRenameFiles() {
+  const files = { ...(A.modelFiles || {}), [A.cfg.model]: A.modelText };
+  for (const dir of ['decisions', 'requirements', 'work', 'proposals', 'scenarios', 'acceptance'])
+    for (const f of await host.list(dir, ['.yaml', '.yml'])) files[f.path] = textOf(f.path) ?? f.text;
+  return files;
+}
 async function mmRename() {
   const d = mmSelDesign(); if (!d) return;
   const name = await askText(`Rename ${d.name}`, d.name); if (!name || !name.trim() || name.trim() === d.name) return;
+  return renameWithRefs(d, name);
+}
+async function renameWithRefs(d, name) {
   try {
-    const r = mmDsl().setField(A.modelText, { kind: 'element', ref: mmRef(d) }, 'name', name.trim()); mmWrite(r.text, `Rename ${d.name}`);
+    const files = await mmRenameFiles(), def = A.model.symbols && A.model.symbols.defs.find(x => x.id === d.id);
+    if (!def) throw new Error('this element has no declaration to rename');
+    const at = { path: def.nameAt.file || A.cfg.model, line0: def.nameAt.line - 1, character: def.nameAt.c + 1 };
+    const plan = Refactor.renamePlan({ files, cfgModel: A.cfg.model, at, newName: name.trim() });
+    if (plan.error) throw new Error(plan.error);
+    const after = Refactor.applyEdits(files, plan.edits);
+    const others = plan.files.filter(f => f !== A.cfg.model);
+    for (const f of others) {
+      const b = A.buffers.get(f);
+      if (b) { b.model.pushEditOperations([], [{ range: b.model.getFullModelRange(), text: after[f] }], () => null); await save(f); }
+      else await host.write(f, after[f]);
+    }
+    if (others.length) await onDiskChanged(others);
+    if (plan.files.includes(A.cfg.model)) mmWrite(after[A.cfg.model], `Rename ${d.name}`);
     const el = [...A.model.elements.values()].find(x => d.ident ? x.ident === d.ident : x.name === name.trim()); mmSelectDesign(el); renderCodemap();
+    toast(`Updated ${plan.edits.length} reference${plan.edits.length === 1 ? '' : 's'} in: ${plan.files.join(', ')}`, 'info');
   } catch (e) { toast(`Can't rename it: ${e.message}`, 'warning'); }
 }
 async function mmMoveInto() {

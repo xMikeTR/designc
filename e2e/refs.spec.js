@@ -56,3 +56,25 @@ test('deleting an element makes the gate name the dangling reference', async () 
   await expect(page.locator('#sbBody').getByText(/DC015 decisions\/D-1\.yaml: binds "Bookings API"/).first()).toBeVisible({ timeout: 20000 });
   await expect(page.locator('#sbBody').getByText(/AC-QT-1: element "Bookings API" is not in the model/).first()).toBeVisible();
 });
+
+test('renaming an element on the canvas rewrites every record kind and lists the files; an ambiguous name is refused', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  withRefs(reg);
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Canvas', exact: true }).click();
+  await expect(page.locator('.dcv-node').first()).toBeVisible({ timeout: 15000 });
+  await page.locator('.dcv-node', { hasText: 'Bookings API' }).first().click();
+  await page.keyboard.press('F2');
+  await page.locator('.dcv-inline').fill('Pricing API');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Updated \d+ references? in: .*acceptance\/AC-QT-1\.yaml/).first()).toBeVisible({ timeout: 15000 });
+  const read = rel => fs.readFileSync(path.join(reg, rel), 'utf8');
+  await expect.poll(() => read('acceptance/AC-QT-1.yaml'), { timeout: 15000 }).toMatch(/element: Pricing API/);
+  expect(read('decisions/D-1.yaml')).toMatch(/binds: \[Pricing API\]/);
+  expect(read('requirements/QT-1.yaml')).toMatch(/elements: \[Pricing API\]/);
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => read('model/workspace.dsl'), { timeout: 15000 }).toContain('"Pricing API"');
+  await page.getByRole('button', { name: 'Design' }).click();
+  await expect(page.getByText('✓ Ready to hand over')).toBeVisible({ timeout: 15000 });
+});

@@ -436,6 +436,7 @@
       const v = inline.value.trim(); if (!v) return;
       if (inline.dataset.target === 'element') {
         const e = S.model.elements.get(inline.dataset.id); if (!e || e.name === v) return;
+        if (host.renameElement) { Promise.resolve(host.renameElement(e, v)).then(() => render()); return; }
         edit('Rename', x => D.setField(x, { kind: 'element', ref: e.ident || { line: e.line, name: e.name } }, 'name', v));
         const e2 = [...S.model.elements.values()].find(x => x.name === v); if (e2) S.sel = { kind: 'element', id: e2.id, ident: e2.ident };
       } else { const s = selected(); if (s && s.description !== v) { const prev = S.sel; edit('Describe', x => D.setField(x, { kind: 'relationship', ref: relRef(s) }, 'description', v)); reselectAfterEdit(prev); } }

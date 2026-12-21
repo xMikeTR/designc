@@ -3289,6 +3289,7 @@ function canvasHostFor() {
     setLayout: (lay) => { A.canvasLayout = lay; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
+    renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),
     pick: askChoice,
     removeElement: removeElementCard,
     // A change the person approves on a diff card (the agent panel's approval card) before the canvas writes it.
