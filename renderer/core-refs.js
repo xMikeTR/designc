@@ -7,7 +7,10 @@
   const REFS = MMod.load().REFS;
   const key = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   const list = v => (v == null ? [] : Array.isArray(v) ? v : [v]);
-  const RESOLVABLE = ['element', 'requirement', 'decision', 'work'];
+  const RESOLVABLE = ['element', 'requirement', 'decision', 'work', 'screen', 'acceptance', 'test_scenario'];
+  // The id lists the non-element targets are looked up in. screen: the ui/specs files (reg.ui.specs, or reg.screens); the others are records.
+  const screenNames = reg => reg.screens || ((reg.ui && reg.ui.specs) || []).map(f => String(f.path).split('/').pop().replace(/\.json$/, ''));
+  const recsFor = (reg, target) => (target === 'requirement' ? reg.requirements : target === 'decision' ? reg.decisions : target === 'acceptance' ? reg.acceptance : target === 'test_scenario' ? reg.testScenarios : reg.work);
 
   // resolveRef(reg, target, value, {by}) -> {target: <element | record | {id}>} | {unresolved: true} | {ambiguous: true, candidates: [..]}.
   // reg: {model, requirements, decisions, work, workIds}. A name, an identifier path (System/Container) or, for records, an id.
@@ -19,7 +22,8 @@
       return r.element ? { target: r.element } : r.ambiguous ? r : { unresolved: true };
     }
     const text = String(value);
-    const recs = target === 'requirement' ? reg.requirements : target === 'decision' ? reg.decisions : reg.work;
+    if (target === 'screen') return screenNames(reg).includes(text) ? { target: { id: text } } : { unresolved: true };
+    const recs = recsFor(reg, target);
     const hits = (recs || []).filter(x => x && x.id != null && String(x.id) === text);
     if (hits.length > 1) return { ambiguous: true, candidates: hits.map(x => x._path || String(x.id)) };
     if (hits.length) return { target: hits[0] };
@@ -36,7 +40,7 @@
       if (r.element) return [{ value: r.element.name, label: pathOfLabel(reg.model, r.element) }];
       return [];
     }
-    const recs = entry.target === 'requirement' ? reg.requirements : entry.target === 'decision' ? reg.decisions : reg.work;
+    const recs = entry.target === 'screen' ? screenNames(reg).map(id => ({ id })) : recsFor(reg, entry.target);
     const ids = [...new Set([...(recs || []).filter(x => x && x.id != null).map(x => String(x.id)), ...(entry.target === 'work' ? (reg.workIds || []).map(String) : [])])];
     return k ? ids.filter(id => key(id) === k).map(id => ({ value: id, label: id })) : [];
   }
@@ -53,12 +57,20 @@
     return true;
   };
 
-  // DC015: every value of a lint: gate ref that does not resolve to exactly one target. [{code, file, record, id, field, value, target, kind, candidates, fix, text}]
+  // The records of each kind that holds a gate or warn ref. A ui spec is a JSON file: its record is the parsed object with the screen as id.
+  const uiSpecRecs = reg => ((reg.ui && reg.ui.specs) || []).map(f => { try { const o = JSON.parse(f.text); return o && typeof o === 'object' && !Array.isArray(o) ? { ...o, id: String(f.path).split('/').pop().replace(/\.json$/, ''), _path: f.path } : null; } catch { return null; } }).filter(Boolean);
+  const recordsOf = reg => ({ requirement: reg.requirements, decision: reg.decisions, work: reg.work, feature: reg.features, test_scenario: reg.testScenarios, proposal: reg.proposals, parity_scenario: reg.parityScenarios, ui_spec: uiSpecRecs(reg), ledger_event: reg.ledger });
+
+  // DC015: every value of a lint: gate (blocks) or lint: warn (advisory, `advisory: true`) ref that does not resolve to exactly one target. [{code, file, record, id, field, value, target, kind, candidates, fix, text}]
   // reg: {model, decisions, requirements, work, workIds}. A superseded or retired decision is history: its binds are not judged.
   function refProblems(reg) {
-    const out = [], recsOf = { requirement: reg.requirements, decision: reg.decisions, work: reg.work };
+    const out = [], recsOf = recordsOf(reg), seen = new Map();
     for (const entry of REFS) {
-      if (entry.lint !== 'gate' || entry.field.includes('[')) continue;
+      if ((entry.lint !== 'gate' && entry.lint !== 'warn') || entry.field.includes('[')) continue;
+      const advisory = entry.lint === 'warn';
+      if (entry.target === 'element' && !(reg.model && reg.model.elements)) continue;
+      // A registry with no ui/specs at all (a parity-only or ui-library registry) has no screens to name: a screen ref there cannot be judged.
+      if (entry.target === 'screen' && !screenNames(reg).length) continue;
       for (const rec of recsOf[entry.record] || []) {
         if (!rec || typeof rec !== 'object' || !applies(entry, rec)) continue;
         if (entry.record === 'decision' && (rec.status === 'superseded' || rec.status === 'retired')) continue;
@@ -67,7 +79,15 @@
           const res = resolveRef(reg, entry.target, v, { by: entry.by || 'any' });
           if (res.target) continue;
           const kind = res.ambiguous ? 'ambiguous' : 'unresolved', cands = candidatesFor(reg, entry, v, res);
-          const file = rec._path || `${entry.dir}/${rec.id}.yaml`, noun = entry.target === 'work' ? 'work item' : entry.target;
+          const noun = entry.target === 'work' ? 'work item' : entry.target === 'test_scenario' ? 'test scenario' : entry.target;
+          if (advisory) {
+            // The ledger is append-only: a row cannot be fixed. One warning per field and value, with the number of rows.
+            const k = `${entry.field}|${v}`, hit = seen.get(k);
+            if (hit) { hit.rows++; continue; }
+            const p = { code: 'DC015', file: entry.dir, record: entry.record, id: null, field: entry.field, value: String(v), target: entry.target, kind, candidates: [], fix: null, advisory: true, rows: 1 };
+            seen.set(k, p); out.push(p); continue;
+          }
+          const file = rec._path || `${entry.dir}/${rec.id}.yaml`;
           const text = res.ambiguous
             ? `DC015 ${file}: ${entry.field} "${v}" matches ${res.candidates.length} ${noun}s (${res.candidates.join(', ')}); name one of them`
             : `DC015 ${file}: ${entry.field} "${v}" is not ${noun === 'element' ? 'an element in the model' : `a ${noun} in the registry`}${cands.length ? ` (candidate${cands.length > 1 ? 's' : ''}: ${cands.map(c => c.value).join(', ')})` : ''}`;
@@ -75,6 +95,7 @@
         }
       }
     }
+    for (const p of out) if (p.advisory) p.text = `DC015 ${p.file}: ${p.rows} ledger row${p.rows === 1 ? '' : 's'} with ${p.field} "${p.value}" ${p.rows === 1 ? 'refers' : 'refer'} to ${p.target === 'element' ? 'an element' : `a ${p.target}`} that no longer exists. The ledger is history and is never rewritten; nothing to fix`;
     return out;
   }
 

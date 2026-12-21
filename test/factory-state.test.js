@@ -86,6 +86,17 @@ test('the resume command is the whole command when run_started recorded the args
   assert.equal(FS.resumeCommand(run, ['run', 'a"b']), `dotnet run --project src/Factory.S2 -- run 'a"b'`);
 });
 
+test('on win32 the resume command is quoted for PowerShell, elsewhere it stays POSIX', () => {
+  const pre = 'dotnet run --project src/Factory.S2 -- ';
+  const args = ['run', '--repo', 'C:\\work\\my repo', '--handover', "it's", 'a$b', 'x;y', 'a,b', '#1', 'plain-1.0', 'a"b', 'a`b', '(x)', '{y}', 'a&b', 'a|b', '<f>', '@l'];
+  const w = FS.resumeCommand(run, args, 'win32');
+  assert.equal(w, pre + "run --repo 'C:\\work\\my repo' --handover 'it''s' 'a$b' 'x;y' 'a,b' '#1' plain-1.0 'a\"b' 'a`b' '(x)' '{y}' 'a&b' 'a|b' '<f>' '@l'");
+  assert.equal(FS.resumeCommand(run, ['a$b', "it's"], 'linux'), pre + "a$b 'it'\\''s'");
+  assert.equal(FS.resumeCommand(run, ['a$b'], undefined), pre + 'a$b');
+  const cp = () => row('run_ended', { status: 'parked', reason: unitMsg });
+  assert.equal(derive([row('run_started', { resume: { args: ['run', "it's"] } }), cp()], { platform: 'win32' }).resume, pre + "run 'it''s'");
+});
+
 test('no recorded args (older rows, a malformed field, another run) keep the fallback command', () => {
   const cp = () => row('run_ended', { status: 'parked', reason: unitMsg }); // called after the run_started row: rows are ordered by _ts
   const fallback = 'dotnet run --project src/Factory.S2 -- run <the options of the first run> --run-id r-1';

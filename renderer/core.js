@@ -851,7 +851,7 @@ const Core = (() => {
     if (!live.some(f => decisionsFor(f, [{ ...dec, status: 'bound' }]).length)) out.push(`no current ${arr(dec.resolves).join(', ')} finding is on ${arr(dec.binds).join(', ') || 'any element it binds'}`);
     return out;
   }
-  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], spikes = [], workStates = {}, work = [], repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
+  function gate({ model, diags, decisions, requirements, ledger, registryErrors = [], evidenceHosts = [], businessOwners = [], scenarios = [], evals = [], acceptance = [], tokens = null, minTextSize = DEFAULT_MIN_TEXT, contractGaps = [], domains = null, ui = null, uiLibrary = null, testScenarios = [], features = [], proposals = [], parityScenarios = [], spikes = [], workStates = {}, work = [], repos = null, apiContracts = [], operations = null, behaviour: pFiles = [], now = Date.now(), phase = 'design', uiRequired = false, uiRequiredProblem = null }) {
     const clauses = [];
     // Warnings never block: they come back apart from the clauses, same shape as a finding clause, for a person to look at or accept.
     const warnings = [];
@@ -925,8 +925,9 @@ const Core = (() => {
     }
     // DC015 (MM2): a ref in the metamodel inventory (metamodel/designc.yaml refs:, lint: gate) that names nothing, or more than one thing. Critical: a
     // dangling ref is a design that does not hold together. Element refs wait for a model that parses (the parse clause above is the blocker then).
-    const refReg = { model, decisions, requirements, work, workIds: Object.keys(workStates || {}) };
-    for (const p of Core.refProblems(refReg)) if (!(p.target === 'element' && model.errors.length)) clauses.push(Core.refClause(p, refReg));
+    // lint: warn (the append-only ledger) is advisory: a warning, never a clause.
+    const refReg = { model, decisions, requirements, work, workIds: Object.keys(workStates || {}), acceptance, testScenarios, features, proposals, parityScenarios, ui, ledger };
+    for (const p of Core.refProblems(refReg)) if (!(p.target === 'element' && (model.errors.length || !model.elements))) (p.advisory ? warnings : clauses).push(Core.refClause(p, refReg));
     // Split repos (R4a): coverage, not existence. Each cross-repo rel of a requirement must name a d.operation found in exactly one
     // pinned OpenAPI file (or, async, a d.message a pinned pack defines). A rel is a requirement's only when BOTH ends are its elements or inside one (C-D11).
     const declared = Object.keys(repos || {});

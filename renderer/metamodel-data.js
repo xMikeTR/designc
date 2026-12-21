@@ -445,7 +445,7 @@ const MetamodelData = {
    "target": "element",
    "list": true,
    "by": "name",
-   "lint": "off",
+   "lint": "gate",
    "note": "a proposal may name elements it would add"
   },
   {
@@ -455,7 +455,7 @@ const MetamodelData = {
    "target": "element",
    "list": true,
    "by": "name",
-   "lint": "off",
+   "lint": "gate",
    "note": "a proposal may name elements it would add"
   },
   {
@@ -464,7 +464,7 @@ const MetamodelData = {
    "field": "elements",
    "target": "element",
    "list": true,
-   "lint": "off",
+   "lint": "gate",
    "rewrite": false,
    "note": "the feature map reports its own unresolved elements (featureview)"
   },
@@ -474,7 +474,7 @@ const MetamodelData = {
    "field": "requirements",
    "target": "requirement",
    "list": true,
-   "lint": "off",
+   "lint": "gate",
    "note": "the feature map reports its own"
   },
   {
@@ -483,7 +483,7 @@ const MetamodelData = {
    "field": "acceptance",
    "target": "acceptance",
    "list": true,
-   "lint": "off",
+   "lint": "gate",
    "note": "the feature map reports its own"
   },
   {
@@ -492,7 +492,7 @@ const MetamodelData = {
    "field": "test_scenarios",
    "target": "test_scenario",
    "list": true,
-   "lint": "off",
+   "lint": "gate",
    "note": "the feature map reports its own"
   },
   {
@@ -501,7 +501,7 @@ const MetamodelData = {
    "field": "screens",
    "target": "screen",
    "list": true,
-   "lint": "off",
+   "lint": "gate",
    "note": "the feature map reports its own"
   },
   {
@@ -509,7 +509,7 @@ const MetamodelData = {
    "dir": "test-scenarios",
    "field": "screen",
    "target": "screen",
-   "lint": "off",
+   "lint": "gate",
    "note": "checked at mint and bind (TestScenarios.mintProblems), not a gate input"
   },
   {
@@ -517,7 +517,7 @@ const MetamodelData = {
    "dir": "test-scenarios",
    "field": "requirement",
    "target": "requirement",
-   "lint": "off",
+   "lint": "gate",
    "note": "checked at mint and bind"
   },
   {
@@ -525,7 +525,7 @@ const MetamodelData = {
    "dir": "test-scenarios",
    "field": "element",
    "target": "element",
-   "lint": "off",
+   "lint": "gate",
    "rewrite": false,
    "note": "display only"
   },
@@ -537,14 +537,14 @@ const MetamodelData = {
    "by": "name",
    "lint": "off",
    "rewrite": false,
-   "note": "a React component name that joins the element by name; a spec may predate the element"
+   "note": "EXEMPT (MM2b): a React component name that joins an element by name only when the model has it. A spec is minted before its element (mockup Start change, docs/mockups.md) and an overlay or sub-component (OrdersTagPopover) is never an element; gating it blocked 3 fixture registries"
   },
   {
    "record": "parity_scenario",
    "dir": "parity/scenarios",
    "field": "screen",
    "target": "screen",
-   "lint": "off",
+   "lint": "gate",
    "note": "parity reports its own"
   },
   {
@@ -577,7 +577,7 @@ const MetamodelData = {
    "dir": "ledger",
    "field": "element",
    "target": "element",
-   "lint": "off",
+   "lint": "warn",
    "rewrite": false,
    "note": "append-only history (needs_decision, acceptance results); never rewritten"
   },
@@ -586,7 +586,7 @@ const MetamodelData = {
    "dir": "ledger",
    "field": "decision",
    "target": "decision",
-   "lint": "off",
+   "lint": "warn",
    "rewrite": false,
    "note": "append-only history (checks)"
   },
@@ -595,7 +595,7 @@ const MetamodelData = {
    "dir": "ledger",
    "field": "screen",
    "target": "screen",
-   "lint": "off",
+   "lint": "warn",
    "rewrite": false,
    "note": "append-only history (ui results)"
   }

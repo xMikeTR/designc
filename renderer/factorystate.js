@@ -41,6 +41,8 @@ const FactoryState = (() => {
 
   // An arg with a space or a quote is wrapped in single quotes (a single quote inside is written '\'' ).
   const shellQuote = a => (/[\s'"]/.test(a) ? `'${a.replace(/'/g, `'\\''`)}'` : a);
+  // PowerShell (the work shell on Windows): single quotes around an arg with whitespace or a character it treats specially; an inner ' is doubled.
+  const pwshQuote = a => (/[\s'"`$;&|(){}<>,@#]/.test(a) ? `'${a.replace(/'/g, "''")}'` : a);
 
   // The `run` command line the Factory recorded on the run's run_started (resume.args), or null (older rows, a malformed field).
   function resumeArgsOf(rows, runId) {
@@ -50,12 +52,13 @@ const FactoryState = (() => {
   }
 
   // The whole resume command when the Factory recorded the first run's options; else the fallback text with a placeholder.
-  function resumeCommand(runId, args) {
-    return args ? `dotnet run --project src/Factory.S2 -- ${args.map(shellQuote).join(' ')}`
+  function resumeCommand(runId, args, platform) {
+    const quote = platform === 'win32' ? pwshQuote : shellQuote;
+    return args ? `dotnet run --project src/Factory.S2 -- ${args.map(quote).join(' ')}`
       : `dotnet run --project src/Factory.S2 -- run <the options of the first run> --run-id ${runId}`;
   }
 
-  function derive({ handover, sent, events, onMain, moved, lastSentTs } = {}) {
+  function derive({ handover, sent, events, onMain, moved, lastSentTs, platform } = {}) {
     if (!sent) return { state: 'draft', label: 'Not sent off yet' };
     const rows = handover ? rowsOf(handover, events) : [];
     const closed = rows.some(e => e.kind === 'handover_closed');
@@ -75,7 +78,7 @@ const FactoryState = (() => {
     }
     if (last.status === 'parked') {
       const k = fromField(last.checkpoint) || classifyPark(last.reason);
-      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId)) };
+      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId), platform) };
       return { state: 'parked', label: 'Parked', runId, reason: str(last.reason) };
     }
     return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, reason: str(last.reason) };

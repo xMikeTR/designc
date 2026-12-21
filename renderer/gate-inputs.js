@@ -80,6 +80,9 @@ const GateInputs = (() => {
     // B4: test-scenarios/*.yaml, parsed with _path. A file that does not parse is the work view's problem (Problems), not a registry clause.
     const testScenarios = [];
     for (const f of list('test-scenarios', ['.yaml', '.yml'])) { try { const o = load(f.text); if (o && typeof o === 'object' && !Array.isArray(o)) testScenarios.push({ ...o, _path: f.path }); } catch { /* skipped */ } }
+    // MM2 DC015: the other record kinds a ref can sit in. A file that does not parse is skipped (features and parity say so in their own views).
+    const yamlRecs = dir => { const out = []; for (const f of list(dir, ['.yaml', '.yml'])) { try { const o = load(f.text); if (o && typeof o === 'object' && !Array.isArray(o)) out.push({ ...o, id: o.id || f.path.split('/').pop().replace(/\.ya?ml$/, ''), _path: f.path }); } catch { /* skipped */ } } return out; };
+    const features = yamlRecs('features'), parityScenarios = yamlRecs('parity/scenarios');
     const apiFiles = list('contracts/openapi', ['.yaml', '.yml']);
     const apiContracts = apiFiles.map(f => f.path);
     const tokens = files[TOKENS] != null ? files[TOKENS] : null;
@@ -154,7 +157,7 @@ const GateInputs = (() => {
       model, decisions, requirements, ledger, registryErrors: yamlErrors.map(e => ({ path: e.path, message: e.msg })),
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,
-      apiContracts, operations, domains, ui, uiLibrary, testScenarios, workStates: WK.states(work, ledger), work, spikes: work.filter(i => WK.kindOf(i) === 'spike').map(i => String(i.id)),
+      apiContracts, operations, domains, ui, uiLibrary, testScenarios, features, proposals, parityScenarios, workStates: WK.states(work, ledger), work, spikes: work.filter(i => WK.kindOf(i) === 'spike').map(i => String(i.id)),
       ...UIM.requiredInput(cfg), // U2: only when designc.json ui.required is on (or wrong): a registry without it gets the inputs it always had
     };
     return { cfg, modelText, model, checkOptions, gateInputs, yamlErrors, ledgerErrors, proposals, work, ledger, ledgerRaw };

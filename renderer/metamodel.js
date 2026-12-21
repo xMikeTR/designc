@@ -47,7 +47,7 @@ const Metamodel = (() => {
       if ('list' in r && typeof r.list !== 'boolean') bad(where, 'field "list" must be true or false');
       if ('rewrite' in r && typeof r.rewrite !== 'boolean') bad(where, 'field "rewrite" must be true or false');
       if ('by' in r && (r.target !== 'element' || !['name', 'any'].includes(r.by))) bad(where, 'field "by" is name or any, and only for an element target');
-      if ('lint' in r && !['gate', 'existing', 'off'].includes(r.lint)) bad(where, 'field "lint" must be gate, existing or off');
+      if ('lint' in r && !['gate', 'warn', 'existing', 'off'].includes(r.lint)) bad(where, 'field "lint" must be gate, warn, existing or off');
       if ((r.lint === 'existing' || r.lint === 'off') && !r.note) bad(where, `field "note" is required when lint is ${r.lint} (say what checks it, or why not)`);
       for (const f of ['when', 'unless']) if (f in r && (!isObj(r[f]) || Object.keys(r[f]).length !== 1)) bad(where, `field "${f}" must be a one-key map such as {kind: business}`);
       const key = `${r.record}|${r.field}|${r.target}|${JSON.stringify(r.when || null)}|${JSON.stringify(r.unless || null)}`;
