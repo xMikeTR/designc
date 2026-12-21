@@ -125,6 +125,17 @@ test('the combined machine is plain JSON: parallel, a page region and an overlay
   assert.equal(m.states.page.states.viewing.meta.unsaved, undefined);
   assert.deepEqual(m.states.page.states.staging.meta.events['orders-grid-bulk-tag/CLICK_APPLY'], { to: 'staging', on: { event: 'stage' } });
 });
+test('every overlay state has DISMISS -> closed (escape for modal, outside for anchored); it is not in paths', () => {
+  const s = all(), ovs = ovsOf(s), m = G.toXState(s['orders-grid'], { overlays: ovs });
+  for (const [name, st] of Object.entries(m.states.overlay.states)) {
+    if (name === 'closed') { assert.equal((st.on || {}).DISMISS, undefined); continue; }
+    assert.equal(st.on.DISMISS, 'closed', name);
+    assert.deepEqual(st.meta.events.DISMISS, { to: 'closed', on: { dismiss: st.meta.mode === 'modal' ? 'escape' : 'outside' } }, name);
+  }
+  assert.deepEqual(m.states.overlay.states['orders-grid-tags-menu/open'].meta.events.DISMISS, { to: 'closed', on: { dismiss: 'outside' } });
+  assert.deepEqual(m.states.overlay.states['orders-grid-bulk-tag/editing'].meta.events.DISMISS, { to: 'closed', on: { dismiss: 'escape' } });
+  for (const p of G.paths(s['orders-grid'], { overlays: ovs })) for (const st of p.steps) assert.notEqual(st.event, 'DISMISS');
+});
 test('without overlays toXState and paths are what they were; an old-style overlay is not in the page machine', () => {
   const s = all(), page = s['orders-grid'];
   assert.equal(G.toXState(page).type, undefined);

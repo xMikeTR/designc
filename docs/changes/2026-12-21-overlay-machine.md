@@ -23,3 +23,7 @@ Plan: `AgenticHarnessSystems/plans/ui-overlay-machine.md`, slice O1 (designc). O
 - Paths are over pairs `page|overlay`; the page's own triggers are taken only while the overlay is closed.
 - A replace overlay opens where the overlay it replaces opens; its `sends` are checked in those page states.
 - Fixture: `Save` has `commits: true`, so the gate lists the usual "committing" scenario clause for it, as it does for `orders`; no UI clause.
+
+## Follow-up (O1b): DISMISS
+
+Every new-style overlay state in the combined machine now has `on.DISMISS: 'closed'` and `meta.events.DISMISS: {to: 'closed', on: {dismiss: 'escape' | 'outside'}}` (escape for modal, outside for anchored), so the Factory's `withDismiss` is a no-op and the brief shows designc's machine verbatim. Not in `paths` (the Factory's path steps cannot act on `dismiss`; it has per-overlay Escape and outside checks). Docs: `docs/ui-state-graph.md`; `docs/handover-ui.schema.json` (below).
