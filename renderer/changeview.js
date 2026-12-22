@@ -232,6 +232,7 @@ document.addEventListener('click', async e => {
   if (k === 'sendoff') return changeSendoff();
   if (k === 'bring-main') return changeBringInMain();
   if (k === 'fs-refresh') return changeCheckFactory();
+  if (k === 'approve-pr') return changeApproveOnPr();
   if (k === 'fs-copy') { const el = t.closest('[data-fs-resume]'); const txt = el && el.querySelector('code') ? el.querySelector('code').textContent : ''; return navigator.clipboard.writeText(txt).then(() => toast('Resume command copied.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning')); }
   if (k === 'open-file') return openFile(t.dataset.file);
 });
@@ -571,13 +572,80 @@ function premergeHtml() {
       <div class="desc" data-pm-after>Code is not checked here; it blocks Built on the work items:  failing parity scenarios, red-until-built checks, business sign-off, fitness functions, and journeys through the screens they touch.</div></div></div>`;
 }
 
+// The words every registry PR carries: a person approves it and stops there (the Factory checks the approval at run start and merges the PR after the build).
+const REGISTRY_PR_NOTE = 'APPROVE ONLY. Do not merge or complete this PR, and do not set auto-merge or auto-complete. The Factory merges it after the build.';
+
+function approveOnPrButton(last) {
+  return last && last.pr ? `<div><button class="btn primary" data-chg="approve-pr" title="Approve this PR at the commit that was sent, from here. Nothing is merged.">Approve on PR</button> <span class="desc">Approve only. Do not merge or complete the PR.</span></div>` : '';
+}
+
+// The confirm: the PR, the commit that will be approved, a reason. Resolves to {action: 'post', reason} | {action: 'copy'} | {action: 'refresh'} | null (Cancel).
+// `m`: {r (the PR as inspected, or null), say: [sentences shown above], error, line (a comment to copy), reason, canPost}.
+function askApproveOnPr(m) {
+  return new Promise(resolve => {
+    const r = m.r, el = document.createElement('div'); el.className = 'askbox'; el.dataset.approvePr = '';
+    const short = h => String(h).slice(0, 7);
+    const pr = r ? `<div data-ap-pr><b>PR ${esc(r.number)}</b>: ${esc(r.title)} <a href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.url)}</a></div>
+      <div data-ap-commit>Commit to approve: <code>${esc(r.head)}</code> (${esc(short(r.head))})</div>` : '';
+    const say = (m.say || []).map(t => `<div data-ap-note>${esc(t)}</div>`).join('');
+    const err = m.error ? `<div role="alert" data-ap-error style="color:var(--warn)">${esc(m.error)}</div>` : '';
+    const line = m.line ? `<div class="hint">Or post this comment yourself on the PR:</div><div><code data-ap-line>${esc(m.line)}</code></div>` : '';
+    const form = m.canPost ? `<label style="display:grid;gap:3px">Reason (goes in the approval)<input data-ap-reason value="${esc(m.reason || '')}" spellcheck="false" aria-label="Reason"></label>
+      <div class="hint">Approve only. Do not merge, complete or set auto-merge: the Factory merges this PR after the build.</div>` : '';
+    el.innerHTML = `<form class="askcard" style="width:600px;max-width:92vw" role="dialog" aria-label="Approve on PR"><label><b>Approve on PR</b></label>${pr}${say}${err}${form}${line}
+      <div class="ta"><button type="button" class="btn" data-ask="no">${m.canPost ? 'Cancel' : 'Close'}</button>${m.line ? '<button type="button" class="btn" data-ask="copy">Copy comment</button>' : ''}${m.canPost ? '<button class="btn primary" data-ask="post">Post approval</button>' : ''}</div></form>`;
+    const input = el.querySelector('[data-ap-reason]'), done = v => { el.remove(); resolve(v); };
+    el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); if (m.canPost) done({ action: 'post', reason: input.value }); });
+    el.querySelector('[data-ask=no]').addEventListener('click', e => { e.stopPropagation(); done(null); });
+    const cp = el.querySelector('[data-ask=copy]');
+    if (cp) cp.addEventListener('click', e => { e.stopPropagation(); const t = m.line.replace('<reason>', (input && input.value.trim()) || '<reason>'); navigator.clipboard.writeText(t).then(() => toast('Approval comment copied.'), () => toast('Could not copy. Select the comment and copy it by hand.', 'warning')); });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    document.body.appendChild(el); (input || el.querySelector('button')).focus();
+  });
+}
+
+// Approve on PR. Human only: this is the one place that asks main to post. It reads the PR when it opens and main reads it again before posting;
+// a PR that moved, merged, closed or was already approved is never posted to.
+async function changeApproveOnPr() {
+  const c = changeNow(); if (!c) return;
+  const last = (A.ledger || []).filter(e => e.kind === 'change_sent' && e.change === c.id).pop();
+  if (!last || !last.pr) return toast('This change has no sent PR yet. Send off first.', 'warning');
+  let notice = [], reason = '';
+  for (let round = 0; round < 6; round++) {
+    const r = await host.registryPrInspect({ pr: last.pr, sent: last.commit || null });
+    if (!r || r.error) { await askApproveOnPr({ r: null, say: [], error: (r && r.error) || 'The PR could not be read.', canPost: false }); return; }
+    const say = [...notice];
+    let block = null;
+    if (r.state === 'merged') block = 'The PR is already merged. There is nothing to approve.';
+    else if (r.state === 'closed') block = 'The PR is closed. Send the change off again to open a new PR.';
+    else if (!r.sentMatches) block = `The PR is at ${r.head.slice(0, 7)}, but designc sent ${String(r.sent).slice(0, 7)}. The Factory would refuse it. Send off again, then approve.`;
+    else if (r.alreadyApproved) block = `You already approved ${r.head.slice(0, 7)} on this PR.`;
+    if (!block && r.autoMerge) say.push('Auto-merge or auto-complete is set on this PR. Turn it off: it would merge the PR before the build, and the Factory refuses a PR that has it.');
+    if (block) { await askApproveOnPr({ r, say: [...say, block], canPost: false }); return; }
+    const ans = await askApproveOnPr({ r, say, reason, canPost: true, line: r.line });
+    if (!ans) return;
+    reason = ans.reason || '';
+    if (!reason.trim()) { notice = ['A reason is required: it goes in the approval.']; continue; }
+    const res = await host.registryPrApprove({ token: r.token, reason });
+    if (res && res.posted) {
+      await loadLedger(); renderSidebar();
+      return toast(`Approved ${res.head.slice(0, 7)} on PR ${r.number}.${res.note ? ' ' + res.note : ''} Do not merge it: the Factory merges it after the build.`, res.note ? 'warning' : 'info');
+    }
+    if (res && res.refused === 'moved') { notice = [res.message]; continue; } // ask again, showing the new commit
+    if (res && res.refused) { await askApproveOnPr({ r, say: [res.message], canPost: false }); return; }
+    const line = (res && res.line) || r.line.replace('<reason>', reason.trim());
+    await askApproveOnPr({ r, say: [], error: (res && res.error) || 'The approval could not be posted.', canPost: false, line });
+    return;
+  }
+}
+
 // F2 H2: where the Factory is with a sent change, read from the registry ledger (renderer/factorystate.js), and what to do about it.
 function factoryPane(c, lastSent, pm) {
   const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null, platform: A.platform });
   const tagc = { awaiting: 'open', building: 'open', checkpoint: 'fail', parked: 'fail', failed: 'fail', built: 'pass', done: 'pass' }[fs.state] || '';
   const branch = CH.current.branch, code = t => `<code>${esc(t)}</code>`;
   let body = '';
-  if (fs.state === 'awaiting') body = `<div>No Factory run has started for handover ${esc(c.handover)}. Approve the PR on the PR host (at the commit sent); the Factory builds it from that commit.</div>`;
+  if (fs.state === 'awaiting') body = `<div>No Factory run has started for handover ${esc(c.handover)}. Approve the PR (at the commit sent); the Factory builds it from that commit. Approve only: do not merge or complete the PR, the Factory does that after the build.</div>${approveOnPrButton(lastSent)}`;
   else if (fs.state === 'building') body = `<div>Run ${esc(fs.runId)} is building${fs.stage ? `: ${esc(fs.stage)}${fs.detail ? ` (${esc(fs.detail)})` : ''}` : ''}.</div>`;
   else if (fs.state === 'checkpoint') {
     const what = fs.kind === 'unit' ? `Unit <b>${esc(fs.unit)}</b> failed its gates in run ${esc(fs.runId)}.`
@@ -589,7 +657,7 @@ function factoryPane(c, lastSent, pm) {
       : [`Fix the design on ${esc(branch)}, then Send off again (the same PR and handover ${esc(c.handover)} are updated).`];
     body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>
       <div>${fs.resent ? 'You sent again after this. ' : ''}What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')} ${steps.length + 1}. Approve the new commit on the PR. ${steps.length + 2}. Resume the Factory run ${esc(fs.runId)}:</div>
-      <div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>`;
+      <div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>${approveOnPrButton(lastSent)}`;
   } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>`;
   else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>`;
   else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
@@ -737,7 +805,7 @@ async function changeSendoff() {
       if (sent.error) { toast(`Send off: the record of ${c.id} was not committed (${sent.error}).`, 'error'); return gitRefresh(); }
     }
     const pr = await host.registryPrSend({ branch, base: c.base, title: `Design change ${c.id} (handover ${id})`,
-      body: `Registry change ${c.id}, handover ${id}.\n\nUnits in build order: ${ch.units.map(u => u.id).join(', ')}.\n\nSent from designc. Merge only after the code is built: the Factory completes this PR.` });
+      body: `Registry change ${c.id}, handover ${id}.\n\nUnits in build order: ${ch.units.map(u => u.id).join(', ')}.\n\nSent from designc.\n\n${REGISTRY_PR_NOTE}` });
     if (!pr || !pr.ok) { toast(`Send off: ${(pr && pr.error) || 'the PR could not be opened'}. The handover is frozen on ${branch}; send off again once that is fixed.`, 'error'); return onFolder(A.root); }
     await recordEvent('change_sent', { change: c.id, handover: id, pr: pr.url, commit: pr.commit });
     await changeStageCommit([ledgerFileFor('change_sent')], `Record change ${c.id} sent`);
