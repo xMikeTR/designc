@@ -15,13 +15,13 @@ function appTools() {
   const src = fs.readFileSync(path.join(APP, 'renderer/agent.js'), 'utf8');
   const pick = n => src.split('\n').find(l => l.startsWith(`  ${n}: { d:`));
   const obj = (props, req = []) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
-  return new Function('obj', `return {${['read_model', 'get_findings', 'get_gate', 'get_code_map'].map(pick).join('\n')}}`)(obj);
+  return new Function('obj', `return {${['read_model', 'get_findings', 'get_gate', 'get_code_map', 'list_runs', 'explain_run'].map(pick).join('\n')}}`)(obj);
 }
 
 test('headless tool definitions equal the app\'s TOOLS (names, descriptions, schemas)', () => {
   const app = appTools();
   const list = Headless.mcpTools();
-  assert.deepEqual(list.map(t => t.name), ['read_model', 'get_findings', 'get_gate', 'get_code_map']);
+  assert.deepEqual(list.map(t => t.name), ['read_model', 'get_findings', 'get_gate', 'get_code_map', 'list_runs', 'explain_run']);
   for (const t of list) { assert.equal(t.description, app[t.name].d); assert.deepEqual(t.inputSchema, app[t.name].p); }
 });
 
@@ -105,10 +105,10 @@ const REQS = [
   { id: 4, method: 'tools/call', params: { name: 'list_decisions', arguments: {} } },
 ];
 
-test('stdio, no URL, --registry: initialize, tools/list (4) and get_gate match the core', async () => {
+test('stdio, no URL, --registry: initialize, tools/list (6) and get_gate match the core', async () => {
   const r = await rpc(REQS, { args: ['--registry', SAMPLE] });
   assert.match(r[1].result.instructions, /^designc app not running: headless mode/);
-  assert.deepEqual(r[2].result.tools.map(t => t.name), ['read_model', 'get_findings', 'get_gate', 'get_code_map']);
+  assert.deepEqual(r[2].result.tools.map(t => t.name), ['read_model', 'get_findings', 'get_gate', 'get_code_map', 'list_runs', 'explain_run']);
   assert.equal(r[3].result.isError, false);
   assert.equal(unwrap(r[3].result.content[0].text), Headless.callTool(SAMPLE, 'get_gate').text);
   assert.equal(r[4].result.isError, true);
@@ -125,7 +125,7 @@ test('stdio: a URL with nothing listening falls back to headless', async () => {
   const port = await new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   const r = await rpc(REQS, { args: ['--registry', SAMPLE], env: { DESIGNC_MCP_URL: `http://127.0.0.1:${port}`, DESIGNC_MCP_TOKEN: 't' } });
   assert.match(r[1].result.instructions, /^designc app not running: headless mode/);
-  assert.equal(r[2].result.tools.length, 4);
+  assert.equal(r[2].result.tools.length, 6);
   assert.equal(unwrap(r[3].result.content[0].text), Headless.callTool(SAMPLE, 'get_gate').text);
 });
 

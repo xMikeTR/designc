@@ -639,6 +639,10 @@ async function changeApproveOnPr() {
   }
 }
 
+// The Factory's own account of a run that did not stop on the design: why, whose problem it is, what to do. Text only (it can quote model output).
+function factoryWhy(x, withNext = false) {
+  return `<div data-fs-why>${esc(x.summary)} <b>Fix in:</b> ${esc(Explain.who(x.fix_in))}</div>${withNext && x.next.length ? `<div>What to do: ${x.next.map((t, i) => `${i + 1}. ${esc(t)}`).join(' ')}</div>` : ''}`;
+}
 // F2 H2: where the Factory is with a sent change, read from the registry ledger (renderer/factorystate.js), and what to do about it.
 function factoryPane(c, lastSent, pm) {
   const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null, platform: A.platform });
@@ -652,14 +656,17 @@ function factoryPane(c, lastSent, pm) {
       : fs.kind === 'full_check' ? `The full check of the built units against the re-approved design failed in run ${esc(fs.runId)}.`
       : fs.kind === 'drift' ? `Registry ${esc(c.base)} has moved since this design was approved (run ${esc(fs.runId)}).`
       : `The Factory needs a re-plan for run ${esc(fs.runId)}.`;
-    const steps = fs.kind === 'drift'
-      ? ['Bring in main (the button below).', `Send off again, so the same PR carries the merge.`]
+    // The Factory says whose problem it is (run_ended.payload.explanation.fix_in). "Fix the design" is advice only when it is the design; otherwise its own steps.
+    const x = fs.explanation, designFix = !x || x.fix_in === 'design';
+    const steps = !designFix ? x.next.map(esc)
+      : fs.kind === 'drift' ? ['Bring in main (the button below).', `Send off again, so the same PR carries the merge.`]
       : [`Fix the design on ${esc(branch)}, then Send off again (the same PR and handover ${esc(c.handover)} are updated).`];
-    body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>
-      <div>${fs.resent ? 'You sent again after this. ' : ''}What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')} ${steps.length + 1}. Approve the new commit on the PR. ${steps.length + 2}. Resume the Factory run ${esc(fs.runId)}:</div>
-      <div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>${approveOnPrButton(lastSent)}`;
-  } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>`;
-  else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>`;
+    const tail = designFix ? ` ${steps.length + 1}. Approve the new commit on the PR. ${steps.length + 2}. Resume the Factory run ${esc(fs.runId)}:` : ` Then resume the Factory run ${esc(fs.runId)}:`;
+    body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>${x ? factoryWhy(x) : ''}
+      <div>${fs.resent ? 'You sent again after this. ' : ''}${steps.length ? `What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')}` : ''}${tail}</div>
+      <div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>${designFix ? approveOnPrButton(lastSent) : ''}`;
+  } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}`;
+  else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}`;
   else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.

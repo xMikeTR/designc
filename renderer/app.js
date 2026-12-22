@@ -3425,6 +3425,11 @@ function tickRunClocks() {
   for (const el of document.querySelectorAll('[data-run-clock]')) el.textContent = RunProgress.span(Date.now() - Number(el.dataset.runClock)) || '';
 }
 setInterval(tickRunClocks, 5000);
+// A run with no end and no news for a while: it may have been killed, so it must not look healthy.
+function silentNote(r) {
+  const q = Explain.silentFor(r); if (!q) return '';
+  return `<div class="note wh-silent" data-run-silent>No update for ${q} min. The run may have stopped without saying so. Check its process in the Terminal; to continue it, resume the run.</div>`;
+}
 function runStageLine(r) {
   if (!r.stage) return '';
   const cur = r.stage, running = r.status === 'running';
@@ -3436,12 +3441,43 @@ function runStageLine(r) {
   const ago = running ? ` · in this stage ${esc(runSpan(Math.max(0, Date.now() - cur.at)) || '0 s')}` : '';
   return `<div class="note" data-run-stage>${chips}${running ? ` · ${esc(detail || cur.stage)}${ago}` : ''}</div>`;
 }
+// Build > Runs, "What happened": what the Factory worked out about a run that did not succeed (run_ended.payload.explanation, via Ledger.liveRuns).
+// Every string is the Factory's or a model's: esc() only, never raw HTML. `open` is the latest failed or parked run.
+function whatHappenedPanel(r, open) {
+  const x = r.explanation; if (!x) return '';
+  const list = (items, tag) => `<${tag}>${items.map(t => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
+  const more = (key, label, n, inner) => (n ? `<details data-wh-${key}><summary>${esc(label)} (${n})</summary>${inner}</details>` : '');
+  return `<details class="whathappened" data-what-run="${esc(r.run)}"${open ? ' open' : ''}><summary>What happened</summary><div class="wh-body">
+    <div class="wh-summary" data-wh-summary>${esc(x.summary)}</div>
+    <div data-wh-who><b>Fix in:</b> ${esc(Explain.who(x.fix_in))}${x.task ? ` <span class="desc">Task ${esc(x.task)}.</span>` : ''}</div>
+    ${x.newer ? '<div class="desc">This explanation is from a newer Factory than this designc knows; some of it may not show.</div>' : ''}
+    ${x.next.length ? `<div data-wh-next><b>What to do</b>${list(x.next, 'ol')}</div>` : ''}
+    ${more('evidence', 'Evidence', x.evidence.length, list(x.evidence, 'ul'))}
+    ${more('timeline', 'Timeline', x.timeline.length, `<ul>${x.timeline.map(t => `<li><span class="code">${esc(Number.isFinite(t.ts) ? new Date(t.ts).toLocaleTimeString() : '')}</span> ${esc(t.text)}</li>`).join('')}</ul>`)}
+    ${more('files', 'Log files', x.files.length, `${list(x.files, 'ul')}<div class="desc">In the code repo the Factory built in.</div>`)}
+    <div class="wh-acts"><button class="btn" data-whcopy="${esc(r.run)}">Copy report</button> <button class="btn" data-whask="${esc(r.run)}" title="Opens the agent panel with this report filled in. Nothing is sent until you press Send.">Ask the agent</button></div>
+  </div></details>`;
+}
+function whatHappenedRun(run) { return Ledger.liveRuns(A.ledger).find(r => r.run === run) || null; }
+async function whatHappenedCopy(run) {
+  const r = whatHappenedRun(run); if (!r) return;
+  try { await navigator.clipboard.writeText(Explain.report(r)); toast('Report copied.'); } catch { toast('Could not copy the report. Open What happened and select the text instead.', 'warning'); }
+}
+// Fills the agent panel; never sends. The person reads it and presses Send.
+function whatHappenedAsk(run) {
+  const r = whatHappenedRun(run); if (!r) return;
+  toggleAgent(true);
+  const box = $('#agInput'); if (!box) return;
+  box.value = `This run did not succeed. Help me work out what to do next. Do not change anything yet.\n\n${Explain.report(r)}`;
+  box.focus();
+}
 function runsBlock() {
   const runs = Ledger.liveRuns(A.ledger).slice(0, 5);
   if (!runs.length) return '';
+  const latestBad = runs.find(r => r.explanation && Explain.ended(r));
   return `<div class="block" id="buildRuns"><h3>Runs</h3><div class="note">Reported by the pipeline as it works. A run with no end is shown as running; if the pipeline stopped without saying so, it stays that way.</div>${runs.map(r => {
     const done = r.tasks.filter(t => t.status === 'passed').length;
-    const head = `<div class="runhead"><span class="id">${esc(r.run)}</span> · handover <span class="code">${esc(r.handover)}</span> · <span class="tag ${LIVE_RUN_TAG[r.status] || 'open'}">${esc(r.status)}</span>${r.started != null ? ` · started ${esc(new Date(r.started).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}` : ''} ${esc(runSpan(r.ms))}${r.tasks.length ? ` · ${esc(`${done} of ${plural(r.tasks.length, 'task')} passed`)}` : ''}</div>${r.reason || r.status === 'parked' ? `<div class="note">${esc(r.reason || '')}${r.status === 'parked' ? ` ${resumeButton(r.run)}` : ''}</div>` : ''}${r.status === 'running' ? runStageLine(r) : ''}${runUsageNote(r.usage)}${runRoleNote(r.by_role)}`;
+    const head = `<div class="runhead"><span class="id">${esc(r.run)}</span> · handover <span class="code">${esc(r.handover)}</span> · <span class="tag ${LIVE_RUN_TAG[r.status] || 'open'}">${esc(r.status)}</span>${r.started != null ? ` · started ${esc(new Date(r.started).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}` : ''} ${esc(runSpan(r.ms))}${r.tasks.length ? ` · ${esc(`${done} of ${plural(r.tasks.length, 'task')} passed`)}` : ''}</div>${r.reason || r.status === 'parked' ? `<div class="note">${esc(r.reason || '')}${r.status === 'parked' ? ` ${resumeButton(r.run)}` : ''}</div>` : ''}${r.status === 'running' ? runStageLine(r) : ''}${silentNote(r)}${whatHappenedPanel(r, r === latestBad)}${runUsageNote(r.usage)}${runRoleNote(r.by_role)}`;
     const rows = r.tasks.map(t => runTaskRow(t)).join('');
     const tally = r.tasks.some(t => t.progress) ? `<div class="note" data-run-tally>${esc(RunProgress.tally(r.tasks))}</div>` : '';
     return head + tally + (rows ? `<div class="tw2"><table class="t"><tr><th>Task</th><th>Element</th><th>Status</th><th>Progress</th><th class="num">Time</th><th>Tier</th><th class="num">Tokens</th></tr>${rows}</table></div>` : (r.stage ? `<div class="note">Current stage: ${esc(r.stage.stage)}</div>` : '<div class="note">No task reported yet.</div>'));
@@ -3648,6 +3684,8 @@ document.addEventListener('click', async e => {
   if (d.relyon) { e.stopPropagation(); return chooseBusinessDecision(A.decisions.find(x => x.id === d.relyon)); }
   if (d.hvclose) return closeHandover(d.hvclose, d.outcome);
   if (d.resume) { e.stopPropagation(); return resumeRun(d.resume); }
+  if (d.whcopy) { e.stopPropagation(); return whatHappenedCopy(d.whcopy); }
+  if (d.whask) { e.stopPropagation(); return whatHappenedAsk(d.whask); }
   if (d.hvcopy) { const h = A.handovers.find(x => x.id === d.hvcopy); if (!h) return; try { await navigator.clipboard.writeText(summaryFor(h)); toast('Summary copied.'); } catch { toast('Could not copy. Select the text in the Output panel instead.', 'warning'); } return; }
   if (d.wcheck) return writeCheckFor(d.wcheck);
   if (d.draftcheck) return draftCheck(d.draftcheck);

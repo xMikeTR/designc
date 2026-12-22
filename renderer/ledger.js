@@ -1278,18 +1278,21 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     });
   }
 
+  // run_ended.payload.explanation (the Factory's account of a run that did not succeed), read tolerantly: null when absent or malformed.
+  // renderer/explain.js is a global in the renderer and a module in Node.
+  const readExplanation = x => (typeof Explain !== 'undefined' ? Explain : require('./explain.js')).read(x);
   function liveRuns(events, { now = Date.now() } = {}) {
     const runs = new Map();
     const row = (e) => {
-      if (!runs.has(e.run)) runs.set(e.run, { run: e.run, handover: e.handover, started: null, ended: null, status: 'running', reason: null, sample: !!e.sample });
+      if (!runs.has(e.run)) runs.set(e.run, { run: e.run, handover: e.handover, started: null, ended: null, status: 'running', reason: null, explanation: null, sample: !!e.sample });
       return runs.get(e.run);
     };
     for (const e of events) {
       if (e.kind === 'run_started') {
         const r = row(e);
-        if (r.started == null || r.ended != null) Object.assign(r, { started: e._ts, handover: e.handover, ended: null, status: 'running', reason: null });
+        if (r.started == null || r.ended != null) Object.assign(r, { started: e._ts, handover: e.handover, ended: null, status: 'running', reason: null, explanation: null });
       }
-      if (e.kind === 'run_ended') { const r = row(e); Object.assign(r, { ended: e._ts, status: e.status, reason: e.reason || null }); }
+      if (e.kind === 'run_ended') { const r = row(e); Object.assign(r, { ended: e._ts, status: e.status, reason: e.reason || null, explanation: readExplanation(e.payload && e.payload.explanation) }); }
     }
     return [...runs.values()].map(r => {
       // Stages of the latest attempt (since its start): each name once in order of first entry; `stage` is the latest row.
@@ -1314,7 +1317,11 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
           progress, started: begun, elapsed: begun == null ? null : Math.max(0, (finished != null ? finished : now) - begun) });
       }
       const ms = r.started == null ? null : (r.ended != null ? r.ended : now) - r.started;
-      return { ...r, ms, stage, stages, tasks: [...tasks.values()], usage: sumUsage([...tasks.values()]), by_role: sumByRole([...tasks.values()]) };
+      // `news`: the latest row about the run since it started (its start, a stage, a task of it). A run still open whose news is old may have been killed.
+      const mine = x => (x.kind === 'run_stage' && x.run === r.run) || (x.kind === 'task' && (x.run != null ? x.run === r.run : x.handover === r.handover));
+      let news = r.started;
+      for (const x of events) if (mine(x) && Number.isFinite(x._ts) && Number.isFinite(news) && x._ts >= r.started && x._ts > news) news = x._ts;
+      return { ...r, ms, news, stage, stages, tasks: [...tasks.values()], usage: sumUsage([...tasks.values()]), by_role: sumByRole([...tasks.values()]) };
     }).sort((a, b) => (b.ended != null ? b.ended : b.started) - (a.ended != null ? a.ended : a.started));
   }
 
