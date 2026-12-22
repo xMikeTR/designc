@@ -35,7 +35,7 @@ Programs also need **folder trust** (the "Trust folder" dialog). That covers con
 - **Every command is listed.** The dialog shows each command with the file it is written in, not only the one you are about to run.
 - **Same asking rules.** The dialog opens only on a deliberate action, one at a time, as above. Opening the folder or a `git pull` never asks and never runs anything: git shows "Trust this folder" until you trust again.
 - **Old entries ask once.** An entry saved before this change has no fingerprint. It is not honoured: the next deliberate action asks, and trusting replaces the old entry.
-- Not covered by the fingerprint: what a listed command runs (a script it calls can change without the list changing), and the terminal, which runs only what you type.
+- Not covered by the fingerprint: what a listed command runs (a script it calls can change without the list changing), and the terminal. The terminal runs what you type, and the one line **Build** or **Resume** shows on its confirm card: Confirm types that exact line (a `dispatch` command from `designc.json`, with quoted values) and presses Enter. A line holding a newline or control character is refused. The terminal must be free: designc refuses when a program is running in it or the command line holds unsent text. Where the system cannot tell (Windows), the card says it will close the shell and start a fresh one. There is no "don't ask again".
 
 ## Built-in agents cannot be redefined
 

@@ -1,8 +1,8 @@
 /* designc desktop: dispatch a frozen handover to a coding agent. Pure, no I/O, no dependencies.
    Dual-load like renderer/look.js: <script src="dispatch.js"> in the renderer, require('./renderer/dispatch.js')
    from tests. `designc.json` `dispatch` names the person's own build commands (one `{label?, command, resume?}`, or named targets); `resume` restarts a parked run, with `{run}`; `command` fills its
-   placeholders, each value quoted for the shell, and the app types the line into the Terminal without pressing Enter.
-   designc never runs it: the person reads it and presses Enter. */
+   placeholders, each value quoted for the shell. Build and Resume show the filled line on a confirm card; on Confirm the app types
+   that exact line into the visible Terminal and presses Enter (`runnable` refuses a line that could run as more than one command). */
 const Dispatch = (() => {
   const VARS = ['handover', 'repo', 'registry', 'base', 'run', 'legacy'];
   const LIST = VARS.map(v => `{${v}}`).join(', ');
@@ -37,9 +37,21 @@ const Dispatch = (() => {
     return { label: targets.length === 1 ? targets[0].label : 'Dispatch', targets };
   }
 
+  // A control character (newline, carriage return, tab, escape, NUL, DEL, a C1 code, a Unicode line break) can end the line early
+  // or act as a key in the shell, so a line holding one is never typed. Returns the reason, or null.
+  const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+  const controlWhy = what => `${what} holds a newline or control character, so it cannot run as one command.`;
+
+  // The last check before a line is typed and run: one non-empty line, no control characters. `{line}` or `{error}`.
+  function runnable(line) {
+    if (typeof line !== 'string' || !line.trim()) return { error: 'There is no command to run.' };
+    if (CONTROL.test(line)) return { error: controlWhy('The command') };
+    return { line };
+  }
+
   function command(template, vars, platform) {
     if (typeof template !== 'string' || !template.trim()) return { error: 'designc.json dispatch needs a command.' };
-    if (/[\r\n]/.test(template)) return { error: 'The dispatch command must be one line, so nothing runs before you press Enter.' };
+    if (CONTROL.test(template)) return { error: 'The dispatch command must be one line with no control characters, because designc runs it as typed.' };
     const unknown = [...template.matchAll(/\{([^{}\s]*)\}/g)].map(m => m[1]).filter(n => !VARS.includes(n));
     if (unknown.length) return { error: `The dispatch command uses {${unknown[0]}}, which designc does not fill. Use ${LIST}.` };
     const quote = platform === 'win32' ? pwsh : posix;
@@ -51,10 +63,12 @@ const Dispatch = (() => {
           : n === 'legacy' ? 'The dispatch command uses {legacy}, but there is no legacy reference: add one under references in designc.json.' : `There is no value for {${n}}.`);
         return '';
       }
-      if (/[\r\n]/.test(String(v))) { problem = problem || `The value for {${n}} spans more than one line, so it cannot be typed as one command.`; return ''; }
+      if (CONTROL.test(String(v))) { problem = problem || `The value for {${n}} holds a newline or control character, so it cannot run as one command.`; return ''; }
       return quote(String(v));
     });
-    return problem ? { error: problem } : text;
+    if (problem) return { error: problem };
+    const ok = runnable(text);
+    return ok.error ? ok : text;
   }
 
   // `designc.json` `references`: read-only folders the build may read and never write, such as the legacy app a
@@ -147,6 +161,6 @@ const Dispatch = (() => {
     return parts.map((p, i) => (i === 0 || /^(preview|--[a-z-]+)$/.test(String(p)) ? String(p) : quote(String(p)))).join(' ');
   }
 
-  return { VARS, REF_ADAPTERS, settings, command, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
+  return { VARS, REF_ADAPTERS, settings, command, runnable, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
 })();
 if (typeof module !== 'undefined') module.exports = Dispatch;

@@ -67,10 +67,24 @@ test('command: a missing or blank template is an error', () => {
   for (const t of [undefined, null, '', '   ', 42]) assert.ok(Dispatch.command(t, vars, 'linux').error, String(t));
 });
 
-test('command: a newline in the template is refused, so nothing runs before the person presses Enter', () => {
+test('command: a newline or control character in the template or a value is refused, so a line never runs as more than one command', () => {
   assert.match(Dispatch.command('echo a\nrm x', vars, 'linux').error, /one line/);
   assert.match(Dispatch.command('echo a\rrm x', vars, 'linux').error, /one line/);
-  assert.match(Dispatch.command('run {base}', { ...vars, base: 'main\nrm x' }, 'linux').error, /one line/);
+  for (const c of ['\t', '\x1b', '\x00', '\x7f', '\x03', '\u0085', '\u2028']) {
+    assert.ok(Dispatch.command(`echo a${c}b`, vars, 'linux').error, JSON.stringify(c));
+    assert.match(Dispatch.command('run {base}', { ...vars, base: `main${c}x` }, 'win32').error, /control character/, JSON.stringify(c));
+  }
+  assert.match(Dispatch.command('run {base}', { ...vars, base: 'main\nrm x' }, 'linux').error, /newline or control character/);
+});
+
+test('runnable: only one non-empty line without control characters may be typed and run', () => {
+  assert.deepEqual(Dispatch.runnable("my-build --handover '/h'"), { line: "my-build --handover '/h'" });
+  for (const bad of ['a\nb', 'a\r', 'a\x1b[2Jb', 'a\tb', 'a\x00', '\u2029', '', '   ', null, undefined, 5]) assert.ok(Dispatch.runnable(bad).error, JSON.stringify(bad));
+});
+
+test('command: a line the existing quoting built stays exactly as it was (quotes in values, PowerShell)', () => {
+  assert.equal(Dispatch.command('go {base}', { ...vars, base: "it's" }, 'linux'), "go 'it'\\''s'");
+  assert.equal(Dispatch.command('go {base}', { ...vars, base: "it's" }, 'win32'), "go 'it''s'");
 });
 
 test('settings: no dispatch means no button; a malformed one is a problem, not an exception', () => {

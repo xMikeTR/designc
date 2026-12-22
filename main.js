@@ -1003,6 +1003,7 @@ handle('term:open', async (cols, rows) => {
   } catch (e) { return { error: `The shell did not start: ${e.message}` }; }
 });
 handle('term:input', (id, s) => !!terminals && terminals.input(id, s));
+handle('term:status', id => (terminals ? terminals.status(id) : { alive: false }));
 handle('term:resize', (id, cols, rows) => !!terminals && terminals.resize(id, cols, rows));
 handle('term:close', id => !!terminals && terminals.close(id));
 
