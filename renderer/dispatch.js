@@ -161,6 +161,11 @@ const Dispatch = (() => {
     return parts.map((p, i) => (i === 0 || /^(preview|--[a-z-]+)$/.test(String(p)) ? String(p) : quote(String(p)))).join(' ');
   }
 
-  return { VARS, REF_ADAPTERS, settings, command, runnable, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
+  // Whether two dispatch sections (as parsed from designc.json, or absent) say the same thing, whatever the key order.
+  function same(a, b) {
+    const canon = v => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v === undefined ? null : v);
+    return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+  }
+  return { VARS, REF_ADAPTERS, settings, command, runnable, same, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
 })();
 if (typeof module !== 'undefined') module.exports = Dispatch;

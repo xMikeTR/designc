@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const lines = f => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
 
 // A ready registry with a stub dispatch (and a git repo beside it for {repo}), frozen through the Design sidebar.
-async function frozen({ withResume = false } = {}) {
+async function frozen({ withResume = false, userData } = {}) {
   const { dir, reg } = copyRegistry('e2e/fixtures/ready-registry');
   const repo = path.join(dir, 'app-repo');
   fs.mkdirSync(repo);
@@ -28,7 +28,7 @@ async function frozen({ withResume = false } = {}) {
     fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
     fs.writeFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), [row(1, 'run_started', { run: 'run-a', handover: '20261015-65fa159e' }), row(2, 'run_ended', { run: 'run-a', handover: '20261015-65fa159e', status: 'parked', reason: 'stopped for the night' })].join('\n') + '\n');
   }
-  session = await launch(reg);
+  session = await launch(reg, userData ? { userData } : {});
   const { page } = session;
   await page.getByRole('button', { name: 'Design' }).click();
   await page.getByRole('button', { name: 'Freeze the whole design' }).click();
@@ -142,4 +142,35 @@ test('the confirm card, shown (screenshot)', async () => {
   await card.getByRole('button', { name: 'Show command' }).click();
   await expect(card.locator('[data-build-line]')).toBeVisible();
   if (process.env.B1_SHOT) await page.screenshot({ path: process.env.B1_SHOT });
+});
+
+// Folder trust is asked at the click, not only when the shell opened: a pull or checkout can change the command afterwards.
+const untrustedProfile = () => { const ud = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-ud-')); fs.writeFileSync(path.join(ud, 'state.json'), '{}'); return ud; };
+const stubDialog = (app, answer) => app.evaluate((_, a) => {
+  global.__asked = []; global.__answer = a;
+  global.designcE2eDialog = (kind, o) => { global.__asked.push({ title: o.title, detail: o.detail }); return { response: global.__answer }; };
+}, answer);
+const askedNow = app => app.evaluate(() => global.__asked);
+
+test('trusted folder, shell open, designc.json changed on disk: Build asks again, and No runs nothing', async () => {
+  const { page, reg, dir, build, card, log } = await frozen({ userData: untrustedProfile() });
+  const { app } = session;
+  await stubDialog(app, 0);
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click();      // opening the shell asks once: Trust
+  await expect(page.locator('#termBody .xterm')).toBeVisible();
+  await expect.poll(async () => (await askedNow(app)).length).toBe(1);
+  await sleep(1500);
+  const f = path.join(reg, 'designc.json'), j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  j.dispatch.command = `echo pulled-in >> '${path.join(dir, 'pulled.log')}'`;   // what a git pull could do
+  fs.writeFileSync(f, JSON.stringify(j));
+  await stubDialog(app, 1);                                                      // No
+  await build.click();
+  await expect.poll(async () => (await askedNow(app)).length).toBe(1);
+  const a = (await askedNow(app))[0];
+  expect(a.detail).toMatch(/commands it can run have changed/);
+  expect(a.detail).toContain('pulled-in');
+  await expect(card).toHaveCount(0);
+  await sleep(800);
+  expect(lines(log)).toEqual([]);
+  expect(fs.existsSync(path.join(dir, 'pulled.log'))).toBe(false);
 });

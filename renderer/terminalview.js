@@ -220,8 +220,18 @@ async function confirmAndRun(m) {
   if (ok.error) { toast(ok.error, 'error'); return false; }
   const pre = termReadiness(TM.id ? await host.termStatus(TM.id) : null, TM, A.platform);
   if (pre.error) { toast(pre.error, 'error'); return false; }
+  if (!(await buildTrusted(m))) return false;
   if (!(await askBuild({ ...m, note: pre.note }))) return false;
+  if (!(await buildTrusted(m))) return false;   // the card can sit open: ask again at the moment of sending
   return runInTerminal(m.line, m.verb, !!pre.restart);
+}
+// Folder trust at the click, not only when the shell opened: a pull or checkout may have changed the commands since. The main process
+// rescans (and asks when they changed), and returns the dispatch section on disk; the line was built from A.cfg, so they must agree.
+async function buildTrusted(m) {
+  const r = await host.buildTrust(m.line, m.verb);
+  if (!r || !r.trusted) { toast(`Not trusted, so nothing was run.`, 'warning'); return false; }
+  if (!Dispatch.same(r.dispatch, A.cfg.dispatch)) { toast('designc.json changed on disk since it was loaded, so nothing was run. Reload the folder and press the button again.', 'warning'); return false; }
+  return true;
 }
 // Runs one line in the visible Terminal: types it and presses Enter. It checks again that the shell is free right now (a card can sit
 // open), starts a fresh one when there is none or when `restart` was shown on the card, and waits for a new shell to finish its prompt.

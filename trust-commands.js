@@ -2,7 +2,8 @@
 // Folder trust is bound to what the folder can run. This lists every command a registry defines that runs under folder
 // trust (designc.json programs, decision checks, work gates), fingerprints the list, and decides whether a stored trust
 // entry still covers it. Pure apart from reading files under the registry root.
-// Not in the list: terminal input (typed by the person) and commands another file names indirectly (a script a check calls).
+// Build and Resume (dispatch.command, dispatch.resume) are in the list: designc types them into the Terminal and presses Enter.
+// Not in the list: terminal input the person types themselves and commands another file names indirectly (a script a check calls).
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -20,8 +21,8 @@ function settingsCommands(s) {
   for (const [k, v] of Object.entries(obj(s.llmProviders))) add(`llmProviders.${k}.command`, str(obj(v).command));
   for (const [k, v] of Object.entries(obj(s.acpAgents))) if (str(obj(v).command)) add(`acpAgents.${k}`, line(v.command.trim(), v.args));
   const d = obj(s.dispatch);
-  add('dispatch.check', str(d.check)); add('dispatch.command', str(d.command));
-  for (const [k, v] of Object.entries(d)) if (v && typeof v === 'object' && !Array.isArray(v)) add(`dispatch.${k}.command`, str(v.command));
+  add('dispatch.check', str(d.check)); add('dispatch.command', str(d.command)); add('dispatch.resume', str(d.resume));
+  for (const [k, v] of Object.entries(d)) if (v && typeof v === 'object' && !Array.isArray(v)) { add(`dispatch.${k}.command`, str(v.command)); add(`dispatch.${k}.resume`, str(v.resume)); }
   add('langfuse.start', str(obj(s.langfuse).start));
   const ai = obj(obj(s.p).ai); if (str(ai.command)) add('p.ai', line(ai.command.trim(), ai.args));
   add('work.gate', str(obj(s.work).gate));

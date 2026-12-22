@@ -171,3 +171,10 @@ test('README dispatch example: a fix target that opens Claude Code on the handov
     assert.ok(line.includes(platform === 'win32' ? "o''neil" : "o'\\''neil"));
   }
 });
+
+test('same: dispatch sections compare by content, not key order, and absent equals null', () => {
+  assert.equal(Dispatch.same({ command: 'a', label: 'b' }, { label: 'b', command: 'a' }), true);
+  assert.equal(Dispatch.same({ command: 'a' }, { command: 'a2' }), false);
+  assert.equal(Dispatch.same(undefined, null), true);
+  assert.equal(Dispatch.same({ command: 'a' }, null), false);
+});

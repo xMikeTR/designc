@@ -141,6 +141,7 @@ contextBridge.exposeInMainWorld('host', {
   onCmd: fn => on('cmd', fn),
   termOpen: (cols, rows) => ipcRenderer.invoke('term:open', cols, rows),
   termInput: (id, s) => ipcRenderer.invoke('term:input', id, s),
+  buildTrust: (line, verb) => ipcRenderer.invoke('build:trust', line, verb),
   termStatus: id => ipcRenderer.invoke('term:status', id),
   termResize: (id, cols, rows) => ipcRenderer.invoke('term:resize', id, cols, rows),
   termClose: id => ipcRenderer.invoke('term:close', id),
