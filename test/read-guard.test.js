@@ -111,7 +111,7 @@ test('an ACP read masks secrets in the text', async () => {
 test('redaction leaves code that only names a token or password alone', () => {
   const { redact } = require('../read-guard');
   for (const line of ['this.tokenService = tokenServiceFactory.create()', 'const tokenUrl = "https://login.example.com/oauth2/token"',
-    'const passwordPolicy = makePasswordPolicy(12)', 'secretName: kv-reinsurance-prod'])
+    'const passwordPolicy = makePasswordPolicy(12)', 'secretName: kv-example-prod'])
     assert.equal(redact(line), line);
   assert.equal(redact('DB_PASSWORD=aB3dE5gH7jK9mN1pQ'), 'DB_PASSWORD=[redacted]');
 });

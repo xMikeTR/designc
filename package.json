@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.64.0",
-    "electron": "^44.12.2",
+    "electron": "^44.13.3",
     "electron-builder": "^26.15.3"
   },
   "build": {
@@ -108,6 +108,14 @@
   },
   "overrides": {
     "node-gyp": "^13.2.0",
-    "tar": "^8.1.8"
+    "tar": "^8.1.8",
+    "plist": "^5.0.1",
+    "semver": "^7.8.6",
+    "app-builder-lib": {
+      "minimatch": "^11.0.8"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

@@ -2249,6 +2249,8 @@ function llmError(r) {
   if (r.error === 'no_key') return [`Set the ${r.env} environment variable to your model key, then restart designc.`, []];
   if (r.error === 'no_gcloud' || r.error === 'no_adc') return [`${r.error === 'no_gcloud' ? 'gcloud is not installed.' : 'Google credentials are not set up.'} ${r.hint}`, []];
   if (r.error === 'no_project') return ['Set llm.project in designc.json (Set up this folder has a field for it), or GOOGLE_CLOUD_PROJECT in your environment.', []];
+  if (r.error === 'no_claude' || r.error === 'claude_too_old') return [`${r.message || 'Claude Code was not found.'} ${r.hint}`, []];
+  if (r.error === 'invalid' && r.message) return [r.message, []];
   if (r.error === 'invalid') return ['The llm settings in designc.json are not valid. Open Set up this folder to check the provider, project, region and model.', []];
   if (r.error === 'http') return [`The model provider answered ${r.status}: ${r.message}`, []];
   return [`Couldn't reach the model provider: ${r.message || r.error}`, []];
