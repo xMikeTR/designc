@@ -36,6 +36,7 @@
   <a href="#agents">7. Agents</a>
   <a href="#more">8. Beyond the first hour</a>
   <a href="#work">9. One piece of work, end to end</a>
+  <a href="#stopped">10. My build stopped</a>
   <a href="#terms">Terms</a>
   <a href="#stuck">When you are stuck</a>
 </nav>
@@ -360,7 +361,7 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
   <li><strong>Create the work item.</strong> Work view, <strong>New item</strong>: pick the requirement and the elements. When one piece of work spans several requirements, list them all: <code>requirement: [DEMO-101, DEMO-102]</code>.</li>
   <li><strong>Work the item's gate, not the Design gate.</strong> The item card lists only what touches its elements and requirements, plus a count of what it left out ("elsewhere in the design"). A warning on one of your elements does not block; it is listed for you to read. Use each line's buttons as in 4.4.</li>
   <li><strong>Choose requirements</strong> on the item card ticks the requirements to build together; <strong>Freeze item.</strong> The handover carries the whole model, but only your requirement and the decisions, scenarios and evals that touch your elements, plus the approved layer.</li>
-  <li><strong>Dispatch</strong>, if a dispatch command is set on the Set up page. Build shows the command on a confirm card (handover, repo, builder, and the exact line under <strong>Show command</strong>); <strong>Confirm</strong> types it into the terminal and presses Enter. Cancel does nothing.</li>
+  <li><strong>Dispatch</strong>, if a dispatch command is set on the Set up page. Build shows the command on a confirm card (handover, repo, builder, and the exact line under <strong>Show command</strong>); <strong>Confirm</strong> types the line into the terminal and runs it. Cancel does nothing. If the build stops, see section 10.</li>
 </ol>
 <h3>What kind of work is it?</h3>
 <p>A bug item numbers its lines B1, B2, ... (stable; an entry without an <code>id:</code> gets one from its position). A line is done when a repro test names it (<code>repro_of: W-7#B2</code>, or the old line text or tracker key) and, where the ledger holds a result for that test, the last result is a pass; with no result the card says "not run yet" and does not block. <strong>Split out</strong> on a line moves it into a new bug item with the same requirement and elements, through a diff card that also re-points its repro tests. <strong>Import bugs</strong> reads a CSV you pick (Jira and Azure DevOps presets, or map the columns once; the mapping is saved in <code>designc.json</code> under <code>bugImport</code>) into a new or chosen bug item through a diff card. Imported text is data: it is cleaned, written only as quoted text and fenced before any agent sees it.</p>
@@ -388,6 +389,31 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <p>To see the same list outside the app (records nothing):</p>
 <pre>node scripts/designc-core.js check &lt;registry folder&gt; --item &lt;item id&gt;</pre>
 <p class="note">Working towards legacy parity? <code>docs/test-drive.md</code> is the same loop with parity scenarios and a build.</p>
+
+<h2 id="stopped">10. My build stopped</h2>
+<p>You pressed <strong>Build it</strong>, a confirm card showed the command, you pressed <strong>Confirm</strong>, and designc ran it in the Terminal. Now the run has stopped or failed. Everything below is in designc: no command line needed.</p>
+<ol class="steps">
+  <li><strong>Open the Build view and look at Runs.</strong> The newest run that did not succeed is open for you. Its <strong>What happened</strong> panel is what the Factory worked out.</li>
+  <li><strong>Read the panel from the top.</strong> The first line says what happened. <strong>Fix in</strong> says whose problem it is. <strong>What to do</strong> lists the steps, in order. <strong>Evidence</strong>, <strong>Timeline</strong> and <strong>Log files</strong> are closed until you need them; the log files are in the code repo the Factory built in. <strong>Copy report</strong> copies it all. <strong>Ask the agent</strong> puts the report in the agent panel; nothing is sent until you press Send.</li>
+  <li><strong>Fix it where Fix in says.</strong> Then decide: resume or start again.</li>
+</ol>
+<table>
+<tr><th>Fix in says</th><th>Meaning</th><th>What you do</th></tr>
+<tr><td>The Factory</td><td>Your design is not the problem.</td><td>Follow What to do. Do not change the design.</td></tr>
+<tr><td>The design</td><td>Something in the design needs fixing.</td><td>Fix it, then send the change off again.</td></tr>
+<tr><td>The code</td><td>The code the Factory built is wrong.</td><td>Follow What to do. If you think the design is the cause, fix that and send the change off again.</td></tr>
+<tr><td>The setup</td><td>Something on this machine.</td><td>Follow What to do, for example a tool or sign-in that is missing.</td></tr>
+<tr><td>Not clear yet</td><td>The Factory could not tell.</td><td>Read the evidence before you change anything.</td></tr>
+</table>
+<p>A run with no panel is an older run: you get the reason line only.</p>
+<h3>Resume, or start again?</h3>
+<ul>
+  <li><strong>Resume</strong> continues the same run. It shows on a parked run (one waiting for you). It asks the same confirm card as Build, and it is refused until what the run waits on is answered.</li>
+  <li><strong>Start again with a new run id</strong> is for four causes, and there Resume is not offered: <code>scope_reverted</code>, <code>tool_format</code>, <code>reply_cut_off</code> and <code>no_progress</code>. The same run id does not retry the task the Factory gave up on. Fix what What to do says, then press <strong>Build it</strong> on the handover again; its confirm card shows the command.</li>
+  <li><strong>A run that failed or was cancelled</strong> has no Resume either. <strong>Build it</strong> starts a new run.</li>
+</ul>
+<p class="note">Build it starts a new run only when your dispatch command leaves the run id out (the Factory then picks one from the date and time). If the command names a run id itself, change that id first, or it goes back to the old run.</p>
+<p class="note">Every Build and Resume asks first: nothing is typed into the Terminal until you press Confirm, and nothing is run while a program is busy in the Terminal.</p>
 
 <h2 id="terms">Terms</h2>
 <table>
