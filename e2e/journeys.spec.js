@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
-const { APP, copyRegistry, launch, makeFakeAz, readLedger, cleanup } = require('./helpers');
+const { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, readLedger, cleanup } = require('./helpers');
 
 let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
@@ -5015,3 +5015,120 @@ test('Composing a screen with no UI pack and none listed offers to set one up, o
   await expect(notice.getByRole('button')).toHaveText('Set up a UI pack');
   await expect(page.locator('#agInput')).toHaveValue('Compose the spec for the screen of Bookings API');
 });
+
+// Approve on PR. A change that was sent and waits for approval on a GitHub registry PR (fake gh). The button opens a confirm with the PR and the
+// commit, and posts the exact comment the Factory reads. Nothing real is touched: gh is a stand-in whose PR lives in a file.
+const APPROVE_HEAD = '0123456789abcdef0123456789abcdef01234567', APPROVE_MOVED = 'fedcba9876543210fedcba9876543210fedcba98';
+function sentOnGithub() {
+  const { execFileSync } = require('child_process');
+  const { reg } = copyRegistry('fixtures/parity-registry');
+  for (const d of ['changes', 'landings']) fs.mkdirSync(path.join(reg, d), { recursive: true });
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a) => execFileSync('git', a, { cwd: reg, env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
+  git('add', '-A'); git('commit', '-q', '-m', 'the registry');
+  git('checkout', '-q', '-b', 'change/orders');
+  const gh = makeFakeGh(APPROVE_HEAD);
+  git('remote', 'add', 'origin', gh.remote);
+  fs.writeFileSync(path.join(reg, 'changes/orders.yaml'), 'id: orders\nbase: main\nunits:\n  - requirement: QT-1\nstatus: sent\nhandover: 20261222-abcdef12\n');
+  git('add', '-A'); git('commit', '-q', '-m', 'Start change orders');
+  const ledger = path.join(reg, 'ledger/designc.jsonl'); fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  fs.appendFileSync(ledger, JSON.stringify({ schema_version: 1, event_id: 'sent1', ts: Date.now(), kind: 'change_sent', by: 'designc', system: 'designc', change: 'orders', handover: '20261222-abcdef12', pr: gh.pr, commit: APPROVE_HEAD }) + '\n');
+  return { reg, gh };
+}
+async function openApprove(page) {
+  const fx = page.locator('#sbBody [data-pm="factory"]');
+  if (!(await fx.isVisible())) await page.getByRole('button', { name: 'Design', exact: true }).click(); // that button toggles the sidebar
+  await expect(fx).toContainText('Sent, awaiting build');
+  await fx.getByRole('button', { name: 'Approve on PR' }).click();
+  return page.locator('[data-approve-pr]');
+}
+
+test('the Factory row and the design approval show every button; nothing is cut off by a line clamp', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const rows = page.locator('#sbBody .item[data-pm]');
+  await expect(rows.first()).toBeVisible();
+  const clipped = await rows.evaluateAll(list => list.flatMap(it => { const l2 = it.querySelector('.l2'); if (!l2) return [];
+    const box = l2.getBoundingClientRect();
+    return [...l2.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); return r.bottom > box.bottom + 1 || r.height === 0; }).map(b => `${it.dataset.pm}: ${b.textContent}`); }));
+  expect(clipped).toEqual([]);
+  const cut = await rows.evaluateAll(list => list.filter(it => { const l2 = it.querySelector('.l2'); return l2 && l2.scrollHeight > l2.clientHeight + 1; }).map(it => it.dataset.pm));
+  expect(cut).toEqual([]);
+});
+
+test('user approves the registry PR from the app: the confirm shows the PR and commit, and posts exactly /approve <sha> <reason>', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  const dlg = await openApprove(page);
+  await expect(dlg).toContainText('PR 7');
+  await expect(dlg).toContainText('Registry change orders');
+  await expect(dlg.locator('a')).toHaveAttribute('href', gh.pr);
+  await expect(dlg.locator('[data-ap-commit] code')).toHaveText(APPROVE_HEAD);
+  await expect(dlg).toContainText('Do not merge, complete or set auto-merge');
+  await expect(dlg.locator('[data-ap-line]')).toHaveText('/approve 0123456789ab <reason>'); // the copyable fallback
+  if (process.env.DESIGNC_SHOTS) await shotAt2x(session.app, page, path.join(process.env.DESIGNC_SHOTS, 'approve-on-pr-confirm.png'));
+  expect(gh.posted()).toEqual([]);
+  await dlg.getByLabel('Reason').fill('Design matches the ticket');
+  await dlg.getByRole('button', { name: 'Post approval' }).click();
+  await expect(page.getByText(/Approved 0123456 on PR 7/)).toBeVisible();
+  expect(gh.posted()).toEqual(['/approve 0123456789ab Design matches the ticket']);
+});
+
+test('approve on PR: a PR that moved while the confirm was open is not approved; the new commit is shown and asked again', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  const dlg = await openApprove(page);
+  await expect(dlg.getByLabel('Reason')).toBeVisible(); // the confirm has read the PR at the first commit
+  gh.set({ headRefOid: APPROVE_MOVED });
+  await dlg.getByLabel('Reason').fill('ok');
+  await dlg.getByRole('button', { name: 'Post approval' }).click();
+  // Nothing was posted; the sent commit no longer matches, so the next confirm says so and offers no post.
+  await expect(page.locator('[data-approve-pr]')).toContainText('moved from 0123456 to fedcba9');
+  expect(gh.posted()).toEqual([]);
+});
+
+test('approve on PR: a PR that is already merged, or already approved at that commit, is said so and nothing is posted', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  gh.set({ state: 'MERGED' });
+  let dlg = await openApprove(page);
+  await expect(dlg).toContainText('already merged');
+  await expect(dlg.getByRole('button', { name: 'Post approval' })).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  gh.set({ state: 'OPEN', comments: [{ author: { login: 'reviewer' }, body: '/approve 0123456 done' }] });
+  dlg = await openApprove(page);
+  await expect(dlg).toContainText('already approved');
+  await expect(dlg.getByRole('button', { name: 'Post approval' })).toHaveCount(0);
+  expect(gh.posted()).toEqual(['/approve 0123456 done']); // only the seeded one
+});
+
+test('approve on PR: a failure shows why, what to do and the comment to post by hand', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  const dlg = await openApprove(page);
+  gh.set({ failComment: 'HTTP 403: Resource not accessible by integration' }); // the host refuses the comment
+  await dlg.getByLabel('Reason').fill('ok');
+  await dlg.getByRole('button', { name: 'Post approval' }).click();
+  await expect(page.locator('[data-ap-error]')).toContainText('permission');
+  await expect(page.locator('[data-ap-line]')).toHaveText('/approve 0123456789ab ok');
+});
+
+// One screenshot at deviceScaleFactor 2: the window is emulated at 2x through the debugger, then captured.
+async function shotAt2x(app, page, file) {
+  const png = await app.evaluate(async ({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents; wc.debugger.attach('1.3');
+    const { width, height } = await wc.executeJavaScript('({ width: innerWidth, height: innerHeight })');
+    await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+    const r = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' });
+    await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); wc.debugger.detach();
+    return r.data;
+  });
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.from(png, 'base64'));
+}

@@ -72,10 +72,35 @@ else { console.error('fake az: unexpected ' + a.join(' ')); process.exit(2); }
   return { bin, log, remote: FAKE_AZ_REMOTE, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
 }
 
+// A stand-in `gh` for approve on PR: one PR whose state lives in a JSON file the test edits (head, state, comments, autoMerge) while the app runs.
+// Every call is logged (one JSON argv per line); `pr comment` appends to the PR's comments, which is how a test sees what was posted.
+const FAKE_GH_REMOTE = 'https://github.com/acme/registry.git';
+const FAKE_GH_PR = 'https://github.com/acme/registry/pull/7';
+function makeFakeGh(head) {
+  const bin = scratch('designc-e2e-gh-'), log = path.join(bin, 'gh.log'), stateFile = path.join(bin, 'pr.json');
+  const state = { number: 7, title: 'Registry change orders', url: FAKE_GH_PR, state: 'OPEN', headRefOid: head, autoMergeRequest: null, comments: [] };
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  const body = `#!${process.execPath}
+const fs = require('fs'); const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
+const st = () => JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
+if (a[0] === '--version') console.log('gh version 2.0');
+else if (a[0] === 'auth') console.log('Logged in to github.com');
+else if (a[0] === 'api' && a[1] === 'user') console.log('reviewer');
+else if (a[0] === 'pr' && a[1] === 'view') console.log(JSON.stringify(st()));
+else if (a[0] === 'pr' && a[1] === 'comment') { const s = st(); if (s.failComment) { console.error(s.failComment); process.exit(1); } s.comments.push({ author: { login: 'reviewer' }, body: a[a.indexOf('--body') + 1] }); fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify(s)); console.log('ok'); }
+else { console.error('fake gh: unexpected ' + a.join(' ')); process.exit(2); }
+`;
+  fs.writeFileSync(path.join(bin, 'gh'), body, { mode: 0o755 });
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  return { bin, log, remote: FAKE_GH_REMOTE, pr: FAKE_GH_PR, calls, set: patch => fs.writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(stateFile, 'utf8')), ...patch })),
+    posted: () => JSON.parse(fs.readFileSync(stateFile, 'utf8')).comments.map(c => c.body) };
+}
+
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
 // `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az } = {}) {
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh } = {}) {
   const userData = keep || scratch('designc-e2e-ud-');
   if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
@@ -84,7 +109,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   const app = await electron.launch({
     args: [APP, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu', reg],
     cwd: APP,
-    env: { ...isolatedEnv(process.env, az ? `${az.bin}${path.delimiter}${shim.bin}` : shim.bin), DESIGNC_E2E: '1' },
+    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1' },
   });
   const page = await app.firstWindow();
   page.on('dialog', d => d.accept());
@@ -100,4 +125,4 @@ const readLedger = (reg, file) => {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 };
 
-module.exports = { APP, copyRegistry, launch, makeFakeAz, readLedger, cleanup };
+module.exports = { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, readLedger, cleanup };

@@ -139,4 +139,127 @@ async function send(root, { branch, base, title, body }, { run = runTool } = {})
   return { ok: true, url, updated: false, commit, host: c.host };
 }
 
-module.exports = { resolveAz, classify, check, send, remoteOf, runTool };
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Approve on the PR. A person looks at the PR and the commit it is at, then designc posts the approval for them. Human only: the one
+// caller is the button's dialog (main.js `registrypr:inspect`, then `registrypr:approve` with the token that inspect handed out); no CLI
+// command, agent tool or automatic path reaches it (test/approve-pr.test.js lists the files that may name it).
+// The Factory reads `/approve <sha> <reason>` on a GitHub PR (Factory.Core Merge.forHead: the comment starts with /approve, then 7 or more
+// hex characters that prefix the PR head, then the reason). On Azure DevOps it asks the branch policies, which a comment cannot satisfy, so
+// the approval there is the signed-in person's approve vote on the PR, and the same line goes in as a comment for the reason.
+
+const APPROVE_SHA = 12; // the Factory's own approveLine prints 12 characters
+const oneLine = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+// The exact comment: what the Factory's `Merge.approveLine` prints, with the reason filled in. One line, so the parser sees a command and a reason.
+function approvalLine(head, reason) { return `/approve ${String(head).slice(0, APPROVE_SHA)} ${oneLine(reason)}`.trim(); }
+
+// Does a comment already approve `head`? Same reading as the Factory: the body (trimmed) starts with /approve, then a sha prefix of 7+ hex.
+function approves(body, head) {
+  const b = String(body || '').trim();
+  if (!/^\/approve(\s|$)/.test(b)) return false;
+  const sha = b.slice('/approve'.length).trim().split(/\s+/)[0] || '';
+  return /^[0-9a-f]{7,40}$/i.test(sha) && String(head).toLowerCase().startsWith(sha.toLowerCase());
+}
+
+// owner/repo of a GitHub url, project/repo of an Azure DevOps one (https, ssh or a PR url): the same PR must live in the same repo as the registry.
+function repoKey(url, host) {
+  const u = String(url || '').trim().replace(/\.git$/i, '');
+  const path = u.replace(/^[a-z+]+:\/\/([^/@]+@)?[^/]+\//i, '').replace(/^[^@/]+@[^:/]+[:/]/, '').replace(/\/(pull|pullrequest)\/\d+.*$/i, '');
+  const segs = path.split('/').filter(x => x && x !== '_git' && x !== 'v3' && x !== '_apis');
+  return (host === 'github' ? segs.slice(0, 2) : segs.slice(-2)).join('/').toLowerCase();
+}
+function prNumber(url) { const m = /\/(?:pull|pullrequest)\/(\d+)\/?$/i.exec(String(url || '').trim()); return m ? m[1] : null; }
+
+// What failed, in words, and what to do. `act` is what was being done ("read" or "post").
+function explain(host, err, act) {
+  const e = String(err || '');
+  const tool = host === 'github' ? 'gh auth login' : 'az login';
+  if (/not logged|not signed|authentication|auth login|az login|AADSTS|401|Please run 'az login'|requires authentication/i.test(e)) return `Not signed in. Run ${tool} in a terminal, then try again.`;
+  if (/403|permission|not authori[sz]ed|Resource not accessible|TF4010|does not have|forbidden/i.test(e)) return `You do not have permission to ${act === 'post' ? 'approve' : 'read'} this PR. Ask for access, or ask someone who may approve it to do it. ${firstLine(e)}`;
+  if (/404|not found|Could not resolve/i.test(e)) return `The host could not find this PR. Check the PR link and that you are signed in to the right account. ${firstLine(e)}`;
+  return `${act === 'post' ? 'Posting the approval' : 'Reading the PR'} failed: ${firstLine(e)}`;
+}
+
+// The PR as the host shows it now. `pr` is the PR url from the change_sent row; it must be a PR of this registry's repo.
+// -> { host, url, number, title, state: open|merged|closed, head, autoMerge, me, alreadyApproved, project?, repositoryId? } or { error, fix? }.
+async function readPr(root, pr, { run }) {
+  const rem = await remoteOf(root); if (rem.error) return { error: rem.error };
+  if (rem.host === 'other') return { error: `The remote ${rem.url} is neither Azure DevOps nor GitHub, so designc cannot approve there. Approve the PR on its page.` };
+  const number = prNumber(pr);
+  if (!number) return { error: 'The sent PR has no address designc can read. Open it from the link and approve it there.' };
+  if (repoKey(pr, rem.host) !== repoKey(rem.url, rem.host)) return { error: `The PR ${pr} is not in this registry's repository (${rem.url}), so designc will not touch it.` };
+  const c = await check(root, { run });
+  if (c.problems.length) return { error: c.problems[0] };
+  if (rem.host === 'github') {
+    const v = await run('gh', ['pr', 'view', pr, '--json', 'number,title,url,state,headRefOid,autoMergeRequest,comments'], { cwd: root });
+    if (v.code) return { error: explain('github', v.err, 'read') };
+    const j = parse(v.out); if (!j || !j.headRefOid) return { error: 'The host answered, but not with a PR designc can read.' };
+    const who = await run('gh', ['api', 'user', '--jq', '.login'], { cwd: root });
+    const me = who.code ? null : firstLine(who.out) || null;
+    const mine = (j.comments || []).filter(x => me && x && x.author && String(x.author.login || '').toLowerCase() === me.toLowerCase());
+    return { host: 'github', url: j.url || pr, number: String(j.number || number), title: String(j.title || ''), state: { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' }[j.state] || 'open',
+      head: String(j.headRefOid), autoMerge: !!j.autoMergeRequest, me, alreadyApproved: mine.some(x => approves(x.body, j.headRefOid)) };
+  }
+  const v = await run('az', ['repos', 'pr', 'show', '--id', number, '--detect', 'true', '--output', 'json'], { cwd: root });
+  if (v.code) return { error: explain('ado', v.err, 'read') };
+  const j = parse(v.out); const head = j && j.lastMergeSourceCommit && j.lastMergeSourceCommit.commitId;
+  if (!j || !head) return { error: 'The host answered, but not with a PR designc can read.' };
+  const who = await run('az', ['account', 'show', '--output', 'json'], { cwd: root });
+  const me = (who.code ? null : (parse(who.out) || {}).user || {}).name || null;
+  const mine = (j.reviewers || []).find(r => me && String(r.uniqueName || '').toLowerCase() === me.toLowerCase());
+  return { host: 'ado', url: pr, number, title: String(j.title || ''), state: { active: 'open', completed: 'merged', abandoned: 'closed' }[j.status] || 'open', head: String(head),
+    autoMerge: !!(j.autoCompleteSetBy && j.autoCompleteSetBy.id), me, alreadyApproved: !!(mine && mine.vote >= 10),
+    project: j.repository && j.repository.project && j.repository.project.name, repositoryId: j.repository && j.repository.id };
+}
+
+// One use per token: the dialog that showed the person this PR at this head is the only thing that can post for it.
+const pending = new Map();
+
+// Step 1, opening the confirm. `sent` is the commit designc sent (the change_sent row); the Factory refuses a PR that is somewhere else.
+async function inspect(root, { pr, sent } = {}, { run = runTool } = {}) {
+  const r = await readPr(root, pr, { run });
+  if (r.error) return r;
+  const out = { ...r, sent: sent || null, sentMatches: !sent || String(sent).toLowerCase() === r.head.toLowerCase() };
+  out.line = approvalLine(r.head, '<reason>');
+  out.token = require('crypto').randomBytes(12).toString('hex');
+  pending.set(out.token, { pr, head: r.head, sent: out.sent });
+  if (pending.size > 20) pending.delete(pending.keys().next().value);
+  return out;
+}
+
+// Step 2, the confirm pressed. Reads the PR again; posts only when it is still open, not already approved, and still at the commit the person saw.
+// -> { posted: true, head, line, note? } | { refused: 'merged'|'closed'|'already'|'moved'|'sent', head, message, line? } | { error, line }.
+async function approve(root, { token, reason } = {}, { run = runTool } = {}) {
+  const was = pending.get(token); pending.delete(token);
+  if (!was) return { error: 'This confirm is no longer valid. Press Approve on PR again.' };
+  const why = oneLine(reason);
+  if (!why) { pending.set(token, was); return { error: 'Give a reason: it goes in the approval comment.' }; }
+  const now = await readPr(root, was.pr, { run });
+  const line = approvalLine((now && now.head) || was.head, why);
+  if (now.error) return { error: now.error, line };
+  const short = h => String(h).slice(0, 7);
+  if (now.state === 'merged') return { refused: 'merged', head: now.head, message: `The PR is already merged (completed). Nothing was posted.` };
+  if (now.state === 'closed') return { refused: 'closed', head: now.head, message: `The PR is closed. Nothing was posted. Send the change off again from designc to open a new PR.` };
+  if (now.head.toLowerCase() !== was.head.toLowerCase()) return { refused: 'moved', head: now.head, message: `The PR moved from ${short(was.head)} to ${short(now.head)} while you were deciding. Nothing was posted: look at ${short(now.head)} and ask again.` };
+  if (was.sent && was.sent.toLowerCase() !== now.head.toLowerCase()) return { refused: 'sent', head: now.head, message: `The PR is at ${short(now.head)}, but designc sent ${short(was.sent)}. The Factory would refuse it. Send off again, then approve.` };
+  if (now.alreadyApproved) return { refused: 'already', head: now.head, message: `You already approved ${short(now.head)} on this PR. Nothing was posted.` };
+  if (now.host === 'github') {
+    const r = await run('gh', ['pr', 'comment', was.pr, '--body', line], { cwd: root });
+    if (r.code) return { error: explain('github', r.err, 'post'), line, head: now.head };
+    return { posted: true, head: now.head, line };
+  }
+  const vote = await run('az', ['repos', 'pr', 'set-vote', '--id', now.number, '--vote', 'approve', '--detect', 'true', '--output', 'json'], { cwd: root });
+  if (vote.code) return { error: explain('ado', vote.err, 'post'), line, head: now.head };
+  // The vote is the approval; the comment keeps the reason on the PR.
+  const file = nodePath.join(require('os').tmpdir(), `designc-pr-comment-${process.pid}-${Date.now()}.json`);
+  let note = null;
+  try {
+    fs.writeFileSync(file, JSON.stringify({ comments: [{ parentCommentId: 0, content: line, commentType: 1 }], status: 'closed' }), { mode: 0o600 });
+    const c = await run('az', ['devops', 'invoke', '--area', 'git', '--resource', 'pullRequestThreads', '--route-parameters', `project=${now.project}`, `repositoryId=${now.repositoryId}`, `pullRequestId=${now.number}`,
+      '--http-method', 'POST', '--in-file', file, '--api-version', '7.1', '--detect', 'true', '--output', 'none'], { cwd: root });
+    if (c.code) note = `Your approve vote is on the PR, but the reason could not be added as a comment (${firstLine(c.err)}).`;
+  } catch (e) { note = `Your approve vote is on the PR, but the reason could not be added as a comment (${e.message}).`; }
+  finally { try { fs.unlinkSync(file); } catch { /* gone */ } }
+  return { posted: true, head: now.head, line, ...(note ? { note } : {}) };
+}
+
+module.exports = { resolveAz, classify, check, send, remoteOf, runTool, approvalLine, approves, repoKey, prNumber, inspect, approve };

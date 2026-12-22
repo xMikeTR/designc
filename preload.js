@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('host', {
   gitStashDrop: ref => ipcRenderer.invoke('git:stashDrop', ref),
   gitMerge: (name, opts) => ipcRenderer.invoke('git:merge', name, opts),
   registryPrCheck: () => ipcRenderer.invoke('registrypr:check'),
+  registryPrInspect: req => ipcRenderer.invoke('registrypr:inspect', req),
+  registryPrApprove: req => ipcRenderer.invoke('registrypr:approve', req),
   registryPrSend: req => ipcRenderer.invoke('registrypr:send', req),
   gitMainState: (base, branch, handover) => ipcRenderer.invoke('git:mainState', base, branch, handover),
   gitBringInMain: base => ipcRenderer.invoke('git:bringInMain', base),
