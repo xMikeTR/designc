@@ -72,21 +72,21 @@ npm start</pre>
 <tr><td>Activity bar</td><td>Far left, a column of icons</td><td>Switches the view. Hover an icon to see its name. A red number is how many things need you there.</td></tr>
 <tr><td>Sidebar</td><td>Next to the activity bar</td><td>The current view's lists and buttons, for example the files or the gate.</td></tr>
 <tr><td>Editor</td><td>Middle</td><td>The file you opened, or a full-page view such as Build.</td></tr>
-<tr><td>C4 sheet</td><td>Right</td><td>A diagram drawn from the model as you type. Orange and red dots are findings. Close it with × and get it back with View → Toggle C4 Sheet.</td></tr>
+<tr><td>C4 sheet</td><td>Right</td><td>A diagram drawn from the model as you type. Orange and red dots are findings. <strong>Edit on canvas</strong> in its header opens the canvas. Close it with × and get it back with View → Toggle C4 Sheet.</td></tr>
 <tr><td>Panel</td><td>Bottom</td><td>Problems (the findings), Output (what checks printed) and Terminal.</td></tr>
 <tr><td>Status bar</td><td>Bottom edge</td><td>Error and warning counts on the left. On the right: whether a model provider is set up (LLM), and the gate, here <em>Gate: 9 blocking</em>.</td></tr>
 </table>
 
 <h3>The activity bar, top to bottom</h3>
-<p>The bar runs Design, Work, Code map, Build and Improve first, then the rest. You only need Design at first. The ones marked "later" make sense once you have a design to build.</p>
+<p>The bar runs Explorer, Design, Work, Code map, Build and Improve first, then the rest. You only need Explorer and Design at first. The ones marked "later" make sense once you have a design to build. Deployment and Agent topology only show when your design has a deployment or an agent.</p>
 <table>
 <tr><th>Icon</th><th>View</th><th>Use it to</th></tr>
+<tr><td>File</td><td>Explorer</td><td>Open the files in the folder.</td></tr>
 <tr><td>Boxes and lines</td><td>Design</td><td><strong>Start here.</strong> The gate: everything blocking, in the order to work on it, each line with a button for the next step. Also decisions, requirements and, for a greenfield build, Freeze the whole design. To hand over part of the work, freeze a work item in Work.</td></tr>
 <tr><td>List</td><td>Work</td><td class="later">Later. Work items: slices of a requirement, tracked to Built.</td></tr>
 <tr><td>Map</td><td>Code map</td><td>Read an existing codebase and compare it with the design (step 4.5).</td></tr>
 <tr><td>Hammer</td><td>Build</td><td class="later">Later. What the coding pipeline did. The sample has made-up history.</td></tr>
 <tr><td>Tick</td><td>Improve</td><td class="later">Later. Defects that got through and which stage should have caught them.</td></tr>
-<tr><td>File</td><td>Explorer</td><td>Open the files in the folder.</td></tr>
 <tr><td>Square</td><td>Canvas</td><td>With a code map extracted, this opens the merged map: the code map with the design on it (solid in both, dashed planned, grey dotted code only), editable with + Box, Rename, Arrow, Move into, Delete and Link to&hellip;; agent proposals draw yellow until approved. Without a code map it is the classic canvas. Draw the design with boxes instead of typing it. It writes the same model file. Select a box and press Enter (or right-click, Edit details) to jump to its line in the DSL, with name, description, technology and tags as Tab stops; F2 renames. Tags and technology complete from the common tags, the code map and the model. Right-click, Move into&hellip;, offers only legal parents and shows a diff card to approve.</td></tr>
 <tr><td>Square</td><td>Deployment</td><td class="later">Later. Where things run, and what goes down if a node is lost.</td></tr>
 <tr><td>Nodes</td><td>Agent topology</td><td class="later">Later. Which AI agents in your design call what. Empty if your design has no agents.</td></tr>
