@@ -1002,7 +1002,17 @@ handle('term:open', async (cols, rows) => {
     return { id, cwd: root };
   } catch (e) { return { error: `The shell did not start: ${e.message}` }; }
 });
+// Build and Resume type a line from designc.json into the shell and press Enter, so they check trust at the click (a pull or checkout can
+// change the commands after the shell opened), with a rescan, and hand back the dispatch section as it is on disk now for the caller to compare.
+handle('build:trust', async (line, verb) => {
+  const trusted = await ensureTrusted({ button: 'Trust folder and run', title: `${verb === 'Resume' ? 'Resume' : 'Build'}: run this command?`,
+    message: 'designc is about to type a command from this folder into the Terminal and press Enter.',
+    detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nCommand:\n${line}` });
+  const d = readSettings().dispatch;
+  return { trusted, dispatch: d === undefined ? null : d };
+});
 handle('term:input', (id, s) => !!terminals && terminals.input(id, s));
+handle('term:status', id => (terminals ? terminals.status(id) : { alive: false }));
 handle('term:resize', (id, cols, rows) => !!terminals && terminals.resize(id, cols, rows));
 handle('term:close', id => !!terminals && terminals.close(id));
 

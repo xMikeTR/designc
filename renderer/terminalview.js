@@ -2,7 +2,40 @@
    One shell per window, started in the registry folder on first show, kept alive across panel switches (the xterm
    element is hidden, not re-rendered). Human only: no agent tool reaches it. Shell output is written to xterm.js,
    which renders text, never HTML. */
-const TM = { term: null, fit: null, id: null, starting: false, lastData: 0 };
+// `pending`: how many characters the person typed on the command line that no Enter has run yet (the pty cannot tell us this);
+// `used`: something has been run in this shell; `building`: a Build or Resume is being confirmed or sent (one at a time).
+const TM = { term: null, fit: null, id: null, starting: false, lastData: 0, pending: 0, used: false, building: false };
+
+// Follows what the person types into the shell, to know whether the command line holds unsent text. Enter, Ctrl+C and Ctrl+U clear it;
+// a character adds one, Backspace takes one off; Up, Down, Tab and Ctrl+R can fill the line with text we cannot see, so they count as text.
+function termTrackInput(tm, s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\r' || c === '\n') { tm.pending = 0; tm.used = true; }
+    else if (c === '\x03' || c === '\x15') tm.pending = 0;
+    else if (c === '\x7f' || c === '\b') tm.pending = Math.max(0, tm.pending - 1);
+    else if (c === '\x1b') {
+      const seq = /^\x1b(?:\[[0-9;?]*[ -\/]*[@-~]|O.|.)/.exec(s.slice(i));
+      if (seq && (seq[0] === '\x1b[A' || seq[0] === '\x1b[B' || seq[0] === '\x1bOA' || seq[0] === '\x1bOB')) tm.pending = Math.max(tm.pending, 1);
+      i += (seq ? seq[0].length : 1) - 1;
+    } else if (c === '\t' || c === '\x12') tm.pending = Math.max(tm.pending, 1);
+    else if (c >= ' ') tm.pending++;
+  }
+}
+
+// Whether a command can be run in the Terminal now. `st` is the main process's `term:status` answer for the shell. Returns {ok, fresh?,
+// restart?, note?} or {error}. `restart`: this machine cannot tell whether the shell is busy, and it has been used, so a fresh shell is
+// started for the build (the card says so before anything is closed).
+function termReadiness(st, tm, platform) {
+  if (!tm.id || !st || !st.alive) return { ok: true, fresh: true };
+  if (st.busy === true) return { error: `The Terminal is busy running ${String(st.foreground).replace(/^.*[\\/]/, '')}. Let it finish or stop it with Ctrl+C there, then try again.` };
+  if (st.busy === null) {
+    if (tm.used || tm.pending) return { ok: true, restart: true, note: `${platform === 'win32' ? 'Windows' : 'This system'} cannot tell whether this Terminal is busy or has unsent text. Confirming closes this shell, so anything running in it stops, and runs the command in a fresh one.` };
+    return { ok: true };
+  }
+  if (tm.pending) return { error: 'There is text on the Terminal\'s command line that has not been run. Clear it (Ctrl+C there), then try again.' };
+  return { ok: true };
+}
 
 function termTheme() {
   const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
@@ -49,7 +82,7 @@ function termStart() {
     TM.starting = false;
     if (r.error) { TM.term.writeln(`\r\n${r.error}`); return; }
     if (r.cancelled) { TM.term.writeln('\r\nNo shell was started because this folder is not trusted. Press Enter to be asked again.'); return; }
-    TM.id = r.id;
+    TM.id = r.id; TM.pending = 0; TM.used = false; TM.lastData = 0;
   })();
   return TM.starting;
 }
@@ -63,7 +96,7 @@ async function termShow() {
     TM.term.open($('#termBody'));
     TM.term.attachCustomKeyEventHandler(termClipboard);
     // With no shell running, Enter starts one; otherwise every keystroke goes to the shell.
-    TM.term.onData(s => { if (TM.id) host.termInput(TM.id, s); else if (s === '\r') termStart(); });
+    TM.term.onData(s => { if (TM.id) { termTrackInput(TM, s); host.termInput(TM.id, s); } else if (s === '\r') termStart(); });
     TM.term.onResize(({ cols, rows }) => { if (TM.id) host.termResize(TM.id, cols, rows); });
     new ResizeObserver(() => termFit()).observe($('#termBody'));
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { TM.term.options.theme = termTheme(); });
@@ -79,11 +112,12 @@ async function termShow() {
   TM.term.focus();
 }
 
-// Dispatch: types the person's own build command (designc.json dispatch) for a frozen handover into the shell,
-// without Enter; with several targets it asks which first. The person reads it and presses Enter; designc runs nothing. Human only: no agent tool reaches it.
+// Dispatch (Build): fills the person's own build command (designc.json dispatch) for a frozen handover and shows it on a confirm card
+// (handover, repo, builder, the exact line). On Confirm it types that same line into the visible Terminal and presses Enter; Cancel does
+// nothing. With several targets it asks which first. Confirm every time. Human only: no agent tool reaches it.
 function dispatchSetting() { return Dispatch.settings(A.cfg.dispatch); }
 function dispatchTitle(s, id) {
-  return `${s.targets.length > 1 ? 'Asks which build command, then types it' : 'Types your build command'} for ${id} into the Terminal. Nothing runs until you press Enter.`;
+  return `${s.targets.length > 1 ? 'Asks which build command, then shows it' : 'Shows your build command'} for ${id} and runs it in the Terminal once you confirm.`;
 }
 function dispatchAbs(p) { return !p || /^([\\/]|[A-Za-z]:[\\/])/.test(p) ? p : `${A.root.root}/${p}`; }
 // The {legacy} path, only when the command uses it: absolute, from the one legacy reference in designc.json.
@@ -96,6 +130,11 @@ function dispatchLegacy(template) {
   return { value: l ? dispatchAbs(l.path) : null };
 }
 async function dispatchHandover(id, item) {
+  if (TM.building) return;   // one Build or Resume at a time: a second click waits for the first card to close
+  TM.building = true;
+  try { return await dispatchHandoverRun(id, item); } finally { TM.building = false; }
+}
+async function dispatchHandoverRun(id, item) {
   const s = dispatchSetting();
   if (!s) return;
   if (s.error) { toast(s.error, 'error'); return; }
@@ -105,12 +144,13 @@ async function dispatchHandover(id, item) {
   const lg = dispatchLegacy(target.command);
   if (lg.error) { toast(lg.error, 'error'); return; }
   if (/\{repo\}/.test(target.command) && !(await dispatchRepoReady(item))) return;
+  const repo = dispatchAbs((item && item.repo) || A.cfg.codebase || null);
   const cmd = Dispatch.command(target.command, {
     handover: dispatchAbs(`handovers/${id}`), registry: A.root.root, legacy: lg.value,
-    repo: dispatchAbs((item && item.repo) || A.cfg.codebase || null), base: (A.cfg.work || {}).mainBranch || 'main',
+    repo, base: (A.cfg.work || {}).mainBranch || 'main',
   }, A.platform);
   if (cmd.error) { toast(cmd.error, 'error'); return; }
-  return typeInTerminal(cmd, 'Dispatch');
+  return confirmAndRun({ verb: 'Build', handover: id, repo: /\{repo\}/.test(target.command) ? repo : null, builder: target.label, line: cmd });
 }
 // A build needs a git repo with a base commit to work in. If there is none, offer to create one (or pick one) before typing the command.
 async function dispatchRepoReady(item) {
@@ -137,7 +177,8 @@ async function dispatchRepoReady(item) {
   toast(`Repo ready at ${p}. It is set as the codebase.`);
   return true;
 }
-// Types one command line into the Terminal's shell without Enter: the person reads it and runs it.
+// Types one command line into the Terminal's shell without Enter: the person reads it and runs it. (Parity and Render previews use this;
+// Build and Resume use confirmAndRun.)
 async function typeInTerminal(cmd, again) {
   const fresh = !TM.id;
   showPanel('terminal');
@@ -149,14 +190,87 @@ async function typeInTerminal(cmd, again) {
   TM.term.focus();
   toast('The command is in the Terminal. Read it, then press Enter to run it.');
 }
+// The confirm card for Build and Resume: what runs, where, with which builder, and (behind "Show command") the exact line. Resolves true on
+// Confirm, false on Cancel or Escape. Focus starts on Cancel and returns to where it was; Escape and the backdrop rules are those of the other cards.
+function askBuild(m) {
+  return new Promise(resolve => {
+    const back = document.activeElement, el = document.createElement('div'); el.className = 'askbox'; el.dataset.build = '';
+    const row = (k, label, v) => `<div data-build-${k}>${esc(label)}: <code>${esc(v)}</code></div>`;
+    el.innerHTML = `<div class="askcard" style="width:600px;max-width:92vw" role="dialog" aria-modal="true" aria-label="${esc(m.verb)}"><label><b>${esc(m.verb)} ${esc(m.handover)}?</b></label>
+      ${row('handover', 'Handover', m.handover)}${m.repo ? row('repo', 'Repo it will change', m.repo) : '<div data-build-repo>Repo: this command does not name one.</div>'}${row('builder', 'Builder', m.builder)}
+      ${m.note ? `<div class="hint" data-build-note role="alert" style="color:var(--warn)">${esc(m.note)}</div>` : ''}
+      <div><button type="button" class="lnk" data-build-toggle aria-expanded="false">Show command</button></div>
+      <div data-build-linebox hidden><code data-build-line style="white-space:pre-wrap;word-break:break-all">${esc(m.line)}</code></div>
+      <div class="hint">Confirm runs this in the Terminal: it types the line and presses Enter.</div>
+      <div class="ta"><button type="button" class="btn" data-ask="no">Cancel</button><button type="button" class="btn primary" data-ask="ok">Confirm</button></div></div>`;
+    let settled = false;
+    const done = v => { if (settled) return; settled = true; el.remove(); if (back && back.focus && document.contains(back)) back.focus(); resolve(v); };
+    el.addEventListener('click', e => {
+      const t = e.target.closest('[data-build-toggle]');
+      if (t) { e.stopPropagation(); const box = el.querySelector('[data-build-linebox]'); box.hidden = !box.hidden; t.setAttribute('aria-expanded', String(!box.hidden)); t.textContent = box.hidden ? 'Show command' : 'Hide command'; return; }
+      const b = e.target.closest('[data-ask]'); if (!b) return; e.stopPropagation(); done(b.dataset.ask === 'ok');
+    });
+    el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } });
+    document.body.appendChild(el); el.querySelector('[data-ask=no]').focus();
+  });
+}
+// Asks, then runs. Everything shown on the card is what is sent: `line` is built once, before the card, and the same string goes to the shell.
+async function confirmAndRun(m) {
+  const ok = Dispatch.runnable(m.line);
+  if (ok.error) { toast(ok.error, 'error'); return false; }
+  const pre = termReadiness(TM.id ? await host.termStatus(TM.id) : null, TM, A.platform);
+  if (pre.error) { toast(pre.error, 'error'); return false; }
+  if (!(await buildTrusted(m))) return false;
+  if (!(await askBuild({ ...m, note: pre.note }))) return false;
+  if (!(await buildTrusted(m))) return false;   // the card can sit open: ask again at the moment of sending
+  return runInTerminal(m.line, m.verb, !!pre.restart);
+}
+// Folder trust at the click, not only when the shell opened: a pull or checkout may have changed the commands since. The main process
+// rescans (and asks when they changed), and returns the dispatch section on disk; the line was built from A.cfg, so they must agree.
+async function buildTrusted(m) {
+  const r = await host.buildTrust(m.line, m.verb);
+  if (!r || !r.trusted) { toast(`Not trusted, so nothing was run.`, 'warning'); return false; }
+  if (!Dispatch.same(r.dispatch, A.cfg.dispatch)) { toast('designc.json changed on disk since it was loaded, so nothing was run. Reload the folder and press the button again.', 'warning'); return false; }
+  return true;
+}
+// Runs one line in the visible Terminal: types it and presses Enter. It checks again that the shell is free right now (a card can sit
+// open), starts a fresh one when there is none or when `restart` was shown on the card, and waits for a new shell to finish its prompt.
+async function runInTerminal(line, verb, restartShown) {
+  const ok = Dispatch.runnable(line);
+  if (ok.error) { toast(ok.error, 'error'); return false; }
+  const state = async () => termReadiness(TM.id ? await host.termStatus(TM.id) : null, TM, A.platform);
+  const now = await state();
+  if (now.error) { toast(now.error, 'error'); return false; }
+  if (!!now.restart !== !!restartShown) { toast('The Terminal changed while the card was open. Nothing was run: press the button again.', 'warning'); return false; }
+  showPanel('terminal');
+  if (now.restart) { const old = TM.id; TM.id = null; TM.pending = 0; TM.used = false; TM.term && TM.term.writeln('\r\n[Closed for a fresh shell to run the command.]'); await host.termClose(old); }
+  const fresh = !TM.id;
+  await termShow();
+  if (!TM.id) { toast(`No shell is running, so nothing was run. Start one in the Terminal and press ${verb} again.`, 'warning'); return false; }
+  if (fresh) {   // a shell that has just started is still printing its prompt: wait for output to start and go quiet
+    for (const t0 = Date.now(); Date.now() - t0 < 5000 && !(TM.lastData && Date.now() - TM.lastData > 300);) await new Promise(r => setTimeout(r, 50));
+    if (!(TM.lastData && Date.now() - TM.lastData > 300)) { toast('The shell is not ready yet, so nothing was run. Try again in a moment.', 'warning'); return false; }
+  }
+  const again = await state();
+  if (again.error || (!fresh && again.restart)) { toast(again.error || 'The Terminal changed while the card was open. Nothing was run: press the button again.', again.error ? 'error' : 'warning'); return false; }
+  if (!(await host.termInput(TM.id, line)) || !(await host.termInput(TM.id, '\r'))) { toast('The shell went away, so the command may not have run. Check the Terminal.', 'error'); return false; }
+  TM.used = true; TM.pending = 0; TM.term.focus();
+  toast(`${verb} started in the Terminal.`);
+  return true;
+}
 // Resume on a parked run, when a dispatch target says how to resume one.
 function resumeButton(run) {
   const s = dispatchSetting();
-  return s && !s.error && s.targets.some(t => t.resume) ? `<button class="lnk" data-resume="${esc(run)}" title="Checks what the run waits on is answered, then types the resume command into the Terminal">Resume</button>` : '';
+  return s && !s.error && s.targets.some(t => t.resume) ? `<button class="lnk" data-resume="${esc(run)}" title="Checks what the run waits on is answered, then shows the resume command and runs it in the Terminal once you confirm">Resume</button>` : '';
 }
 // Resumes a parked run with the person's own resume command, only once what it waits on is answered in a form
-// the pipeline accepts (Ledger.resumeCheck) and every decision an answer names exists. Typed, never run.
+// the pipeline accepts (Ledger.resumeCheck) and every decision an answer names exists. Then the same confirm card as Build.
 async function resumeRun(run) {
+  if (TM.building) return;
+  TM.building = true;
+  try { return await resumeRunRun(run); } finally { TM.building = false; }
+}
+async function resumeRunRun(run) {
   const s = dispatchSetting();
   if (s && s.error) { toast(s.error, 'error'); return; }
   const targets = s ? s.targets.filter(t => t.resume) : [];
@@ -175,6 +289,6 @@ async function resumeRun(run) {
     repo: dispatchAbs(A.cfg.codebase || null), base: (A.cfg.work || {}).mainBranch || 'main',
   }, A.platform);
   if (cmd.error) { toast(cmd.error, 'error'); return; }
-  return typeInTerminal(cmd, 'Resume');
+  return confirmAndRun({ verb: 'Resume', handover: chk.handover, repo: /\{repo\}/.test(target.resume) ? dispatchAbs(A.cfg.codebase || null) : null, builder: `${target.label} (run ${run})`, line: cmd });
 }
-if (typeof module !== 'undefined') module.exports = { termClipboardKey };
+if (typeof module !== 'undefined') module.exports = { termClipboardKey, termTrackInput, termReadiness };

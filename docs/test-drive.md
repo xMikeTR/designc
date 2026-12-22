@@ -63,8 +63,9 @@ The recorder needs designc running from source, not an installer.
 
 ## 5. Build and close
 
-1. **Build it** (or **Dispatch**) on the card types the `dispatch` command from `designc.json` into the
-   Terminal with the handover filled in. It doesn't press Enter: read the line, then run it.
+1. **Build it** (or **Dispatch**) on the card opens a confirm with the handover, the repo and the builder
+   (**Show command** reveals the exact line). **Confirm** types the `dispatch` command from `designc.json` into the
+   Terminal with the handover filled in and presses Enter. Cancel does nothing.
 2. When the build is merged, press **Record result for Built** in **Parity** and give it the merged commit.
 
 3. **Run gates**, then **Mark built** on the card. Built needs a passing gate at a commit on main and a

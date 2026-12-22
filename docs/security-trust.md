@@ -13,7 +13,7 @@ These fields choose where a secret goes or which program runs:
 | `acpAgents.*.{command,args,inherit,env}` | Starts a program with secret variables from your environment. |
 | `aguiAgents.*.{url,headers}` | Headers can contain `${env:NAME}`; the value goes to the agent's address. |
 | `langfuse.{baseUrl,publicKeyEnv,secretKeyEnv,start}` | Sends both keys to the address; `start` runs a command. |
-| `dispatch.{command,check,*.command}` | The program the Factory check runs. |
+| `dispatch.{command,resume,check,*.command,*.resume}` | The program the Factory check runs (`check`, `command`), and the line **Build** and **Resume** type into the Terminal and run (`command`, `resume`). |
 | `p.ai.{command,args}` | The PeasyAI server program. |
 | `inheritEnv` | Secret variables handed to checks, gate commands, installs and scans. |
 
@@ -35,7 +35,8 @@ Programs also need **folder trust** (the "Trust folder" dialog). That covers con
 - **Every command is listed.** The dialog shows each command with the file it is written in, not only the one you are about to run.
 - **Same asking rules.** The dialog opens only on a deliberate action, one at a time, as above. Opening the folder or a `git pull` never asks and never runs anything: git shows "Trust this folder" until you trust again.
 - **Old entries ask once.** An entry saved before this change has no fingerprint. It is not honoured: the next deliberate action asks, and trusting replaces the old entry.
-- Not covered by the fingerprint: what a listed command runs (a script it calls can change without the list changing), and the terminal, which runs only what you type.
+- **Build and Resume check trust at the click.** The `dispatch` commands are in the fingerprint, and Build and Resume rescan it when you press them and again just before Confirm sends the line, so a `git pull` or checkout that changed a command after the shell opened asks again (the dialog says the commands changed, and shows the line); No runs nothing. The line is built from the settings designc loaded, so if `designc.json` on disk no longer says the same `dispatch` section, nothing is run and designc says the settings changed.
+- Not covered by the fingerprint: what a listed command runs (a script it calls can change without the list changing), and the terminal. The terminal runs what you type yourself. The one line **Build** or **Resume** shows on its confirm card is different: Confirm types that exact line (a `dispatch` command from `designc.json`, with quoted values) and presses Enter. A line holding a newline or control character is refused. The terminal must be free: designc refuses when a program is running in it or the command line holds unsent text. Where the system cannot tell (Windows), the card says it will close the shell and start a fresh one. There is no "don't ask again".
 
 ## Built-in agents cannot be redefined
 

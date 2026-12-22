@@ -78,3 +78,13 @@ test('covers: a symlinked path matches through its real path', () => {
   const e = TC.remember([], d, fp(d));
   assert.equal(TC.covers(e, link, fp(d)), true);
 });
+
+test('settingsCommands: dispatch.resume and a named target resume are listed, so a changed resume asks again', () => {
+  const l = TC.settingsCommands({ dispatch: { command: 'b {handover}', resume: 'b --run-id {run}' } });
+  assert.deepEqual(l.map(x => x.source), ['designc.json dispatch.command', 'designc.json dispatch.resume']);
+  const t = TC.settingsCommands({ dispatch: { s2: { command: 'x', resume: 'x --run-id {run}' }, other: { command: 'y' } } });
+  assert.deepEqual(t.map(x => x.source), ['designc.json dispatch.s2.command', 'designc.json dispatch.s2.resume', 'designc.json dispatch.other.command']);
+  const fp = r => TC.fingerprint(TC.settingsCommands({ dispatch: { command: 'b', resume: r } }));
+  assert.notEqual(fp('one'), fp('two'));
+  assert.equal(fp(''), TC.fingerprint(TC.settingsCommands({ dispatch: { command: 'b' } })));   // no resume: nothing new to approve
+});
