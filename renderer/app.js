@@ -361,9 +361,25 @@ function uiPreviewLine(screen) {
   const line = Dispatch.uiPreview({ factory, registry: A.root.root, screen, repo: abs }, A.platform);
   return line.error ? { error: line.error } : { line };
 }
+// A page picture at full size. Escape, the Close button or a click outside closes it, and focus goes back to the thumbnail.
+function openImageFull(key) {
+  const url = (A.uiImages || {})[key]; if (!url) return;
+  const back = document.activeElement, name = key.split('@')[0];
+  const el = document.createElement('div'); el.className = 'askbox imgbox';
+  el.innerHTML = `<div class="askcard" role="dialog" aria-label="${esc(name)}, full size"><img alt="${esc(name)}" src="${url}"><div class="ta"><button type="button" class="btn" data-ask="no">Close</button></div></div>`;
+  const done = () => { el.remove(); if (back && back.focus) back.focus(); };
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-ask]')) { e.stopPropagation(); done(); } });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } });
+  document.body.appendChild(el); el.querySelector('button').focus();
+}
 async function renderUiPreviews(screen) {
   const r = uiPreviewLine(screen);
   if (r.error) return toast(r.error, r.warn ? 'warning' : 'error');
+  // The Factory records the spec's hash on each render. Same hash as the spec now on disk: nothing in the spec is new, so ask first
+  // (the renderer, theme or pack may have changed, so the person can still render again).
+  const last = (A.ledger || []).filter(e => e.kind === 'ui_preview_rendered' && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
+  if (last && last.spec_hash && last.spec_hash === ((A.ui && A.ui.specHashes) || {})[screen]
+    && !confirm(`The spec of ${screen} has not changed since the previews were last rendered. Render them again anyway? Do this only if the renderer, the theme or the UI pack changed.`)) return;
   return typeInTerminal(r.line, 'Render previews');
 }
 // Approve (and bind) a screen's previews. Binding rewrites the spec (status: bound), which changes its bytes, so approving first
@@ -577,12 +593,12 @@ function uiBody() {
   const specs = ((A.ui && A.ui.specs) || []).map(f => { const n = f.path.split('/').pop().replace(/\.json$/, '');
     let spec = null; try { spec = JSON.parse(textOf(f.path) ?? f.text); } catch { /* the gate says so */ }
     const ap = spec ? Ui.approveState({ spec, path: f.path, ledger: A.ledger || [], clauses: uiClauses, previews: A.ui.previews || {}, specHashes: A.ui.specHashes || {} }) : null;
-    const pics = Object.entries(A.ui.previews[n] || {}).filter(([rel]) => !rel.includes('/') && rel.endsWith('.png')).map(([rel, h]) => ({ rel, url: (A.uiImages || {})[`${n}/${rel}@${h}`] })).filter(x => x.url);
+    const pics = Object.entries(A.ui.previews[n] || {}).filter(([rel]) => !rel.includes('/') && rel.endsWith('.png')).map(([rel, h]) => ({ rel, hash: h, url: (A.uiImages || {})[`${n}/${rel}@${h}`] })).filter(x => x.url);
     const lf = ((A.ui && A.ui.legacy) || []).find(x => x.path === `ui/legacy/${n}.json`); let lspec = null; try { lspec = lf && spec ? JSON.parse(lf.text) : null; } catch { /* a note says so */ }
     const dp = lspec ? uiDiffPanel(Ui.specDiff(lspec, spec)) : '';
     return `<div class="item"><div class="l1" data-open="${esc(f.path)}"><span class="id">${esc(n)}</span>${spec && spec.status ? `<span class="tag ${spec.status === 'bound' ? 'bound' : 'minted'}">${esc(spec.status)}</span>` : ''}<span class="tag ${held.has(n) ? 'bound' : 'open'}">${held.has(n) ? 'holdout' : 'no holdout'}</span></div>
       <div class="acts"><button class="lnk" data-uirender="${esc(n)}" title="Types the Factory's preview command into the Terminal. You press Enter">Render previews</button>${ap ? `<button class="lnk" data-uiapprove="${esc(n)}" ${ap.enabled ? '' : 'disabled'} title="${esc(ap.enabled ? 'Records that you approve the page pictures below' : ap.why)}">${esc(ap.label)}</button>` : ''}</div>
-      ${dp}${pics.length ? `<div class="uipics" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pics.map(x => `<figure style="margin:0;max-width:140px"><img alt="Preview of ${esc(n)}: ${esc(x.rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, ''))}" src="${x.url}" style="max-width:140px;border:1px solid var(--border,#888)"><figcaption style="font-size:11px">${esc(x.rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, ''))}</figcaption></figure>`).join('')}</div>` : ''}</div>`; }).join('');
+      ${dp}${pics.length ? `<div class="uipics" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pics.map(x => `<figure style="margin:0;max-width:140px"><button class="lnk" data-uizoom="${esc(`${n}/${x.rel}@${x.hash}`)}" title="Open full size" aria-label="Open ${esc(x.rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, ''))} of ${esc(n)} full size" style="padding:0"><img alt="Preview of ${esc(n)}: ${esc(x.rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, ''))}" src="${x.url}" style="max-width:140px;border:1px solid var(--border,#888)"></button><figcaption style="font-size:11px">${esc(x.rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, ''))}</figcaption></figure>`).join('')}</div>` : ''}</div>`; }).join('');
   const have_ = new Set(((A.ui && A.ui.specs) || []).map(f => f.path.split('/').pop()));
   const legacyRows = ((A.ui && A.ui.legacy) || []).map(f => { const file = f.path.split('/').pop(), n = file.replace(/\.json$/, ''), made = have_.has(file);
     return `<div class="item"><div class="l1" data-open="${esc(f.path)}"><span class="id">${esc(n)}</span><span class="tag open">legacy</span>
@@ -2330,7 +2346,7 @@ function applyActivity(a) {
   if (a === 'study' && A.sidebarOpen && A.root) openSpecial('special:study');
   if (a === 'parity' && A.sidebarOpen && A.root) openSpecial('special:parity');
   if (a === 'mockups' && A.sidebarOpen && A.root) openSpecial('special:mockups');
-  renderSidebar();
+  renderSidebar(); renderBadges();   // a view you are in keeps its icon; one you leave may hide
 }
 function showPanel(p) { A.panel = p; A.panelOpen = true; $('#workbench').classList.remove('nopanel'); renderPanel(); }
 function renderAll() {
@@ -2340,9 +2356,12 @@ function renderAll() {
   if (!A.active) renderWelcome();
 }
 function renderBadges() {
-  // The Deployment view only means something when the model declares a deploymentEnvironment: otherwise its button is hidden.
+  // Deployment and Agent topology only mean something when the model has what they draw: otherwise their buttons are hidden.
+  // The menus and the command palette still open them, and a view that is open keeps its button. "Empty" is what each view itself says.
   const dep = document.querySelector('[data-act="deployment"]');
-  if (dep) dep.hidden = !(A.model && A.model.deployment && (A.model.deployment.environments || []).length) && A.activity !== 'deployment';
+  if (dep) dep.hidden = !(A.model && Core.deploymentChoices(A.model).length) && A.activity !== 'deployment';
+  const top = document.querySelector('[data-act="topology"]');
+  if (top) top.hidden = !(A.model && Core.agentTopology(A.model).agents) && A.activity !== 'topology';
   const g = A.gate && A.model && A.model.elements.size ? A.gate.clauses.length : 0;
   const b1 = $('#badge-design'); b1.textContent = g; b1.className = 'badge' + (g ? ' on bad' : '');
   const nd = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').length;
@@ -3654,6 +3673,7 @@ document.addEventListener('click', async e => {
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
   if (d.pai) { e.preventDefault(); e.stopPropagation(); return d.pai === 'draft' ? draftPWithPeasyAI(A.selected ? [A.selected] : []) : openPeasyDoc(); }
   if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
+  if (d.uizoom) { e.stopPropagation(); return openImageFull(d.uizoom); }
   if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
   if (d.uiapprove) { e.stopPropagation(); return approveUiPreviews(d.uiapprove); }
@@ -3806,6 +3826,7 @@ document.addEventListener('input', e => { if (e.target.dataset.ans != null) A.gr
 $('#panelClose').addEventListener('click', () => { A.panelOpen = false; $('#workbench').classList.add('nopanel'); });
 $('#panelClear').addEventListener('click', () => { A.output = ''; renderPanel(); });
 $('#sheetClose').addEventListener('click', () => { A.sheetOpen = false; renderSheet(); });
+$('#sheetCanvas').addEventListener('click', () => showActivity('canvas'));   // the same path as the Canvas icon: the merged map when there is a code map
 $('#sheetFit').addEventListener('click', () => { A.zoom = 'fit'; renderSheet(); });
 $('#sheetBadges').addEventListener('change', e => { A.badges = e.target.value; renderSheet(); });
 document.addEventListener('wheel', e => {
