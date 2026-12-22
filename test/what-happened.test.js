@@ -97,12 +97,48 @@ test('FactoryState: a parked checkpoint with fix_in factory carries the explanat
   assert.equal(failed.state, 'failed'); assert.equal(failed.explanation.fix_in, 'design');
 });
 
-test('the change pane says "Fix the design, then Send off again" only when fix_in is design', () => {
+test('resumable is decided by cause: four causes need a new run id', () => {
+  const X = c => ({ cause: c });
+  for (const c of ['scope_reverted', 'tool_format', 'reply_cut_off', 'no_progress']) assert.equal(Explain.resumable(X(c)), false, c);
+  for (const c of ['tests_failed', 'needs_decision', 'drift', 'something_new', '']) assert.equal(Explain.resumable(X(c)), true, c);
+  assert.equal(Explain.resumable(null), true);
+  assert.equal(Explain.resumable(undefined), true);
+});
+
+test('checkpointPlan: what the change pane shows at a checkpoint', () => {
+  const base = { kind: 'unit', branch: 'change/orders', handover: 'H1', runId: 'tags2' };
+  const X = (cause, fix_in, next = ['Do the thing.']) => Explain.read({ version: 1, cause, fix_in, summary: 's', next });
+  // tool_format / factory: its own steps, no resume, no design route, no approve
+  let p = Explain.checkpointPlan({ ...base, x: X('tool_format', 'factory', ['Update Factory, then start again with a new run id.']) });
+  assert.deepEqual(p.steps, ['Update Factory, then start again with a new run id.']);
+  assert.equal(p.tail, ''); assert.equal(p.showResume, false); assert.equal(p.showApprove, false); assert.equal(p.altDesign, null);
+  // tests_failed / code: own steps, resume offered, design route kept as a second option with the approve button
+  p = Explain.checkpointPlan({ ...base, x: X('tests_failed', 'code') });
+  assert.deepEqual(p.steps, ['Do the thing.']);
+  assert.match(p.tail, /^ The command to resume the Factory run tags2:/);
+  assert.equal(p.showResume, true); assert.equal(p.showApprove, true);
+  assert.equal(p.altDesign, 'If the design is what is wrong: fix it on change/orders, Send off again, then approve the new commit on the PR.');
+  p = Explain.checkpointPlan({ ...base, x: X('mystery', 'unknown') });
+  assert.ok(p.altDesign && p.showResume);
+  // drift / design: the design advice and the approve button
+  p = Explain.checkpointPlan({ ...base, kind: 'drift', x: X('drift', 'design') });
+  assert.deepEqual(p.steps, ['Bring in main (the button below).', 'Send off again, so the same PR carries the merge.']);
+  assert.equal(p.tail, ' 3. Approve the new commit on the PR. 4. Resume the Factory run tags2:');
+  assert.equal(p.designFix, true); assert.equal(p.showApprove, true); assert.equal(p.altDesign, null);
+  // no explanation: exactly as before
+  p = Explain.checkpointPlan({ ...base, x: null });
+  assert.deepEqual(p.steps, ['Fix the design on change/orders, then Send off again (the same PR and handover H1 are updated).']);
+  assert.equal(p.tail, ' 2. Approve the new commit on the PR. 3. Resume the Factory run tags2:');
+  assert.equal(p.showResume, true); assert.equal(p.showApprove, true); assert.equal(p.altDesign, null);
+  // setup / setup: own steps, resume, no design route
+  p = Explain.checkpointPlan({ ...base, x: X('setup_broken', 'setup') });
+  assert.equal(p.altDesign, null); assert.equal(p.showApprove, false); assert.equal(p.showResume, true);
+});
+
+test('the change pane draws from checkpointPlan', () => {
   const src = fs.readFileSync(path.join(APP, 'renderer/changeview.js'), 'utf8');
-  assert.match(src, /designFix = !x \|\| x\.fix_in === 'design'/);
-  const hard = src.split('\n').filter(l => l.includes('Fix the design on'));
-  assert.equal(hard.length, 1); // the one hard-coded line sits behind designFix
-  assert.match(src, /const steps = !designFix \? x\.next\.map\(esc\)/);
+  assert.match(src, /Explain\.checkpointPlan\(/);
+  assert.equal(src.split('\n').filter(l => l.includes('Fix the design on')).length, 0);
 });
 
 // ---- the tools

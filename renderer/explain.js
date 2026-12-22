@@ -99,6 +99,26 @@ const Explain = (() => {
     return report(run, now);
   }
 
-  return { read, who, report, listText, explainText, silentFor, ended, SILENT_MS, FIX_IN };
+  // Whether the Factory can resume the run. Decided by `cause`, never by parsing text: these four need a NEW run id
+  // (the same id does not retry an abandoned task). Any other cause, an unknown one, or no explanation: resume as before.
+  const NEW_RUN = ['scope_reverted', 'tool_format', 'reply_cut_off', 'no_progress'];
+  function resumable(x) { return !(x && NEW_RUN.indexOf(x.cause) >= 0); }
+  // What the change pane shows at a checkpoint (plain text; the pane escapes it). `kind` is the checkpoint kind (unit, full_check, drift, replan).
+  // Without an explanation it is exactly the old advice. With one, the design route is the advice only when fix_in is design;
+  // for code and unknown it stays as a second option; for factory and setup it is not shown.
+  function checkpointPlan({ x, kind, branch, handover, runId }) {
+    const designFix = !x || x.fix_in === 'design';
+    const showResume = resumable(x);
+    const steps = !designFix ? x.next.slice()
+      : kind === 'drift' ? ['Bring in main (the button below).', 'Send off again, so the same PR carries the merge.']
+      : [`Fix the design on ${branch}, then Send off again (the same PR and handover ${handover} are updated).`];
+    const n = steps.length;
+    const tail = designFix ? ` ${n + 1}. Approve the new commit on the PR.${showResume ? ` ${n + 2}. Resume the Factory run ${runId}:` : ''}`
+      : showResume ? ` The command to resume the Factory run ${runId}:` : '';
+    const altDesign = !designFix && (x.fix_in === 'code' || x.fix_in === 'unknown')
+      ? `If the design is what is wrong: fix it on ${branch}, Send off again, then approve the new commit on the PR.` : null;
+    return { designFix, steps, tail, showResume, showApprove: designFix || !!altDesign, altDesign };
+  }
+  return { read, resumable, checkpointPlan, NEW_RUN, who, report, listText, explainText, silentFor, ended, SILENT_MS, FIX_IN };
 })();
 if (typeof module !== 'undefined') module.exports = Explain;

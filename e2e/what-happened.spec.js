@@ -154,3 +154,26 @@ test('list_runs and explain_run work with the app open and with it closed', asyn
   expect(by(2).result.content[0].text).toContain('run-silent');
   expect(by(3).result.content[0].text).toContain('The design leaves out the tags filter.');
 });
+
+test('a parked run whose cause needs a new run id has no Resume button; a parked needs_decision run still has one', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', dispatch: { command: 'build --handover {handover} --run-id {run}', resume: 'build --resume --handover {handover} --run-id {run}' } }));
+  const now = Date.now(), min = 60000;
+  const rows = [
+    ev(1, now - 30 * min, 'run_started', { run: 'run-nd', handover: H }),
+    ev(2, now - 29 * min, END, { run: 'run-nd', handover: H, status: 'parked', reason: 'waiting on a decision', payload: { explanation: expl({ cause: 'needs_decision', fix_in: 'unknown', summary: 'A person has to answer a question.', next: ['Answer it, then resume the run.'] }) } }),
+    ev(3, now - 20 * min, 'run_started', { run: 'tags2', handover: H }),
+    ev(4, now - 19 * min, END, { run: 'tags2', handover: H, status: 'parked', reason: 'task t3 stalled', payload: { explanation: expl({ cause: 'tool_format', fix_in: 'factory', summary: 'The model kept sending tool calls in the wrong format.', task: 't3', next: ['This is a Factory problem, not the design: update Factory, then start again with a new run id (the same id, tags2, does not retry an abandoned task).'], evidence: ['3 malformed tool calls'] }) } }),
+  ];
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'ledger', 'pipeline.jsonl'), rows.join('\n') + '\n');
+  session = await launch(reg);
+  const { page } = session;
+  await page.locator('[data-act="build"]').click();
+  const runs = page.locator('#buildRuns');
+  await expect(runs.locator('[data-what-run="tags2"]')).toHaveAttribute('open', '');
+  await expect(runs.locator('[data-resume="tags2"]')).toHaveCount(0);
+  await expect(runs.locator('[data-resume="run-nd"]')).toHaveCount(1);
+  await expect(runs).toContainText('start again with a new run id');
+  if (process.env.WH_SHOT) await page.screenshot({ path: process.env.WH_SHOT });
+});
