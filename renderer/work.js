@@ -5,6 +5,7 @@
    whether that commit is on main (checked by git, passed in as `onMain`). */
 const Work = (() => {
   const PP = typeof PathPattern !== 'undefined' ? PathPattern : require('./pathpattern.js');
+  const EX = typeof Explain !== 'undefined' ? Explain : require('./explain.js');
   const LG = typeof Ledger !== 'undefined' ? Ledger : require('./ledger.js');
   const UT = typeof Untrusted !== 'undefined' ? Untrusted : require('./untrusted.js');
   const KINDS = ['gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature'];
@@ -453,7 +454,7 @@ const Work = (() => {
         const answered = LG.parkedOn(ev, e.reason).find(x => x.status === 'resolved');
         const text = answered ? `Run ${e.run} of ${e.handover} is parked on ${answered.id}, which has been answered: resume the run, or close its handover if it will not be resumed`
           : `Run ${e.run} of ${e.handover} is parked${e.reason ? `: ${e.reason}` : ''}`;
-        needs.push({ kind: 'parked_run', id: e.run, handover: e.handover || null, item: null, element: null, answered: answered ? answered.id : null, text, ts: e._ts || 0 });
+        needs.push({ kind: 'parked_run', id: e.run, handover: e.handover || null, item: null, element: null, answered: answered ? answered.id : null, resumable: EX.resumable(EX.read(e.payload && e.payload.explanation)), text, ts: e._ts || 0 });
       }
     }
     const failed = [];

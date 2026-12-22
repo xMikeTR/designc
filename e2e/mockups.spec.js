@@ -126,8 +126,10 @@ test('user can mark a mockup agreed, then Start change writes its spec into the 
   await page.locator('.askcard input').fill('bordereaux');
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect(page.locator('#status button[data-git]')).toHaveText('⎇ change/bordereaux · 1 unit');
-  const spec = JSON.parse(git('show', 'change/bordereaux:ui/specs/bordereaux.json'));
-  expect(spec.ticket).toBe('QT-1');
+  // The status bar shows the change as soon as its branch exists; the spec is committed just after, so wait for that commit.
+  const branchSpec = () => JSON.parse(git('show', 'change/bordereaux:ui/specs/bordereaux.json'));
+  await expect.poll(() => branchSpec().ticket, { timeout: 20000 }).toBe('QT-1');
+  const spec = branchSpec();
   expect(spec.status).toBe('minted');
   expect(git('show', 'change/bordereaux:changes/bordereaux.yaml')).toContain('requirement: QT-1');
   expect(JSON.parse(git('show', 'change/bordereaux:mockups/bordereaux/agreed.json')).change).toBe('bordereaux');

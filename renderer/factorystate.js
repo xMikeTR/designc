@@ -8,9 +8,12 @@
    when run_started carries `resume.args` (F2 C2), else a fallback that says "<the options of the first run>".
    derive({handover, sent, events, onMain, moved}) -> { state, label, ... }
      state: 'draft' (not sent) | 'awaiting' | 'building' | 'checkpoint' | 'parked' | 'built' | 'failed' | 'done'
+     parked, checkpoint and failed also have explanation (Explain.read of run_ended.payload.explanation, or null).
      checkpoint also has kind: 'unit' | 'full_check' | 'drift' | 'replan', unit (for kind 'unit'), findings, runId, resent (sent again after it parked) */
 const FactoryState = (() => {
   const str = v => (typeof v === 'string' ? v : '');
+  // run_ended.payload.explanation (renderer/explain.js: a global in the renderer, a module in Node): the Factory's account of a run that did not succeed, or null.
+  const explanationOf = row => (typeof Explain !== 'undefined' ? Explain : require('./explain.js')).read(row && row.payload && row.payload.explanation);
 
   // The Factory's wording (Checkpoint.cs UnitMessage, FullCheckMessage, DriftMessage, PlanMessage). First match wins.
   function classifyPark(reason) {
@@ -78,10 +81,10 @@ const FactoryState = (() => {
     }
     if (last.status === 'parked') {
       const k = fromField(last.checkpoint) || classifyPark(last.reason);
-      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId), platform) };
-      return { state: 'parked', label: 'Parked', runId, reason: str(last.reason) };
+      if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId), platform), explanation: explanationOf(last) };
+      return { state: 'parked', label: 'Parked', runId, reason: str(last.reason), explanation: explanationOf(last) };
     }
-    return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, reason: str(last.reason) };
+    return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, reason: str(last.reason), explanation: explanationOf(last) };
   }
 
   return { derive, classifyPark, rowsOf, resumeCommand };

@@ -6,7 +6,7 @@ const http = require('http');
 const Untrusted = require('./renderer/untrusted.js');
 
 // Two modes. App mode (DESIGNC_MCP_URL set and the app answers): forwards to the running app. Headless mode (no URL, or the
-// app refuses the connection): serves read_model, get_findings, get_gate and get_code_map from the registry on disk through
+// app refuses the connection): serves read_model, get_findings, get_gate, get_code_map, list_runs and explain_run from the registry on disk through
 // headless/index.js, reading fresh on every call. The registry is --registry <dir>, else DESIGNC_REGISTRY, else the cwd.
 const argv = process.argv.slice(2);
 const ri = argv.indexOf('--registry');
@@ -15,8 +15,8 @@ const URL_ = new URL(process.env.DESIGNC_MCP_URL || 'http://127.0.0.1:0');
 let headless = !process.env.DESIGNC_MCP_URL;
 const Headless = () => require('./headless/index.js');
 const unreachable = e => ['ECONNREFUSED', 'EHOSTUNREACH', 'ENOTFOUND'].includes(e && (e.code || (e.errors && e.errors[0] && e.errors[0].code)));
-const INSTR_APP = 'Tools for the designc system design IDE: the design model, lint findings, the ready gate, decisions, the as-built code map, codebase search and Langfuse telemetry. Changes are proposals the user approves in designc. ' + Untrusted.RULE;
-const INSTR_HEADLESS = `designc app not running: headless mode on ${REGISTRY}. Four read tools are available (read_model, get_findings, get_gate, get_code_map), read fresh from disk. Everything else needs the designc app open on this registry. ${Untrusted.RULE}`;
+const INSTR_APP = 'Tools for the designc system design IDE: the design model, lint findings, the ready gate, decisions, the as-built code map, codebase search and Langfuse telemetry. When a Factory build failed or looks stuck, call list_runs then explain_run: they say why, whose problem it is and what to do next. Changes are proposals the user approves in designc. ' + Untrusted.RULE;
+const INSTR_HEADLESS = `designc app not running: headless mode on ${REGISTRY}. Six read tools are available (read_model, get_findings, get_gate, get_code_map, list_runs, explain_run), read fresh from disk. Everything else needs the designc app open on this registry. When a Factory build failed or looks stuck, call list_runs then explain_run. ${Untrusted.RULE}`;
 const TOKEN = process.env.DESIGNC_MCP_TOKEN || '';
 const SESSION = process.env.DESIGNC_MCP_SESSION || '';
 

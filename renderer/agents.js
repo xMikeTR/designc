@@ -3,7 +3,7 @@
    There is one agent per folder kind, chosen by the app, never by the person. Its tools are the union of what the old
    per-job roles had; the `agents.<role>` keys of designc.json still count (see ROLE_BASE and MERGES). The steps for one job are skills (skills/). */
 const Agents = (() => {
-  const READ = ['read_model', 'get_findings', 'get_gate', 'list_decisions', 'read_registry_file', 'get_code_map', 'search_codebase', 'read_code', 'get_telemetry', 'get_forecast'];
+  const READ = ['read_model', 'get_findings', 'get_gate', 'list_decisions', 'read_registry_file', 'get_code_map', 'search_codebase', 'read_code', 'get_telemetry', 'get_forecast', 'list_runs', 'explain_run'];
   const NO_TELEMETRY = READ.filter(t => t !== 'get_telemetry');
   // What the UI work reads: the specs, the pinned pack and the code's UI graph. Never ui/holdout/ (policy.js).
   const UI_READ = ['read_ui_spec', 'read_ui_pack', 'get_ui_graph'];

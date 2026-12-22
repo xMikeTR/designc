@@ -950,7 +950,7 @@ Core logic, the extractors, the ledger, the CLI and the governance checks run in
 | `renderer/agent.js` | Agent panel: the one agent per folder, fail-closed policy, tools, approvals, streaming loop |
 | `renderer/agents.js`, `skills.js`, `skills/` | Which tools each folder's agent has (and how old `agents.<role>` settings map), and the skills it can load |
 | `acp.js` | ACP client: spawns agents, JSON-RPC over stdio, routes updates, permissions and file requests |
-| `designc-mcp.js` | Stdio MCP server that gives ACP agents designc's tools via the running app, or four read tools headless |
+| `designc-mcp.js` | Stdio MCP server that gives ACP agents designc's tools via the running app, or six read tools headless (`list_runs` and `explain_run` explain a Factory run that did not succeed) |
 | `dev/mock-gateway.js` | Scripted OpenAI-compatible gateway for demos and tests |
 | `dev/mock-acp-agent.js` | Scripted ACP agent for demos and tests |
 | `dev/mock-agui-server.js` | Scripted AG-UI service shaped like a MAF host, for demos and tests |
