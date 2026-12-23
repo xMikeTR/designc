@@ -207,6 +207,7 @@ test('Set up: choosing a UI pack folder lists it under registries, the Design si
   await expect(folder).toHaveValue('../my-ui-pack');
   await page.locator('[data-su-save]').click();
   await expect.poll(() => cfg().registries).toEqual({ dom: '../elsewhere', 'ui-pack': '../my-ui-pack' });
+  await expect(page.getByText('Saved designc.json')).toBeVisible(); // the app reloads its config after the file write; Pin reads that config
   expect(cfg().tags).toEqual(['keep']);
   // Without reopening the folder the Design sidebar's UI section offers Pin, and Pin copies the pack and records it.
   const pin = sidebar.locator('.clause').getByRole('button', { name: 'Pin' }).first();

@@ -932,6 +932,7 @@ P is part of the design, not an extra. The pieces:
 ```
 npm test                          # node --test "test/**/*.test.js"
 npm run e2e                       # @critical journeys; the app stays hidden on every OS (xvfb-run is optional)
+npm run e2e -- --workers=2         # the e2e files run in parallel, one worker per 4 cores (1 to 4) by default; --workers N or DESIGNC_E2E_WORKERS=N overrides it
 ```
 
 The end-to-end journeys (`e2e/*.spec.js`, one file per area) drive the real app on a scratch copy of the registry. `scripts/agent-gate.sh` runs them as a Claude Code Stop hook. They are never skipped or loosened.
