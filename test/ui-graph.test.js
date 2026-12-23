@@ -230,3 +230,56 @@ test('the showcase booking-status screen, with its "Try again", has no state gra
   assert.deepEqual(G.analyse(BOOK_FIXED()).findings, []);
   assert.deepEqual(G.toXState(BOOK_FIXED()).states.error.on, { CLICK_TRY_AGAIN: 'loading' });
 });
+
+// UG010: failed data says a load failed, but the machine reaches the state only while a write is in flight.
+const ordersLike = () => ({
+  screen: 'orders-grid', data: { orders: { shape: 'table', source: 'GET /api/orders' } },
+  slots: { main: [{ id: 's', component: 'Button', locator: { role: 'button', name: 'Save' } }] },
+  states: { loading: { initial: true, pending: ['orders'] }, ready: {}, staging: { unsaved: true }, saving: { pending: ['orders'] },
+    failed: { failed: ['orders'], error: 'Save failed. Your staged changes are still here', unsaved: true }, error: { failed: ['orders'], error: 'Orders could not be loaded' } },
+  transitions: [t('loading', 'ready', { event: 'data arrives' }), t('loading', 'error', { event: 'request fails' }), t('error', 'loading', { event: 'retry' }),
+    t('ready', 'staging', { event: 'stage' }), { ...t('staging', 'saving', { click: { role: 'button', name: 'Save' } }), commits: true },
+    t('saving', 'ready', { event: 'save succeeds' }), t('saving', 'failed', { event: 'save fails' }), t('failed', 'ready', { event: 'clear' })],
+});
+const ug10 = s => G.analyse(s).findings.filter(f => f.code === 'UG010');
+
+test('UG010: a failed save marked as a failed load is flagged, in plain words, as a warning', () => {
+  const f = ug10(ordersLike());
+  assert.equal(f.length, 1);
+  assert.equal(f[0].level, 'warning');
+  assert.deepEqual(f[0].states, ['failed', 'saving']);
+  for (const w of ["'failed'", 'orders', 'GET /api/orders', 'Save failed', "'saving'", 'commits', 'POST']) assert.ok((f[0].message + f[0].fix).includes(w), w);
+  assert.ok(G.notes(ordersLike()).some(n => n.includes("state 'failed': the data says orders failed to load")), 'shows wherever the warnings show');
+});
+
+test('UG010: the failed save has its own data key, so no finding', () => {
+  const s = ordersLike(); s.data.save = { shape: 'record', source: 'POST /api/orders/tags' }; s.states.failed.failed = ['save'];
+  assert.deepEqual(ug10(s), []);
+});
+
+test('UG010: the load failure state, and a state reachable by a load as well, are fine', () => {
+  assert.ok(!ug10(ordersLike()).some(f => f.states[0] === 'error'));
+  const both = ordersLike(); both.transitions.push(t('loading', 'failed', { event: 'request fails twice' }));
+  assert.deepEqual(ug10(both), []);
+  const viaReady = ordersLike(); viaReady.transitions.push(t('ready', 'failed', { event: 'refresh fails' }));
+  assert.deepEqual(ug10(viaReady), [], 'a state that is not waiting on a write counts as another way in');
+  const reload = ordersLike(); reload.transitions.push(t('ready', 'saving', { event: 'refresh' }));
+  assert.deepEqual(ug10(reload), [], 'a pending state entered by a non-write is also a load');
+});
+
+test('UG010: no machine, no data source, or an overlay: nothing', () => {
+  assert.deepEqual(ug10({ screen: 'x', data: {}, states: { a: { initial: true } }, transitions: [] }), []);
+  assert.deepEqual(ug10({}), []);
+  const noSrc = ordersLike(); noSrc.data.orders = { shape: 'table' };
+  assert.deepEqual(ug10(noSrc), []);
+  const ov = ordersLike(); ov.host = { screen: 'orders-grid', anchor: 'save', mode: 'modal' };
+  assert.deepEqual(ug10(ov), []);
+  assert.deepEqual(ug10(ordersLike().states && { ...ordersLike(), host: { screen: 'p', state: 'ready', anchor: 'a' } }), []);
+});
+
+test('UG010: a page with a new-style overlay still gets it; the bundled samples and the practice-style specs do not', () => {
+  const page = ordersLike();
+  const ov = { screen: 'orders-tags', host: { screen: 'orders-grid', anchor: 's', mode: 'modal' }, data: {}, states: { open: { initial: true } }, transitions: [{ ...t('open', 'open', { click: { role: 'button', name: 'Apply' } }), sends: 'stage', closes: true }] };
+  assert.equal(G.analyse(page, { overlays: [ov] }).findings.filter(f => f.code === 'UG010').length, 1);
+  for (const spec of [BORD(), BOOK(), BOOK_FIXED()]) assert.deepEqual(ug10(spec), []);
+});
