@@ -137,7 +137,7 @@ const UiStateGraph = (() => {
       const out = adj.get(n) || [];
       if (out.length && g.hasError(n) && !g.pendingOf(n).length && out.every(t => t.to === n)) add('UG009', 'warning', [n], `State '${n}' shows a failure and its only transitions lead back to itself, so the user is stuck there.`, `Add a transition from '${n}' to another state.`);
     }
-    // 10. a state whose data says a load failed, but the machine reaches it only while a write (a `commits` transition) is in flight
+    // 10. a state whose data says a load failed, but the machine reaches it only through a failed write (a `commits` transition): the screen would show the load error over data that loaded
     if (!isMap(g.sp.host)) {
       const into = n => goodTrans(g).filter(t => t.to === n && t.from !== n);
       const writing = n => g.pendingOf(n).length > 0 && !g.st(n).initial && into(n).length > 0 && into(n).every(t => t.raw.commits === true);
@@ -147,7 +147,7 @@ const UiStateGraph = (() => {
         const ins = into(n), keys = readKeys(n);
         if (!keys.length || g.st(n).initial || !ins.length || !ins.every(t => writing(t.from))) continue;
         const src = [...new Set(ins.map(t => t.from))], k0 = keys[0];
-        add('UG010', 'warning', [n, ...src], `Screen '${g.sp.screen}', state '${n}': the data says ${keys.join(', ')} failed to load (${dataOf[k0].source})${g.st(n).error ? `, with the message "${g.st(n).error}"` : ''}. The state machine says '${n}' is reached only from ${src.map(x => `'${x}'`).join(', ')}, a state a commits transition (a write such as Save) starts, so a load failure never gets there. No page can satisfy both.`, `If a write failed, make 'failed' name a data key for that write (source 'POST ...') instead of ${keys.join(', ')}. If a load can fail there, add a transition into '${n}' from the loading state, or use your load-failure state.`);
+        add('UG010', 'warning', [n, ...src], `Screen '${g.sp.screen}', state '${n}': the data says ${keys.join(', ')} failed to load (${dataOf[k0].source})${g.st(n).error ? `, with the message "${g.st(n).error}"` : ''}. The state machine says '${n}' is reached only from ${src.map(x => `'${x}'`).join(', ')}, a state a commits transition (a write such as Save) starts, so only a failed write gets there. The screen would show the load error in place of ${keys.join(', ')}, which did load.`, `If a write failed, make 'failed' name a data key for that write (source 'POST ...') instead of ${keys.join(', ')}. If a load can fail there, add a transition into '${n}' from the loading state, or use your load-failure state.`);
       }
     }
     // 11. with overlays: an overlay state that no combined path reaches

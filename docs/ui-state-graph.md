@@ -17,7 +17,7 @@ Every screen spec has `states` (one marked `initial`) and `transitions`. `render
 | UG007 | warning | A `click`, `fill` or `select` transition uses a role and name that no placement in `slots` has as its `locator`. |
 | UG008 | warning | In one state the same trigger leads to two different states. |
 | UG009 | warning | A failure state whose only transitions loop back to itself. |
-| UG010 | warning | A state's `failed` names a data key whose source is a `GET` (a load failed), but the machine reaches that state only from states that a `commits` transition starts and that are waiting on data (a save in flight). A load failure cannot get there, so no page satisfies both. The spec can say a failed save: give the save its own data key (`source: "POST /..."`) and put that key in `failed`. Skipped for overlays and for states a load can reach. |
+| UG010 | warning | A state's `failed` names a data key whose source is a `GET` (a load failed), but the machine reaches that state only from states that a `commits` transition starts and that are waiting on data (a save in flight). Only a failed save gets there, yet its data says a load failed, so the screen shows the load error in place of data that did load. The spec can say a failed save: give the save its own data key (`source: "POST /..."`) and put that key in `failed`. Skipped for overlays and for states a load can reach. |
 
 UG001 to UG003 repeat what the schema checks in `renderer/ui.js` already refuse. They are in the list so the module stands alone. The Mockups view and `edit_mockup` show only the warnings.
 
