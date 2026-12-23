@@ -695,6 +695,17 @@ const Ui = (() => {
       }
     }
   }
+  // A screen's state pictures (the files of ui/previews/<screen>/ that are a picture of a state, not a placement or a tree), by state name.
+  // `same` lists the other states whose picture has the same content hash: a hint for the person reading, never a finding. The hashes are
+  // the ones already read for the gate, so no file is read again. A state drawn in two browsers keeps both, told apart by its file name.
+  function previewStates(files) {
+    const rows = Object.entries(files || {}).filter(([rel]) => !rel.includes('/') && rel.endsWith('.png'))
+      .map(([rel, hash]) => ({ rel, hash, state: rel.replace(/-[a-z]+-[a-z0-9]+\.png$/, '') })).sort((a, b) => (a.rel < b.rel ? -1 : 1));
+    const seen = {}; rows.forEach(r => { seen[r.state] = (seen[r.state] || 0) + 1; });
+    return rows.map(r => ({ ...r, label: seen[r.state] > 1 ? r.rel.replace(/\.png$/, '') : r.state,
+      same: [...new Set(rows.filter(o => o.hash === r.hash && o.state !== r.state).map(o => o.state))] }));
+  }
+  const sameText = r => (r && r.same && r.same.length ? `Looks the same as ${r.same.length > 1 ? r.same.slice(0, -1).join(', ') + ' and ' + r.same[r.same.length - 1] : r.same[0]}` : '');
   // The Approve button on a spec. {label, enabled, why} or null when the spec's status has no button. It is enabled only when
   // approving would be valid at once: no other UI clause stands (a clause that names an element is check 4's, the rest are not), the
   // latest render is of the spec as it is on disk, and the files on disk are the ones that render wrote.
@@ -969,6 +980,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, sameText, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;
