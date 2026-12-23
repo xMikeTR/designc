@@ -172,11 +172,12 @@ test('the machine is valid for real xstate v5 and its events land where the path
 });
 test('analyse works on the combined graph: clean for the fixture, an unreachable overlay state is found', () => {
   const s = all(), page = s['orders-grid'];
-  assert.deepEqual(G.analyse(page, { overlays: ovsOf(s) }).findings, []);
+  // The fixture's 'failed' state marks the orders load failed, yet only a save reaches it: that is exactly what UG010 warns about.
+  assert.deepEqual(G.analyse(page, { overlays: ovsOf(s) }).findings.map(x => x.code), ['UG010']);
   for (const n of NAMES.slice(1)) assert.deepEqual(G.analyse(s[n]).findings.filter(f => f.level === 'error'), [], n);
   s['orders-grid-bulk-tag'].states.island = {};
   const f = G.analyse(page, { overlays: ovsOf(s) }).findings;
-  assert.deepEqual(f.map(x => [x.code, x.states[0]]), [['UG003', 'orders-grid-bulk-tag/island']]);
+  assert.deepEqual(f.map(x => [x.code, x.states[0]]), [['UG003', 'orders-grid-bulk-tag/island'], ['UG010', 'failed']]);
   assert.equal(G.analyse(page, { overlays: ovsOf(s) }).summary.overlays.length, 3);
 });
 
