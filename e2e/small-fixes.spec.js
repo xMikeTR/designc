@@ -72,7 +72,7 @@ test('with a code map, Edit on canvas opens the merged map', async () => {
 // A screen with a spec, rendered previews and the ledger row the Factory writes for them.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
-async function withPreviews({ rendered = 'current' } = {}) {
+async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [] } = {}) {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
@@ -80,7 +80,7 @@ async function withPreviews({ rendered = 'current' } = {}) {
   const specFile = path.join(reg, 'ui/specs/bordereaux.json');
   const pv = path.join(reg, 'ui/previews/bordereaux'), files = {};
   fs.mkdirSync(pv, { recursive: true });
-  for (const st of ['ready', 'empty']) { const f = `${st}-chromium-linux.png`; fs.writeFileSync(path.join(pv, f), Buffer.concat([PNG, Buffer.from(st)])); files[f] = sha(fs.readFileSync(path.join(pv, f))); }
+  for (const st of states) { const f = `${st}-chromium-linux.png`; fs.writeFileSync(path.join(pv, f), Buffer.concat([PNG, Buffer.from(alike.includes(st) ? 'same' : st)])); files[f] = sha(fs.readFileSync(path.join(pv, f))); }
   fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
   fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-sf-rendered', ts: Date.now() - 60000, by: 'factory', kind: 'ui_preview_rendered', screen: 'bordereaux', spec_hash: rendered === 'current' ? sha(fs.readFileSync(specFile)) : 'old', files, image: 'ready-chromium-linux.png' }) + '\n');
   session = await launch(reg);
@@ -104,6 +104,33 @@ test('clicking a preview thumbnail opens it full size, by keyboard too, and Esca
   await expect(box).toHaveCount(1);
   await box.getByRole('button', { name: 'Close' }).click();
   await expect(box).toHaveCount(0);
+});
+
+// A screen with several states: each can be picked by name and seen alone; identical pictures say so.
+test('previews of one screen: pick a state by name, step with the buttons and the arrow keys, and see which states look the same', async () => {
+  const { page } = await withPreviews({ states: ['ready', 'editing', 'invalid'], alike: ['editing', 'invalid'] });
+  const side = page.locator('#sbBody');
+  await expect(side.locator('[data-uisame]')).toHaveText(['Looks the same as invalid', 'Looks the same as editing']);
+  await expect(side.locator('figcaption', { hasText: 'ready' }).locator('[data-uisame]')).toHaveCount(0);
+  await side.locator('[data-uizoom]', { hasText: '' }).nth(0).focus();
+  await page.getByRole('button', { name: 'Open invalid of bordereaux full size' }).click();
+  const box = page.locator('.imgbox'), name = box.locator('[data-iz-name]');
+  await expect(name).toContainText('invalid'); await expect(name).toContainText('2 of 3');
+  await expect(box.locator('[data-iz-same]')).toHaveText('Looks the same as editing');
+  await box.getByRole('group', { name: 'States of bordereaux' }).getByRole('button', { name: 'ready' }).click();
+  await expect(name).toContainText('ready'); await expect(name).toContainText('3 of 3'); await expect(box.locator('[data-iz-same]')).toBeHidden();
+  await expect(box.locator('img')).toHaveAttribute('alt', 'bordereaux: ready');
+  await box.getByRole('button', { name: 'Next' }).click();                                // wraps
+  await expect(name).toContainText('editing'); await expect(box.locator('[data-iz-same]')).toHaveText('Looks the same as invalid');
+  await page.keyboard.press('ArrowRight'); await expect(name).toContainText('invalid');
+  await page.keyboard.press('ArrowLeft'); await expect(name).toContainText('editing');
+  await page.keyboard.press('ArrowLeft'); await expect(name).toContainText('ready');
+  await box.getByRole('button', { name: 'Previous' }).click(); await expect(name).toContainText('invalid');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'preview-states-viewer.png') });
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'preview-states-list.png') });
+  await expect(page.getByRole('button', { name: 'Open invalid of bordereaux full size' })).toBeFocused();
 });
 
 test('Render previews asks first when the spec is the one last rendered, and renders when you say yes', async () => {

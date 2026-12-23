@@ -3,7 +3,7 @@
    are in change.js; this file reads the records (the open branch from disk, the others through git show), draws the
    status bar chip and the Design sidebar section, and runs Start change, Add to change and the switch. Every write is a
    button the person pressed: the record is written, staged and committed by these functions, never edited by hand. */
-const CH = { open: [], others: [], current: null, sel: null, sig: '', focus: null, hide: false, diff: null, card: null, pendingSel: false, pm: null, pmSig: '' };
+const CH = { open: [], others: [], current: null, sel: null, sig: '', focus: null, hide: false, diff: null, card: null, pendingSel: false, pm: null, pmSig: '', approved: new Set() };
 
 const changeUnitText = u => Change.unitText(u);
 const parseChange = text => { try { const o = jsyaml.load(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } };
@@ -575,6 +575,15 @@ function premergeHtml() {
 // The words every registry PR carries: a person approves it and stops there (the Factory checks the approval at run start and merges the PR after the build).
 const REGISTRY_PR_NOTE = 'APPROVE ONLY. Do not merge or complete this PR, and do not set auto-merge or auto-complete. The Factory merges it after the build.';
 
+// The PR head designc sent that the person approved here (or found already approved), this session. The ledger holds no row for an approval:
+// it lives on the PR, which is read when Approve on PR opens. A restart forgets it, and the button then reads the PR again and says "already approved".
+const prApprovedKey = last => (last && last.pr ? `${last.pr}@${last.commit || ''}` : null);
+// After a run that parked or failed, the handover was sent again: the PR has a new head the Factory has not been approved to build.
+function resentNote(fs, lastSent) {
+  const key = prApprovedKey(lastSent), ok = key && CH.approved.has(key);
+  return `<div data-fs-resent>You sent the handover again after this run ended: the PR has a new commit${lastSent && lastSent.commit ? ` (${esc(String(lastSent.commit).slice(0, 7))})` : ''}. ${ok
+    ? 'You approved it. Next: build it with the Factory.' : 'Next: approve it on the PR, then build it with the Factory.'}</div>${ok ? '' : approveOnPrButton(lastSent)}`;
+}
 function approveOnPrButton(last) {
   return last && last.pr ? `<div><button class="btn primary" data-chg="approve-pr" title="Approve this PR at the commit that was sent, from here. Nothing is merged.">Approve on PR</button> <span class="desc">Approve only. Do not merge or complete the PR.</span></div>` : '';
 }
@@ -619,7 +628,7 @@ async function changeApproveOnPr() {
     if (r.state === 'merged') block = 'The PR is already merged. There is nothing to approve.';
     else if (r.state === 'closed') block = 'The PR is closed. Send the change off again to open a new PR.';
     else if (!r.sentMatches) block = `The PR is at ${r.head.slice(0, 7)}, but designc sent ${String(r.sent).slice(0, 7)}. The Factory would refuse it. Send off again, then approve.`;
-    else if (r.alreadyApproved) block = `You already approved ${r.head.slice(0, 7)} on this PR.`;
+    else if (r.alreadyApproved) { CH.approved.add(prApprovedKey(last)); renderSidebar(); block = `You already approved ${r.head.slice(0, 7)} on this PR.`; }
     if (!block && r.autoMerge) say.push('Auto-merge or auto-complete is set on this PR. Turn it off: it would merge the PR before the build, and the Factory refuses a PR that has it.');
     if (block) { await askApproveOnPr({ r, say: [...say, block], canPost: false }); return; }
     const ans = await askApproveOnPr({ r, say, reason, canPost: true, line: r.line });
@@ -628,6 +637,7 @@ async function changeApproveOnPr() {
     if (!reason.trim()) { notice = ['A reason is required: it goes in the approval.']; continue; }
     const res = await host.registryPrApprove({ token: r.token, reason });
     if (res && res.posted) {
+      CH.approved.add(prApprovedKey(last));
       await loadLedger(); renderSidebar();
       return toast(`Approved ${res.head.slice(0, 7)} on PR ${r.number}.${res.note ? ' ' + res.note : ''} Do not merge it: the Factory merges it after the build.`, res.note ? 'warning' : 'info');
     }
@@ -662,8 +672,8 @@ function factoryPane(c, lastSent, pm) {
     body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>${x ? factoryWhy(x) : ''}
       <div>${fs.resent ? 'You sent again after this. ' : ''}${steps.length ? `What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')}` : ''}${esc(plan.tail)}</div>
       ${plan.showResume ? `<div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>` : ''}${plan.altDesign ? `<div data-fs-design-route>${esc(plan.altDesign)}</div>` : ''}${plan.showApprove ? approveOnPrButton(lastSent) : ''}`;
-  } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}`;
-  else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}`;
+  } else if (fs.state === 'parked') body = `<div>Run ${esc(fs.runId)} is parked: ${esc(fs.reason)}</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}${fs.resent ? resentNote(fs, lastSent) : ''}`;
+  else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}${fs.resent ? resentNote(fs, lastSent) : ''}`;
   else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.

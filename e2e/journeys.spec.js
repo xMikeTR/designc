@@ -5108,6 +5108,46 @@ test('approve on PR: a PR that is already merged, or already approved at that co
   expect(gh.posted()).toEqual(['/approve 0123456 done']); // only the seeded one
 });
 
+// A run parked (or failed) for a reason that is not a checkpoint, then the handover was sent again: the PR has a new head to approve.
+function runEnded(reg, status, resentAfter) {
+  const row = (kind, ts, extra) => JSON.stringify({ schema_version: 1, event_id: `e2e-${kind}-${ts}`, ts, by: 'factory', system: 'factory', kind, handover: '20261222-abcdef12', run: 'run-9', ...extra }) + '\n';
+  const t = Date.now() - (resentAfter ? 60000 : -60000);
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  fs.appendFileSync(path.join(reg, 'ledger/pipeline.jsonl'), row('run_started', t - 2000) + row('run_ended', t, { status, reason: 'waiting on a decision D-0007' }));
+}
+for (const status of ['parked', 'failed']) test(`approve on PR: after a ${status} run and a re-send, the pane says so and offers Approve; after approval it points to the build`, async () => {
+  const { reg, gh } = sentOnGithub();
+  runEnded(reg, status, true);
+  session = await launch(reg, { gh });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const fx = page.locator('#sbBody [data-pm="factory"]');
+  await expect(fx).toHaveAttribute('data-fs-state', status);
+  await expect(fx.locator('[data-fs-resent]')).toContainText('You sent the handover again after this run ended');
+  await expect(fx.locator('[data-fs-resent]')).toContainText('approve it on the PR');
+  if (process.env.DESIGNC_SHOTS || process.env.SMALL_FIXES_SHOT) await fx.screenshot({ path: path.join(process.env.SMALL_FIXES_SHOT || process.env.DESIGNC_SHOTS, `resent-${status}.png`) }).catch(() => {}); // a picture only: the pane may redraw under it
+  await fx.getByRole('button', { name: 'Approve on PR' }).click();
+  const dlg = page.locator('[data-approve-pr]');
+  await dlg.getByLabel('Reason').fill('Fixed the design');
+  await dlg.getByRole('button', { name: 'Post approval' }).click();
+  await expect(page.getByText(/Approved 0123456 on PR 7/)).toBeVisible();
+  expect(gh.posted()).toEqual(['/approve 0123456789ab Fixed the design']);
+  await expect(fx.getByRole('button', { name: 'Approve on PR' })).toHaveCount(0);
+  await expect(fx.locator('[data-fs-resent]')).toContainText('You approved it. Next: build it');
+});
+
+test('approve on PR: a run that parked with nothing sent after it shows no Approve button and no re-send note', async () => {
+  const { reg, gh } = sentOnGithub();
+  runEnded(reg, 'parked', false);
+  session = await launch(reg, { gh });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const fx = page.locator('#sbBody [data-pm="factory"]');
+  await expect(fx).toHaveAttribute('data-fs-state', 'parked');
+  await expect(fx.locator('[data-fs-resent]')).toHaveCount(0);
+  await expect(fx.getByRole('button', { name: 'Approve on PR' })).toHaveCount(0);
+});
+
 test('approve on PR: a failure shows why, what to do and the comment to post by hand', async () => {
   const { reg, gh } = sentOnGithub();
   session = await launch(reg, { gh });

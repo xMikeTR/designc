@@ -82,9 +82,9 @@ const FactoryState = (() => {
     if (last.status === 'parked') {
       const k = fromField(last.checkpoint) || classifyPark(last.reason);
       if (k) return { state: 'checkpoint', label: k.kind === 'drift' ? 'Checkpoint: main moved' : 'Checkpoint', ...k, runId, resent, reason: str(last.reason), resume: resumeCommand(runId, resumeArgsOf(rows, runId), platform), explanation: explanationOf(last) };
-      return { state: 'parked', label: 'Parked', runId, reason: str(last.reason), explanation: explanationOf(last) };
+      return { state: 'parked', label: 'Parked', runId, resent, reason: str(last.reason), explanation: explanationOf(last) };
     }
-    return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, reason: str(last.reason), explanation: explanationOf(last) };
+    return { state: 'failed', label: `Run ${str(last.status) || 'ended'}`, runId, resent, reason: str(last.reason), explanation: explanationOf(last) };
   }
 
   return { derive, classifyPark, rowsOf, resumeCommand };
