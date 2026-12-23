@@ -88,7 +88,7 @@ const UiStateGraph = (() => {
     return set;
   }
 
-  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009'];
+  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009', 'UG010'];
 
   function analyse(spec, opts) {
     const g = read(spec), f = [];
@@ -137,7 +137,20 @@ const UiStateGraph = (() => {
       const out = adj.get(n) || [];
       if (out.length && g.hasError(n) && !g.pendingOf(n).length && out.every(t => t.to === n)) add('UG009', 'warning', [n], `State '${n}' shows a failure and its only transitions lead back to itself, so the user is stuck there.`, `Add a transition from '${n}' to another state.`);
     }
-    // 10. with overlays: an overlay state that no combined path reaches
+    // 10. a state whose data says a load failed, but the machine reaches it only through a failed write (a `commits` transition): the screen would show the load error over data that loaded
+    if (!isMap(g.sp.host)) {
+      const into = n => goodTrans(g).filter(t => t.to === n && t.from !== n);
+      const writing = n => g.pendingOf(n).length > 0 && !g.st(n).initial && into(n).length > 0 && into(n).every(t => t.raw.commits === true);
+      const dataOf = isMap(g.sp.data) ? g.sp.data : {};
+      const readKeys = n => g.failedOf(n).filter(k => isMap(dataOf[k]) && /^\s*GET\b/i.test(String(dataOf[k].source)));
+      for (const n of g.names) {
+        const ins = into(n), keys = readKeys(n);
+        if (!keys.length || g.st(n).initial || !ins.length || !ins.every(t => writing(t.from))) continue;
+        const src = [...new Set(ins.map(t => t.from))], k0 = keys[0];
+        add('UG010', 'warning', [n, ...src], `Screen '${g.sp.screen}', state '${n}': the data says ${keys.join(', ')} failed to load (${dataOf[k0].source})${g.st(n).error ? `, with the message "${g.st(n).error}"` : ''}. The state machine says '${n}' is reached only from ${src.map(x => `'${x}'`).join(', ')}, a state a commits transition (a write such as Save) starts, so only a failed write gets there. The screen would show the load error in place of ${keys.join(', ')}, which did load.`, `If a write failed, make 'failed' name a data key for that write (source 'POST ...') instead of ${keys.join(', ')}. If a load can fail there, add a transition into '${n}' from the loading state, or use your load-failure state.`);
+      }
+    }
+    // 11. with overlays: an overlay state that no combined path reaches
     const ovs = overlayList(g, opts);
     if (ovs.length && g.initial.length === 1) {
       const m = combined(g, ovs), seenO = new Set(m.reach().map(x => x.o));
