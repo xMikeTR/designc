@@ -219,3 +219,32 @@ test('handover: the page carries the combined machine and paths, the overlay scr
   const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
   assert.ok(validate(doc), JSON.stringify(validate.errors));
 });
+
+// ---- popups have no model element of their own: they are in scope when their page is
+const pageOnly = (o = {}) => {
+  const f = fixture(), specs = NAMES.map(n => ({ path: `ui/specs/${n}.json`, text: JSON.stringify({ ...spec(n), status: 'bound', file: `src/${n}.tsx`, ...(o.status && o.status[n] ? { status: o.status[n] } : {}) }, null, 2) + '\n' }));
+  f.modelText = f.modelText.replace('api = container', 'ordersgrid = container "OrdersGrid" {\n        tags "UI"\n      }\n      api = container');
+  const previews = NAMES.filter(n => !(o.noPreview || []).includes(n)).map(n => ({ screen: n, approved_ts: 1700, files: { 'ready-chromium-linux.png': 'a'.repeat(64) } }));
+  f.ui = { ...f.ui, specs: [...f.ui.specs, ...specs], previews: [...f.ui.previews, ...previews] };
+  return f;
+};
+test('popups: with only the page a model element, the popups still freeze with the page and the page machine can be driven', () => {
+  const plan = Core.handoverPlan(inputs(pageOnly())), doc = JSON.parse(plan.files.find(x => x.path.endsWith('/ui.json')).text);
+  assert.deepEqual(doc.screens.map(s => s.screen), ['orders-grid-bulk-tag', 'orders-grid-delete-confirm', 'orders-grid-tags-menu', 'orders-grid', 'orders']);
+  assert.deepEqual(doc.screens.find(s => s.screen === 'orders-grid').overlays, ['orders-grid-bulk-tag', 'orders-grid-delete-confirm', 'orders-grid-tags-menu']);
+  for (const n of ['orders-grid-bulk-tag', 'orders-grid-tags-menu']) assert.ok(plan.files.some(x => x.path.endsWith(`/ui/specs/${n}.json`)), n);
+  assert.match(plan.files.find(x => x.path.endsWith('/handover.yaml')).text, /orders-grid-bulk-tag/);
+});
+test('popups: an unbound popup, or one with no approved previews, refuses the freeze and names the popup', () => {
+  assert.throws(() => Core.handoverPlan(inputs(pageOnly({ status: { 'orders-grid-bulk-tag': 'minted' } }))), /screen orders-grid-bulk-tag \(a popup of orders-grid\) is not bound/);
+  assert.throws(() => Core.handoverPlan(inputs(pageOnly({ noPreview: ['orders-grid-delete-confirm'] }))), /screen orders-grid-delete-confirm \(a popup of orders-grid\) has no approved previews/);
+});
+test('popups: the gate says it first, naming the popup', () => {
+  const f = pageOnly({ status: { 'orders-grid-bulk-tag': 'minted' } });
+  const clauses = Ui.clauses({ ...load(REG), specs: f.ui.specs, uiElements: ['OrdersGrid'], previews: {}, specHashes: {}, ledger: [] }).clauses.map(c => (typeof c === 'string' ? c : c.text));
+  assert.ok(clauses.some(t => /orders-grid-bulk-tag\.json: popup of orders-grid: spec not bound/.test(t)), clauses.join('\n'));
+});
+test('popups: a page with no popups gets no overlays field', () => {
+  const f = fixture(), a = Core.handoverPlan(inputs(f));
+  assert.ok(!JSON.parse(a.files.find(x => x.path.endsWith('/ui.json')).text).screens.some(s => s.overlays));
+});

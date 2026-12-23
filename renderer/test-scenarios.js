@@ -284,8 +284,10 @@ const TestScenarios = (() => {
     if (typeof render.file !== 'string' || !render.file) throw refuse(`scenario ${id}: ui spec ${render.screen} has no \`file\` (the page the test renders)`);
     const op = typeof operations === 'function' ? operations(scenario.effect && scenario.effect.operation) : null;
     if (!op) throw refuse(`scenario ${id}: operation ${scenario.effect && scenario.effect.operation} is not in a pinned OpenAPI file`);
-    // The clicks that open the overlay: the page placement that anchors it; for a new-style overlay opened from another overlay
+    // New-style overlays only (old-style ones keep their frozen output). The clicks that open the overlay: the page placement that anchors it; for a new-style overlay opened from another overlay
     // (anchor '<overlay screen>/<placement id>'), the clicks that open that one first, then the option.
+    const hasData = sp => isObj(sp.host) && sp.host.state === undefined && isObj(sp.data) && Object.keys(sp.data).length > 0;
+    const opened = [];   // the overlays the click path opens, outermost first: their own data is mocked too (testFile)
     const openers = (spec, seen = []) => {
       const h = spec.host, a = String(h.anchor), slash = a.indexOf('/');
       if (slash >= 0) {
@@ -293,10 +295,13 @@ const TestScenarios = (() => {
         if (!src || !isObj(src.host) || seen.includes(src.screen)) throw refuse(`scenario ${id}: host anchor ${a} of ${spec.screen} is not an overlay of ${render.screen}`);
         const pl = Object.values(isObj(src.slots) ? src.slots : {}).flat().find(p => isObj(p) && p.id === a.slice(slash + 1));
         if (!pl || !isObj(pl.locator)) throw refuse(`scenario ${id}: host anchor ${a} has no locator on ${src.screen}`);
-        return [...openers(src, [...seen, spec.screen]), { verb: 'click', role: pl.locator.role, name: pl.locator.name }];
+        const before = openers(src, [...seen, spec.screen]);
+        if (hasData(spec)) opened.push(spec);
+        return [...before, { verb: 'click', role: pl.locator.role, name: pl.locator.name }];
       }
       const anchor = Object.values(isObj(render.slots) ? render.slots : {}).flat().find(p => isObj(p) && p.id === a);
       if (!anchor || !isObj(anchor.locator)) throw refuse(`scenario ${id}: host anchor ${a} has no locator on ${render.screen}`);
+      if (hasData(spec)) opened.push(spec);
       return [{ verb: 'click', role: anchor.locator.role, name: anchor.locator.name }];
     };
     const prefix = hosted ? openers(own) : [];
@@ -314,7 +319,7 @@ const TestScenarios = (() => {
       const body = scenario.effect.body === undefined ? null : fill(scenario.effect.body, ex, id, where);
       return { title: `${id} example ${i + 1}`, steps, request: { method: op.method, path: path_, body } };
     });
-    return { id, path: path || null, screen: render.screen, component: render.component, file: render.file, state: startState(render), cases };
+    return { id, path: path || null, screen: render.screen, component: render.component, file: render.file, state: startState(render), ...(opened.length ? { overlays: opened.map(o => ({ screen: o.screen, state: startState(o) })) } : {}), cases };
   }
 
   // The text of ui-contract/tests/<screen>.scenarios.page.test.tsx: one test per (scenario, example) of the compiled scenarios of one
@@ -330,6 +335,9 @@ const TestScenarios = (() => {
       if (s.verb === 'select') return `await ${loc}.selectOptions(${lit(String(s.value))});`;
       return `await ${loc}.click();`;
     };
+    // Overlays the click paths open: the popup's own GETs (e.g. its option list) need handlers too. Imported once per screen.
+    const ovScreens = [...new Set(list.flatMap(c => (c.overlays || []).map(o => o.screen)))];
+    const ovName = scr => `overlay${ovScreens.indexOf(scr)}`;
     const tests = [];
     for (const c of list) for (const k of c.cases) {
       const r = k.request;
@@ -341,7 +349,7 @@ const TestScenarios = (() => {
         const text = await request.clone().text();
         sent = text ? JSON.parse(text) : null;
         return new HttpResponse(null, { status: 204 });
-      }),
+      }),${(c.overlays || []).map(o => `\n      ...handlersFor(${ovName(o.screen)} as any, ${lit(o.state)}),`).join('')}
     );
     await render(<Setup><div data-testid="ui-root"><Page /></div></Setup>);
     await expect.element(page.getByTestId("ui-root")).toBeInTheDocument();
@@ -357,7 +365,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { http, HttpResponse } from "msw";
 import spec from "../specs/${screen}.json";
-import * as PageModule from "../../${noExt}";
+${ovScreens.map(o => `import ${ovName(o)} from "../specs/${o}.json";\n`).join('')}import * as PageModule from "../../${noExt}";
 import { handlersFor, useWorker } from "../preview/vitest-ui";
 
 const Page = ((PageModule as any)[${lit(c0.component)}] ?? (PageModule as any).default) as React.ComponentType;
