@@ -43,6 +43,9 @@ function within(root, rel) {
   return r.split(path.sep).join('/') || '.';
 }
 
+// The Factory leaves an empty ledger/.fold.lock after a run. It is never a change: not listed, so never counted or committed.
+const FOLD_LOCK = 'ledger/.fold.lock';
+
 async function status(root) {
   const prefix = await run(root, ['rev-parse', '--show-prefix']);
   if (prefix.error) return { error: prefix.error };
@@ -58,7 +61,7 @@ async function status(root) {
     else if (line.startsWith('1 ') || line.startsWith('u ')) {
       const f = line.split(' '); const xy = f[1]; const file = f.slice(line.startsWith('1 ') ? 8 : 10).join(' ');
       out.files.push({ path: pre && file.startsWith(pre) ? file.slice(pre.length) : file, index: xy[0], worktree: xy[1] });
-    } else if (line.startsWith('? ')) { const file = line.slice(2); out.files.push({ path: pre && file.startsWith(pre) ? file.slice(pre.length) : file, index: '?', worktree: '?' }); }
+    } else if (line.startsWith('? ')) { const file = line.slice(2); if ((pre && file.startsWith(pre) ? file.slice(pre.length) : file) === FOLD_LOCK) continue; out.files.push({ path: pre && file.startsWith(pre) ? file.slice(pre.length) : file, index: '?', worktree: '?' }); }
   }
   return out;
 }

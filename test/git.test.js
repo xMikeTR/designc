@@ -411,3 +411,13 @@ test('rebase refuses a dirty tree, itself, a missing branch and a flag', async (
   put(top, 'reg/dirty.txt', 'd\n');
   assert.match((await git.rebase(reg, 'main')).error, /Commit or stash/);
 });
+
+test('status never lists the untracked ledger fold lock, and still lists real ledger files beside it', async () => {
+  const { top, reg } = repo();
+  put(top, 'reg/ledger/.fold.lock', ''); put(top, 'reg/ledger/checks.jsonl', '{}\n'); put(top, 'reg/ledger/other/.fold.lock', '');
+  const s = await git.status(reg);
+  assert.deepEqual(s.files.map(f => f.path).sort(), ['ledger/checks.jsonl', 'ledger/other/.fold.lock']);
+  assert.equal(require('../renderer/change.js').onlyLedgerChanges(s.files), false);
+  fs.rmSync(path.join(reg, 'ledger/other'), { recursive: true });
+  assert.equal(require('../renderer/change.js').onlyLedgerChanges((await git.status(reg)).files), true);
+});

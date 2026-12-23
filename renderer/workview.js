@@ -20,7 +20,16 @@ done_when:
 # target: { document: "https://..." }   or   { jira: "DEMO-123" }   or   { investigation: "the question" }
 `;
 
-async function loadWork() {
+// Loads run one at a time. A call that arrives while one is running does not start a second pass over the same arrays
+// (two passes both pushed, which reported a false "duplicate work item id"); it asks for one more pass after this one
+// and waits for it, so the result a caller sees is never older than its call.
+let workLoading = null, workAgain = false;
+function loadWork() {
+  if (workLoading) { workAgain = true; return workLoading; }
+  workLoading = (async () => { try { do { workAgain = false; await loadWorkOnce(); } while (workAgain); } finally { workLoading = null; } })();
+  return workLoading;
+}
+async function loadWorkOnce() {
   A.work = []; A.workErrors = []; A.workWarnings = [];
   await loadTestScenarios();
   await loadParityScenarios();
