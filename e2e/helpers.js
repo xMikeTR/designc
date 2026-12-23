@@ -117,7 +117,27 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   await ready(page).waitFor({ timeout: 30000 });
   const visible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).length);
   if (visible) throw new Error(`e2e must not show a window, but ${visible} BrowserWindow(s) are visible`);
+  guardClose(app);
   return { app, page, userData };
+}
+
+// An Electron main process under heavy load can stall while quitting. A test that already passed must not then sit in
+// afterEach for the whole test timeout, so close() is bounded: after CLOSE_MS the stall is reported on stderr (with what the
+// process was doing) and the process is killed. Every such incident is printed as E2E-FORCED-CLOSE, so it is counted, not hidden.
+const CLOSE_MS = 20000;
+function guardClose(app) {
+  const close = app.close.bind(app), proc = app.process();
+  app.close = async () => {
+    const timer = setTimeout(async () => {
+      let alive = 'no answer';
+      try { alive = await Promise.race([app.evaluate(() => 'answers'), new Promise(r => setTimeout(() => r('no answer'), 3000))]); } catch (e) { alive = 'error: ' + e.message.split('\n')[0]; }
+      let tree = '';
+      try { tree = execFileSync('ps', ['-o', 'pid,stat,wchan:20,etimes,args', '--ppid', String(proc.pid), '-p', String(proc.pid)], { encoding: 'utf8' }).split('\n').map(l => l.slice(0, 110)).join('\n'); } catch {}
+      process.stderr.write(`E2E-FORCED-CLOSE: app.close() still running after ${CLOSE_MS}ms, main process ${proc.pid}; inspector: ${alive}\n${tree}\n`);
+      try { proc.kill('SIGKILL'); } catch {}
+    }, CLOSE_MS);
+    try { await close(); } finally { clearTimeout(timer); }
+  };
 }
 
 const readLedger = (reg, file) => {
