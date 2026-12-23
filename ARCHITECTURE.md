@@ -119,7 +119,7 @@ C4Container
 | `designc-mcp.js` (47) | Stateless stdio MCP server; forwards `tools/list` and `tools/call` to the bridge with the per-run token and session id | — | Spawned by ACP agents | Main process over HTTP |
 | `test/` (277 files) | Node test runner suites for core, ledger, extract, canvas | — | — | — |
 | `dev/` | Mock gateway, mock ACP agent, mock AG-UI service | — | — | — |
-| `e2e/`, `playwright.config.js`, `scripts/agent-gate.sh` | End-to-end journeys of the app (`journeys.spec.js`), launched by `helpers.js` with a scratch user data folder (`trustAllFolders`) on a scratch copy of `sample-registry` or `e2e/fixtures/ready-registry` (a registry whose gate is ready). The Stop hook runs the `@critical` ones when app files changed since the last pass (hash stamp in `.claude/e2e-pass`) and exits 2 on failure | — | `test/e2e-guard.test.js` | Electron, xvfb |
+| `e2e/`, `playwright.config.js`, `scripts/agent-gate.sh` | End-to-end journeys of the app (`e2e/*.spec.js`, split by area, none over 1000 lines; cross-file helpers in `journey-shared.js`), launched by `helpers.js` with a scratch user data folder (`trustAllFolders`) on a scratch copy of `sample-registry` or `e2e/fixtures/ready-registry` (a registry whose gate is ready). The Stop hook runs the `@critical` ones when app files changed since the last pass (hash stamp in `.claude/e2e-pass`) and exits 2 on failure | — | `test/e2e-guard.test.js` | Electron, xvfb |
 
 ## Module Dependency Diagram
 

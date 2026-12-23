@@ -934,7 +934,7 @@ npm test                          # node --test "test/**/*.test.js"
 npm run e2e                       # @critical journeys; the app stays hidden on every OS (xvfb-run is optional)
 ```
 
-The end-to-end journeys (`e2e/journeys.spec.js`) drive the real app on a scratch copy of the registry. `scripts/agent-gate.sh` runs them as a Claude Code Stop hook. They are never skipped or loosened.
+The end-to-end journeys (`e2e/*.spec.js`, one file per area) drive the real app on a scratch copy of the registry. `scripts/agent-gate.sh` runs them as a Claude Code Stop hook. They are never skipped or loosened.
 
 Core logic, the extractors, the ledger, the CLI and the governance checks run in Node. Headless app runs use `DESIGNC_SNAPSHOT` and `DESIGNC_STEPS` (see below). Scripted mocks in `dev/` (gateway, ACP agent, AG-UI service, Anthropic API, eval and suite runners) let you try the agent flows without real keys. Always run flows against a copy of `sample-registry`, because they write files.
 
