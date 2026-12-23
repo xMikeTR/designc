@@ -1,0 +1,23 @@
+{
+  "name": "ExportMenu",
+  "import": "@your-org/ui",
+  "category": "action",
+  "description": "Planned from mockup bordereaux; not built yet. Replace this draft with the real manifest.",
+  "props": {
+    "label": {
+      "type": "string"
+    }
+  },
+  "data": {},
+  "states": [
+    "loading",
+    "ready",
+    "empty",
+    "error",
+    "forbidden"
+  ],
+  "status": "planned",
+  "source": {
+    "path": "src/components/ExportMenu.tsx"
+  }
+}

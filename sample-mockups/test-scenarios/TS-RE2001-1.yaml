@@ -1,0 +1,11 @@
+id: TS-RE2001-1
+requirement: "RE-2001"
+title: "An underwriter filters bordereaux by cedant"
+given:
+  - "the bordereaux screen is shown"
+when:
+  - "the underwriter picks a cedant in the Cedant filter"
+then:
+  - "only that cedant's bordereaux are listed"
+  - "the total premium covers the filtered list"
+by: human
