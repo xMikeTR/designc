@@ -670,11 +670,15 @@ const Ui = (() => {
   function previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push }) {
     const latest = (kind, screen) => (ledger || []).filter(e => e.kind === kind && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
     for (const name of uiElements) {
-      const mine = [...parsed.values()].filter(x => isMap(x.spec) && x.spec.component === name).sort(byPath2);
+      const pages = [...parsed.values()].filter(x => isMap(x.spec) && x.spec.component === name);
+      // A new-style popup (host without state) has no element of its own: it is judged with the page that hosts it, as handoverUi takes it.
+      const isPopup = sp => isMap(sp.host) && sp.host.state === undefined;
+      const mine = [...new Set([...pages, ...[...parsed.values()].filter(x => isMap(x.spec) && isPopup(x.spec) && pages.some(h => h.spec.screen === x.spec.host.screen && !isPopup(h.spec)))])].sort(byPath2);
       if (!mine.length) { push(`no screen spec for component ${name}. Add ui/specs/<screen>.json with component "${name}"`, { about: [name] }); continue; }
       for (const { path, spec } of mine) {
         const screen = spec.screen, extra = { about: [name], path, screen };
-        const say = (msg, hint) => push(fmt(path, '', msg, hint), extra);
+        const popup = isPopup(spec) && spec.component !== name;
+        const say = (msg, hint) => push(fmt(path, '', popup ? `popup of ${spec.host.screen}: ${msg}` : msg, hint), extra);
         if (spec.status !== 'bound') { say('spec not bound', 'Check the previews, then press Approve and bind'); continue; }
         const rend = latest('ui_preview_rendered', screen);
         if (!rend) { say('previews not rendered', `Run factory-s2 preview for ${screen}`); continue; }
@@ -685,7 +689,7 @@ const Ui = (() => {
         const keys = Object.keys(disk).sort();
         if (canon(Object.fromEntries(keys.map(k => [k, disk[k]]))) !== canon(held)) { say('approval is stale: files changed since', 'Render again, then approve'); continue; }
         if (appr.spec !== specHashes[screen]) { say('approval is stale: the spec changed since', 'Render again, then approve'); continue; }
-        const crit = acceptance.filter(a => a && a.component === name);
+        const crit = popup ? [] : acceptance.filter(a => a && a.component === name);
         const wanted = crit.length ? [...new Set(crit.flatMap(a => (Array.isArray(a.states) ? a.states : [])))] : Object.keys(isMap(spec.states) ? spec.states : {});
         for (const st of wanted) if (!Object.keys(held).some(k => !k.includes('/') && k.startsWith(`${st}-`) && k.endsWith('.png'))) say(`no approved preview for state ${st}`, 'Render the spec again, then approve');
       }

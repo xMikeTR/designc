@@ -354,21 +354,25 @@ export { expect };
     if (!ui) return null;
     const uiNames = new Set([...model.elements.values()].filter(e => UI.isUiTagged(e, x => (x.parent ? model.elements.get(x.parent) : null)) && (!inScope || inScope.includes(e.name))).map(e => e.name));
     const pack = UI.readPack(ui.pack || { components: [], templates: [] }, null);
+    // A new-style overlay (a popup: host without state) has no model element of its own: it is in scope when the page that hosts it is.
+    const parsedSpecs = [];
+    for (const f of ui.specs || []) { try { const o = JSON.parse(f.text); if (o && typeof o === 'object') parsedSpecs.push(o); } catch { /* refused in the loop below */ } }
+    const popupInScope = spec => SG.isNewOverlay(spec) && parsedSpecs.some(h => h.screen === spec.host.screen && !SG.isNewOverlay(h) && uiNames.has(h.component));
     const screens = [], copies = [], seen = new Set(), plannedNames = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
     for (const f of [...(ui.specs || [])].sort((x, y) => (x.path < y.path ? -1 : 1))) {
       let spec; try { spec = JSON.parse(f.text); } catch { throw new Error(`handover refused: ${f.path} does not parse as JSON`); }
-      if (!spec || typeof spec !== 'object' || !uiNames.has(spec.component)) continue;
-      const screen = spec.screen;
-      if (spec.status !== 'bound') throw new Error(`handover refused: screen ${screen} is not bound (${f.path})`);
+      if (!spec || typeof spec !== 'object' || !(uiNames.has(spec.component) || popupInScope(spec))) continue;
+      const screen = spec.screen, what = SG.isNewOverlay(spec) ? `screen ${screen} (a popup of ${spec.host.screen})` : `screen ${screen}`;
+      if (spec.status !== 'bound') throw new Error(`handover refused: ${what} is not bound (${f.path})`);
       const prev = (ui.previews || []).find(p => p.screen === screen);
-      if (!prev || !prev.files || !Object.keys(prev.files).length) throw new Error(`handover refused: screen ${screen} has no approved previews`);
+      if (!prev || !prev.files || !Object.keys(prev.files).length) throw new Error(`handover refused: ${what} has no approved previews`);
       const tpl = pack.templates.get(spec.template);
-      if (!tpl) throw new Error(`handover refused: screen ${screen} uses template ${spec.template}, which is not in ui/pack/templates/`);
+      if (!tpl) throw new Error(`handover refused: ${what} uses template ${spec.template}, which is not in ui/pack/templates/`);
       const names = [...new Set(Object.values(spec.slots && typeof spec.slots === 'object' ? spec.slots : {}).flatMap(list => (Array.isArray(list) ? list : []).map(x => x && x.component).filter(Boolean)))].sort();
       const comps = names.map(n => {
         const c = pack.components.get(n);
-        if (!c) throw new Error(`handover refused: screen ${screen} places ${n}, which is not in ui/pack/components/`);
+        if (!c) throw new Error(`handover refused: ${what} places ${n}, which is not in ui/pack/components/`);
         const text = (ui.pack.components.find(x => x.path === c.file) || {}).text;
         if (UI.isPlanned({ text })) plannedNames.add(n);
         return { name: n, path: c.file, text };
