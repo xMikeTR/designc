@@ -330,10 +330,11 @@ async function loadUi() {
   const files = async d => (await host.list(d, ['.json'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   const pack = { components: await files('ui/pack/components'), templates: await files('ui/pack/templates') };
   const specs = await files('ui/specs'), holdouts = await files('ui/holdout'), legacy = await files('ui/legacy');
-  try { for (const r of await host.registries()) if (r.exists && await uiSource(r.key)) A.uiRegistries.push(r.key); } catch { /* none listed */ }
+  const here = new Set();   // registries this machine lists, so a pin naming another one is not read (the read would log "not listed" every load)
+  try { for (const r of await host.registries()) if (r.exists) { here.add(r.key); if (await uiSource(r.key)) A.uiRegistries.push(r.key); } } catch { /* none listed */ }
   if (!pack.components.length && !pack.templates.length && !specs.length && !holdouts.length && !legacy.length) return;
   const pin = Ui.latestPin(A.ledger || []), sources = {};
-  if (pin && (pack.components.length || pack.templates.length)) sources[pin.pack] = await uiSource(pin.registry);
+  if (pin && (pack.components.length || pack.templates.length)) sources[pin.pack] = here.has(pin.registry) ? await uiSource(pin.registry) : null;
   // parity/scenarios, parsed, for the state rules (a file that does not parse is parity's problem, not the gate's).
   const scenarios = [];
   try { for (const f of await host.list('parity/scenarios', ['.yaml', '.yml'])) { try { const o = jsyaml.load(textOf(f.path) ?? f.text); if (o && typeof o === 'object' && !Array.isArray(o)) scenarios.push(o); } catch { /* parity says so */ } } } catch { /* none */ }
