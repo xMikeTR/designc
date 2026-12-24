@@ -81,9 +81,14 @@ test('user can mint a structured test scenario and see it blocked from binding b
   const popupRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-uiapprove="orders-grid-tags-menu"]') });
   await expect(popupRow.locator('[data-ug="UG011"]')).toContainText("'Manual apply' leads to Save, but nothing says what it saves.");
   await expect(popupRow.getByRole('button', { name: 'Approve and bind' })).toBeEnabled();
-  await expect(page.locator('#sbBody .item').filter({ has: page.locator('[data-uiapprove="orders-grid-bulk-tag"]') }).locator('[data-ug]')).toHaveCount(0);
-  await page.waitForTimeout(1500); // let the sidebar settle, then bring the row into the picture
-  await page.evaluate(() => document.querySelector('[data-uiapprove="orders-grid-tags-menu"]').scrollIntoView({ block: 'center' }));
+  // The other popup of the page loads its own 'tags' and shows no state for loading or failing (UG005, one finding for the key). It is not the popup above's.
+  const bulkRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-uiapprove="orders-grid-bulk-tag"]') });
+  await expect(bulkRow.locator('[data-ug="UG005"]')).toHaveText(/'tags' is loaded from GET \/api\/tags, but no state shows it loading or failing\./);
+  await expect(bulkRow.locator('[data-ug="UG011"]')).toHaveCount(0);
+  await expect(popupRow.locator('[data-ug="UG005"]')).toHaveCount(0);
+  // The sidebar draws again when the scenarios arrive; scroll once the note says they are in (no "not checked" line), then take the picture.
+  await expect(page.locator('#sbBody [data-ug-skipped]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => { const b = document.querySelector('[data-uiapprove="orders-grid-bulk-tag"]'); if (!b) return false; b.scrollIntoView({ block: 'start' }); return true; })).toBe(true);
   await shot(page, 'ug011-screen');
   // The strict mint reads the requirement page, so the person chooses the folder of pages first (a native dialog; answer it, then leave the import review).
   await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));

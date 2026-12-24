@@ -19,19 +19,20 @@ test('opening the popup that holds the control shows Manual apply, with its page
   assert.equal(r.items[0].page, 'orders-grid');
   assert.equal(r.items[0].path, 'ui/specs/orders-grid-tags-menu.json');
 });
-test('opening an unrelated popup of the same page does not show it, nor the page-only warning', () => {
-  for (const s of ['orders-grid-bulk-tag', 'orders-grid-delete-confirm']) assert.deepEqual(N.forScreen(specs, s, []).items, []);
+test('opening an unrelated popup of the same page does not show it, nor the page-only warning; a popup shows only its own', () => {
+  assert.deepEqual(N.forScreen(specs, 'orders-grid-delete-confirm', []).items, []);
+  assert.deepEqual(codes(N.forScreen(specs, 'orders-grid-bulk-tag', [])), [['UG005', 'orders-grid-bulk-tag']]); // it loads 'tags' itself and shows no loading or failing
 });
 test('opening the page shows all of them: the page warning and the popup one', () => {
   const r = N.forScreen(specs, 'orders-grid', []);
-  assert.deepEqual(codes(r), [['UG010', 'orders-grid'], ['UG011', 'orders-grid-tags-menu']]);
+  assert.deepEqual(codes(r), [['UG010', 'orders-grid'], ['UG011', 'orders-grid-tags-menu'], ['UG005', 'orders-grid-bulk-tag']]);
 });
 test('a scenario that clicks the control clears it, on the page and on the popup (the scenario may be of either screen)', () => {
   assert.deepEqual(N.forScreen(specs, 'orders-grid-tags-menu', [clickManual]).items, []);
   assert.deepEqual(N.forScreen(specs, 'orders-grid-tags-menu', [{ rec: clickManual, path: 'test-scenarios/x.yaml' }]).items, []);
-  assert.deepEqual(codes(N.forScreen(specs, 'orders-grid', [clickManual])), [['UG010', 'orders-grid']]);
+  assert.deepEqual(codes(N.forScreen(specs, 'orders-grid', [clickManual])), [['UG010', 'orders-grid'], ['UG005', 'orders-grid-bulk-tag']]);
   // A scenario of some other screen does not clear it.
-  assert.equal(N.forScreen(specs, 'orders-grid', [{ ...clickManual, screen: 'orders' }]).items.length, 2);
+  assert.equal(N.forScreen(specs, 'orders-grid', [{ ...clickManual, screen: 'orders' }]).items.length, 3);
 });
 test('scenarios not in memory: UG011 is left out and says so, instead of calling every control data-less', () => {
   const r = N.forScreen(specs, 'orders-grid-tags-menu', null);
@@ -40,11 +41,11 @@ test('scenarios not in memory: UG011 is left out and says so, instead of calling
   assert.match(N.agentText(r), /UG011 not checked/);
 });
 test('the touched-screens filter: only touched screens are listed, a touched popup brings its page only for findings that involve it', () => {
-  assert.deepEqual(N.forTouched(specs, new Set(['orders-grid-bulk-tag']), []).items, []);
+  assert.deepEqual(codes(N.forTouched(specs, new Set(['orders-grid-bulk-tag']), [])), [['UG005', 'orders-grid-bulk-tag']]);
   assert.deepEqual(codes(N.forTouched(specs, new Set(['orders-grid-tags-menu']), [])), [['UG011', 'orders-grid-tags-menu']]); // not the page's UG010
-  assert.deepEqual(codes(N.forTouched(specs, new Set(['orders-grid']), [])), [['UG010', 'orders-grid'], ['UG011', 'orders-grid-tags-menu']]);
+  assert.deepEqual(codes(N.forTouched(specs, new Set(['orders-grid']), [])), [['UG010', 'orders-grid'], ['UG011', 'orders-grid-tags-menu'], ['UG005', 'orders-grid-bulk-tag']]);
   // Both touched: each finding once.
-  assert.equal(N.forTouched(specs, new Set(['orders-grid', 'orders-grid-tags-menu']), []).items.length, 2);
+  assert.equal(N.forTouched(specs, new Set(['orders-grid', 'orders-grid-tags-menu']), []).items.length, 3);
   assert.deepEqual(N.forTouched(specs, new Set(), []).items, []);
   assert.deepEqual(N.forTouched(specs, new Set(['nothing-here']), []).items, []);
 });

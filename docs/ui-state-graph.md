@@ -12,13 +12,19 @@ Every screen spec has `states` (one marked `initial`) and `transitions`. `render
 | UG002 | error | A transition names a `from` or `to` state the spec does not define. |
 | UG003 | error | A state cannot be reached from the initial state. |
 | UG004 | warning | A dead end that is a real problem: a state with `pending` data and no way out (the user waits forever), or a state with `failed` or `error` and no way out (no retry, no back). |
-| UG005 | warning | The screen loads data (some state has `pending`) but no state has `failed` or `error`. What does the user see when the request fails? |
+| UG005 | warning | Two cases. The screen loads data (some state has `pending`) but no state has `failed` or `error`: what does the user see when the request fails? And, one finding per data key whose `source` is a `GET`: no state lists the key in `pending`, or none lists it in `failed`, so the built page would show nothing while it loads or when it fails (an empty dropdown). See below. |
 | UG006 | warning | A loading state can move on, but no state reachable from it has that data present (not pending, not failed there). |
 | UG007 | warning | A `click`, `fill` or `select` transition uses a role and name that no placement in `slots` has as its `locator`. |
 | UG008 | warning | In one state the same trigger leads to two different states. |
 | UG009 | warning | A failure state whose only transitions loop back to itself. |
 | UG010 | warning | A state's `failed` names a data key whose source is a `GET` (a load failed), but the machine reaches that state only from states that a `commits` transition starts and that are waiting on data (a save in flight). Only a failed save gets there, yet its data says a load failed, so the screen shows the load error in place of data that did load. The spec can say a failed save: give the save its own data key (`source: "POST /..."`) and put that key in `failed`. Skipped for overlays and for states a load can reach. |
 | UG011 | warning | A control that leads towards a write (a click that arrives at a state waiting on a request) but supplies no data: nothing fills or selects a field on the way, and no approved scenario of the screen or its popups clicks it. "Manual apply" staging a change with no fields is the case. A control that needs no input stays silent: a click that is itself the write (Delete with its own confirm, Retry, Refresh), Cancel, Close, Back, opening a popup, selecting rows and then a bulk action. Same test and same paths as the Factory's plan check (UI_CONTROL_STAGES_NO_DATA), so the two agree; see below. |
+
+### UG005 for every GET key
+
+Each data key whose source is a `GET` needs a state that lists it in `pending` and one that lists it in `failed`. One finding per key, naming the request: "'tags' is loaded from GET /api/tags, but no state shows it loading or failing." (or "...loading." or "...failing." when only one is missing). What counts as covered: a state with `failed` naming the key; a generic error state (an `error` message and no `failed` keys), which covers every load; a failure state (`failed` or `error`) that sets the key in its own `data` (null: nothing selected), because the spec has then said what shows. When the screen already gets the screen-level finding above (it loads and has no failure state at all), a key that is `pending` is not reported again. A popup whose host page has a data key with the same `GET` source leaves that load to the page and stays silent; a popup that loads its own data warns on its own row. "Loaded but empty" is not checked: a state can say it with `data: {key: []}`, but nothing requires one, and it would flag most screens.
+
+A popup's own `pending` and `failed` states reach the combined machine and `paths` (each is a `popup/state` overlay state with its own steps, and a `data arrives` or `request fails` event is a step), so the Factory gets test paths for them. The overlay state's `meta` carries `overlay`, `state`, `mode` and `description` but not `pending`, `failed` or `error` (a page state's does), so a test knows the path but not which key is meant to be loading.
 
 ### UG011: what "has data" means
 
