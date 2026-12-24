@@ -66,7 +66,7 @@ export default defineConfig({ testDir: 'tests/acceptance', timeout: 15000, repor
 function run(dir, base) {
   return new Promise(resolve => {
     const t0 = Date.now();
-    const p = spawn(process.execPath, [path.join(pw, '@playwright', 'test', 'cli.js'), 'test'], { cwd: dir, env: { ...process.env, DESIGNC_BASE_URL: base, CHROME_PATH: chrome(), PW_TEST_HTML_REPORT_OPEN: 'never' } });
+    const p = spawn('nice', ['-n', '19', process.execPath, path.join(pw, '@playwright', 'test', 'cli.js'), 'test', '--workers=1'], { cwd: dir, env: { ...process.env, DESIGNC_BASE_URL: base, CHROME_PATH: chrome(), PW_TEST_HTML_REPORT_OPEN: 'never' } });
     let log = ''; p.stdout.on('data', d => { log += d; }); p.stderr.on('data', d => { log += d; });
     const kill = setTimeout(() => p.kill('SIGKILL'), 90000);
     p.on('close', () => {
@@ -90,15 +90,16 @@ const EXPECT = {
   'logs-error': { ready: P, loading: P, empty: P, error: X },
 };
 
-test('generated page-state specs, run in a browser: right page passes, a page that ignores a state or breaks elsewhere fails', { skip: !chrome() ? 'no Chromium found (set CHROME_PATH)' : !haveRunner ? 'no @playwright/test installed' : false, timeout: 240000 }, async () => {
+test('generated page-state specs, run in a browser: right page passes, a page that ignores a state or breaks elsewhere fails', { skip: !chrome() ? 'no Chromium found (set CHROME_PATH)' : !haveRunner ? 'no @playwright/test installed' : false, timeout: 300000 }, async () => {
   const { files } = Core.acceptanceSpecs({ model: F.model, criteria: [F.four()], screens: F.specs() });
   const srv = await serve(), port = srv.address().port, dirs = [];
   try {
-    const out = await Promise.all(Object.keys(EXPECT).map(async v => {
+    const out = []; // one browser at a time: other tests in the suite are timing-sensitive
+    for (const v of Object.keys(EXPECT)) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-states-')); dirs.push(dir);
       project(dir, files);
-      return [v, await run(dir, `http://127.0.0.1:${port}/${v}/`)];
-    }));
+      out.push([v, await run(dir, `http://127.0.0.1:${port}/${v}/`)]);
+    }
     for (const [v, r] of out) assert.deepEqual(r.got, EXPECT[v], `page variant "${v}" (${r.ms} ms)\n${r.log.slice(-1500)}`);
   } finally { srv.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); }
 });
