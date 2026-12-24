@@ -1,4 +1,4 @@
-/* designc desktop: the state-graph warnings (UG001-UG012) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
+/* designc desktop: the state-graph warnings (UG001-UG013) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
    docs: docs/ui-state-graph.md (Where the warnings show)
 
    UiStateGraph.analyse works on a page with its overlays (popups) and the scenarios that click their controls. A registry screen is one

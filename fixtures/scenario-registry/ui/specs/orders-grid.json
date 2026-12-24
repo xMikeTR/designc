@@ -105,7 +105,8 @@
       "pending": [
         "orders"
       ],
-      "description": "Save in progress"
+      "unsaved": true,
+      "description": "Save in progress. Leaving the page still warns"
     },
     "failed": {
       "failed": [

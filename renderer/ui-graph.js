@@ -89,7 +89,7 @@ const UiStateGraph = (() => {
     return set;
   }
 
-  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009', 'UG010', 'UG011'];
+  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009', 'UG010', 'UG011', 'UG013'];
 
   function analyse(spec, opts) {
     const g = read(spec), f = [];
@@ -162,6 +162,21 @@ const UiStateGraph = (() => {
       const ctl = visible(g, opts, x.control), cm = visible(g, opts, x.commit);
       add('UG011', 'warning', x.states, `'${ctl}' leads to ${cm}, but nothing says what it saves.`, 'Add fields, add a scenario, or remove it.');
       f[f.length - 1].control = x.control; // which control, so a popup can tell the finding is its own (renderer/ui-screen-notes.js)
+    }
+    // 13. a state where a save is in flight, between an unsaved state and an unsaved failure, that is not itself unsaved: leaving the page now gives no
+    //     warning, and the staged changes are lost if the save then fails. A write is a `commits` transition into it or a non-GET key in its `pending`;
+    //     a read-only refresh from an unsaved state is not one. Silent when unsure (no commits and no data source to say it writes).
+    if (!isMap(g.sp.host)) {
+      const dataOf = isMap(g.sp.data) ? g.sp.data : {};
+      const writesKey = k => isMap(dataOf[k]) && /^\s*(POST|PUT|PATCH|DELETE)\b/i.test(String(dataOf[k].source));
+      for (const n of g.names) {
+        if (g.st(n).unsaved === true || g.st(n).initial || !g.pendingOf(n).length) continue;
+        const outs = (adj.get(n) || []).filter(t => t.to !== n && g.st(t.to).unsaved === true && g.hasError(t.to));
+        const ins = goodTrans(g).filter(t => t.to === n && t.from !== n && g.st(t.from).unsaved === true && (t.raw.commits === true || g.pendingOf(n).some(writesKey)));
+        if (!outs.length || !ins.length) continue;
+        const u = ins[0].from, bad = outs[0].to;
+        add('UG013', 'warning', [n, u, bad], `State '${n}' is where a save is in flight: the user arrives from '${u}' (unsaved) and, if the save fails, lands in '${bad}' (unsaved), but '${n}' itself is not marked unsaved. Leaving the page while it saves gives no warning, and the changes are lost if the save fails.`, `Mark '${n}' with "unsaved": true. The warning then covers the save, and the changes stay safe until it succeeds.`);
+      }
     }
     // 12. with overlays: an overlay state that no combined path reaches
     const ovs = overlayList(g, opts);
