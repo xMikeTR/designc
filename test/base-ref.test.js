@@ -72,3 +72,16 @@ test('refs lists the remote-tracking branches, and BaseRef.find picks the local 
   assert.equal(BaseRef.find(refs, ''), null);
   assert.deepEqual(BaseRef.find({ branches: [{ name: 'main', hash: 'a1' }], remotes: [{ name: 'origin/main', hash: 'b2' }] }, 'main'), { name: 'main', hash: 'a1', remote: false });
 });
+
+test('the branch picker offers main from origin when there is no local main, and switching to it works', async () => {
+  const { work } = clone();
+  const refs = await git.refs(work);
+  assert.deepEqual(BaseRef.pickable(refs, ['main', 'main', 'nope'], 'change/x'), [{ name: 'main', remote: refs.branches.some(b => b.name === 'main') ? false : true, current: false }]);
+  g(work, 'switch', '-q', '-c', 'change/x');
+  if (refs.branches.some(b => b.name === 'main')) g(work, 'branch', '-q', '-D', 'main');
+  const only = await git.refs(work);
+  assert.deepEqual(BaseRef.pickable(only, ['main'], 'change/x'), [{ name: 'main', remote: true, current: false }]);
+  assert.deepEqual(await git.switchTo(work, 'main'), { ok: true });
+  assert.equal(g(work, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.match((await git.switchTo(work, 'nope')).error, /No branch/);
+});

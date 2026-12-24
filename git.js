@@ -178,7 +178,9 @@ async function branch(root, name) {
 
 async function switchTo(root, name) {
   const r = await refs(root); if (r.error) return { error: r.error };
-  if (typeof name !== 'string' || !r.branches.some(b => b.name === name)) return { error: `No branch named ${name}` };
+  if (typeof name !== 'string' || !SAFE_REF.test(name)) return { error: `No branch named ${name}` };
+  // A branch only origin has: git makes the local one that tracks it (the user picked it by name).
+  if (!r.branches.some(b => b.name === name) && !r.remotes.some(b => b.name === `origin/${name}`)) return { error: `No branch named ${name}` };
   return ok(await run(root, ['switch', name]));
 }
 
@@ -436,19 +438,22 @@ async function head(dir) {
   return { commit: c.out.trim(), branch: branch === 'HEAD' ? null : branch, dirty: s.out.trim() !== '' };
 }
 
-// Is the commit reachable from the local branch? A fixed argument array: the commit must be a hash (or a
+// Is the commit reachable from origin's branch (else the local one)? A fixed argument array: the commit must be a hash (or a
 // short one git resolves to a commit) and the branch a plain branch name, so nothing here can be a flag.
-// No fetch: a branch behind its remote can wrongly say no, and the caller says so.
+// No fetch: a remote-tracking branch that is behind can wrongly say no, and the caller says so.
 async function isAncestor(dir, commit, branch) {
   if (!/^[0-9a-f]{7,64}$/.test(String(commit))) return { error: `${commit} is not a commit hash.` };
   if (!/^[A-Za-z0-9_][A-Za-z0-9._\/-]*$/.test(String(branch))) return { error: `${branch} is not a branch name.` };
   const full = await run(dir, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]);
   if (full.error || !HASH.test((full.out || '').trim())) return { error: `Commit ${String(commit).slice(0, 7)} is not in this repo.` };
-  const tip = await run(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]);
+  // Main as the rest of the app reads it: origin's, when this clone has it; else the local branch.
+  let ref = `refs/remotes/origin/${branch}`;
+  let tip = await run(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  if (tip.error || !tip.out.trim()) { ref = `refs/heads/${branch}`; tip = await run(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); }
   if (tip.error) return { error: `Branch ${branch} does not exist in this repo.` };
   const c = full.out.trim();
   // Both ends exist, so a failure of is-ancestor means "not an ancestor".
-  const r = await run(dir, ['merge-base', '--is-ancestor', c, `refs/heads/${branch}`]);
+  const r = await run(dir, ['merge-base', '--is-ancestor', c, ref]);
   return { onMain: !r.error, commit: c };
 }
 

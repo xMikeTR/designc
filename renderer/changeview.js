@@ -77,9 +77,10 @@ async function changeSwitch(branch) {
 async function changePick() {
   if (!changeGitReady()) return;
   const here = G.state.branch, names = new Set((G.branches || []).map(b => b.name));
-  const bases = [...new Set(['main', ...(changeNow() ? [changeNow().base] : [])])].filter(b => names.has(b));
+  // Main as the rest of the app finds it: the local branch, else origin's (switching to that one makes the local branch).
+  const bases = BaseRef.pickable({ branches: G.branches, remotes: G.remotes }, ['main', ...(changeNow() ? [changeNow().base] : [])], here);
   const opts = [
-    ...bases.map(b => ({ label: `⎇ ${b}${b === here ? ' (current)' : ''}`, value: b })),
+    ...bases.map(b => ({ label: `⎇ ${b.name}${b.current ? ' (current)' : b.remote ? ' (from origin)' : ''}`, value: b.name })),
     ...CH.open.map(r => { const c = Change.read(r), br = Change.branchOf(c.id); return { label: `⎇ ${br} · ${plural(Change.unitsOf(r).length, 'unit')}${br === here ? ' (current)' : ''}`, value: br }; }).filter(o => names.has(o.value)),
     { label: 'Source control…', value: '\0scm' },
   ];
@@ -528,6 +529,10 @@ function sendGate() {
   if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh().then(changed => { if (changed && A.activity === 'design') renderSidebar(); });
   return EarlierQuestions.gateFor(A.gate, A.ledger || [], EarlierInputs.verdicts());
 }
+
+// The same rule for every view that counts open questions (status bar, badges, Gate): earlier builds' questions are not open.
+const viewGate = () => sendGate().gate;
+const openNeedsNow = () => EarlierQuestions.split(A.ledger || [], EarlierInputs.verdicts()).blocking;
 
 function premergeCheck() {
   const c = changeNow(); if (!c || !CH.pm) return null;

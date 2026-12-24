@@ -1,13 +1,13 @@
 /* designc desktop: git UI (slice 1, read-only). Classic script, shares the renderer's global scope with app.js.
    app.js calls gitRefresh(), gitStatusButton(), gitHistorySection() and renderCompare(); everything git-shaped
    in the renderer lives here. All git output is untrusted text: it goes through esc() before innerHTML. */
-const G = { state: { repo: false }, log: [], logFor: null, compare: null, diff: null, msg: '', busy: false, askedUnion: false, branches: [], stashes: [] };
+const G = { state: { repo: false }, log: [], logFor: null, compare: null, diff: null, msg: '', busy: false, askedUnion: false, branches: [], remotes: [], stashes: [] };
 
 async function gitRefresh() {
   if (!A.root) { G.state = { repo: false }; G.log = []; G.logFor = null; return; }
   try { G.state = await host.gitStatus(); } catch { G.state = { repo: false }; }
   G.logFor = null;
-  if (G.state.trusted && !G.state.error) { const r = await host.gitRefs(); G.branches = r.branches || []; const st = await host.gitStashList(); G.stashes = Array.isArray(st) ? st : []; }
+  if (G.state.trusted && !G.state.error) { const r = await host.gitRefs(); G.branches = r.branches || []; G.remotes = r.remotes || []; const st = await host.gitStashList(); G.stashes = Array.isArray(st) ? st : []; }
   if (typeof loadChanges === 'function') await loadChanges();
   renderStatus(); renderBadges();
   if ((A.activity === 'explorer' || A.activity === 'scm') && document.activeElement !== $('#gitMsg')) renderSidebar();
