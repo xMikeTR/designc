@@ -111,6 +111,12 @@ const UiStateGraph = (() => {
     // 5. missing error path
     const loads = g.names.filter(n => g.pendingOf(n).length);
     if (loads.length && !g.names.some(n => g.hasError(n))) add('UG005', 'warning', loads, 'The screen loads data but no state shows a failed request. What does the user see when the request fails?', "Add an error state with 'failed' (and an 'error' message) and a transition into it from the loading state.");
+    // 5b. every GET key: some state shows it loading and some state shows it failing (one finding per key; the case above already covers a screen with no error state at all)
+    for (const x of loadGaps(g, opts, loads.length > 0 && !g.names.some(n => g.hasError(n)))) {
+      const what = x.noPending && x.noFailed ? 'loading or failing' : x.noPending ? 'loading' : 'failing';
+      const fix = x.noPending && x.noFailed ? `Add a state that lists '${x.key}' in 'pending' and one that lists it in 'failed' (with an 'error' message), and a transition into each from the state that starts the request.` : x.noPending ? `Add a state that lists '${x.key}' in 'pending', and a transition into it from the state that starts the request.` : `Add a state that lists '${x.key}' in 'failed' (with an 'error' message), and a transition into it from the loading state.`;
+      add('UG005', 'warning', [], `'${x.key}' is loaded from ${x.source}, but no state shows it ${what}.`, fix);
+    }
     // 6. loading without completion
     for (const n of loads) {
       const keys = g.pendingOf(n);
@@ -172,6 +178,24 @@ const UiStateGraph = (() => {
     return out;
   }
 
+  // UG005 input: the GET keys of the screen's data and what the states say about them. A state with an `error` message and no `failed` keys is a
+  // generic error and covers every load; a failure state that sets the key in its own `data` (null: nothing selected) has said what shows for it. A popup whose page (opts.host) has a data key with the same source leaves that load to the page.
+  const sourceOf = d => (isMap(d) ? String(d.source).trim().replace(/\s+/g, ' ').replace(/^get\b/i, 'GET') : '');
+  const isGet = d => /^GET\b/.test(sourceOf(d));
+  function loadGaps(g, opts, allUncovered) {
+    const data = isMap(g.sp.data) ? g.sp.data : {}, host = opts && isMap(opts.host) ? opts.host : null;
+    const hostGets = new Set(Object.values(host && isMap(host.data) ? host.data : {}).filter(isGet).map(sourceOf));
+    const generic = g.names.some(n => !g.failedOf(n).length && typeof g.st(n).error === 'string' && g.st(n).error !== '');
+    const out = [];
+    for (const [key, d] of Object.entries(data)) {
+      if (!isGet(d) || hostGets.has(sourceOf(d))) continue;
+      const pending = g.names.some(n => g.pendingOf(n).includes(key)), failed = generic || g.names.some(n => g.failedOf(n).includes(key) || (g.hasError(n) && isMap(g.st(n).data) && key in g.st(n).data));
+      if (pending && failed) continue;
+      if (pending && allUncovered) continue; // reported once, for the screen, by the case above
+      out.push({ key, source: sourceOf(d), noPending: !pending, noFailed: !failed });
+    }
+    return out;
+  }
   // UG011 input. A screen writes when a transition says `commits` or a data key's source is not a GET (page or overlays); a scenario of the page or
   // an overlay (opts.scenarios, structured records with `steps`) that clicks the control is the data. Findings follow the handover's own paths.
   function controlsWithoutData(g, opts) {

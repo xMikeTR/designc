@@ -49,7 +49,7 @@ const UiScreenNotes = (() => {
       out.push({ ...row(f.code, f.level, f, (home || r.page).screen, r.page.screen) });
     }
     // The popups' own graphs (a dead end inside the popup) show with the popup, which the page's analysis does not report.
-    for (const o of r.overlays) for (const f of SG.analyse(o).findings) if (f.level === 'warning' && f.code !== 'UG011') out.push(row(f.code, f.level, f, o.screen, r.page.screen));
+    for (const o of r.overlays) for (const f of SG.analyse(o, { host: r.page }).findings) if (f.level === 'warning' && f.code !== 'UG011') out.push(row(f.code, f.level, f, o.screen, r.page.screen));
     return { out, skipped };
   }
   function forScreen(specs, screen, scenarios) {
