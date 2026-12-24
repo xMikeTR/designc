@@ -194,8 +194,8 @@
   const aLine = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const aLoc = locs => n => { const l = locs[n]; return l && l.role === 'label' ? `page.getByLabel(${JSON.stringify(String(l.name))})` : `page.getByRole(${JSON.stringify(String(l && l.role))}, { name: ${JSON.stringify(String(l && l.name))} })`; };
   // One case as a Playwright test; n is its place among the criterion's cases for that state (1 for the first).
-  // A case with no own assertion (AcceptanceChecks.ownUses is empty) is test.fixme: visibly not written, never a passing empty test. The shared
-  // fixture alone only proves the page runs clean, not the criterion.
+  // A case with no own assertion (AcceptanceChecks.ownUses is empty) is test.fixme: visibly not written, never a passing empty test. Playwright skips the whole
+  // test, shared fixture included, so nothing in it runs.
   function caseTest(a, c, n) {
     const q = JSON.stringify, line = aLine;
     const locs = a.locators && typeof a.locators === 'object' ? a.locators : {}, loc = aLoc(locs);

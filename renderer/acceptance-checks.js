@@ -3,8 +3,9 @@
    A case has an own assertion when its `uses` names a locator the criterion declares: the generated spec holds one
    expect(...).toBeVisible() per such name and nothing else. ownUses() is the ONE place that decides this; the spec generator
    (Core.caseTest), the handover data (acceptance-checks.json), the Send off line and the agent/CLI output all call it.
-   With no own assertion the generated test is test.fixme (visibly not written), and what remains is the shared fixture, which
-   only proves the page runs clean (no console error, no failed API call, no serious axe violation), not the criterion.
+   With no own assertion the generated test is test.fixme (visibly not written), and Playwright skips the whole test, shared
+   fixture included, so nothing in it runs. (In a test that does run, the fixture only proves the page runs clean: no console error, no failed
+   API call, no serious axe violation. That is not the criterion either.)
    A criterion's `ux` block has its own tests; they never count for a case. Holdout cases are never listed here. */
 const AcceptanceChecks = (() => {
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

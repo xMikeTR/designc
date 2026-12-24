@@ -2,7 +2,7 @@
 
 A generated acceptance test used to be one `toBeVisible()` per locator a case names in `uses`. A case with no `uses`, or whose `uses` name only locators the file does not declare, produced a test with no assertion that passed before anything was built.
 
-The shared test fixture still fails a test on console errors, failed API calls and serious accessibility violations. That proves the page runs clean. It does not prove the criterion.
+The shared test fixture fails a test on console errors, failed API calls and serious accessibility violations. That proves the page runs clean. It does not prove the criterion.
 
 ## What designc does now
 
@@ -11,7 +11,7 @@ One function decides whether a case has a check of its own: `AcceptanceChecks.ow
 | Case | Generated test |
 | --- | --- |
 | at least one declared locator in `uses` | `test(...)` with one assertion per declared locator |
-| none | `test.fixme(...)` with a comment saying why. Playwright reports it as skipped, never as passed |
+| none | `test.fixme(...)` with a comment saying why. Playwright reports it as skipped, never as passed. The whole test is skipped, shared fixture included, so nothing in it runs |
 
 Holdout cases follow the same rule (`holdout-spec`). Nothing about a holdout case is shown anywhere it was not shown before. Criteria not verified by `ui` are out of scope. A `ux` block's tests belong to `ux`, never to a case.
 
