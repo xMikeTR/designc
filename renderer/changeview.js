@@ -255,7 +255,7 @@ function chgDiffEnsure() {
   const mine = CH.diff = { key, model: A.model, diff: null, error: null, pending: true };
   (async () => {
     try {
-      const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base);
+      const refs = await host.gitRefs(), b = BaseRef.find(refs, c.base);
       if (!b) { mine.error = `The base branch ${c.base} is not here, so the design diff is not drawn.`; return; }
       const files = {}, paths = [A.cfg.model, ...Object.keys(A.modelFiles || {})];
       for (const p of paths) { const r = await host.gitShow(b.hash, p); if (r && r.text != null) files[p] = r.text; }
@@ -512,7 +512,7 @@ function chgUiAdvice() {
     const mine = CH.uiTouched = { key, screens: null };
     (async () => {
       try {
-        const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base), screens = new Set();
+        const refs = await host.gitRefs(), b = BaseRef.find(refs, c.base), screens = new Set();
         for (const f of files) { const r = b ? await host.gitShow(b.hash, f.path) : null; if (!r || r.text == null || r.text !== (textOf(f.path) ?? f.text)) screens.add(f.path.split('/').pop().replace(/\.json$/, '')); }
         mine.screens = screens;
       } catch { mine.screens = new Set(); } finally { if (CH.uiTouched === mine && A.activity === 'design') renderSidebar(); }
