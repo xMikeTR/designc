@@ -57,6 +57,8 @@ The Send off pane of a change lists, in plain words, one line per criterion with
 
 "Draft the missing checks" starts the agent drafting locators and `uses` for exactly those cases, through `mint_acceptance` with `criterion`. The person approves the card; nobody edits YAML. The draft is refused unless every named case ends with at least one declared locator (`AcceptanceDraft.problems`, `requireUses`) and it never changes a case that already has a check or redefines an existing locator. The file is rewritten by the YAML writer, so comments in it are lost (the card says so).
 
+A work item card shows the same lines (same report) for the criteria of its requirements.
+
 It is advice only. It adds no Send off blocker and no gate clause. A criterion that is still a TODO keeps the existing TODO block and gets no second message.
 
 Agents see the same lines as `acceptance_without_checks` in `get_gate` (app and headless MCP).

@@ -1,0 +1,11 @@
+# Small list: Send off wait state, PR approval pane, preview pictures, unchecked criteria, origin's main
+
+Date: 2026-12-24
+
+- Send off: while git has not yet said what changed since the approval, the review row says "checking" and keeps Send off disabled. "The branch has moved since the approval and git could not say how" appears only when git really failed. A tip that moved while git answered (approving commits the ledger) is asked again at the next render. `Premerge.reviewState` returns `pending` for an unanswered question.
+- Approve on PR pane: it reads the registry PR (`registrypr:inspect` with `peek`, which never makes a token) when the pane opens, when the window regains focus (at most every 10 s) and on **Check again**, and says approved (who, which commit), approved for an older commit, not approved, moved, closed or unreadable. Rule: `PrApproval.summarize` in `renderer/pr-approval.js`; the PR's approvals come from `RegistryPr.approvalsOf`. designc does not know the Factory's approver list, so the line says what the PR holds, not that the Factory will accept it. No polling.
+- Preview pictures: the agent's mint card now shows each state's picture with its name, and each opens full size on its own (the same `data-uizoom` viewer as the Design list).
+- A work item card shows the criteria of its requirements that have no real check, from the same report as Send off ("Checks written", `AcceptanceChecks.report`); handover output is unchanged.
+- The Build badge and list, the status bar and the Gate now use the Send off rule for questions raised by an earlier build (`viewGate`, `openNeedsNow` in `renderer/changeview.js`): when the design has changed since, they are not counted as open and are tagged "earlier build". The ledger is untouched.
+- `work:onMain` (git.isAncestor) reads origin's branch when the clone has it, else the local branch. The branch picker offers main (or the change's base) from origin when there is no local one, and switching to it makes the local branch tracking origin.
+- Not built: warning when a drafted requirement leaves out items of the original request. designc keeps no original request text (imports keep metadata only), so the comparison would need a model or fuzzy matching.
