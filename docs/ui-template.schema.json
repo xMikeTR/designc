@@ -63,6 +63,13 @@
         }
       }
     },
+    "provides": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["modal"] },
+      "description": "Behaviour the template's own layout component already provides. Closed list. modal: a backdrop, the page behind inert, focus kept inside, Escape closes. A claim about `layout`, so it needs one. A modal popup (host.mode modal) is satisfied by a template that provides modal, or by any component in the pack that does."
+    },
     "status": {
       "enum": [
         "minted",

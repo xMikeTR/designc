@@ -46,6 +46,13 @@
       "type": "string",
       "minLength": 10
     },
+    "provides": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["modal"] },
+      "description": "Behaviour this component provides. Closed list. modal: a backdrop, the page behind inert, focus kept inside, Escape closes (a dialog). A modal popup (host.mode modal) needs one component in the pack that provides it, or a template that does."
+    },
     "useWhen": {
       "type": "array",
       "items": {

@@ -1,4 +1,4 @@
-/* designc desktop: the state-graph warnings (UG001-UG011) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
+/* designc desktop: the state-graph warnings (UG001-UG012) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
    docs: docs/ui-state-graph.md (Where the warnings show)
 
    UiStateGraph.analyse works on a page with its overlays (popups) and the scenarios that click their controls. A registry screen is one
@@ -9,9 +9,12 @@
      forDraft(specs, spec, scenarios)      forScreen for a spec the agent proposes, as if it were written.
    `scenarios` are the registry's structured test scenarios already in memory (A.testScenarios: {rec} or the record). When they are not
    loaded (not an array), UG011 is left out and `skipped` says so, rather than a guess that every control is data-less.
+   `pack` ({components, templates: [{path, text}]}, A.ui.pack) is what UG012 (a modal popup and nothing in the pack provides modal, ui-modal.js) reads;
+   without it UG012 is left out silently.
    Advice only: nothing here refuses anything. */
 const UiScreenNotes = (() => {
   const SG = typeof module === 'object' && typeof require === 'function' ? require('./ui-graph.js') : UiStateGraph;
+  const UM = typeof module === 'object' && typeof require === 'function' ? require('./ui-modal.js') : UiModal;
   const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const arr = v => (Array.isArray(v) ? v : []);
   const pathOf = screen => `ui/specs/${screen}.json`;
@@ -40,7 +43,20 @@ const UiScreenNotes = (() => {
   }
   const clicks = (spec, c) => arr(spec.transitions).some(t => isMap(t) && isMap(t.on) && isMap(t.on.click) && t.on.click.role === c.role && t.on.click.name === c.name);
   const row = (code, level, f, screen, page) => ({ code, message: f.message, fix: f.fix, screen, page, path: pathOf(screen) });
-  function warnings(r, scenarios) {
+  // The pack's templates (by name) and component manifests as objects; one parse per change of text.
+  let tmemo = { key: null, val: null };
+  function packOf(pack) {
+    if (!pack || !Array.isArray(pack.templates)) return null;
+    const comps = Array.isArray(pack.components) ? pack.components : [];
+    const key = [...pack.templates, ...comps].map(f => `${f.path}\0${f.text}`).join('\u0001');
+    if (tmemo.key === key) return tmemo.val;
+    const tpls = new Map(), ms = [], one = t => { try { return JSON.parse(t); } catch { return null; /* the gate says so */ } };
+    for (const f of pack.templates) { const t = one(f.text); if (isMap(t) && typeof t.name === 'string') tpls.set(t.name, t); }
+    for (const f of comps) { const m = one(f.text); if (isMap(m)) ms.push(m); }
+    tmemo = { key, val: { tpls, ms } };
+    return tmemo.val;
+  }
+  function warnings(r, scenarios, pack) {
     const recs = records(scenarios), out = [], skipped = recs ? [] : ['UG011'];
     const all = SG.analyse(r.page, { overlays: r.overlays, scenarios: recs || [] }).findings.filter(f => f.level === 'warning' && (recs || f.code !== 'UG011'));
     for (const f of all) {
@@ -50,25 +66,27 @@ const UiScreenNotes = (() => {
     }
     // The popups' own graphs (a dead end inside the popup) show with the popup, which the page's analysis does not report.
     for (const o of r.overlays) for (const f of SG.analyse(o, { host: r.page }).findings) if (f.level === 'warning' && f.code !== 'UG011') out.push(row(f.code, f.level, f, o.screen, r.page.screen));
+    const pk = packOf(pack);
+    if (pk) for (const o of r.overlays) { const g = UM.gap(o, pk.tpls.get(o.template), pk.ms); if (g) out.push(row('UG012', 'warning', g, o.screen, r.page.screen)); }
     return { out, skipped };
   }
-  function forScreen(specs, screen, scenarios) {
+  function forScreen(specs, screen, scenarios, pack) {
     const r = resolve(specs, screen);
     if (!r) return { items: [], skipped: [] };
-    const w = warnings(r, scenarios);
+    const w = warnings(r, scenarios, pack);
     return { items: r.popup ? w.out.filter(x => x.screen === r.popup.screen) : w.out, skipped: w.skipped };
   }
-  function forTouched(specs, screens, scenarios) {
+  function forTouched(specs, screens, scenarios, pack) {
     const seen = new Set(), items = []; let skipped = [];
     for (const sc of [...screens].sort()) {
-      const r = forScreen(specs, sc, scenarios); skipped = r.skipped;
+      const r = forScreen(specs, sc, scenarios, pack); skipped = r.skipped;
       for (const x of r.items) { const k = `${x.page}\0${x.screen}\0${x.code}\0${x.message}`; if (!seen.has(k)) { seen.add(k); items.push(x); } }
     }
     return { items, skipped };
   }
-  function forDraft(specs, spec, scenarios) {
+  function forDraft(specs, spec, scenarios, pack) {
     if (!isMap(spec) || typeof spec.screen !== 'string') return { items: [], skipped: [] };
-    return forScreen([...arr(specs).filter(s => s.screen !== spec.screen), spec], spec.screen, scenarios);
+    return forScreen([...arr(specs).filter(s => s.screen !== spec.screen), spec], spec.screen, scenarios, pack);
   }
   const text = x => `${x.message} ${x.fix}`;
   // For an agent: appended to the spec it read, or to the notes of the spec it proposes.
@@ -82,7 +100,7 @@ const UiScreenNotes = (() => {
       + (r.items.length ? `<div class="hint" data-ug-advice>${esc(what || NOTHING_BLOCKED)}</div>` : '')
       + (r.skipped.length ? `<div class="hint" data-ug-skipped>${esc(r.skipped.join(', '))} not checked: the test scenarios are not loaded yet.</div>` : '');
   }
-  const screen = (files, textOf, screenName, scenarios) => forScreen(parse(files, textOf), screenName, scenarios);
+  const screen = (files, textOf, screenName, scenarios, pack) => forScreen(parse(files, textOf), screenName, scenarios, pack);
   return { parse, resolve, forScreen, forTouched, forDraft, screen, agentText, agentNotes, html, text, pathOf, NOTHING_BLOCKED };
 })();
 if (typeof module === 'object' && module.exports) module.exports = UiScreenNotes;
