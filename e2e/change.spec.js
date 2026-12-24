@@ -157,7 +157,7 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await pm.getByRole('button', { name: 'Rebase onto main' }).click();
   await expect(pm.locator('[data-pm="rebase"]')).toContainText('up to date');
   await expect(pm.locator('[data-blocker="rebase"]')).toHaveCount(0);
-  expect(git('rev-parse', 'change/orders~1')).toBe(git('rev-parse', 'main'));
+  await expect.poll(() => git('rev-parse', 'change/orders~1')).toBe(git('rev-parse', 'main'));
 
   // Each unit gets a design change on its element, committed on the branch.
   const dsl = path.join(reg, 'model/workspace.dsl');
@@ -171,9 +171,9 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await expect(pm.locator('[data-blocker="review"]')).toContainText('No review approval at or after the last commit');
   await pm.getByRole('button', { name: 'Approve the design' }).click();
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
-  const rev = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_reviewed');
-  expect(rev.map(e => [e.change, e.commit])).toEqual([['orders', git('log', '-1', '--format=%H', '--', 'model/workspace.dsl')]]); // the commit that was reviewed, not the ledger line after it
-  expect(Array.isArray(rev[0].findings)).toBe(true);
+  const reviews = () => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_reviewed');
+  await expect.poll(() => reviews().map(e => [e.change, e.commit])).toEqual([['orders', git('log', '-1', '--format=%H', '--', 'model/workspace.dsl')]]); // the commit that was reviewed, not the ledger line after it
+  expect(Array.isArray(reviews()[0].findings)).toBe(true);
   await expect.poll(() => git('status', '--porcelain')).toBe(''); // the ledger line is committed on the branch
 
   // The failing parity scenario: Diverges by QT-1 with a reason; it is an intended difference and no longer blocks.
@@ -181,12 +181,10 @@ test('user sees what blocks a change before it merges (design checks only), fixe
   await page.locator('.askcard input').fill('the new tags page shows dates as dd.mm.yyyy');
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect(pm.locator('[data-pm-parity="tags-list"]')).toContainText('intended difference');
-  const div = readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'parity_divergence');
-  expect(div.map(e => [e.scenario, e.requirement, e.reason])).toEqual([['tags-list', 'QT-1', 'the new tags page shows dates as dd.mm.yyyy']]);
+  await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'parity_divergence').map(e => [e.scenario, e.requirement, e.reason])).toEqual([['tags-list', 'QT-1', 'the new tags page shows dates as dd.mm.yyyy']]);
 
   // Only the gate may be left (the fixture's own findings, if any). Each thing that was blocking is gone, and the approval survived the ledger commits.
-  const left = await blockers();
-  expect(left.filter(k => k !== 'gate')).toEqual([]);
+  await expect.poll(async () => (await blockers()).filter(k => k !== 'gate')).toEqual([]);
   await expect(pm.locator('[data-pm="review"]')).toContainText('approved');
   await expect(pm.getByRole('button', { name: 'Send off' })).toBeDisabled(); // the fixture's own gate findings remain
   // A commit after the approval makes it stale again.

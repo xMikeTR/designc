@@ -172,12 +172,14 @@ test('a mockup with a component the pack lacks starts a change that carries a pl
   await page.locator('.askcard input').fill('bordereaux');
   await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
   await expect(page.locator('#status button[data-git]')).toHaveText('⎇ change/bordereaux · 1 unit');
+  // the branch is committed after the status line shows: wait for the file, then read it
+  await expect.poll(() => { try { return execFileSync('git', ['show', 'change/bordereaux:ui/pack/components/ExportMenu.json'], { cwd: reg, env, encoding: 'utf8', stdio: 'pipe' }); } catch { return ''; } }).not.toBe('');
   const entry = JSON.parse(git('show', 'change/bordereaux:ui/pack/components/ExportMenu.json'));
   expect([entry.status, entry.category]).toEqual(['planned', 'action']);
   expect(entry.props).toEqual({ label: { type: 'string' } });
   expect(JSON.parse(git('show', 'change/bordereaux:ui/specs/bordereaux.json')).slots['header.actions'].some(p => p.component === 'ExportMenu')).toBe(true);
   expect(() => git('cat-file', '-e', 'main:ui/pack/components/ExportMenu.json')).toThrow();
-  expect(git('status', '--porcelain')).toBe('');
+  await expect.poll(() => git('status', '--porcelain')).toBe('');
 });
 
 test('user can select two controls, write acceptance prefilled, find it saved in mockups/, and copy for Jira', async () => {
