@@ -2106,7 +2106,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
       vocabulary: await read('vocabulary', ['.yaml', '.yml']),
       evals: item ? only(evs, A.evals, e => touches([e.agent])) : evs,
       scenarios: item ? only(scs, A.scenarios, s => touches([s.artifact])) : scs,
-      specs: Core.acceptanceSpecs({ model: MDL, criteria: ACC.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [] }),
+      specs: Core.acceptanceSpecs({ model: MDL, criteria: ACC.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [], screens: (A.ui && A.ui.specs) || [] }),
       acceptance: item ? only(acs, ACC, acKeep) : acs,
       tokens: A.tokens != null ? { path: TOKENS, text: A.tokens } : null,
       domain: (A.packs || []).map(p => ({ key: p.key, text: p.text })),

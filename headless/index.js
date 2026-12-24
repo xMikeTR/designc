@@ -15,6 +15,7 @@ const ProcLoop = require('../renderer/procloop.js');
 const Knowledge = require('../renderer/knowledge.js');
 const GateInputs = require('../renderer/gate-inputs.js');
 const AcceptanceChecks = require('../renderer/acceptance-checks.js');
+const AcceptanceStates = require('../renderer/acceptance-states.js');
 const Work = require('../renderer/work.js');
 const Paths = require('../paths.js');
 const Setup = require('../renderer/setup.js');
@@ -205,7 +206,8 @@ function holdoutSpec(reg, { criterion, case: index } = {}) {
   const crit = readYamlDir(reg.dir, 'acceptance').recs.map(r => r.rec);
   const n = Number(index);
   if (!Number.isInteger(n) || n < 0) return { error: `--case must be a case index (0 is the first), not ${index}` };
-  try { return Core.holdoutSpec({ model: reg.model, criteria: crit, criterion, index: n }); } catch (e) { return { error: e.message }; }
+  let screens = []; try { screens = fs.readdirSync(path.join(reg.dir, 'ui/specs')).filter(f => f.endsWith('.json')).sort().map(f => ({ path: `ui/specs/${f}`, text: fs.readFileSync(path.join(reg.dir, 'ui/specs', f), 'utf8') })); } catch { /* no screen specs */ }
+  try { return Core.holdoutSpec({ model: reg.model, criteria: crit, criterion, index: n, screens }); } catch (e) { return { error: e.message }; }
 }
 
 // ---------------------------------------------------------------- check (the compiler as a library)
@@ -392,7 +394,7 @@ function callTool(dir, name, args = {}) {
   if (s.error) return { isError: true, text: s.error };
   if (name === 'read_model') return { isError: false, text: s.modelText ? mcpCap(mcpNumbered(s.modelText, args.from || 1, args.to || Infinity)) + (s.model.sources.length > 1 ? `\n(this model also includes: ${s.model.sources.slice(1).map(f => f.path).join(', ')}; read them as files)` : '') : `No model at ${s.cfg.model} yet.` };
   if (name === 'get_findings') return { isError: false, text: JSON.stringify(s.diags.map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line, file: f.loc.file, message: f.msg, hint: f.hint, unknownProperty: f.unknown || undefined, suppressed: f.suppressed || undefined }))) };
-  if (name === 'get_gate') return { isError: false, text: JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (s.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), acceptance_without_checks: AcceptanceChecks.lines(AcceptanceChecks.report(s.assembled.gateInputs.acceptance)) }) };
+  if (name === 'get_gate') return { isError: false, text: JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (s.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), acceptance_without_checks: AcceptanceChecks.lines(AcceptanceChecks.report(s.assembled.gateInputs.acceptance, AcceptanceStates.plan({ model: s.model, criteria: s.assembled.gateInputs.acceptance, specs: (s.assembled.gateInputs.ui || {}).specs }))) }) };
   if (args.reference) {
     const key = String(args.reference), rel = RefMap.pathOf(key);
     const r = RefMap.answer({ refs: Dispatch.references(s.cfg.references), key, text: rel ? mcpRead(dir, rel) : null, args });
