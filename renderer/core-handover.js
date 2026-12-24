@@ -327,7 +327,7 @@ export { expect };
   const holdoutCaseHash = c => UI.sha256(UI.canon(c));
   // The spec text for one holdout case, built by the same code acceptanceSpecs uses. The Factory asks for it when it judges the
   // holdout; it is never put in a handover. Throws when the criterion or case is missing, or the case is not a holdout.
-  function holdoutSpec({ model, criteria = [], criterion, index, screens = [], trees = {} }) {
+  function holdoutSpec({ model, criteria = [], criterion, index, screens = [], trees = {}, consoleAllow = [] }) {
     const a = criteria.find(x => x && String(x.id) === String(criterion));
     if (!a) throw new Error(`no acceptance criterion ${criterion}`);
     const c = Array.isArray(a.cases) && Number.isInteger(index) ? a.cases[index] : undefined;
@@ -337,7 +337,11 @@ export { expect };
     if (!el) throw new Error(`criterion ${criterion} names ${a.element}, which is not an element of the model`);
     const label = model.label(el.id);
     const plan = AS.plan({ model, criteria: [{ ...a, cases: [{ ...c, holdout: false }] }], specs: screens, trees })[String(a.id)] || null;
-    return { spec: specFile(a, label, [caseTest(a, c, 1, plan && plan.cases[String(c.state)])], false, plan), sha256: holdoutCaseHash(c), state: c.state, element: label };
+    let spec = specFile(a, label, [caseTest(a, c, 1, plan && plan.cases[String(c.state)])], false, plan);
+    // The Factory writes only this one spec into a checkout, so a holdout with a page state to set up carries the page-state fixture in itself (the same text as
+    // tests/acceptance/page-state.ts, without its exports) instead of importing a file that a handover may not have.
+    if (AS.hasSetup(plan)) spec = spec.replace(/^import \{[^}]*\} from '\.\.\/page-state';$/m, () => acceptanceFixture(consoleAllow, true).split('\n').slice(1).filter(l => l !== 'export { expect };').map(l => l.replace(/^export (?=const|function|async|type)/, '')).join('\n').trim());
+    return { spec, sha256: holdoutCaseHash(c), state: c.state, element: label };
   }
   // The acceptance copies a handover carries. A criterion with a holdout case is written again without it (a comment line says
   // so, so it is no longer the verbatim file); every other criterion stays verbatim. `files` are {path, text}; `criteria` are the

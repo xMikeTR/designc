@@ -188,3 +188,43 @@ test('the report counts a derived check as written, so Send off does not call it
   const without = AC.report(crit, {});
   assert.equal(without.reduce((n, a) => n + (a.cases || []).filter(k => !k.assertions).length, 0), 3);
 });
+
+const holdCrit = () => F.criterion([F.caseOf('staging', { uses: ['busy'] }), F.caseOf('empty', { holdout: true })]);
+const hold = (over = {}) => Core.holdoutSpec({ model: F.model, criteria: [holdCrit()], criterion: 'AC-1', index: 1, screens: F.specs(), trees: F.approved(), consoleAllow: ['zzz'], ...over });
+
+test('a holdout case with a page state to set up carries the fixture in itself (the handover has no page-state.ts for it)', () => {
+  const r = Core.acceptanceSpecs({ model: F.model, criteria: [holdCrit()], screens: F.specs(), trees: F.approved() });
+  assert.equal(pageState(r), undefined, 'case (a): only the holdout case has a set-up, so the handover has no page-state.ts');
+  const s = hold().spec;
+  assert.doesNotMatch(s, /from '\.\.\/(page-state|fixture)'/, 'no import of a file the Factory does not write');
+  assert.equal((s.match(/^import /gm) || []).length, 2, 'one import of test and expect, one of AxeBuilder');
+  assert.match(s, /^import \{ test as base, expect \} from '@playwright\/test';$/m);
+  assert.match(s, /^import AxeBuilder from '@axe-core\/playwright';$/m);
+  assert.doesNotMatch(s, /^export /m, 'a spec exports nothing');
+  assert.match(s, /const ALLOWED_CONSOLE = \["zzz"\]/, 'the handover\'s ux.consoleAllow');
+  assert.match(s, /async function expectText/); assert.match(s, /const test = base\.extend/); assert.match(s, /type PageState/);
+  assert.match(s, /test\("empty"/);
+});
+
+test('a holdout case with nothing to set up is the same text as before', { skip: !origin ? 'no origin/main to compare with' : false }, () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-main-'));
+  try {
+    fs.cpSync(path.join(__dirname, '..', 'renderer'), path.join(dir, 'renderer'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'renderer', 'core-handover.js'), origin);
+    const Old = require(path.join(dir, 'renderer', 'core.js'));
+    const model = Old.parse(fs.readFileSync(path.join(__dirname, 'helpers', 'acceptance-states-fixtures.js'), 'utf8').match(/const DSL = `([\s\S]*?)`;/)[1]);
+    const c = F.criterion([F.caseOf('ready', { uses: ['busy'] }), F.caseOf('loading', { uses: ['busy'], holdout: true })]);
+    const old = Old.holdoutSpec({ model, criteria: [c], criterion: 'AC-1', index: 1 });
+    assert.equal(Core.holdoutSpec({ model: F.model, criteria: [c], criterion: 'AC-1', index: 1, consoleAllow: ['zzz'] }).spec, old.spec);
+    assert.match(old.spec, /from '\.\.\/fixture'/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a tree whose key is YAML-quoted (a name with ": " or an apostrophe) is read; any other quoted line stays unreadable', () => {
+  const t = AT.parse("- 'cell \"Status: open\"'\n- 'row \"A: b\"':\n  - cell \"A\"\n- 'button \"it''s: x\" [disabled]'\n- heading \"H\" [level=1]\n");
+  assert.deepEqual(t.map(x => x.text), ['Status: open', 'A: b', 'A', "it's: x", 'H']);
+  assert.equal(AT.parse("- 'x: y'\n"), null);
+  assert.equal(AT.parse("- 'unterminated\n"), null);
+  assert.equal(AT.parse("- 'cell \"a\"' trailing\n"), null);
+});

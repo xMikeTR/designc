@@ -209,7 +209,7 @@ function holdoutSpec(reg, { criterion, case: index } = {}) {
   if (!Number.isInteger(n) || n < 0) return { error: `--case must be a case index (0 is the first), not ${index}` };
   let screens = []; try { screens = fs.readdirSync(path.join(reg.dir, 'ui/specs')).filter(f => f.endsWith('.json')).sort().map(f => ({ path: `ui/specs/${f}`, text: fs.readFileSync(path.join(reg.dir, 'ui/specs', f), 'utf8') })); } catch { /* no screen specs */ }
   const trees = approvedTrees(reg.dir, Ledger.derive(reg.ledger), screens);
-  try { return Core.holdoutSpec({ model: reg.model, criteria: crit, criterion, index: n, screens, trees }); } catch (e) { return { error: e.message }; }
+  try { return Core.holdoutSpec({ model: reg.model, criteria: crit, criterion, index: n, screens, trees, consoleAllow: (reg.settings && reg.settings.ux && reg.settings.ux.consoleAllow) || [] }); } catch (e) { return { error: e.message }; }
 }
 
 // The accessibility trees of the approved previews (ui/previews/<screen>/<state>.aria.yml) for the screens whose approval is current: the one

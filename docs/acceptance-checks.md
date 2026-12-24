@@ -13,7 +13,7 @@ One function decides whether a case has a check of its own: `AcceptanceChecks.ow
 | at least one declared locator in `uses` | `test(...)` with one assertion per declared locator |
 | none | `test.fixme(...)` with a comment saying why. Playwright reports it as skipped, never as passed. The whole test is skipped, shared fixture included, so nothing in it runs |
 
-Holdout cases follow the same rule (`holdout-spec`). Nothing about a holdout case is shown anywhere it was not shown before. Criteria not verified by `ui` are out of scope. A `ux` block's tests belong to `ux`, never to a case.
+Holdout cases follow the same rule (`holdout-spec`). The Factory writes only that one spec into a checkout, so a holdout case that has a page state to set up carries the page-state fixture inside the spec (the same text as `page-state.ts`, with the handover's `ux.consoleAllow`, no exports) and imports nothing from a file that the handover may not have. A holdout case with nothing to set up is unchanged. Nothing about a holdout case is shown anywhere it was not shown before. Criteria not verified by `ui` are out of scope. A `ux` block's tests belong to `ux`, never to a case.
 
 ## Page states
 
@@ -75,3 +75,5 @@ The file is derived, so it is in the manifest and does not change the handover i
 - `assertions: 0` is a `test.fixme`: report "not written". Do not count a skipped test as passed.
 - `tests/acceptance/page-state.ts` is a frozen file like `fixture.ts` (it is in the manifest's `specs` list, and the specs import it by relative path) but it is not a spec and holds no test.
 - A repo that kept `page-state.ts` from an earlier handover and is given one without page states sees it as an added file under `tests/acceptance`, the same as a spec of a removed criterion.
+
+The approved picture trees are read as Playwright writes them, including a node whose whole key is single-quoted because its name holds `: ` (for example `- 'row "A: b"':`, with `''` for an apostrophe). A tree with any other line that cannot be read gives no derived check for that screen.

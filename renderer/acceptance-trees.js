@@ -27,8 +27,15 @@ const AcceptanceTrees = (() => {
   function parse(text) {
     if (typeof text !== 'string') return null;
     const items = [];
-    for (const line of text.replace(/\r/g, '').split('\n')) {
+    for (let line of text.replace(/\r/g, '').split('\n')) {
       if (!line.trim()) continue;
+      // Playwright writes the whole key single-quoted when it holds ': ' and the like (`- 'cell "Status: open"'`, `- 'row "A: b"':`), '' for a quote.
+      const q = /^( *)- '((?:[^']|'')*)'(:)?(?: (.*))?$/.exec(line);
+      if (q) {
+        const key = q[2].replace(/''/g, "'");
+        if (!/^[A-Za-z][A-Za-z0-9-]*(?: "(?:[^"\\]|\\.)*")?(?: \[[A-Za-z0-9 =_.-]+\])*$/.test(key)) return null; // not a node key: unknown stays unreadable
+        line = `${q[1]}- ${key}${q[3] || ''}${q[4] !== undefined ? ' ' + q[4] : ''}`;
+      }
       if (/^ *- \/[a-z]+: /.test(line)) continue; // a property of the node above (/url, /placeholder)
       const m = LINE.exec(line);
       if (!m || m[1].length % 2) return null;

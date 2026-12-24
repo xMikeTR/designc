@@ -122,3 +122,41 @@ test('generated page-state specs, run in a browser: right page passes, a page th
     for (const [name, v, r] of out) if (v !== 'no-call') for (const e of Object.values(r.errs)) assert.doesNotMatch(e, never, `${name} did call the API`);
   } finally { srv.close(); api.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+const skipBrowser = !chrome() ? 'no Chromium found (set CHROME_PATH)' : !haveRunner ? 'no @playwright/test in node_modules' : false;
+
+test('a tree captured from real Chromium with names that Playwright writes quoted is read whole', { skip: skipBrowser }, async () => {
+  const AT = require('../renderer/acceptance-trees.js');
+  const { chromium } = require(path.join(pw, 'playwright-core'));
+  const b = await chromium.launch({ executablePath: chrome(), args: ['--no-sandbox'] });
+  try {
+    const page = await b.newPage();
+    await page.setContent(`<main><h1>Items</h1><table><tr aria-label="A: b"><td>Status: open</td><td>Bo's "x": y</td></tr><tr><td>R-1</td><td>Ada</td></tr></table><button>Save: now</button><p>Note: all is well</p></main>`);
+    const yml = await page.locator('body').ariaSnapshot();
+    assert.match(yml, /^\s*- '/m, 'Playwright wrote at least one key quoted:\n' + yml);
+    const items = AT.parse(yml);
+    assert.ok(items, 'the whole tree is readable:\n' + yml);
+    const texts = items.map(x => x.text);
+    for (const t of ['A: b', 'Status: open', 'Save: now', 'R-1']) assert.ok(texts.some(x => x.includes(t)), `${t} is read:\n${yml}`);
+    assert.ok(texts.some(x => x.includes('Bo\'s "x": y')), 'the apostrophe and quotes survive:\n' + yml);
+  } finally { await b.close(); }
+});
+
+test('a holdout spec with a page state runs in a folder that has fixture.ts and no page-state.ts', { skip: skipBrowser }, async () => {
+  const visible = Core.acceptanceSpecs({ model: F.model, criteria: [F.criterion([F.caseOf('staging', { uses: ['busy'] }), F.caseOf('empty', { holdout: true })])], screens: F.specs(), trees: F.approved() });
+  assert.deepEqual(visible.files.map(f => path.basename(f.path)).sort(), ['AC-1.spec.ts', 'fixture.ts']);
+  const h = Core.holdoutSpec({ model: F.model, criteria: [F.criterion([F.caseOf('staging', { uses: ['busy'] }), F.caseOf('empty', { holdout: true })])], criterion: 'AC-1', index: 1, screens: F.specs(), trees: F.approved(), consoleAllow: [] });
+  const specPath = visible.files.find(f => /AC-1\.spec\.ts$/.test(f.path)).path;
+  const api = await other(), srv = await serve(`http://127.0.0.1:${api.address().port}`), dirs = [];
+  try {
+    const out = {};
+    for (const v of ['ok', 'ignore-empty']) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-hold-')); dirs.push(dir);
+      project(dir, [...visible.files.filter(f => /fixture\.ts$/.test(f.path)), { path: specPath, text: h.spec }]);
+      assert.ok(!fs.existsSync(path.join(dir, 'tests/acceptance/page-state.ts')));
+      out[v] = await run(dir, `http://127.0.0.1:${srv.address().port}/${v}/`);
+    }
+    assert.deepEqual(out.ok.got, { empty: P }, out.ok.log.slice(-1500));
+    assert.deepEqual(out['ignore-empty'].got, { empty: X }, out['ignore-empty'].log.slice(-1500)); // caught by the check derived from the approved picture
+  } finally { srv.close(); api.close(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); }
+});
