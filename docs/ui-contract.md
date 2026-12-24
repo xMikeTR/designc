@@ -134,6 +134,31 @@ A bound structured test scenario (`test-scenarios/*.yaml`, `status: bound`, with
 
 When the click path opens a new-style overlay that has its own `data` (for example a tag list it GETs), the test file imports that overlay's spec and mocks its data with `handlersFor` as well, after the page's handlers and the write handler so it never overrides them. A scenario that opens no such overlay produces the same file as before.
 
+### Show checks: what the screen shows (see, gone)
+
+A step can state what the screen shows, at any position in `steps`:
+
+```yaml
+screen: bookings
+steps:
+  - fill: {role: searchbox, name: Search guests}
+    value: '{guest}'
+  - see: {role: table, name: Bookings}      # the element is visible
+    contains: '{guest} {room}'              # and shows this text
+  - see: {role: table, name: Bookings}
+    lacks: '{other}'                        # and does not show this
+  - gone: {role: row, name: '{other} {other_room} Open'}   # no such element
+examples:
+  - {title: Ann, guest: Ann Lee, room: R1, other: Bo Chan, other_room: R2}
+```
+
+- **Words.** `see` and `gone` are new. The acceptance checks (`acceptance-states`) already use a role and an exact name for "is visible"; the recorder's `proves.ui.contains` and the parity `expect.filtered.contains` mean something else (an element is present, rows are filtered), so `contains` here is the text the element shows, nothing more. `{column}` placeholders work in `name`, `contains` and `lacks`; a blank value is refused (`empty_show_text`), as it would hold for any text.
+- **Matching.** The name is the element's whole accessible name (`exact: true`). `see` expects exactly one visible match: several matches fail loudly rather than the first being picked; check a container (a table, a list) with `contains` / `lacks`, or name a row by its full text. The text is the element's text with whitespace squashed to single spaces (a row reads `Ann Lee R1 Cancelled`), case-sensitive. `gone` counts every match, so it needs no unique name. Names may be data, so they are not looked up in the spec; a fixed name that appears neither in the spec nor in its sample data is only a warning on the mint card (`TestScenarios.showWarnings`).
+- **No check that passes by accident.** `lacks` requires the element itself to be visible. A negative check (`gone`, or `see` with `lacks`) needs an earlier `see` after the last action step (`fill`, `select`, `click`, `check`); otherwise it would pass before the page has updated, and `Records.validate` says which step to add. Still on the author: the earlier `see` should name something only there after the update (otherwise it also passes before), and a `lacks` text must match case and spelling of what the page would show (a typo passes).
+- **Effect.** `effect` is optional when the scenario has at least one `see` or `gone`; then no request is mocked or awaited and examples take no `request`. With neither, it stays refused (`effect: required, with an operation`). A scenario still needs an example.
+- **Generated test.** Each check is a retrying `expect.element` or `expect.poll` with a message `<scenario id> example <n>: shows: <plain sentence>` (for example `RM-1-ts-01 example 1: shows: Table 'Bookings' shows 'Ann Lee R1'`). The Factory reads that marker to report a failed show check as kind `shows`. A file with no show step is byte-identical to before.
+- **Handover.** A no-effect scenario has no `operation` in `scenarios.json` (`operation` is no longer required by `docs/handover-scenarios.schema.json`; the schema id stays `/1`). A Factory that still requires `operation` refuses the whole handover that holds one, so the Factory change merges first. Handovers without such a scenario are unchanged, ids included.
+
 ### API example rows (C4)
 
 A structured scenario's examples may carry rows: `given` (seed rows) and `then` (expected rows after the call), per example. Each is a mapping of **entity** to a non-empty list of rows; a row is a non-empty mapping of field to a literal JSON value.
@@ -248,7 +273,7 @@ Two independent extractions of one requirement page are compared per BR sentence
 
 - `caught_by` (the stage that should have caught an escape) is: `S1-lint, S1-p, S1-grill, ui-spec, ui-preview, ui-code, ui-visual, acceptance, holdout, parity, review, qa, pipeline`. `pipeline` stays as "other / unknown" so old rows validate. Origin gains `catalogue_gap`.
 - `escape` takes optional `screen` (string) and `bucket` (`caught, not_captured, state_not_recorded, not_flagged, triage`, the parity QA buckets; rule `bucket_member`). `caught_but_reached_qa` below means escapes with `bucket: caught`.
-- The Factory kind `stage_verdict {run, stage, outcome, change_ts, task?, element?, screen?, item?, round?, failures?}` (`docs/stage-verdict.example.json`, `docs/factory-evals-contract.md`, rule `verdict_shape`) goes to `pipeline.jsonl`. `stage` is `ui-code, ui-visual, acceptance, holdout, scenario, review, qa`; a `scenario` row may carry `scenario` (the scenario id), and its failures are `{criterion: "<id> example <n>", kind: body|not_sent|could_not_run}`; `outcome` is `pass, fail, could_not_run`; `round` only on `review`; a failure is `{state?, kind?, placement?, criterion?}` and never carries detail text, so holdout stays sealed.
+- The Factory kind `stage_verdict {run, stage, outcome, change_ts, task?, element?, screen?, item?, round?, failures?}` (`docs/stage-verdict.example.json`, `docs/factory-evals-contract.md`, rule `verdict_shape`) goes to `pipeline.jsonl`. `stage` is `ui-code, ui-visual, acceptance, holdout, scenario, review, qa`; a `scenario` row may carry `scenario` (the scenario id), and its failures are `{criterion: "<id> example <n>", kind: body|not_sent|shows|could_not_run}`; `outcome` is `pass, fail, could_not_run`; `round` only on `review`; a failure is `{state?, kind?, placement?, criterion?}` and never carries detail text, so holdout stays sealed.
 
 Metrics (computed by `Ledger.system3` in D7 part 2; `ui-spec`, `ui-preview` and `parity` show "–" for time to signal, and `ui-spec` and `ui-preview` show escapes only because designc does not count its own catches yet):
 
