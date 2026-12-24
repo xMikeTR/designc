@@ -77,9 +77,10 @@ async function changeSwitch(branch) {
 async function changePick() {
   if (!changeGitReady()) return;
   const here = G.state.branch, names = new Set((G.branches || []).map(b => b.name));
-  const bases = [...new Set(['main', ...(changeNow() ? [changeNow().base] : [])])].filter(b => names.has(b));
+  // Main as the rest of the app finds it: the local branch, else origin's (switching to that one makes the local branch).
+  const bases = BaseRef.pickable({ branches: G.branches, remotes: G.remotes }, ['main', ...(changeNow() ? [changeNow().base] : [])], here);
   const opts = [
-    ...bases.map(b => ({ label: `⎇ ${b}${b === here ? ' (current)' : ''}`, value: b })),
+    ...bases.map(b => ({ label: `⎇ ${b.name}${b.current ? ' (current)' : b.remote ? ' (from origin)' : ''}`, value: b.name })),
     ...CH.open.map(r => { const c = Change.read(r), br = Change.branchOf(c.id); return { label: `⎇ ${br} · ${plural(Change.unitsOf(r).length, 'unit')}${br === here ? ' (current)' : ''}`, value: br }; }).filter(o => names.has(o.value)),
     { label: 'Source control…', value: '\0scm' },
   ];
@@ -234,6 +235,7 @@ document.addEventListener('click', async e => {
   if (k === 'bring-main') return changeBringInMain();
   if (k === 'fs-refresh') return changeCheckFactory();
   if (k === 'approve-pr') return changeApproveOnPr();
+  if (k === 'pr-approval-check') { CH.prAppr = null; return renderSidebar(); }
   if (k === 'fs-copy') { const el = t.closest('[data-fs-resume]'); const txt = el && el.querySelector('code') ? el.querySelector('code').textContent : ''; return navigator.clipboard.writeText(txt).then(() => toast('Resume command copied.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning')); }
   if (k === 'open-file') return openFile(t.dataset.file);
 });
@@ -493,6 +495,7 @@ async function premergeFetchChanged(commit, tip) {
   const k = `${commit}..${tip}`; if (pmAsked.has(k)) return; pmAsked.add(k);
   const d = await host.gitDiffNames(commit, tip);
   if (CH.pm && CH.pm.tip === tip) { CH.pm.changed = { ...CH.pm.changed, [commit]: Array.isArray(d) ? d : null }; if (A.activity === 'design') renderSidebar(); }
+  else pmAsked.delete(k); // the tip moved while git was answering (an approval commits the ledger): the answer is stale, so the next render asks again
 }
 
 // The units as Premerge wants them: the elements and requirements each carries, and how many touches its landing places.
@@ -523,9 +526,21 @@ function chgUiAdvice() {
 
 // The gate as Send off sees it: questions that belong to an earlier build, whose handover differs from what a freeze would carry now, do not block (earlier-questions.js).
 function sendGate() {
-  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh().then(changed => { if (changed && A.activity === 'design') renderSidebar(); });
+  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh(); // an answer that changes redraws once, through onChange below
   return EarlierQuestions.gateFor(A.gate, A.ledger || [], EarlierInputs.verdicts());
 }
+
+// New verdicts: one redraw of everything that reads them (status bar, badges, title block, and the Design or Build list), unless a field is being typed in.
+function earlierVerdictsRedraw() {
+  if (!A.root) return;
+  renderStatus(); renderBadges(); renderSheet();
+  const ae = document.activeElement;
+  if ((A.activity === 'design' || A.activity === 'build') && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#sbBody'))) renderSidebar();
+}
+EarlierInputs.onChange(earlierVerdictsRedraw);
+// The same rule for every view that counts open questions (status bar, badges, Gate): earlier builds' questions are not open.
+const viewGate = () => sendGate().gate;
+const openNeedsNow = () => EarlierQuestions.split(A.ledger || [], EarlierInputs.verdicts()).blocking;
 
 function premergeCheck() {
   const c = changeNow(); if (!c || !CH.pm) return null;
@@ -536,7 +551,7 @@ function premergeCheck() {
     units, gate: { g: sendGate().gate, model: A.model, decisions: A.decisions || [] }, diff: dd && dd.diff, diffKnown: !(dd && dd.pending),
     parity: { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast,
       divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
-    review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
+    review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? CH.pm.changed[rev.commit] : [] },
     git: { moved: CH.pm.moved, inProgress: CH.pm.inProgress, base: c.base, error: CH.pm.error },
     gaps: A.model ? Core.gapStatus({ model: A.model, codeMap: { built: A.asbuiltFull, facts: A.facts }, workItems: A.work || [], states: typeof workStates === 'function' ? workStates() : {} }) : null,
     journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
@@ -580,14 +595,14 @@ function premergeHtml() {
   const sent = Change.read(CH.current.rec).status === 'sent';
   const sendDetail = sent ? `<div data-pm-sent>Sent, awaiting build${last && last.pr ? `: PR ${/^https?:\/\//.test(last.pr) ? `<a href="${esc(last.pr)}" target="_blank" rel="noreferrer" data-pm-pr="${esc(last.pr)}">${esc(last.pr)}</a>` : esc(last.pr)}${last.commit ? ` at ${esc(String(last.commit).slice(0, 7))}` : ''}` : ''}. The design merges into ${esc(c.base)} when the Factory has built it. Commit more on this branch and Send off again to update the PR.</div>` : '';
   // Cases with no check of their own (never blocks): one line per criterion, one click to draft them with the agent.
-  const reqs = new Set(premergeUnits().flatMap(u => u.requirements)), unchecked = AcceptanceChecks.report((A.acceptance || []).filter(a => reqs.has(String(a.requirement))), acceptancePlans());
+  const reqs = new Set(premergeUnits().flatMap(u => u.requirements)), unchecked = uncheckedFor(reqs);
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
   const factoryDetail = sent ? factoryPane(c, last, CH.pm) : '';
   return `<h4 class="hint" data-pm-head>Send off</h4><div data-pm-body>
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${(r.earlier || []).length ? row('earlier', 'Questions from the earlier build', tag('', plural(r.earlier.length, 'question')), `<ul data-pm-earlier>${r.earlier.map(e => `<li data-earlier-nd="${esc(e.nd.id)}">${esc(e.nd.id)}: ${esc(e.nd.question || '')} <span class="desc">raised on an earlier build (run ${esc(e.run)}, handover ${esc(e.handover)}); it does not block this design, which has changed since.</span></li>`).join('')}</ul>`) : ''}
-    ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
+    ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : rs.pending ? tag('open', 'checking') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${r.uiAdvice && (r.uiAdvice.items.length || r.uiAdvice.skipped.length) ? row('uiadvice', 'Screen advice', tag('', plural(r.uiAdvice.items.length, 'warning')), UiScreenNotes.html(r.uiAdvice, esc, 'Advice, for the screens this change touches. It never blocks Send off.')) : ''}
@@ -614,6 +629,29 @@ function resentNote(fs, lastSent) {
   return `<div data-fs-resent>You sent the handover again after this run ended: the PR has a new commit${lastSent && lastSent.commit ? ` (${esc(String(lastSent.commit).slice(0, 7))})` : ''}. ${ok
     ? 'You approved it. Next: build it with the Factory.' : 'Next: approve it on the PR, then build it with the Factory.'}</div>${ok ? '' : approveOnPrButton(lastSent)}`;
 }
+// What the PR itself shows about approval (pr-approval.js), read when the Factory pane first opens, when the window regains focus and on "Check again".
+// Not polled. Read-only: it never posts and holds no token.
+async function prApprovalRead(last) {
+  const key = prApprovedKey(last), st = CH.prAppr = { key, busy: true, sum: null, at: Date.now() };
+  const r = await host.registryPrInspect({ pr: last.pr, sent: last.commit || null, peek: true });
+  if (CH.prAppr !== st) return;
+  st.busy = false; st.at = Date.now(); st.sum = PrApproval.summarize(r, last.commit || null);
+  if (st.sum.state === 'approved') CH.approved.add(key);
+  if (A.activity === 'design') renderSidebar();
+}
+function prApprovalRow(last) {
+  const key = prApprovedKey(last); if (!key) return '';
+  if (!CH.prAppr || CH.prAppr.key !== key) prApprovalRead(last);
+  const st = CH.prAppr && CH.prAppr.key === key ? CH.prAppr : { busy: true, sum: null };
+  const tagc = !st.sum ? '' : { approved: 'pass', older: 'fail', none: 'open', moved: 'fail', closed: '', unknown: 'open' }[st.sum.state];
+  return `<div data-pr-approval data-pr-approval-state="${st.sum ? esc(st.sum.state) : 'checking'}"><span class="tag ${tagc}">${st.sum ? esc({ approved: 'approved', older: 'older commit', none: 'not approved', moved: 'PR moved', closed: 'PR closed', unknown: 'unknown' }[st.sum.state]) : 'checking'}</span> ${st.sum ? esc(st.sum.text) : 'Reading the PR...'} <button class="lnk" data-chg="pr-approval-check" ${st.busy ? 'disabled' : ''}>Check again</button></div>`;
+}
+window.addEventListener('focus', () => {
+  const c = CH.current && CH.prAppr && CH.prAppr.sum && !CH.prAppr.busy && Date.now() - CH.prAppr.at > 10000 && A.activity === 'design' && changeNow();
+  if (!c) return;
+  const last = (A.ledger || []).filter(e => e.kind === 'change_sent' && e.change === c.id).pop();
+  if (last && last.pr && prApprovedKey(last) === CH.prAppr.key) prApprovalRead(last);
+});
 function approveOnPrButton(last) {
   return last && last.pr ? `<div><button class="btn primary" data-chg="approve-pr" title="Approve this PR at the commit that was sent, from here. Nothing is merged.">Approve on PR</button> <span class="desc">Approve only. Do not merge or complete the PR.</span></div>` : '';
 }
@@ -667,7 +705,7 @@ async function changeApproveOnPr() {
     if (!reason.trim()) { notice = ['A reason is required: it goes in the approval.']; continue; }
     const res = await host.registryPrApprove({ token: r.token, reason });
     if (res && res.posted) {
-      CH.approved.add(prApprovedKey(last));
+      CH.approved.add(prApprovedKey(last)); CH.prAppr = null;
       await loadLedger(); renderSidebar();
       return toast(`Approved ${res.head.slice(0, 7)} on PR ${r.number}.${res.note ? ' ' + res.note : ''} Do not merge it: the Factory merges it after the build.`, res.note ? 'warning' : 'info');
     }
@@ -708,6 +746,7 @@ function factoryPane(c, lastSent, pm) {
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
   // Whenever Approve on PR is not offered, one plain line says why.
   const offered = fs.state === 'awaiting' || showApprove || (fs.resent && (fs.state === 'parked' || fs.state === 'failed'));
+  if (lastSent && lastSent.pr && !['built', 'done'].includes(fs.state)) body += prApprovalRow(lastSent);
   const why = offered ? null : EarlierQuestions.approveWhy({ state: fs.state, resent: fs.resent, hasPr: !!(lastSent && lastSent.pr), showApprove, blockers: (premergeCheck() || { gate: { clauses: [] } }).gate.clauses.length });
   if (why) body += `<div class="desc" data-fs-approve-why>${esc(why)}</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.

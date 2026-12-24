@@ -11,6 +11,12 @@ const BaseRef = (() => {
     const remote = (r.remotes || []).find(b => b.name === `origin/${name}`);
     return remote ? { name: remote.name, hash: remote.hash, remote: true } : null;
   }
-  return { find };
+  // The bases the branch picker can offer: each name found by find() (local, else origin/). `here` is the current branch.
+  function pickable(refs, names, here) {
+    const out = [];
+    for (const n of new Set(names)) { const f = find(refs, n); if (f) out.push({ name: n, remote: f.remote, current: n === here }); }
+    return out;
+  }
+  return { find, pickable };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = BaseRef;

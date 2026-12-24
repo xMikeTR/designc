@@ -47,6 +47,11 @@ test('a question from a stopped build is listed as the earlier build\'s and does
 
   session = await launch(reg);
   const { page } = session;
+  // Not in Design: when the answer about the earlier build arrives, the status bar and badge redraw by themselves (the earlier question is no longer counted).
+  await page.getByRole('button', { name: 'Explorer', exact: true }).click();
+  await expect(page.locator('#sbBody [data-pm-body]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Gate: / })).toHaveText(/ready to hand over/, { timeout: 15000 });
+  await expect(page.locator('#badge-design')).toHaveText('0');
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const pm = page.locator('#sbBody [data-pm-body]');
   await expect(pm).toBeVisible();
@@ -56,6 +61,12 @@ test('a question from a stopped build is listed as the earlier build\'s and does
   // It is not a blocker: the gate row does not list it.
   await expect(pm.locator('[data-pm="gate"]')).not.toContainText('ND-0042');
   await expect(pm.locator('[data-pm-blockers] li').filter({ hasText: 'ND-0042' })).toHaveCount(0);
+  // The same rule in the Build badge and the Build list: the earlier build's question is not counted as open.
+  await expect(page.locator('#badge-build')).not.toHaveClass(/\bon\b/);
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(page.locator('#sbBody')).toContainText('Waiting on a decision (0)');
+  await expect(page.locator('#sbBody')).toContainText('earlier build');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
   await pm.locator('[data-pm-earlier]').scrollIntoViewIfNeeded();
   await shotAt2x(session.app, path.join(__dirname, '..', 'test-results', 'send-off-earlier-questions.png'));
 });

@@ -2382,9 +2382,9 @@ function renderBadges() {
   if (dep) dep.hidden = !(A.model && Core.deploymentChoices(A.model).length) && A.activity !== 'deployment';
   const top = document.querySelector('[data-act="topology"]');
   if (top) top.hidden = !(A.model && Core.agentTopology(A.model).agents) && A.activity !== 'topology';
-  const g = A.gate && A.model && A.model.elements.size ? A.gate.clauses.length : 0;
+  const g = A.gate && A.model && A.model.elements.size ? viewGate().clauses.length : 0;
   const b1 = $('#badge-design'); b1.textContent = g; b1.className = 'badge' + (g ? ' on bad' : '');
-  const nd = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open').length;
+  const nd = openNeedsNow().length;
   const b2 = $('#badge-build'); b2.textContent = nd; b2.className = 'badge' + (nd ? ' on' : '');
   const un = A.ledger.filter(e => e.kind === 'escape' && !e.caught_by).length;
   const un2 = un + (A.tel.runs.length ? telSuggestions().length : 0);
@@ -2417,7 +2417,7 @@ function renderStatus() {
   st.className = 'statusbar';
   const live = A.diags.filter(d => !d.suppressed);
   const e = live.filter(d => d.sev === 'error').length + A.model.errors.length + A.yamlErrors.length + A.ledgerErrors.length, w = live.filter(d => d.sev === 'warning').length;
-  const g = A.gate; const hasModel = A.model && A.model.elements.size;
+  const g = viewGate(); const hasModel = A.model && A.model.elements.size;
   const pos = A.cursor && A.active && !A.active.startsWith('special:') ? `Ln ${A.cursor.lineNumber}, Col ${A.cursor.column}` : '';
   const lang = A.active && !A.active.startsWith('special:') ? ({ structurizr: 'Structurizr DSL', yaml: 'YAML', p: 'P', json: 'JSON', markdown: 'Markdown', csharp: 'C#', fsharp: 'F#', xml: 'XML', python: 'Python', typescript: 'TypeScript', javascript: 'JavaScript', sql: 'SQL' }[langFor(A.active)] || 'Plain Text') : '';
   const llm = Setup.llmReady(A.cfg.llm) ? `LLM: ${A.cfg.llm.model}` : 'LLM: not configured';
@@ -2430,7 +2430,7 @@ function renderStatus() {
     ${A.settingsPending ? '<button data-s="approve" title="designc.json names addresses that would receive secrets or programs to run. Review and approve them.">Approve settings</button>' : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
-    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="Definition of ready">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
+    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="The whole project's gate. A change can have blockers of its own: see Send off.">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
 }
 
 // ---------------------------------------------------------------- sidebar
@@ -2906,7 +2906,7 @@ function gateByRequirementHtml(g) {
   return by.restFirst ? rest + groups : groups + rest;
 }
 function designSidebar() {
-  const g = A.gate, hasModel = A.model && A.model.elements.size;
+  const g = viewGate(), hasModel = A.model && A.model.elements.size;
   let gate;
   if (!hasModel) gate = `<div class="hint">No model at <b>${esc(A.cfg.model)}</b>.</div><button class="btn block" data-a="newmodel">Create ${esc(A.cfg.model)}</button>`;
   else gate = `<div class="hint" data-gatenote>You can start a work item before this is clear: its own blockers are on the work item.</div><div class="verdict ${g.ready ? 'ok' : 'no'}">${g.ready ? '✓ Ready to hand over' : `✗ ${plural(g.clauses.length, 'blocking item')}`}</div>` + (g.ready ? '' : itemFreezeHint()) +
@@ -3017,11 +3017,11 @@ async function domainGuide(kind, agg, name) {
 function buildSidebar() {
   const tasks = A.ledger.filter(e => e.kind === 'task'), passed = tasks.filter(t => t.status === 'passed');
   const tokens = tasks.reduce((a, t) => a + Ledger.totalTokens(t), 0);
-  const needs = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open');
+  const needs = A.ledger.filter(e => e.kind === 'needs_decision' && e.status === 'open'), earlierNs = new Set(EarlierQuestions.split(A.ledger, EarlierInputs.verdicts()).earlier.map(x => x.nd));
   const summary = tasks.length ? `<div class="hint">${passed.length} of ${plural(tasks.length, 'task')} passed. ${passed.length ? `${fmtN(tokens / passed.length)} tokens per passing task.` : ''}</div>` : '<div class="hint">No pipeline events in ledger/*.jsonl yet.</div>';
-  const nd = needs.map(n => `<div class="item"><div class="l1"><span class="id">${esc(n.id)}</span><span class="tag open">open</span><span class="desc">${esc(elementLabel(n.element))}</span></div><div class="l2">${esc(n.question)}</div>${ndOptionsHtml(n.id)}
+  const nd = needs.map(n => `<div class="item"><div class="l1"><span class="id">${esc(n.id)}</span><span class="tag ${earlierNs.has(n) ? '' : 'open'}" ${earlierNs.has(n) ? 'title="Raised by an earlier build; the design has changed since, so it does not block Send off"' : ''}>${earlierNs.has(n) ? 'earlier build' : 'open'}</span><span class="desc">${esc(elementLabel(n.element))}</span></div><div class="l2">${esc(n.question)}</div>${ndOptionsHtml(n.id)}
       <div class="acts"><button class="lnk" data-ndans="${esc(n.id)}">Answer with a decision</button><button class="lnk" data-ndres="${esc(n.id)}">Mark resolved</button></div></div>`).join('') || '<div class="hint">Nothing is waiting on the design.</div>';
-  return section('bsum', 'Summary', summary) + section('needs', `Waiting on a decision (${needs.length})`, nd);
+  return section('bsum', 'Summary', summary) + section('needs', `Waiting on a decision (${needs.length - earlierNs.size})`, nd);
 }
 // What Ledger.system3 needs to join rows to screens: each spec's screen and component, each parity scenario's screen.
 function system3Input() {
@@ -3280,7 +3280,7 @@ function renderSheet() {
   const tb = $('#titleblock'); tb.style.display = host_.clientWidth < 560 ? 'none' : '';
   tb.innerHTML = `<table><tr><td colspan="2" class="t">${esc(m.name)}</td></tr><tr><td class="k">Revision</td><td>${modelRev()}</td></tr>
     <tr><td class="k">Findings</td><td>${plural(live.filter(d => d.sev === 'error').length, 'error')}, ${plural(live.filter(d => d.sev === 'warning').length, 'warning')}</td></tr>
-    <tr><td class="k">Gate</td><td class="${A.gate.ready ? 'ok' : 'no'}">${A.gate.ready ? 'Ready to hand over' : `${A.gate.clauses.length} blocking`}${(A.gate.warnings || []).length ? `, ${A.gate.warnings.length} worth a look` : ''}</td></tr>
+    <tr><td class="k">Gate</td><td class="${viewGate().ready ? 'ok' : 'no'}">${viewGate().ready ? 'Ready to hand over' : `${viewGate().clauses.length} blocking`}${(viewGate().warnings || []).length ? `, ${viewGate().warnings.length} worth a look` : ''}</td></tr>
     <tr><td class="k">As built</td><td>${A.drift ? (A.drift.undeclared.length + A.drift.unknownEls.length ? `<span class="no">${plural(A.drift.undeclared.length + A.drift.unknownEls.length, 'difference')}</span>` : '<span class="ok">matches the design</span>') : 'not mapped'}</td></tr>
     ${healthRows(health, byLabel, m)}
     ${gapRow(A.selected)}
@@ -3736,7 +3736,7 @@ document.addEventListener('click', async e => {
   if (d.cvline != null) return revealInCanvas(d.line ? +d.line : 0, d.cvline);
   if (d.open) return openFile(d.open, d.line ? +d.line : undefined);
   if (d.clause || d.wclause) {
-    const c = d.clause ? A.gate.clauses[+d.clause] : A.gate.warnings[+d.wclause];
+    const c = d.clause ? viewGate().clauses[+d.clause] : viewGate().warnings[+d.wclause];
     if (c.line) return c.kind === 'finding' ? revealInCanvas(c.line, Core.locFile(c, A.cfg.model)) : openFile(Core.locFile(c, A.cfg.model), c.line);
     if (c.decision) { const x = A.decisions.find(y => y.id === c.decision); if (x) return openFile(x._path); }
     if (c.requirement) { const x = A.requirements.find(y => y.id === c.requirement); if (x) return openFile(x._path); }

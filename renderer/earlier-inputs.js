@@ -7,6 +7,7 @@
 const EarlierInputs = (() => {
   const texts = new Map(); // candidate key -> earlier handover.yaml text, or null when it could not be read (never cached: asked again next time)
   let verdicts = {}, running = null;
+  const subs = []; // called once per run whose answers changed, however many callers asked (the views redraw there, not per caller)
 
   async function earlierYaml(c) {
     if (texts.has(c.key)) return texts.get(c.key);
@@ -33,6 +34,7 @@ const EarlierInputs = (() => {
     }
     const changed = JSON.stringify(next) !== JSON.stringify(verdicts);
     verdicts = next;
+    if (changed) for (const f of subs) { try { f(); } catch { /* a view's redraw must not break the read */ } }
     return changed;
   }
 
@@ -45,6 +47,6 @@ const EarlierInputs = (() => {
     if (active || Date.now() - doneAt < 2000) return running || Promise.resolve(false);
     running = go(); return running;
   }
-  return { verdicts: () => verdicts, refresh };
+  return { verdicts: () => verdicts, refresh, onChange: f => { subs.push(f); } };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EarlierInputs;

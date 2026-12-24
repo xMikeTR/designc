@@ -46,7 +46,7 @@ test('blocker: the gate is not green, with the problems listed per unit', () => 
   ] };
   const r = Premerge.evaluate({ ...base(), gate: { ...greenGate, g } });
   assert.deepEqual(keys(r), ['gate']);
-  assert.match(r.blockers[0].text, /not green: 3 blocking items/);
+  assert.match(r.blockers[0].text, /gate is not green: 3 blocking items/);
   assert.deepEqual(r.gate.perUnit.map(p => [p.id, p.clauses.map(c => c.text)]), [['R-1', ['DC002 on Bookings API']], ['wi-2', ['DC003 on Mail']]]);
   assert.deepEqual(r.gate.shared.map(c => c.text), ['1 model error(s) must be fixed first']);
 });
@@ -98,6 +98,15 @@ test('a divergence is honoured: the scenario is an intended difference, only for
   // The scenario passing again is a pass, not an intended difference.
   const p = base(); p.parity.last = () => ({ outcome: 'pass', failures: [] });
   assert.ok(Premerge.evaluate(p).parity.every(x => x.state === 'pass'));
+});
+
+test('review: while git has not said what changed since the approval it is pending, not "could not say"; null is a real git failure', () => {
+  const pending = Premerge.evaluate({ ...base(), review: { ...base().review, tip: 'bbb', changed: undefined } });
+  assert.equal(pending.ready, false, 'Send off stays blocked while checking');
+  assert.equal(pending.review.pending, true);
+  assert.match(pending.blockers[0].text, /Still checking/); assert.doesNotMatch(pending.blockers[0].text + pending.review.why, /could not say/);
+  const failed = Premerge.reviewState({ commit: 'aaa' }, 'bbb', null);
+  assert.equal(failed.pending, undefined); assert.match(failed.why, /could not say/);
 });
 
 test('blocker: the base moved, a rebase stopped on a conflict, or git could not say', () => {

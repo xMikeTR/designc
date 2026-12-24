@@ -24,6 +24,15 @@ async function fillChecks(a, S) {
 const approvedTrees = () => (A.ui ? AcceptanceTrees.usable({ ui: A.ui, ledger: A.ledger, texts: A.ui.trees }) : {});
 const acceptancePlans = () => AcceptanceStates.plan({ model: A.model, criteria: A.acceptance, specs: (A.ui && A.ui.specs) || [], trees: approvedTrees() });
 
+// The criteria of these requirements that have a case with no check: the one report the Send off row and the work item card both show.
+const uncheckedFor = reqs => { const ids = new Set([...reqs].map(String)); return AcceptanceChecks.report((A.acceptance || []).filter(a => ids.has(String(a.requirement))), acceptancePlans()); };
+// The line on a work item's card (never blocks): which of its criteria have a case that nothing proves yet.
+function uncheckedLine(it, state) {
+  if (state === 'done') return '';
+  const un = uncheckedFor(Work.reqs(it));
+  return un.length ? `<div class="note" data-unchecked>${un.map(x => `<div data-check-criterion="${esc(x.id)}">${esc(AcceptanceChecks.line(x))}</div>`).join('')}</div>` : '';
+}
+
 // The one click: ask the agent for exactly the cases with no check. ids limits it to some criteria; none means every criterion shown.
 function draftChecks(ids) {
   const rep = AcceptanceChecks.report(A.acceptance, acceptancePlans()).filter(r => !ids || ids.includes(r.id));

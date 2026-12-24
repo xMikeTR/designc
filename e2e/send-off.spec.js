@@ -82,7 +82,7 @@ test('user sends off a two-unit change as one handover; it is pushed with a PR a
   const hv = led.filter(e => e.kind === 'handover');
   expect(hv.map(e => [e.handover, e.change, e.units])).toEqual([[rec.handover, 'orders', ['QT-1', 'W-parity']]]);
   expect(git('status', '--porcelain')).toBe('');
-  const prCalls = az.calls().filter(c => c[0] === 'repos');
+  const prCalls = az.calls().filter(c => c[0] === 'repos' && c[2] !== 'show'); // the Approve on PR pane's read-only look at the PR (pr show) is not part of the send
   expect(prCalls.map(c => c.slice(0, 3).join(' '))).toEqual(['repos pr list', 'repos pr create']);
   expect(prCalls[1]).toEqual(['repos', 'pr', 'create', '--source-branch', 'change/orders', '--target-branch', 'main', '--title', `Design change orders (handover ${rec.handover})`, '--description', expect.stringContaining('Units in build order: QT-1, W-parity.'), '--detect', 'true', '--output', 'json']);
 
@@ -409,6 +409,27 @@ test('user approves the registry PR from the app: the confirm shows the PR and c
   await dlg.getByRole('button', { name: 'Post approval' }).click();
   await expect(page.getByText(/Approved 0123456 on PR 7/)).toBeVisible();
   expect(gh.posted()).toEqual(['/approve 0123456789ab Design matches the ticket']);
+});
+
+test('approve on PR: the pane shows what the PR says: not approved, then approved for the sent commit, and an older commit is said plainly', async () => {
+  const { reg, gh } = sentOnGithub();
+  session = await launch(reg, { gh });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody [data-pr-approval]');
+  await expect(row).toHaveAttribute('data-pr-approval-state', 'none');
+  await expect(row).toContainText('No approval on the PR yet for 0123456');
+  // An approval for another commit: said plainly, not counted.
+  gh.set({ comments: [{ author: { login: 'lead' }, body: '/approve fedcba987654 looked fine earlier' }] });
+  await row.getByRole('button', { name: 'Check again' }).click();
+  await expect(row).toHaveAttribute('data-pr-approval-state', 'older');
+  await expect(row).toContainText('another commit');
+  // The approval for the sent commit: who and which commit.
+  gh.set({ comments: [{ author: { login: 'lead' }, body: '/approve fedcba987654 looked fine earlier' }, { author: { login: 'reviewer' }, body: '/approve 0123456789ab Design matches the ticket' }] });
+  await row.getByRole('button', { name: 'Check again' }).click();
+  await expect(row).toHaveAttribute('data-pr-approval-state', 'approved');
+  await expect(row).toContainText('Approved by reviewer for 0123456');
+  if (process.env.DESIGNC_SHOTS) { await row.scrollIntoViewIfNeeded(); await shotAt2x(session.app, page, path.join(process.env.DESIGNC_SHOTS, 'approve-on-pr-pane.png')); }
 });
 
 test('approve on PR: a PR that moved while the confirm was open is not approved; the new commit is shown and asked again', async () => {

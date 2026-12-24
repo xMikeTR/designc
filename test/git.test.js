@@ -295,6 +295,13 @@ test('isAncestor says whether a commit is reachable from a branch, and refuses w
   assert.equal((await git.isAncestor(top, onFeature, 'main')).onMain, true);
   assert.ok((await git.isAncestor(top, 'a'.repeat(40), 'main')).error, 'unknown commit');
   assert.ok((await git.isAncestor(top, onMain, 'nope')).error, 'unknown branch');
+  // origin's main wins over a stale local main
+  g(top, 'update-ref', 'refs/remotes/origin/main', onFeature);
+  g(top, 'update-ref', 'refs/heads/main', onMain);
+  assert.equal((await git.isAncestor(top, onFeature, 'main')).onMain, true, 'merged on origin, local main behind');
+  g(top, 'update-ref', '-d', 'refs/heads/main');
+  assert.equal((await git.isAncestor(top, onFeature, 'main')).onMain, true, 'no local main at all');
+  g(top, 'update-ref', '-d', 'refs/remotes/origin/main'); g(top, 'update-ref', 'refs/heads/main', onFeature);
   assert.ok((await git.isAncestor(top, onMain, '--all')).error, 'a flag is not a branch');
   assert.ok((await git.isAncestor(top, 'HEAD; rm -rf', 'main')).error);
 });

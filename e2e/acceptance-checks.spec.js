@@ -36,6 +36,8 @@ test('user sees the cases with no check in Send off, has the agent draft them, a
     + '  - given: a reseller with bookings\n    when: they open the list\n    then: the bookings are listed\n    state: ready\n'
     + '  - given: the bookings are arriving\n    when: the list is open\n    then: it says it is loading\n    state: loading\n'
     + '  - given: there are no bookings\n    when: they open the list\n    then: it says there are none\n    state: empty\n');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-api.yaml'), 'id: W-api\ntitle: Bookings API\nrequirement: QT-1\nelements: [Bookings API]\ndone_when:\n  - gate: "true"\n');
   const cfg = path.join(reg, 'designc.json');
   fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'checks' } } } }));
   git('init', '-q', '-b', 'main'); git('config', 'user.name', 'T'); git('config', 'user.email', 't@t');
@@ -56,6 +58,10 @@ test('user sees the cases with no check in Send off, has the agent draft them, a
   await pm.locator('[data-pm-checks]').scrollIntoViewIfNeeded();
   await shotAt2x(session.app, path.join(__dirname, '..', 'test-results', 'acceptance-checks-send-off.png'));
 
+  // The work item that carries the requirement shows the same line (the same report), without a blocker.
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(page.locator('[data-workitem="W-api"] [data-unchecked] [data-check-criterion="AC-QT-1"]')).toHaveText("AC-QT-1: 'ready', 'loading' and 'empty' have no check yet, so nothing proves them.");
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
   await pm.getByRole('button', { name: 'Draft the missing checks' }).click();
   const card = page.locator('#agent .agcard');
   await expect(card).toContainText('AC-QT-1');
@@ -63,4 +69,7 @@ test('user sees the cases with no check in Send off, has the agent draft them, a
   await expect.poll(() => (yaml.load(fs.readFileSync(file, 'utf8')).cases || []).map(c => c.uses || null)).toEqual([['list'], ['spinner'], ['none']]);
   await expect(line).toHaveCount(0);
   await expect(pm.locator('[data-pm-checks]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(page.locator('[data-workitem="W-api"]')).toBeVisible();
+  await expect(page.locator('[data-workitem="W-api"] [data-unchecked]')).toHaveCount(0);
 });
