@@ -82,7 +82,7 @@ test('user sends off a two-unit change as one handover; it is pushed with a PR a
   const hv = led.filter(e => e.kind === 'handover');
   expect(hv.map(e => [e.handover, e.change, e.units])).toEqual([[rec.handover, 'orders', ['QT-1', 'W-parity']]]);
   expect(git('status', '--porcelain')).toBe('');
-  const prCalls = az.calls().filter(c => c[0] === 'repos');
+  const prCalls = az.calls().filter(c => c[0] === 'repos' && c[2] !== 'show'); // the Approve on PR pane's read-only look at the PR (pr show) is not part of the send
   expect(prCalls.map(c => c.slice(0, 3).join(' '))).toEqual(['repos pr list', 'repos pr create']);
   expect(prCalls[1]).toEqual(['repos', 'pr', 'create', '--source-branch', 'change/orders', '--target-branch', 'main', '--title', `Design change orders (handover ${rec.handover})`, '--description', expect.stringContaining('Units in build order: QT-1, W-parity.'), '--detect', 'true', '--output', 'json']);
 
