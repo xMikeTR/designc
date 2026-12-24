@@ -1059,7 +1059,7 @@ handle('git:rebaseState', async () => (gitTrusted() ? git.rebaseState(root) : NO
 const RegistryPr = require('./registry-pr');
 handle('registrypr:check', async () => (gitTrusted() && root ? RegistryPr.check(root) : root ? NOT_TRUSTED : { host: null, problems: ['Open a folder first.'] }));
 // Approve on the PR: the person's own button only. `inspect` reads the PR and hands out a one-use token; `approve` reads it again and posts.
-handle('registrypr:inspect', async req => (gitTrusted() && root ? RegistryPr.inspect(root, req && typeof req === 'object' ? { pr: String(req.pr || ''), sent: req.sent ? String(req.sent) : null } : {}) : root ? NOT_TRUSTED : { error: 'Open a folder first.' }));
+handle('registrypr:inspect', async req => (gitTrusted() && root ? RegistryPr.inspect(root, req && typeof req === 'object' ? { pr: String(req.pr || ''), sent: req.sent ? String(req.sent) : null, peek: !!req.peek } : {}) : root ? NOT_TRUSTED : { error: 'Open a folder first.' }));
 handle('registrypr:approve', async req => (gitTrusted() && root ? RegistryPr.approve(root, req && typeof req === 'object' ? { token: String(req.token || ''), reason: String(req.reason || '') } : {}) : root ? NOT_TRUSTED : { error: 'Open a folder first.' }));
 handle('registrypr:send', async req => (gitTrusted() ? RegistryPr.send(root, req && typeof req === 'object' ? req : {}) : NOT_TRUSTED));
 handle('git:mainState', async (base, branch, handover) => (gitTrusted() ? git.mainState(root, base, branch, handover) : NOT_TRUSTED));

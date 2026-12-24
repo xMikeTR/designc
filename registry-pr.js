@@ -160,6 +160,15 @@ function approves(body, head) {
   return /^[0-9a-f]{7,40}$/i.test(sha) && String(head).toLowerCase().startsWith(sha.toLowerCase());
 }
 
+// Every /approve comment on a PR, who wrote it and which commit it names; `forHead` is whether it names the PR's current head.
+// Whether the Factory counts it depends on its approver list, which designc does not know: this only says what the PR shows.
+function approvalsOf(comments, head) {
+  return (comments || []).filter(x => x && /^\/approve(\s|$)/.test(String(x.body || '').trim())).map(x => {
+    const w = String(x.body).trim().slice('/approve'.length).trim().split(/\s+/)[0] || '';
+    return { by: String((x.author && x.author.login) || '?'), sha: /^[0-9a-f]{7,40}$/i.test(w) ? w.toLowerCase() : '', forHead: approves(x.body, head) };
+  });
+}
+
 // owner/repo of a GitHub url, project/repo of an Azure DevOps one (https, ssh or a PR url): the same PR must live in the same repo as the registry.
 function repoKey(url, host) {
   const u = String(url || '').trim().replace(/\.git$/i, '');
@@ -197,7 +206,7 @@ async function readPr(root, pr, { run }) {
     const me = who.code ? null : firstLine(who.out) || null;
     const mine = (j.comments || []).filter(x => me && x && x.author && String(x.author.login || '').toLowerCase() === me.toLowerCase());
     return { host: 'github', url: j.url || pr, number: String(j.number || number), title: String(j.title || ''), state: { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' }[j.state] || 'open',
-      head: String(j.headRefOid), autoMerge: !!j.autoMergeRequest, me, alreadyApproved: mine.some(x => approves(x.body, j.headRefOid)) };
+      head: String(j.headRefOid), autoMerge: !!j.autoMergeRequest, me, alreadyApproved: mine.some(x => approves(x.body, j.headRefOid)), approvals: approvalsOf(j.comments, String(j.headRefOid)) };
   }
   const v = await run('az', ['repos', 'pr', 'show', '--id', number, '--detect', 'true', '--output', 'json'], { cwd: root });
   if (v.code) return { error: explain('ado', v.err, 'read') };
@@ -208,6 +217,7 @@ async function readPr(root, pr, { run }) {
   const mine = (j.reviewers || []).find(r => me && String(r.uniqueName || '').toLowerCase() === me.toLowerCase());
   return { host: 'ado', url: pr, number, title: String(j.title || ''), state: { active: 'open', completed: 'merged', abandoned: 'closed' }[j.status] || 'open', head: String(head),
     autoMerge: !!(j.autoCompleteSetBy && j.autoCompleteSetBy.id), me, alreadyApproved: !!(mine && mine.vote >= 10),
+    approvals: (j.reviewers || []).filter(r => r && r.vote >= 10).map(r => ({ by: String(r.displayName || r.uniqueName || '?'), sha: '', forHead: true })), // a vote names no commit
     project: j.repository && j.repository.project && j.repository.project.name, repositoryId: j.repository && j.repository.id };
 }
 
@@ -215,11 +225,12 @@ async function readPr(root, pr, { run }) {
 const pending = new Map();
 
 // Step 1, opening the confirm. `sent` is the commit designc sent (the change_sent row); the Factory refuses a PR that is somewhere else.
-async function inspect(root, { pr, sent } = {}, { run = runTool } = {}) {
+async function inspect(root, { pr, sent, peek } = {}, { run = runTool } = {}) {
   const r = await readPr(root, pr, { run });
   if (r.error) return r;
   const out = { ...r, sent: sent || null, sentMatches: !sent || String(sent).toLowerCase() === r.head.toLowerCase() };
   out.line = approvalLine(r.head, '<reason>');
+  if (peek) return out; // only reading what the PR shows: no token, nothing can be posted from it
   out.token = require('crypto').randomBytes(12).toString('hex');
   pending.set(out.token, { pr, head: r.head, sent: out.sent });
   if (pending.size > 20) pending.delete(pending.keys().next().value);
@@ -262,4 +273,4 @@ async function approve(root, { token, reason } = {}, { run = runTool } = {}) {
   return { posted: true, head: now.head, line, ...(note ? { note } : {}) };
 }
 
-module.exports = { resolveAz, classify, check, send, remoteOf, runTool, approvalLine, approves, repoKey, prNumber, inspect, approve };
+module.exports = { approvalsOf, resolveAz, classify, check, send, remoteOf, runTool, approvalLine, approves, repoKey, prNumber, inspect, approve };

@@ -234,6 +234,7 @@ document.addEventListener('click', async e => {
   if (k === 'bring-main') return changeBringInMain();
   if (k === 'fs-refresh') return changeCheckFactory();
   if (k === 'approve-pr') return changeApproveOnPr();
+  if (k === 'pr-approval-check') { CH.prAppr = null; return renderSidebar(); }
   if (k === 'fs-copy') { const el = t.closest('[data-fs-resume]'); const txt = el && el.querySelector('code') ? el.querySelector('code').textContent : ''; return navigator.clipboard.writeText(txt).then(() => toast('Resume command copied.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning')); }
   if (k === 'open-file') return openFile(t.dataset.file);
 });
@@ -615,6 +616,29 @@ function resentNote(fs, lastSent) {
   return `<div data-fs-resent>You sent the handover again after this run ended: the PR has a new commit${lastSent && lastSent.commit ? ` (${esc(String(lastSent.commit).slice(0, 7))})` : ''}. ${ok
     ? 'You approved it. Next: build it with the Factory.' : 'Next: approve it on the PR, then build it with the Factory.'}</div>${ok ? '' : approveOnPrButton(lastSent)}`;
 }
+// What the PR itself shows about approval (pr-approval.js), read when the Factory pane first opens, when the window regains focus and on "Check again".
+// Not polled. Read-only: it never posts and holds no token.
+async function prApprovalRead(last) {
+  const key = prApprovedKey(last), st = CH.prAppr = { key, busy: true, sum: null, at: Date.now() };
+  const r = await host.registryPrInspect({ pr: last.pr, sent: last.commit || null, peek: true });
+  if (CH.prAppr !== st) return;
+  st.busy = false; st.at = Date.now(); st.sum = PrApproval.summarize(r, last.commit || null);
+  if (st.sum.state === 'approved') CH.approved.add(key);
+  if (A.activity === 'design') renderSidebar();
+}
+function prApprovalRow(last) {
+  const key = prApprovedKey(last); if (!key) return '';
+  if (!CH.prAppr || CH.prAppr.key !== key) prApprovalRead(last);
+  const st = CH.prAppr && CH.prAppr.key === key ? CH.prAppr : { busy: true, sum: null };
+  const tagc = !st.sum ? '' : { approved: 'pass', older: 'fail', none: 'open', moved: 'fail', closed: '', unknown: 'open' }[st.sum.state];
+  return `<div data-pr-approval data-pr-approval-state="${st.sum ? esc(st.sum.state) : 'checking'}"><span class="tag ${tagc}">${st.sum ? esc({ approved: 'approved', older: 'older commit', none: 'not approved', moved: 'PR moved', closed: 'PR closed', unknown: 'unknown' }[st.sum.state]) : 'checking'}</span> ${st.sum ? esc(st.sum.text) : 'Reading the PR...'} <button class="lnk" data-chg="pr-approval-check" ${st.busy ? 'disabled' : ''}>Check again</button></div>`;
+}
+window.addEventListener('focus', () => {
+  const c = CH.current && CH.prAppr && CH.prAppr.sum && !CH.prAppr.busy && Date.now() - CH.prAppr.at > 10000 && A.activity === 'design' && changeNow();
+  if (!c) return;
+  const last = (A.ledger || []).filter(e => e.kind === 'change_sent' && e.change === c.id).pop();
+  if (last && last.pr && prApprovedKey(last) === CH.prAppr.key) prApprovalRead(last);
+});
 function approveOnPrButton(last) {
   return last && last.pr ? `<div><button class="btn primary" data-chg="approve-pr" title="Approve this PR at the commit that was sent, from here. Nothing is merged.">Approve on PR</button> <span class="desc">Approve only. Do not merge or complete the PR.</span></div>` : '';
 }
@@ -668,7 +692,7 @@ async function changeApproveOnPr() {
     if (!reason.trim()) { notice = ['A reason is required: it goes in the approval.']; continue; }
     const res = await host.registryPrApprove({ token: r.token, reason });
     if (res && res.posted) {
-      CH.approved.add(prApprovedKey(last));
+      CH.approved.add(prApprovedKey(last)); CH.prAppr = null;
       await loadLedger(); renderSidebar();
       return toast(`Approved ${res.head.slice(0, 7)} on PR ${r.number}.${res.note ? ' ' + res.note : ''} Do not merge it: the Factory merges it after the build.`, res.note ? 'warning' : 'info');
     }
@@ -709,6 +733,7 @@ function factoryPane(c, lastSent, pm) {
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
   // Whenever Approve on PR is not offered, one plain line says why.
   const offered = fs.state === 'awaiting' || showApprove || (fs.resent && (fs.state === 'parked' || fs.state === 'failed'));
+  if (lastSent && lastSent.pr && !['built', 'done'].includes(fs.state)) body += prApprovalRow(lastSent);
   const why = offered ? null : EarlierQuestions.approveWhy({ state: fs.state, resent: fs.resent, hasPr: !!(lastSent && lastSent.pr), showApprove, blockers: (premergeCheck() || { gate: { clauses: [] } }).gate.clauses.length });
   if (why) body += `<div class="desc" data-fs-approve-why>${esc(why)}</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.
