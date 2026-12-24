@@ -69,11 +69,12 @@ const Premerge = (() => {
   const latestReview = (events, change) => list(events).filter(e => e && e.kind === 'change_reviewed' && e.change === change).sort((a, b) => (a._ts || 0) - (b._ts || 0)).pop() || null;
 
   // Is the approval at or after the last commit? tip: the branch's commit; review: its latest change_reviewed; changed: the registry files
-  // that differ between review.commit and tip (null when git could not say). Recording the review writes a ledger line the person then
+  // that differ between review.commit and tip (null when git could not say; undefined while git has not answered yet: then `pending`, still not approved). Recording the review writes a ledger line the person then
   // commits, so a tip that differs only in ledger/ files still counts: the design did not move.
   function reviewState(review, tip, changed) {
     if (!review) return { approved: false, why: 'The design has not been approved.' };
     if (!tip || review.commit === tip) return { approved: true, review };
+    if (changed === undefined) return { approved: false, pending: true, review, why: 'Checking what changed since the approval...' };
     if (changed == null) return { approved: false, review, why: 'The branch has moved since the approval and git could not say how.' };
     const moved = list(changed).filter(f => !/^ledger\//.test(str(f.path)));
     return moved.length ? { approved: false, review, why: `The branch has ${plural(moved.length, 'changed file')} since the approval (${moved.slice(0, 3).map(f => f.path).join(', ')}${moved.length > 3 ? ', ...' : ''}).` } : { approved: true, review };
@@ -142,7 +143,8 @@ const Premerge = (() => {
     if (gt.missing) blockers.push({ key: 'gate', text: 'The gate has not been computed: open a model first.' });
     else if (!gt.ready) blockers.push({ key: 'gate', text: `The gate is not green: ${plural(gt.clauses.length, 'blocking item')}.` });
     const rs = reviewState(latestReview(review.events, review.change), review.tip, review.changed);
-    if (!rs.approved) blockers.push({ key: 'review', text: `No review approval at or after the last commit. ${rs.why}` });
+    if (rs.pending) blockers.push({ key: 'review', text: `Still checking whether the design was approved at the last commit.`, pending: true });
+    else if (!rs.approved) blockers.push({ key: 'review', text: `No review approval at or after the last commit. ${rs.why}` });
     const rows = parityRows(uniq(us.flatMap(u => list(u.requirements))), parity);
     const jrows = journeys ? journeyRows(journeys) : [];
     if (git.inProgress) blockers.push({ key: 'rebase', text: 'A rebase is stopped on a conflict. Resolve it or abort it.' });

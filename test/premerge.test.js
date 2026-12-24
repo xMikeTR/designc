@@ -100,6 +100,15 @@ test('a divergence is honoured: the scenario is an intended difference, only for
   assert.ok(Premerge.evaluate(p).parity.every(x => x.state === 'pass'));
 });
 
+test('review: while git has not said what changed since the approval it is pending, not "could not say"; null is a real git failure', () => {
+  const pending = Premerge.evaluate({ ...base(), review: { ...base().review, tip: 'bbb', changed: undefined } });
+  assert.equal(pending.ready, false, 'Send off stays blocked while checking');
+  assert.equal(pending.review.pending, true);
+  assert.match(pending.blockers[0].text, /Still checking/); assert.doesNotMatch(pending.blockers[0].text + pending.review.why, /could not say/);
+  const failed = Premerge.reviewState({ commit: 'aaa' }, 'bbb', null);
+  assert.equal(failed.pending, undefined); assert.match(failed.why, /could not say/);
+});
+
 test('blocker: the base moved, a rebase stopped on a conflict, or git could not say', () => {
   const m = Premerge.evaluate({ ...base(), git: { moved: true, base: 'main' } });
   assert.deepEqual(keys(m), ['rebase']); assert.match(m.blockers[0].text, /main moved: rebase/);

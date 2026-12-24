@@ -493,6 +493,7 @@ async function premergeFetchChanged(commit, tip) {
   const k = `${commit}..${tip}`; if (pmAsked.has(k)) return; pmAsked.add(k);
   const d = await host.gitDiffNames(commit, tip);
   if (CH.pm && CH.pm.tip === tip) { CH.pm.changed = { ...CH.pm.changed, [commit]: Array.isArray(d) ? d : null }; if (A.activity === 'design') renderSidebar(); }
+  else pmAsked.delete(k); // the tip moved while git was answering (an approval commits the ledger): the answer is stale, so the next render asks again
 }
 
 // The units as Premerge wants them: the elements and requirements each carries, and how many touches its landing places.
@@ -536,7 +537,7 @@ function premergeCheck() {
     units, gate: { g: sendGate().gate, model: A.model, decisions: A.decisions || [] }, diff: dd && dd.diff, diffKnown: !(dd && dd.pending),
     parity: { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast,
       divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
-    review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
+    review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? CH.pm.changed[rev.commit] : [] },
     git: { moved: CH.pm.moved, inProgress: CH.pm.inProgress, base: c.base, error: CH.pm.error },
     gaps: A.model ? Core.gapStatus({ model: A.model, codeMap: { built: A.asbuiltFull, facts: A.facts }, workItems: A.work || [], states: typeof workStates === 'function' ? workStates() : {} }) : null,
     journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
@@ -587,7 +588,7 @@ function premergeHtml() {
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
     ${(r.earlier || []).length ? row('earlier', 'Questions from the earlier build', tag('', plural(r.earlier.length, 'question')), `<ul data-pm-earlier>${r.earlier.map(e => `<li data-earlier-nd="${esc(e.nd.id)}">${esc(e.nd.id)}: ${esc(e.nd.question || '')} <span class="desc">raised on an earlier build (run ${esc(e.run)}, handover ${esc(e.handover)}); it does not block this design, which has changed since.</span></li>`).join('')}</ul>`) : ''}
-    ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
+    ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : rs.pending ? tag('open', 'checking') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${r.uiAdvice && (r.uiAdvice.items.length || r.uiAdvice.skipped.length) ? row('uiadvice', 'Screen advice', tag('', plural(r.uiAdvice.items.length, 'warning')), UiScreenNotes.html(r.uiAdvice, esc, 'Advice, for the screens this change touches. It never blocks Send off.')) : ''}
