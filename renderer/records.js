@@ -48,19 +48,32 @@
 
   // A structured test scenario (B1) has any of screen, steps or effect; every other one is flat (given, when, then as lists).
   const SCENARIO_VERBS = ['fill', 'select', 'click', 'check'];
+  const SHOW_VERBS = ['see', 'gone'];   // checks of what the screen shows; every other verb is an action
   const isStructuredScenario = rec => isObj(rec) && (rec.screen != null || rec.steps != null || rec.effect != null);
   function structuredScenarioErrors(rec, errs) {
     if (!str(rec.screen)) errs.push('screen: required (the ui screen the steps run on)');
+    const all = [...SCENARIO_VERBS, ...SHOW_VERBS], steps = Array.isArray(rec.steps) ? rec.steps : [];
     if (!Array.isArray(rec.steps) || !rec.steps.length) errs.push('steps: a non-empty list');
     else rec.steps.forEach((s, i) => {
       if (!isObj(s)) return errs.push(`steps[${i}]: must be a mapping like {click: {role, name}}`);
-      const verbs = Object.keys(s).filter(k => SCENARIO_VERBS.includes(k)), extra = Object.keys(s).filter(k => k !== 'value' && !SCENARIO_VERBS.includes(k));
-      if (verbs.length !== 1) errs.push(`steps[${i}]: exactly one verb of ${SCENARIO_VERBS.join('|')}`);
+      const verbs = Object.keys(s).filter(k => all.includes(k)), show = verbs[0] === 'see';
+      const extra = Object.keys(s).filter(k => !all.includes(k) && k !== (SHOW_VERBS.includes(verbs[0]) ? '' : 'value') && !(show && (k === 'contains' || k === 'lacks')));
+      if (verbs.length !== 1) errs.push(`steps[${i}]: exactly one verb of ${all.join('|')}`);
       else if (!isObj(s[verbs[0]]) || !str(s[verbs[0]].role) || !str(s[verbs[0]].name)) errs.push(`steps[${i}]: ${verbs[0]} needs a locator {role, name}`);
       if (extra.length) errs.push(`steps[${i}]: unknown field ${extra[0]}`);
       if (s.value != null && typeof s.value !== 'string') errs.push(`steps[${i}]: value must be a string`);
+      for (const k of ['contains', 'lacks']) if (show && s[k] !== undefined && !str(s[k])) errs.push(`steps[${i}]: ${k} must be the text the element ${k === 'contains' ? 'shows' : 'does not show'}`);
     });
-    if (!isObj(rec.effect) || !str(rec.effect.operation)) errs.push('effect: required, with an operation (an operationId)');
+    // A check that something is absent can pass because the page has not updated yet: a see after the last action must come first.
+    const isShow = s => isObj(s) && SHOW_VERBS.some(v => isObj(s[v])), isAct = s => isObj(s) && SCENARIO_VERBS.some(v => isObj(s[v]));
+    steps.forEach((s, i) => {
+      if (!(isObj(s) && (isObj(s.gone) || (isObj(s.see) && str(s.lacks))))) return;
+      const lastAct = steps.slice(0, i).map(isAct).lastIndexOf(true);
+      if (!steps.slice(lastAct + 1, i).some(x => isObj(x) && isObj(x.see))) errs.push(`steps[${i}]: ${isObj(s.gone) ? 'gone' : 'lacks'} would also pass while the page has not updated yet: add a see step ${lastAct >= 0 ? `after steps[${lastAct}] (the last action)` : 'before it'} and before this one, for something the page shows once it has updated`);
+    });
+    // A read-only screen or a filter sends no write: with a show step the screen alone is what is proved, so effect may be left out.
+    if (rec.effect == null && steps.some(isShow)) { if ((Array.isArray(rec.examples) ? rec.examples : []).some(ex => isObj(ex) && ex.request !== undefined)) errs.push('examples: request is the call of effect.operation, and this scenario has no effect'); }
+    else if (!isObj(rec.effect) || !str(rec.effect.operation)) errs.push('effect: required, with an operation (an operationId)');
     else {
       if (rec.effect.body != null && !isObj(rec.effect.body)) errs.push('effect: body must be a mapping');
       const t = rec.effect.then_state;

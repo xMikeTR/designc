@@ -601,14 +601,15 @@ export { expect };
       if (!rec || typeof rec !== 'object' || !Rec.isStructuredScenario(rec) || !requirementIds.includes(String(rec.requirement))) continue;
       const skip = reason => skipped.push({ scenario: rec.id, reason });
       if (rec.status !== 'bound') { skip(`${rec.status === 'minted' ? 'minted' : 'not bound'}: a person binds it before a test is generated`); continue; }
-      if (!rec.effect || typeof rec.effect.operation !== 'string') { skip('no operation: effect.operation names the request the test waits for'); continue; }
+      const noEffect = rec.effect == null && TS.hasShowStep(rec);
+      if (!noEffect && (!rec.effect || typeof rec.effect.operation !== 'string')) { skip('no operation: effect.operation names the request the test waits for'); continue; }
       if (!Array.isArray(rec.examples) || !rec.examples.length) { skip('no examples: a test needs at least one'); continue; }
       const screen = TS.renderScreen(rec, specs);
       if (screen == null) { skip(`no ui spec for ${rec.screen}`); continue; }
       if (!uiScreens.has(screen)) { skip(`screen ${screen} is not among the handover's UI screens`); continue; }
       const c = TS.compile({ scenario: rec, specs, operations, path: f.path });
       if (!byScreen.has(screen)) byScreen.set(screen, []);
-      byScreen.get(screen).push({ ...c, sha256: UI.sha256(f.text), operation: { id: rec.effect.operation, ...(({ method, path }) => ({ method, path }))(operations(rec.effect.operation)) }, examples: rec.examples.map((e, i) => ({ index: i + 1, title: e && typeof e.title === 'string' ? e.title : `example ${i + 1}` })) });
+      byScreen.get(screen).push({ ...c, sha256: UI.sha256(f.text), ...(noEffect ? {} : { operation: { id: rec.effect.operation, ...(({ method, path }) => ({ method, path }))(operations(rec.effect.operation)) } }), examples: rec.examples.map((e, i) => ({ index: i + 1, title: e && typeof e.title === 'string' ? e.title : `example ${i + 1}` })) });
     }
     // C4: example rows. A separate pass over the same records; the B3 loop above and its skips are untouched.
     const api = [], used = new Map();
@@ -617,7 +618,7 @@ export { expect };
     for (const f of sortedFiles) {
       let rec; try { rec = yamlLoad(f.text); } catch { continue; }
       if (!rec || typeof rec !== 'object' || !Rec.isStructuredScenario(rec) || !requirementIds.includes(String(rec.requirement))) continue;
-      if (rec.status !== 'bound' || !Array.isArray(rec.examples) || !rec.examples.some(hasRows)) continue;
+      if (rec.status !== 'bound' || !rec.effect || !Array.isArray(rec.examples) || !rec.examples.some(hasRows)) continue;
       const bad = m => new Error(`handover refused: scenario ${rec.id}: ${m}`);
       const errs = Rec.validate('test_scenario', rec);
       if (errs.length) throw bad(errs[0]);
@@ -647,7 +648,7 @@ export { expect };
       const test = { path: `ui-contract/tests/${screen}.scenarios.page.test.tsx`, text: TS.testFile(screen, list) };
       copies.push(test);
       docScreens.push({ screen, component: list[0].component, test: { path: test.path, sha256: UI.sha256(test.text) },
-        scenarios: list.map(c => ({ id: c.id, path: c.path, sha256: c.sha256, operation: c.operation, examples: c.examples })) });
+        scenarios: list.map(c => ({ id: c.id, path: c.path, sha256: c.sha256, ...(c.operation ? { operation: c.operation } : {}), examples: c.examples })) });
       for (const c of list) idEntries.push(`scenario_test\0${c.path}\0${c.sha256}`);
     }
     skipped.sort((a, b) => (a.scenario < b.scenario ? -1 : a.scenario > b.scenario ? 1 : 0));

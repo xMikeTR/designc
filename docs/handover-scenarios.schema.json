@@ -25,14 +25,14 @@
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["id", "path", "sha256", "operation", "examples"],
+              "required": ["id", "path", "sha256", "examples"],
               "additionalProperties": false,
               "properties": {
                 "id": { "type": "string" },
                 "path": { "description": "Registry path of the scenario file.", "type": "string" },
                 "sha256": { "$ref": "#/$defs/sha256" },
                 "operation": {
-                  "description": "The request the test waits for, resolved from contracts/openapi at freeze; path is the OpenAPI path as written. The test mocks it with `{p}` as `:p`, after the path part of the file's servers[0].url if it has one.",
+                  "description": "Absent when the scenario only checks what the screen shows (it has no effect, so no request is waited for). The request the test waits for, resolved from contracts/openapi at freeze; path is the OpenAPI path as written. The test mocks it with `{p}` as `:p`, after the path part of the file's servers[0].url if it has one.",
                   "type": "object",
                   "required": ["id", "method", "path"],
                   "additionalProperties": false,

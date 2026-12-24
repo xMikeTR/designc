@@ -9,6 +9,29 @@ const TestScenarios = (() => {
   const VERBS = ['fill', 'select', 'click', 'check'];
   const verbOf = step => isObj(step) ? VERBS.find(v => isObj(step[v])) : undefined;
   const locText = l => `${l.role} "${l.name}"`;
+  // Checks of what the screen shows (see, gone): not actions, and their names may be data (a row), so they are not looked up in the spec.
+  const SHOWS = ['see', 'gone'];
+  const showOf = step => isObj(step) ? SHOWS.find(v => isObj(step[v])) : undefined;
+  const hasShowStep = rec => Array.isArray(rec && rec.steps) && rec.steps.some(showOf);
+  const sq = v => `'${String(v)}'`;
+  // A show step as one plain sentence, for people and for the generated test's failure message: Row 'Ann Lee' shows 'Cancelled'.
+  // step: a record step, or a compiled one ({verb, role, name, contains, lacks}).
+  function showText(step) {
+    const verb = step.verb || showOf(step), loc = step.verb ? step : step[verb];
+    const who = `${loc.role} '${loc.name}'`.replace(/^./, c => c.toUpperCase());
+    if (verb === 'gone') return `No ${loc.role} '${loc.name}' is on the screen`;
+    const parts = [];
+    if (step.contains !== undefined) parts.push(`shows ${sq(step.contains)}`);
+    if (step.lacks !== undefined) parts.push(`does not show ${sq(step.lacks)}`);
+    return `${who} ${parts.length ? parts.join(' and ') : 'is on the screen'}`;
+  }
+  // Every step of a record as a plain sentence (actions too), for a card a person reads.
+  const stepSentence = s => {
+    if (showOf(s)) return showText(s);
+    const v = verbOf(s); if (!v) return '';
+    const l = s[v], on = `${l.role} '${l.name}'`;
+    return v === 'fill' ? `Type ${sq(s.value)} in ${on}` : v === 'select' ? `Choose ${sq(s.value)} in ${on}` : v === 'check' ? `Tick ${on}` : `Click ${on}`;
+  };
   const same = (a, b) => isObj(a) && isObj(b) && a.role === b.role && a.name === b.name;
 
   // specs: [{path, text}] as A.ui.specs (ui/specs/<screen>.json), or already parsed objects with a screen. Returns the spec of a screen or null.
@@ -183,10 +206,29 @@ const TestScenarios = (() => {
       }
     }
     if (commits && !examples.length) add('commit_without_examples', `examples: a step clicks a transition that commits a change on ${rec.screen}; give at least one example`);
-    const used = [...new Set([...steps.flatMap(s => placeholders(isObj(s) ? s.value : null)), ...placeholders(rec.effect && rec.effect.body)])];
+    const used = [...new Set([...steps.flatMap(s => placeholders(isObj(s) ? (showOf(s) ? [s[showOf(s)], s.contains, s.lacks] : s.value) : null)), ...placeholders(rec.effect && rec.effect.body)])];
     for (const name of used) examples.forEach((ex, i) => { if (!isObj(ex) || !(name in ex)) add('unfilled_placeholder', `examples[${i}]: has no value for {${name}}, which a step or effect.body uses`); });
+    // A contains or lacks that fills to nothing is true of every text, so it proves nothing.
+    steps.forEach((s, i) => { if (showOf(s)) for (const k of ['contains', 'lacks']) if (typeof s[k] === 'string') examples.forEach((ex, j) => {
+      if (isObj(ex) && placeholders(s[k]).every(n => n in ex) && !fill(s[k], ex, '', '').trim()) add('empty_show_text', `steps[${i}].${k}: is empty in examples[${j}], so it would hold for any text: give it a value`);
+    }); });
     for (const p of rowProblems(rec, ctx.entities)) add(p.reason, p.message);
     if (rec.effect && typeof rec.effect.operation === 'string' && typeof ctx.operationInputs === 'function') for (const p of requestProblems(rec, ctx.operationInputs(rec.effect.operation))) add(p.reason, p.message);
+    return out;
+  }
+
+  // Warnings, never refusals: a see or gone with a fixed name (no {placeholder}) that the screen's spec never mentions, neither as a control
+  // nor anywhere in its text and sample data. A name that is data (a row) is not in the spec, so this only advises. [string].
+  function showWarnings(rec, ctx = {}) {
+    const spec = Rec.isStructuredScenario(rec) ? specFor(ctx.specs, rec.screen) : null;
+    if (!spec) return [];
+    const all = locatorsWithHosted(ctx.specs, spec), text = hostedSpecs(ctx.specs, spec.screen).concat(spec).map(x => JSON.stringify(x)).join('\n').toLowerCase();
+    const out = [];
+    (Array.isArray(rec.steps) ? rec.steps : []).forEach((s, i) => {
+      const v = showOf(s); if (!v) return;
+      const l = s[v], known = [...all.placements, ...all.transitions.map(t => t.locator)].some(p => same(p, l));
+      if (!known && !placeholders(l.name).length && !text.includes(String(l.name).toLowerCase())) out.push(`steps[${i}]: ${v} ${locText(l)} is not a control of the ${rec.screen} spec and its name is not in the spec or its sample data: check the spelling, or that the page really shows it`);
+    });
     return out;
   }
 
@@ -282,8 +324,10 @@ const TestScenarios = (() => {
     const render = hosted ? specFor(specs, own.host.screen) : own;
     if (!render) throw refuse(`scenario ${id}: host screen ${own.host.screen} of ${scenario.screen} has no ui spec`);
     if (typeof render.file !== 'string' || !render.file) throw refuse(`scenario ${id}: ui spec ${render.screen} has no \`file\` (the page the test renders)`);
-    const op = typeof operations === 'function' ? operations(scenario.effect && scenario.effect.operation) : null;
-    if (!op) throw refuse(`scenario ${id}: operation ${scenario.effect && scenario.effect.operation} is not in a pinned OpenAPI file`);
+    const steps0 = Array.isArray(scenario.steps) ? scenario.steps : [];
+    const noEffect = scenario.effect == null && steps0.some(showOf);   // proves only what the screen shows: no request is waited for
+    const op = noEffect ? null : typeof operations === 'function' ? operations(scenario.effect && scenario.effect.operation) : null;
+    if (!op && !noEffect) throw refuse(`scenario ${id}: operation ${scenario.effect && scenario.effect.operation} is not in a pinned OpenAPI file`);
     // New-style overlays only (old-style ones keep their frozen output). The clicks that open the overlay: the page placement that anchors it; for a new-style overlay opened from another overlay
     // (anchor '<overlay screen>/<placement id>'), the clicks that open that one first, then the option.
     const hasData = sp => isObj(sp.host) && sp.host.state === undefined && isObj(sp.data) && Object.keys(sp.data).length > 0;
@@ -305,17 +349,24 @@ const TestScenarios = (() => {
       return [{ verb: 'click', role: anchor.locator.role, name: anchor.locator.name }];
     };
     const prefix = hosted ? openers(own) : [];
-    const path_ = `${serverPath(op.server)}${op.path}`.replace(/\{([^}]+)\}/g, ':$1');
+    const path_ = op ? `${serverPath(op.server)}${op.path}`.replace(/\{([^}]+)\}/g, ':$1') : null;
     const examples = Array.isArray(scenario.examples) ? scenario.examples : [];
     const cases = examples.map((ex, i) => {
       const where = `examples[${i}]`;
       const steps = [...prefix];
-      for (const s of Array.isArray(scenario.steps) ? scenario.steps : []) {
+      for (const s of steps0) {
+        const sv = showOf(s);
+        if (sv) {
+          const o = { verb: sv, role: s[sv].role, name: fill(s[sv].name, ex, id, where) };
+          for (const k of ['contains', 'lacks']) if (s[k] !== undefined) o[k] = fill(s[k], ex, id, where);
+          steps.push(o); continue;
+        }
         const verb = verbOf(s); if (!verb) continue;
         const o = { verb, role: s[verb].role, name: s[verb].name };
         if (s.value !== undefined) o.value = fill(s.value, ex, id, where);
         steps.push(o);
       }
+      if (!op) return { title: `${id} example ${i + 1}`, steps, request: null };
       const body = scenario.effect.body === undefined ? null : fill(scenario.effect.body, ex, id, where);
       return { title: `${id} example ${i + 1}`, steps, request: { method: op.method, path: path_, body } };
     });
@@ -324,12 +375,27 @@ const TestScenarios = (() => {
 
   // The text of ui-contract/tests/<screen>.scenarios.page.test.tsx: one test per (scenario, example) of the compiled scenarios of one
   // render screen (all share screen, component, file). Same input, same bytes. Vitest browser mode, like the Factory's page test.
+  // What a person reads in an element, on one line (cells and rows are separated), or null when no such element is on the screen.
+  const SHOWN_TEXT = `const shownText = (loc: { elements(): Element[] }): string | null => { const e = loc.elements()[0] as HTMLElement | undefined; return e ? e.innerText.replace(/\\s+/g, " ").trim() : null; };
+`;
   function testFile(screen, compiled) {
     const lit = JSON.stringify;
     const list = [...compiled].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const c0 = list[0];
     const noExt = c0.file.replace(/\\/g, '/').replace(/\.[A-Za-z0-9]+$/, '');
-    const act = s => {
+    // see and gone: retrying checks of what the screen shows. A name is the element's whole accessible name (exact), so one row's check
+    // cannot be answered by another row that merely contains it. Each failure message starts with `<title>: shows: ` and says in words
+    // what should have been on the screen: the Factory tells the agent exactly that.
+    const sentence = (k, s) => lit(`${k.title}: shows: ${showText(s)}`);
+    const act = (s, k) => {
+      if (s.verb === 'see' || s.verb === 'gone') {
+        const loc = `page.getByRole(${lit(s.role)}, { name: ${lit(s.name)}, exact: true })`;
+        if (s.verb === 'gone') return `await expect.poll(() => ${loc}.elements().length, { message: ${sentence(k, s)} }).toBe(0);`;
+        const lines = [`await expect.element(${loc}, { message: ${sentence(k, { ...s, contains: undefined, lacks: undefined })} }).toBeVisible();`];
+        if (s.contains !== undefined) lines.push(`await expect.poll(() => shownText(${loc}) ?? "", { message: ${sentence(k, { ...s, lacks: undefined })} }).toContain(${lit(squash(s.contains))});`);
+        if (s.lacks !== undefined) lines.push(`await expect.poll(() => { const t = shownText(${loc}); return t !== null && !t.includes(${lit(squash(s.lacks))}); }, { message: ${sentence(k, s)} }).toBe(true);`);
+        return lines.join('\n    ');
+      }
       const loc = `page.getByRole(${lit(s.role)}, { name: ${lit(s.name)} })`;
       if (s.verb === 'fill') return `await ${loc}.fill(${lit(String(s.value))});`;
       if (s.verb === 'select') return `await ${loc}.selectOptions(${lit(String(s.value))});`;
@@ -341,23 +407,24 @@ const TestScenarios = (() => {
     const tests = [];
     for (const c of list) for (const k of c.cases) {
       const r = k.request;
-      tests.push(`  test(${lit(k.title)}, async () => {
-    let sent: unknown = undefined;
+      tests.push(`  test(${lit(k.title)}, async () => {${r ? `
+    let sent: unknown = undefined;` : ''}
     worker.use(
-      ...handlersFor(spec as any, ${lit(c.state)}),
+      ...handlersFor(spec as any, ${lit(c.state)}),${r ? `
       http.${r.method.toLowerCase()}(${lit(r.path)}, async ({ request }) => {
         const text = await request.clone().text();
         sent = text ? JSON.parse(text) : null;
         return new HttpResponse(null, { status: 204 });
-      }),${(c.overlays || []).map(o => `\n      ...handlersFor(${ovName(o.screen)} as any, ${lit(o.state)}),`).join('')}
+      }),` : ''}${(c.overlays || []).map(o => `\n      ...handlersFor(${ovName(o.screen)} as any, ${lit(o.state)}),`).join('')}
     );
     await render(<Setup><div data-testid="ui-root"><Page /></div></Setup>);
     await expect.element(page.getByTestId("ui-root")).toBeInTheDocument();
-${k.steps.map(x => `    ${act(x)}`).join('\n')}
-    await expect.poll(() => sent, { message: ${lit(`${k.title}: ${r.method} ${r.path} body`)} }).toEqual(${lit(r.body)});
+${k.steps.map(x => `    ${act(x, k)}`).join('\n')}${r ? `
+    await expect.poll(() => sent, { message: ${lit(`${k.title}: ${r.method} ${r.path} body`)} }).toEqual(${lit(r.body)});` : ''}
   });
 `);
     }
+    const shows = list.some(c => c.cases.some(k => k.steps.some(x => x.verb === 'see' || x.verb === 'gone')));
     return `// GENERATED by designc from ${list.map(c => c.path || c.id).join(', ')}. Do not edit.
 import React from "react";
 import { describe, test, expect } from "vitest";
@@ -371,7 +438,7 @@ import { handlersFor, useWorker } from "../preview/vitest-ui";
 const Page = ((PageModule as any)[${lit(c0.component)}] ?? (PageModule as any).default) as React.ComponentType;
 const setups = import.meta.glob("../setup.{tsx,jsx}", { eager: true }) as Record<string, { default?: React.ComponentType<{ children: React.ReactNode }> }>;
 const Setup = Object.values(setups)[0]?.default ?? (({ children }: { children: React.ReactNode }) => <>{children}</>);
-
+${shows ? SHOWN_TEXT : ''}
 describe(${lit(`${screen} scenarios`)}, () => {
   const worker = useWorker();
 
@@ -594,6 +661,6 @@ ${tests.join('\n')}});
     });
     return { updates, mint };
   }
-  return { clauses, coverage, diffRuns, imageKey, earlierRun, existingFor, describeRuns, nextRun, mintRunConflict, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
+  return { hasShowStep, stepSentence, showText, showWarnings, clauses, coverage, diffRuns, imageKey, earlierRun, existingFor, describeRuns, nextRun, mintRunConflict, varianceWrites, covers, testFile, compile, startState, renderScreen, mintProblems, rowProblems, requestProblems, requestOf, bindProblem, specFor, locators, build, fileText, refusal };
 })();
 if (typeof module === 'object' && module.exports) module.exports = TestScenarios;
