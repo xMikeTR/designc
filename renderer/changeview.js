@@ -226,6 +226,7 @@ document.addEventListener('click', async e => {
   if (k === 'unfocus') { CH.focus = null; return renderCodemap(); }
   if (k === 'touch') return chgTouch();
   if (k === 'approve') return premergeApprove();
+  if (k === 'draft-checks') return draftChecks();
   if (k === 'diverge') return premergeDiverge(t.dataset.scenario, (t.dataset.reqs || '').split(',').filter(Boolean));
   if (k === 'rebase') return premergeRebase();
   if (k === 'rebase-abort') return premergeAbort();
@@ -572,6 +573,8 @@ function premergeHtml() {
   const last = (A.ledger || []).filter(e => e.kind === 'change_sent' && e.change === c.id).pop();
   const sent = Change.read(CH.current.rec).status === 'sent';
   const sendDetail = sent ? `<div data-pm-sent>Sent, awaiting build${last && last.pr ? `: PR ${/^https?:\/\//.test(last.pr) ? `<a href="${esc(last.pr)}" target="_blank" rel="noreferrer" data-pm-pr="${esc(last.pr)}">${esc(last.pr)}</a>` : esc(last.pr)}${last.commit ? ` at ${esc(String(last.commit).slice(0, 7))}` : ''}` : ''}. The design merges into ${esc(c.base)} when the Factory has built it. Commit more on this branch and Send off again to update the PR.</div>` : '';
+  // Cases with no check of their own (never blocks): one line per criterion, one click to draft them with the agent.
+  const reqs = new Set(premergeUnits().flatMap(u => u.requirements)), unchecked = AcceptanceChecks.report((A.acceptance || []).filter(a => reqs.has(String(a.requirement))));
   const units = r.units.filter(u => !u.touches && !u.design).map(u => `<li>${esc(u.id)}</li>`).join('');
   const factoryDetail = sent ? factoryPane(c, last, CH.pm) : '';
   return `<h4 class="hint" data-pm-head>Send off</h4><div data-pm-body>
@@ -581,6 +584,7 @@ function premergeHtml() {
     ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
     ${r.uiAdvice && (r.uiAdvice.items.length || r.uiAdvice.skipped.length) ? row('uiadvice', 'Screen advice', tag('', plural(r.uiAdvice.items.length, 'warning')), UiScreenNotes.html(r.uiAdvice, esc, 'Advice, for the screens this change touches. It never blocks Send off.')) : ''}
+    ${unchecked.length ? row('checks', 'Checks written', tag('open', plural(unchecked.length, 'criterion') + ' with no check'), `<ul data-pm-checks>${unchecked.map(x => `<li data-check-criterion="${esc(x.id)}">${esc(AcceptanceChecks.line(x))}</li>`).join('')}</ul><button class="btn" data-chg="draft-checks" title="The agent drafts the locators and uses for exactly these cases; you approve the draft before anything is written.">Draft the missing checks</button><div class="desc">Advice, it never blocks Send off. A case with no check is skipped in the generated tests (marked not written); the page checks every test shares (console errors, failed calls, accessibility) still run.</div>`) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
     ${factoryDetail}

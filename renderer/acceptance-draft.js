@@ -20,7 +20,7 @@ const AcceptanceDraft = (() => {
 
   // Every reason the draft is refused, as sentences; [] when it may be shown. roles: Core.LOCATOR_ROLES. images: the page's
   // image names when a case cites one (null when none does; [] when the page has none or could not be read).
-  function problems({ locators: raw, cases = [], roles = [], images = null }) {
+  function problems({ locators: raw, cases = [], roles = [], images = null, requireUses = false }) {
     const out = [];
     if (raw != null && !isObj(raw)) out.push('locators must map a name to {role, name}.');
     const locs = locators(raw);
@@ -33,6 +33,7 @@ const AcceptanceDraft = (() => {
       if (!c) return;
       if (c.uses != null && !(Array.isArray(c.uses) && c.uses.every(str))) out.push(`Case ${i + 1}: uses must list locator names.`);
       for (const u of Array.isArray(c.uses) ? c.uses : []) if (str(u) && !Object.prototype.hasOwnProperty.call(locs, u)) out.push(`Case ${i + 1} (${c.state}) uses locator "${u}", which is not in locators.`);
+      if (requireUses && !(Array.isArray(c.uses) && c.uses.some(u => str(u) && Object.prototype.hasOwnProperty.call(locs, u)))) out.push(`Case ${i + 1} (${c.state}) needs uses: name at least one locator it shows.`);
       if (c.image != null) {
         if (!isObj(c.image) || !str(c.image.file) || !str(c.image.region)) out.push(`Case ${i + 1}: image needs file and region.`);
         else if (!Array.isArray(images) || !images.includes(c.image.file)) out.push(`Case ${i + 1}: "${c.image.file}" is not an image of the requirement page${Array.isArray(images) && images.length ? ` (its images: ${images.join(', ')})` : ' (it has none, or its page cannot be read: choose the import folder first)'}.`);

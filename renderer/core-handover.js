@@ -5,6 +5,7 @@
   const { parse, check, gate, domainOwners, blastRadius, evalHash, fingerprint, modelRevision, resolveElement } = Core;
   const { hash16, RESERVED_TEST_PATH, DM, PP, get, structural } = Core._shared;
   const UI = typeof require === 'function' && typeof module === 'object' ? require('./ui.js') : Ui;
+  const AC = typeof require === 'function' && typeof module === 'object' ? require('./acceptance-checks.js') : AcceptanceChecks;
   const SG = typeof require === 'function' && typeof module === 'object' ? require('./ui-graph.js') : UiStateGraph;
   // ---------- handover ----------
   // The model resolved for whatever coding agent takes the handover (docs/handover-elements.schema.json), so
@@ -193,14 +194,16 @@
   const aLine = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const aLoc = locs => n => { const l = locs[n]; return l && l.role === 'label' ? `page.getByLabel(${JSON.stringify(String(l.name))})` : `page.getByRole(${JSON.stringify(String(l && l.role))}, { name: ${JSON.stringify(String(l && l.name))} })`; };
   // One case as a Playwright test; n is its place among the criterion's cases for that state (1 for the first).
+  // A case with no own assertion (AcceptanceChecks.ownUses is empty) is test.fixme: visibly not written, never a passing empty test. The shared
+  // fixture alone only proves the page runs clean, not the criterion.
   function caseTest(a, c, n) {
     const q = JSON.stringify, line = aLine;
     const locs = a.locators && typeof a.locators === 'object' ? a.locators : {}, loc = aLoc(locs);
-    const uses = (Array.isArray(c.uses) ? c.uses : []).filter(u => Object.prototype.hasOwnProperty.call(locs, u));
-    return `  test(${q(n === 1 ? c.state : `${c.state} (${n})`)}, async ({ page }) => {
+    const uses = AC.ownUses(a, c), title = q(n === 1 ? c.state : `${c.state} (${n})`);
+    return `  test${uses.length ? '' : '.fixme'}(${title}, async ({ page }) => {
     // given: ${line(c.given)}
 ${c.when ? `    // when: ${line(c.when)}\n` : ''}    // then: ${line(c.then)}
-${uses.map(u => `    await expect(${loc(u)}).toBeVisible();`).join('\n')}${uses.length ? '\n' : ''}  });`;
+${uses.length ? '' : '    // no check written: this case names no declared locator in uses, so nothing proves it. Not run until it has one.\n'}${uses.map(u => `    await expect(${loc(u)}).toBeVisible();`).join('\n')}${uses.length ? '\n' : ''}  });`;
   }
   // The file for one criterion around its tests.
   function specFile(a, label, tests, axe) {
@@ -219,7 +222,7 @@ ${tests.join('\n\n')}
   }
   function acceptanceSpecs({ model, criteria = [], inScope = null, consoleAllow = [] }) {
     const slug = aSlug, q = JSON.stringify;
-    const files = [], byEl = new Map();
+    const files = [], byEl = new Map(), checks = [];
     for (const a of criteria) {
       if (!a || !a.id || !Array.isArray(a.cases)) continue;
       if (!(Core.verifiedBy(a) || []).includes('ui')) continue; // api, event and p criteria have no screen to drive
@@ -227,11 +230,7 @@ ${tests.join('\n\n')}
       if (!el) continue;
       const locs = a.locators && typeof a.locators === 'object' ? a.locators : {};
       const loc = aLoc(locs);
-      const seen = new Map();
-      const tests = a.cases.filter(c => c && c.state && !isHoldout(c)).map(c => {
-        const n = (seen.get(c.state) || 0) + 1; seen.set(c.state, n);
-        return caseTest(a, c, n);
-      });
+      const tests = AC.visibleCases(a).map(v => caseTest(a, v.c, v.n));
       const u = a.ux && typeof a.ux === 'object' && !Array.isArray(a.ux) ? a.ux : null;
       const declared = n => Object.prototype.hasOwnProperty.call(locs, n);
       if (u) {
@@ -265,12 +264,13 @@ ${order.map(n => `    await page.keyboard.press('Tab');\n    await expect(${loc(
       const path = `tests/acceptance/${slug(label)}/${String(a.id).replace(/[^A-Za-z0-9._-]+/g, '-')}.spec.ts`;
       const text = specFile(a, label, tests, !!a.ux);
       files.push({ path, text });
+      checks.push({ criterion: String(a.id), spec: path, cases: AC.caseRows(a) });
       if (!byEl.has(el.id)) byEl.set(el.id, []);
       byEl.get(el.id).push(path);
     }
     if (files.length) files.push({ path: 'tests/acceptance/fixture.ts', text: acceptanceFixture(consoleAllow) });
     files.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
-    if (!inScope) return { files, loop: null };
+    if (!inScope) return { files, loop: null, checks };
     const near = new Set();
     for (const el of model.elements.values()) {
       if (!inScope.includes(el.name)) continue;
@@ -279,7 +279,7 @@ ${order.map(n => `    await page.keyboard.press('Tab');\n    await expect(${loc(
       for (const x of r.error ? [] : [...r.down, ...r.degraded, ...r.unknown]) near.add(x.id);
     }
     const loop = [...near].flatMap(id => byEl.get(id) || []).sort();
-    return { files, loop: [...new Set(loop)] };
+    return { files, loop: [...new Set(loop)], checks };
   }
 
   // The shared fixture every generated spec imports: a test fails on a browser console error, a failed API call
@@ -809,7 +809,9 @@ export { expect };
     const landingEntry = l => ({ ...(v2 ? { requirement: l.item ? null : l.requirement, item: l.item || null } : { requirement: l.requirement }), hash: l.hash, author: l.record.author, corrected: !!l.corrected, entry: l.record.entry || null, path: l.record.path || [],
       changes: (l.record.changes || []).map(c => (v2 ? { node: c.node, what: c.what, requirement: c.requirement == null ? null : String(c.requirement) } : { node: c.node, what: c.what })), principle: l.record.principle || null, effects: l.effects || null });
     const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: v2 ? 'designc.handover.landing/2' : 'designc.handover.landing/1', landings: landingItems.map(landingEntry) }, null, 2) + '\n' } : null;
-    const frozen = [...content, elements, build, ...(depsFile ? [depsFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    // acceptance-checks.json (docs/handover-acceptance-checks.schema.json): per UI criterion and visible case, its own assertions (0 = test.fixme). Absent when no spec carries the data.
+    const checksFile = specs.checks && specs.checks.length ? { path: 'acceptance-checks.json', text: JSON.stringify(AC.doc(specs.checks), null, 2) + '\n' } : null;
+    const frozen = [...content, elements, build, ...(checksFile ? [checksFile] : []), ...(depsFile ? [depsFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const q = JSON.stringify;
     const head = `id: ${id}
 revision: ${modelRevision(model.text, includes)}
@@ -822,7 +824,7 @@ ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ re
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}
 scenarios: ${q(scenarios.map(idOf))}
-${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${pobserve.length ? `pobserve: ${q(pobserve)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
+${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${pobserve.length ? `pobserve: ${q(pobserve)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${checksFile ? `acceptance_checks: ${q(checksFile.path)}\n` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 ${changeId ? manifestYaml(changeId, unitList) : ''}`;
     return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };

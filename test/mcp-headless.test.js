@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const Headless = require('../headless/index.js');
 const Core = require('../renderer/core.js');
+const AcceptanceChecks = require('../renderer/acceptance-checks.js');
 
 const APP = path.resolve(__dirname, '..');
 const SAMPLE = path.join(APP, 'sample-registry');
@@ -28,7 +29,7 @@ test('headless tool definitions equal the app\'s TOOLS (names, descriptions, sch
 test('get_gate equals the app handler on the same state (sample-registry)', () => {
   const s = Headless.checkState(SAMPLE);
   const g = Core.gate; assert.equal(typeof g, 'function');
-  const appText = JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: s.gate.warnings.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })) });
+  const appText = JSON.stringify({ ready: s.gate.ready, blocking: s.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: s.gate.warnings.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), acceptance_without_checks: AcceptanceChecks.lines(AcceptanceChecks.report(s.assembled.gateInputs.acceptance)) });
   const r = Headless.callTool(SAMPLE, 'get_gate');
   assert.equal(r.isError, false);
   assert.equal(r.text, appText);
