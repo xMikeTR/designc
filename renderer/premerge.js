@@ -141,7 +141,7 @@ const Premerge = (() => {
     const blockers = [], us = list(units);
     const gt = gate(us, gin);
     if (gt.missing) blockers.push({ key: 'gate', text: 'The gate has not been computed: open a model first.' });
-    else if (!gt.ready) blockers.push({ key: 'gate', text: `The gate is not green: ${plural(gt.clauses.length, 'blocking item')}.` });
+    else if (!gt.ready) blockers.push({ key: 'gate', text: `This change's gate is not green: ${plural(gt.clauses.length, 'blocking item')}.` });
     const rs = reviewState(latestReview(review.events, review.change), review.tip, review.changed);
     if (rs.pending) blockers.push({ key: 'review', text: `Still checking whether the design was approved at the last commit.`, pending: true });
     else if (!rs.approved) blockers.push({ key: 'review', text: `No review approval at or after the last commit. ${rs.why}` });

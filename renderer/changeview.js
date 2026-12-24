@@ -526,10 +526,18 @@ function chgUiAdvice() {
 
 // The gate as Send off sees it: questions that belong to an earlier build, whose handover differs from what a freeze would carry now, do not block (earlier-questions.js).
 function sendGate() {
-  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh().then(changed => { if (changed && A.activity === 'design') renderSidebar(); });
+  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh(); // an answer that changes redraws once, through onChange below
   return EarlierQuestions.gateFor(A.gate, A.ledger || [], EarlierInputs.verdicts());
 }
 
+// New verdicts: one redraw of everything that reads them (status bar, badges, title block, and the Design or Build list), unless a field is being typed in.
+function earlierVerdictsRedraw() {
+  if (!A.root) return;
+  renderStatus(); renderBadges(); renderSheet();
+  const ae = document.activeElement;
+  if ((A.activity === 'design' || A.activity === 'build') && !(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.closest('#sbBody'))) renderSidebar();
+}
+EarlierInputs.onChange(earlierVerdictsRedraw);
 // The same rule for every view that counts open questions (status bar, badges, Gate): earlier builds' questions are not open.
 const viewGate = () => sendGate().gate;
 const openNeedsNow = () => EarlierQuestions.split(A.ledger || [], EarlierInputs.verdicts()).blocking;

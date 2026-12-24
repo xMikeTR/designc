@@ -47,6 +47,11 @@ test('a question from a stopped build is listed as the earlier build\'s and does
 
   session = await launch(reg);
   const { page } = session;
+  // Not in Design: when the answer about the earlier build arrives, the status bar and badge redraw by themselves (the earlier question is no longer counted).
+  await page.getByRole('button', { name: 'Explorer', exact: true }).click();
+  await expect(page.locator('#sbBody [data-pm-body]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Gate: / })).toHaveText(/ready to hand over/, { timeout: 15000 });
+  await expect(page.locator('#badge-design')).toHaveText('0');
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const pm = page.locator('#sbBody [data-pm-body]');
   await expect(pm).toBeVisible();

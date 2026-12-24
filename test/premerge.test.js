@@ -46,7 +46,7 @@ test('blocker: the gate is not green, with the problems listed per unit', () => 
   ] };
   const r = Premerge.evaluate({ ...base(), gate: { ...greenGate, g } });
   assert.deepEqual(keys(r), ['gate']);
-  assert.match(r.blockers[0].text, /not green: 3 blocking items/);
+  assert.match(r.blockers[0].text, /gate is not green: 3 blocking items/);
   assert.deepEqual(r.gate.perUnit.map(p => [p.id, p.clauses.map(c => c.text)]), [['R-1', ['DC002 on Bookings API']], ['wi-2', ['DC003 on Mail']]]);
   assert.deepEqual(r.gate.shared.map(c => c.text), ['1 model error(s) must be fixed first']);
 });

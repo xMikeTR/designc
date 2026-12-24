@@ -88,3 +88,20 @@ test('a re-freeze keeps the name: the earlier text is the oldest freeze commit a
   await h.EarlierInputs.refresh(true);
   assert.equal(h.sendGate().gate.ready, true);
 });
+
+// One changed answer is one redraw, however many callers asked and however long the views keep asking (no redraw loop).
+test('a changed answer redraws once, not once per caller per render', async () => {
+  const make = new Function('A', 'host', 'EarlierQuestions', 'changeNow', 'freezePrepare', 'sendoffChange',
+    `${rd('earlier-inputs.js').replace(/\nif \(typeof module[\s\S]*$/, '')}\nreturn EarlierInputs;`);
+  const E = make({ ledger: [] }, { gitLog: async () => [], gitShow: async () => null },
+    { candidates: () => [{ key: 'k', handover: 'h', at: 1000, revision: 'aaa' }], judge: () => 'changed' }, () => null, async () => null, c => c);
+  let redraws = 0;
+  const render = () => { redraws++; for (let i = 0; i < 3; i++) E.refresh(); }; // what sendGate() does on every render
+  E.onChange(() => { if (redraws < 5000) render(); });
+  render();
+  await new Promise(r => setTimeout(r, 2300));
+  assert.equal(redraws, 2, 'the first render, then one redraw for the answer that changed');
+  assert.deepEqual(E.verdicts(), { k: 'changed' });
+  // A forced read that changes nothing redraws nothing.
+  assert.equal(await E.refresh(true), false); assert.equal(redraws, 2);
+});

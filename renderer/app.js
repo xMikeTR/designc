@@ -2430,7 +2430,7 @@ function renderStatus() {
     ${A.settingsPending ? '<button data-s="approve" title="designc.json names addresses that would receive secrets or programs to run. Review and approve them.">Approve settings</button>' : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
-    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="Definition of ready">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
+    ${hasModel ? `<button>${modelRev()}</button><button data-s="gate" class="${g.ready ? '' : 'gate-no'}" title="The whole project's gate. A change can have blockers of its own: see Send off.">${g.ready ? 'Gate: ready to hand over' : `Gate: ${g.clauses.length} blocking`}${(g.warnings || []).length ? ` · ${g.warnings.length} worth a look` : ''}</button>` : ''}`;
 }
 
 // ---------------------------------------------------------------- sidebar
