@@ -521,8 +521,11 @@ function chgUiAdvice() {
   return CH.uiTouched.screens ? UiScreenNotes.forTouched(UiScreenNotes.parse(files, textOf), CH.uiTouched.screens, A.testScenarios) : null;
 }
 
-// The gate as Send off sees it: questions that belong to an earlier build (a different model revision, its run over) do not block a design that changed since.
-function sendGate() { return EarlierQuestions.gateFor(A.gate, A.ledger || [], A.model && A.modelText != null ? Core.modelRevision(A.modelText, A.model.sources.slice(1)) : ''); }
+// The gate as Send off sees it: questions that belong to an earlier build, whose handover differs from what a freeze would carry now, do not block (earlier-questions.js).
+function sendGate() {
+  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh().then(changed => { if (changed && A.activity === 'design') renderSidebar(); });
+  return EarlierQuestions.gateFor(A.gate, A.ledger || [], EarlierInputs.verdicts());
+}
 
 function premergeCheck() {
   const c = changeNow(); if (!c || !CH.pm) return null;
@@ -810,6 +813,7 @@ function sendoffChange(c) {
 }
 async function changeSendoff() {
   const c = changeNow(); if (!c || !CH.pm || !CH.current || A.freezing) return;
+  await EarlierInputs.refresh(true); // earlier questions are judged against the design as it is now, not as it was at the last render
   const r = premergeCheck();
   if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');
