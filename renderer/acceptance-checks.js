@@ -52,7 +52,7 @@ const AcceptanceChecks = (() => {
       if (!a || !a.id || !Array.isArray(a.cases)) continue;
       if (!(C.verifiedBy(a) || []).includes('ui')) continue;
       if (ui().unfinished('acceptance', a)) continue;
-      const cases = visibleCases(a).map(v => ({ at: v.at, index: v.index, state: v.state, test: v.title, assertions: total(plans, a, v), undeclared: undeclared(a, v.c), setup: caseInfo(plans, a, v.title).setup || '', note: caseInfo(plans, a, v.title).note || '' }));
+      const cases = visibleCases(a).map(v => ({ at: v.at, index: v.index, state: v.state, test: v.title, assertions: total(plans, a, v), undeclared: undeclared(a, v.c), setup: caseInfo(plans, a, v.title).setup || '', note: caseInfo(plans, a, v.title).note || '', why: caseInfo(plans, a, v.title).why || '' }));
       const missing = cases.filter(x => x.assertions === 0);
       if (missing.length) out.push({ id: String(a.id), path: a._path || `acceptance/${a.id}.yaml`, element: a.element == null ? null : String(a.element), cases, missing });
     }
@@ -64,7 +64,7 @@ const AcceptanceChecks = (() => {
   function line(r) {
     const names = r.missing.map(m => `'${m.test}'`);
     const bad = [...new Set(r.missing.flatMap(m => m.undeclared))];
-    return `${r.id}: ${quoteList(names)} ${names.length === 1 ? 'has' : 'have'} no check yet, so nothing proves ${names.length === 1 ? 'it' : 'them'}.${bad.length ? ` Its uses name ${quoteList(bad)}, which the file does not declare.` : ''}`;
+    return `${r.id}: ${quoteList(names)} ${names.length === 1 ? 'has' : 'have'} no check yet, so nothing proves ${names.length === 1 ? 'it' : 'them'}.${r.missing.filter(m => m.why).map(m => ` For '${m.test}': ${m.why}.`).join('')}${bad.length ? ` Its uses name ${quoteList(bad)}, which the file does not declare.` : ''}`;
   }
   const lines = rep => rep.map(line);
 

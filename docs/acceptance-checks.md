@@ -25,23 +25,29 @@ A case names a page state (`ready`, `loading`, `empty`, `error`). When the crite
 | `failed` | 500 with `{"error": <state error text>}` |
 | `data` for the key, else the key's `sample` | 200 with that JSON |
 
-`ready` uses the spec's own `sample` too, so a ready case no longer depends on what the dev server returns. A key with neither state data nor a sample is not routed: nothing is guessed.
+`ready` uses the spec's own `sample` for the data the page is given, so a ready case no longer depends on what the dev server returns. A key with neither state data nor a sample is not routed: nothing is guessed.
+
+The source matches on method and path, on any host, unless the source itself names one (`GET https://api.example/orders`). The page is opened at `DESIGNC_BASE_URL` and its APIs are often on another host or port, so nothing is taken from `baseURL`. A fulfilled answer carries the cross-origin headers and the browser's preflight (OPTIONS with the route's method) is answered, so a page on one port calling an API on another works.
 
 States only the user reaches (every way in needs a click, fill or select, or the state is `unsaved`: staging, saving, a failed save) are not set up. The case opens the page as it is and its comment says so. With no screen spec, an ambiguous one, or a state the spec lacks, the output is exactly what it was.
 
-The shared fixture accepts only what a case set up: a 500 from that method and URL, and the browser's one console line for it. Every other console error and every other 4xx/5xx still fails the test. It carries this only when some spec in the handover uses page states.
+### Two fixture files
 
-### Checks derived from the screen spec
+`tests/acceptance/fixture.ts` is the same bytes whether or not a handover has page states (only `ux.consoleAllow` changes it), because the Factory refuses a repo that holds a different copy of a frozen file. The state support is a second file, `tests/acceptance/page-state.ts`, whose content is also constant (apart from `consoleAllow`). It is a complete alternative to `fixture.ts` (the same console, API and accessibility checks), plus `setUp`, the rule that excuses only the failure a case set up (a 500 from that method and URL, and the browser's one console line for it), and `expectText`. Specs with a set-up case import from `../page-state`; every other spec imports `../fixture`. Every other console error and every other 4xx/5xx still fails the test. A handover without set-up states has no `page-state.ts`.
 
-Without a model, from what the spec says must be visible, as visible text (never CSS):
+If the set-up never took effect, the failure says so: when a case set up a route and the page never made a matching request, the case's failure gets the line "the page never called GET /api/orders, so the state could not be set up". It is added only when the case fails anyway; a passing case stays passing.
 
-- `ready`: the first value of up to three sample rows (exact text).
-- `error`: the state's error text.
-- `loading`, `empty`: none. The screen spec has no field for an empty text or a loading indicator, so the case stays "not written" unless it has its own `uses`.
+### Checks derived from the approved previews
 
-A check can fail: the other states do not give the page that data (the route is a 500, empty or never answered), and text that also appears elsewhere in the spec (labels, titles, other states' texts, or any data text in a non-ready state) is dropped instead of asserted.
+A derived check comes from what a person approved, not from sample values (a value in the data need not be on the page). The source is the accessibility tree next to each approved picture, `ui/previews/<screen>/<state>.aria.yml`. A check is something the tree of this state shows that the tree of no other state shows, among the states the page could be opened in instead (the spec's set-up states). A named item (a row, button, heading, link and so on) becomes `getByRole(role, { name, exact: true })` visible; plain text becomes `expectText(page, text)`, which compares the page's visible text without spacing or case, so a line that the tree merged from several elements ("No orders yet Orders appear here when they are placed.") is found whatever elements it is split over and whatever app shell surrounds it. At most three checks per case, in tree order. The check can fail: if the page shows another state's content the distinct item is missing.
 
-Derived checks live only in the generated spec, never in the acceptance YAML: that file belongs to the user. They count in `assertions` of `acceptance-checks.json` (schema and shape unchanged, test titles still `state` / `state (n)`), in Send off and in `get_gate`. "Draft the missing checks" still writes YAML, through the approval card, and its prompt now tells the agent which state the test sets up and what each source returns.
+No check is derived, and the case stays unwritten (a `test.fixme`, or its own `uses` only) so the draft flow handles it, when:
+
+- the screen's previews are not approved for the current spec (the latest approval after the latest render, the files on disk and the spec as approved: the same rule the gate uses), or a tree is not the approved bytes;
+- a state involved has no tree, or a tree line cannot be read (the parser is strict);
+- the state shows nothing the others do not. For `loading` the reason is spelled out where the missing check is listed (Send off, `get_gate`, the draft prompt, the generated spec): "the approved picture shows nothing readable while loading, so nothing can be checked; add a visible or labelled loading indicator to the design". "Nothing else is shown" is not counted as proof.
+
+Derived checks live only in the generated spec, never in the acceptance YAML: that file belongs to the user. They count in `assertions` of `acceptance-checks.json` (schema and shape unchanged, test titles still `state` / `state (n)`), in Send off and in `get_gate`. "Draft the missing checks" still writes YAML, through the approval card, and its prompt tells the agent which state the test sets up and why no check could be taken from the approved picture.
 
 ## Before Send off
 
@@ -67,3 +73,5 @@ The file is derived, so it is in the manifest and does not change the handover i
 
 - Join its results of `tests/acceptance/**.spec.ts` to this file by `spec` and `test`.
 - `assertions: 0` is a `test.fixme`: report "not written". Do not count a skipped test as passed.
+- `tests/acceptance/page-state.ts` is a frozen file like `fixture.ts` (it is in the manifest's `specs` list, and the specs import it by relative path) but it is not a spec and holds no test.
+- A repo that kept `page-state.ts` from an earlier handover and is given one without page states sees it as an added file under `tests/acceptance`, the same as a spec of a removed criterion.

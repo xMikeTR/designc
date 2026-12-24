@@ -339,13 +339,13 @@ async function loadUi() {
   const scenarios = [];
   try { for (const f of await host.list('parity/scenarios', ['.yaml', '.yml'])) { try { const o = jsyaml.load(textOf(f.path) ?? f.text); if (o && typeof o === 'object' && !Array.isArray(o)) scenarios.push(o); } catch { /* parity says so */ } } } catch { /* none */ }
   // Check 4 reads the disk, not a buffer: the hash of each spec file and of every preview file under its screen's folder.
-  const previews = {}, specHashes = {};
+  const previews = {}, specHashes = {}, trees = {};
   for (const f of specs) {
     const screen = f.path.split('/').pop().replace(/\.json$/, '');
     if (!/^[a-z0-9-]+$/.test(screen)) continue;
-    try { previews[screen] = await host.uiPreviewHashes(screen); specHashes[screen] = await host.uiSpecHash(screen); } catch { /* the gate then says the previews are not rendered */ }
+    try { previews[screen] = await host.uiPreviewHashes(screen); specHashes[screen] = await host.uiSpecHash(screen); trees[screen] = await AcceptanceTrees.read(host.list, screen); } catch { /* the gate then says the previews are not rendered */ }
   }
-  A.ui = { pack, specs, legacy, holdouts, sources, scenarios, previews, specHashes };
+  A.ui = { pack, specs, legacy, holdouts, sources, scenarios, previews, specHashes, trees };
   // The page pictures people look at (a .png directly in the screen's folder; placements are never shown), cached by hash.
   A.uiImages = A.uiImages || {};
   for (const [screen, fs_] of Object.entries(previews)) for (const [rel, h] of Object.entries(fs_)) {
@@ -2106,7 +2106,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
       vocabulary: await read('vocabulary', ['.yaml', '.yml']),
       evals: item ? only(evs, A.evals, e => touches([e.agent])) : evs,
       scenarios: item ? only(scs, A.scenarios, s => touches([s.artifact])) : scs,
-      specs: Core.acceptanceSpecs({ model: MDL, criteria: ACC.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [], screens: (A.ui && A.ui.specs) || [] }),
+      specs: Core.acceptanceSpecs({ model: MDL, criteria: ACC.filter(acKeep), inScope: item ? item.elements || [] : null, consoleAllow: (A.cfg.ux && A.cfg.ux.consoleAllow) || [], screens: (A.ui && A.ui.specs) || [], trees: approvedTrees() }),
       acceptance: item ? only(acs, ACC, acKeep) : acs,
       tokens: A.tokens != null ? { path: TOKENS, text: A.tokens } : null,
       domain: (A.packs || []).map(p => ({ key: p.key, text: p.text })),

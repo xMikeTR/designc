@@ -13,14 +13,16 @@
    criterion whose element has no bound screen spec, a screen spec that is not the only page of its component. Those generate what they did
    before; a user-step state gets a comment saying so.
 
-   Checks filled in without a model are only what the spec itself says is visible in that state, and never a text that the spec also shows
-   in another state (distinct(): see the doc). They live in the generated spec only; the criterion file the person owns is never touched. */
+   Checks filled in without a model come only from the accessibility tree of the picture a person approved for that state
+   (ui/previews/<screen>/<state>.aria.yml, read by acceptance-trees.js), and only what no other state the page can open in also shows. No tree, or
+   previews not approved for the current spec, gives no check. They live in the generated spec only; the criterion file the person owns is
+   never touched. */
 const AcceptanceStates = (() => {
   const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const arr = v => (Array.isArray(v) ? v : []);
   const core = () => (typeof Core !== 'undefined' ? Core : require('./core.js'));
   const mockup = () => (typeof Mockup !== 'undefined' ? Mockup : require('./mockup.js'));
-  const norm = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+  const AT = () => (typeof AcceptanceTrees !== 'undefined' ? AcceptanceTrees : require('./acceptance-trees.js'));
   const USER_VERBS = ['click', 'fill', 'select'];
 
   // "GET /api/orders" -> {method, path} (path without its query, which the page tests' mock server ignores too); an absolute URL also gives origin.
@@ -79,68 +81,32 @@ const AcceptanceStates = (() => {
     return out;
   }
 
-  // Every string the spec shows in some state or on every page: placement props and locator names, every state's error text, and (for a
-  // state that shows no data) every sample and state data string. A text found inside any of these is not specific to one state.
-  function strings(v, out = []) {
-    if (typeof v === 'string') out.push(v);
-    else if (Array.isArray(v)) v.forEach(x => strings(x, out));
-    else if (isMap(v)) Object.values(v).forEach(x => strings(x, out));
-    return out;
-  }
-  function pool(spec, name, withData) {
-    const out = [];
-    for (const list of Object.values(isMap(spec.slots) ? spec.slots : {})) for (const pl of arr(list)) if (isMap(pl)) { strings(pl.props, out); if (isMap(pl.locator)) out.push(pl.locator.name); }
-    for (const [n, st] of Object.entries(spec.states)) if (n !== name && isMap(st) && typeof st.error === 'string') out.push(st.error);
-    if (withData) {
-      for (const d of Object.values(isMap(spec.data) ? spec.data : {})) if (isMap(d)) strings(d.sample, out);
-      for (const st of Object.values(spec.states)) if (isMap(st)) strings(st.data, out);
-    }
-    return out.map(norm).filter(Boolean);
-  }
-  const distinct = (text, others) => norm(text).length >= 2 && !others.some(o => o.includes(norm(text)));
-
-  // The checks the spec itself gives for one state, each {text, exact, why}:
-  //  - a state that fails a source and has an error text: that text is visible;
-  //  - `ready`: the first value of each of the first three rows the state's own data gives (rows are objects in an array), visible.
-  // A text the spec also shows elsewhere is dropped, so a page that ignores the state fails. Loading and empty have nothing the spec says is visible.
-  function checksFor(spec, name, routes) {
-    const st = isMap(spec.states[name]) ? spec.states[name] : {}, out = [];
-    if (routes.some(r => r.answer === 'fail') && typeof st.error === 'string' && distinct(st.error, pool(spec, name, true)))
-      out.push({ text: st.error.trim().replace(/\s+/g, ' '), exact: false, why: `the screen spec's error text for ${name}` });
-    if (name === 'ready') {
-      const others = pool(spec, name, false), seen = new Set();
-      for (const r of routes.filter(x => x.answer === 'json' && Array.isArray(x.body) && x.body.every(isMap))) {
-        for (const row of r.body.slice(0, 3)) {
-          const v = Object.values(row).find(x => typeof x === 'string' && x.trim());
-          const text = v == null ? '' : v.trim().replace(/\s+/g, ' ');
-          if (text && !seen.has(text) && text.length <= 120 && distinct(text, others)) { seen.add(text); out.push({ text, exact: true, why: `a row the screen spec's data gives for ${name}` }); }
-        }
-      }
-    }
-    return out;
-  }
-
   const sayRoute = r => `${r.method} ${r.origin || ''}${r.path} ${r.answer === 'never' ? 'is never answered' : r.answer === 'fail' ? 'answers 500' : 'answers the screen spec\'s data'}`;
 
-  // One case: {state, routes, checks, setup, note}. routes is empty when nothing is set up; note says why a state the spec has is left alone.
-  function forCase(screen, state) {
-    const none = { state, routes: [], checks: [], setup: '', note: '' };
+  // One case: {state, routes, checks, why, setup, note}. routes is empty when nothing is set up; note says why a state the spec has is left alone;
+  // why says why no check could be derived from the approved tree. The checks are asked of the states the page can open in instead: the
+  // other states of the spec that are set up without a user step.
+  function forCase(screen, state, trees) {
+    const none = { state, routes: [], checks: [], why: '', setup: '', note: '' };
     if (!screen || !isMap(screen.spec.states[state])) return none;
     if (userStepOnly(screen.spec, state)) return { ...none, note: `state not set up: '${state}' is reached by user steps in ${screen.path}, so the page is opened as it is.` };
     const routes = routesFor(screen.spec, state);
     if (!routes.length) return none;
-    return { state, routes, checks: checksFor(screen.spec, state, routes), setup: routes.map(sayRoute).join('; '), note: '' };
+    const others = Object.keys(screen.spec.states).filter(n => n !== state && !userStepOnly(screen.spec, n));
+    const got = AT().checksFor({ screen: String(screen.spec.screen), trees, state, others });
+    return { state, routes, checks: got.checks, why: got.why, setup: routes.map(sayRoute).join('; '), note: '' };
   }
 
   // The plan for the criteria: {[criterion id]: {screen: {screen, path}|null, cases: {[test title]: forCase}}}. Only UI criteria with a bound screen appear.
-  function plan({ model, criteria, specs }) {
+  // `trees` is {screen: {state: aria.yml text}} for the screens whose previews are approved for the current spec (AcceptanceTrees.usable).
+  function plan({ model, criteria, specs, trees }) {
     const AC = typeof AcceptanceChecks !== 'undefined' ? AcceptanceChecks : require('./acceptance-checks.js'), out = {};
     for (const a of arr(criteria)) {
       if (!a || !a.id || !Array.isArray(a.cases)) continue;
       const screen = screenFor(model, a, specs);
       if (!screen) continue;
-      const cases = {};
-      for (const v of AC.visibleCases(a)) cases[v.title] = forCase(screen, v.state);
+      const cases = {}, mine = (trees || {})[String(screen.spec.screen)];
+      for (const v of AC.visibleCases(a)) cases[v.title] = forCase(screen, v.state, mine);
       out[String(a.id)] = { screen: { screen: String(screen.spec.screen), path: screen.path }, cases };
     }
     return out;
@@ -157,17 +123,19 @@ const AcceptanceStates = (() => {
     const rows = Object.entries(p.cases).filter(([, c]) => c.routes.length).map(([title, c]) => `  ${q(title)}: { routes: [${c.routes.map(routeLit).join(', ')}] },`);
     return `// Page states: before each case opens, the page is put in its state from ${p.screen.path} (screen ${p.screen.screen}): the data sources answer as that state says (held open, 500, or its data). The fixture accepts only the failure a case sets up itself.\nconst SETUP: Record<string, PageState> = {\n${rows.join('\n')}\n};\n\n`;
   }
-  // The lines inside a test for a case: why nothing is set up, what was, and the assertions the spec itself gives.
-  const comments = info => (!info ? '' : info.note ? `    // ${info.note}\n` : info.routes.length ? `    // page state set up: ${info.setup}.\n` : '');
-  const asserts = info => (info ? info.checks : []).map(c => `    await expect(page.getByText(${q(c.text)}${c.exact ? ', { exact: true }' : ''}).first()).toBeVisible(); // ${c.why}`).join('\n');
+  // The lines inside a test for a case: why nothing is set up, what was, and why no check was derived (only where the case has none).
+  const comments = (info, hasCheck) => (!info ? '' : info.note ? `    // ${info.note}\n` : info.routes.length ? `    // page state set up: ${info.setup}.\n${!hasCheck && info.why ? `    // no check derived from the approved previews: ${info.why}.\n` : ''}` : '');
+  const asserts = info => (info ? info.checks : []).map(c => c.role
+    ? `    await expect(page.getByRole(${q(c.role)}, { name: ${q(c.text)}, exact: true }).first()).toBeVisible(); // ${c.why}`
+    : `    await expectText(page, ${q(c.text)}); // ${c.why}`).join('\n');
 
-  // The pieces of tests/acceptance/fixture.ts that serve a page state and accept only the failure it sets up (core-handover.js splices them in
-  // when a spec uses them, so a design without screen specs keeps the fixture it had).
+  // The pieces of tests/acceptance/page-state.ts (the fixture of the specs that set a page state; fixture.ts itself never changes): they serve
+  // a page state and accept only the failure it sets up.
   const FIXTURE = {
     decls: String.raw`
 export type Answer = { method: string; path: string; origin?: string; answer: 'never' | 'fail' | 'json'; body?: unknown };
 export type PageState = { routes: Answer[] };
-type Declared = { method: string; test: (u: URL) => boolean };
+type Declared = { method: string; path: string; test: (u: URL) => boolean; fails: boolean; hit: boolean };
 
 // A source path as the screen spec writes it: ':name' is one segment, '*' is anything, the query is ignored.
 const matcher = (path: string) => {
@@ -175,22 +143,34 @@ const matcher = (path: string) => {
   return (u: URL) => re.test(u.pathname);
 };
 const LOAD_500 = /^Failed to load resource: the server responded with a status of 500\b/;
+
+// The page shows this text somewhere, whatever elements it is split over and whatever else is around it (spaces and case are not compared).
+export async function expectText(page: { locator(s: string): { innerText(): Promise<string> } }, text: string) {
+  const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+  await expect.poll(async () => squash(await page.locator('body').innerText()), { message: 'the page should show: ' + text }).toContain(squash(text));
+}
 `,
     types: '; declared: Declared[]; setUp: (state?: PageState) => Promise<void>',
     fixtures: String.raw`  declared: async ({}, use) => { await use([]); },
-  // Puts the page in a state: each source answers as the state says. Routes left held open are released when the test ends.
-  setUp: async ({ page, declared, baseURL }, use) => {
-    const home = baseURL ? new URL(baseURL).origin : null;
+  // Puts the page in a state: each source answers as the state says, on whatever host serves it unless the spec names one (the page and its
+  // API are often on different ports, so the answers carry the cross-origin headers and the preflight is answered). Routes left held open are released when the test ends.
+  setUp: async ({ page, declared }, use) => {
     await use(async (state?: PageState) => {
       for (const r of [...(state?.routes ?? [])].reverse()) { // the first source listed wins, as in the page tests
-        const at = matcher(r.path), origin = r.origin ?? home;
-        const here = (u: URL) => (origin === null || u.origin === origin) && at(u);
-        if (r.answer === 'fail') declared.push({ method: r.method, test: here });
+        const at = matcher(r.path), here = (u: URL) => (!r.origin || u.origin === r.origin) && at(u);
+        const d: Declared = { method: r.method, path: r.path, test: here, fails: r.answer === 'fail', hit: false };
+        declared.push(d);
         await page.route(u => here(u), route => {
-          if (route.request().method() !== r.method) return route.fallback();
+          const req = route.request(), from = req.headers()['origin'];
+          const cors: Record<string, string> = from ? { 'access-control-allow-origin': from, 'access-control-allow-credentials': 'true', vary: 'origin' } : {};
+          if (req.method() === 'OPTIONS' && req.headers()['access-control-request-method'] === r.method) {
+            return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': r.method, 'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? '*' } });
+          }
+          if (req.method() !== r.method) return route.fallback();
+          d.hit = true;
           if (r.answer === 'never') return new Promise<void>(() => {});
-          if (r.answer === 'fail') return route.fulfill({ status: 500, json: r.body });
-          return route.fulfill({ json: r.body });
+          if (r.answer === 'fail') return route.fulfill({ status: 500, json: r.body, headers: cors });
+          return route.fulfill({ json: r.body, headers: cors });
         });
       }
     });
@@ -198,15 +178,19 @@ const LOAD_500 = /^Failed to load resource: the server responded with a status o
   },
 `,
     watchArgs: ', declared',
+    watchTail: ', testInfo',
     open: String.raw`    const loadFailures: { url: string; text: string }[] = []; // browser lines for a failed load, judged at the end
     const setUpFailures = new Set<string>(); // URLs the case itself made fail (declared method and URL, answered 500)
 `,
     console: String.raw`    page.on('console', m => { if (m.type() === 'error' && !ALLOWED_CONSOLE.some(r => r.test(m.text()))) { if (LOAD_500.test(m.text())) loadFailures.push({ url: m.location().url, text: m.text() }); else problems.push('console error: ' + m.text()); } });`,
-    response: String.raw`    page.on('response', r => { if (r.status() >= 400 && r.request().resourceType() !== 'document') { if (r.status() === 500 && declared.some(d => d.method === r.request().method() && d.test(new URL(r.url())))) setUpFailures.add(r.url()); else problems.push('API call failed: ' + r.status() + ' ' + r.request().method() + ' ' + r.url()); } });`,
+    response: String.raw`    page.on('response', r => { if (r.status() >= 400 && r.request().resourceType() !== 'document') { if (r.status() === 500 && declared.some(d => d.fails && d.method === r.request().method() && d.test(new URL(r.url())))) setUpFailures.add(r.url()); else problems.push('API call failed: ' + r.status() + ' ' + r.request().method() + ' ' + r.url()); } });`,
     close: String.raw`    for (const f of loadFailures) if (!setUpFailures.has(f.url)) problems.push('console error: ' + f.text);
+`,
+    last: String.raw`    // A state that was set up but never asked for: say so, but only when the case fails anyway (a passing case stays passing).
+    if (problems.length || testInfo.status !== testInfo.expectedStatus) for (const d of declared) if (!d.hit) problems.push('the page never called ' + d.method + ' ' + d.path + ', so the state could not be set up');
 `,
   };
 
-  return { parseSource, screenFor, userStepOnly, routesFor, checksFor, forCase, plan, checkCount, hasSetup, table, comments, asserts, FIXTURE };
+  return { parseSource, screenFor, userStepOnly, routesFor, forCase, plan, checkCount, hasSetup, table, comments, asserts, FIXTURE };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = AcceptanceStates;

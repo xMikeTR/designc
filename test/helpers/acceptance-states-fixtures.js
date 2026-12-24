@@ -1,5 +1,7 @@
 // A neutral model, screen spec and acceptance criterion for the page-state tests (test/acceptance-states*.test.js). No real names.
 const Core = require('../../renderer/core.js');
+const Ui = require('../../renderer/ui.js');
+const AT = require('../../renderer/acceptance-trees.js');
 
 const DSL = `workspace "Q" {
   model {
@@ -45,10 +47,27 @@ const screen = (over = {}) => ({
 });
 const specs = (s = screen()) => [{ path: `ui/specs/${s.screen}.json`, text: JSON.stringify(s) }];
 
-const locators = { none: { role: 'status', name: 'No items yet' }, busy: { role: 'status', name: 'Loading items' } };
+const locators = { busy: { role: 'status', name: 'Loading items' } };
 const caseOf = (state, extra = {}) => ({ state, given: `the ${state} state`, then: `${state} shows`, ...extra });
 const criterion = (cases, extra = {}) => ({ id: 'AC-1', requirement: 'R-1', element: 'Shop/Items List', _path: 'acceptance/AC-1.yaml', _text: 'id: AC-1\n', states: ['ready', 'loading', 'empty', 'error'], locators, cases, ...extra });
-// The four page states; empty and loading carry a check of their own (what a person approved), ready and error have none.
-const four = () => criterion([caseOf('ready'), caseOf('loading', { uses: ['busy'] }), caseOf('empty', { uses: ['none'] }), caseOf('error')]);
+// The four page states; loading carries a check of its own (what a person wrote), the other three are left to what the approved pictures show.
+const four = () => criterion([caseOf('ready'), caseOf('loading', { uses: ['busy'] }), caseOf('empty'), caseOf('error')]);
 
-module.exports = { model, screen, specs, criterion, four, caseOf, locators };
+// The approved pictures' accessibility trees of the screen (what Playwright writes next to each picture). Loading shows nothing readable.
+const HEAD = '- heading "Items" [level=1]\n- button "Save"\n';
+const trees = () => ({
+  ready: HEAD + '- table:\n' + [['R-100', 'Ada'], ['R-101', 'Ada'], ['S-200', 'Bo'], ['S-201', 'Cy']].map(([a, b]) => `  - row "${a} ${b}":\n    - cell "${a}"\n    - cell "${b}"`).join('\n') + '\n',
+  loading: HEAD,
+  empty: HEAD + '- text: No items yet Items appear here when they are added.\n',
+  error: HEAD + '- alert: Items could not be loaded\n',
+});
+// The same trees as the approval of the screen's previews covers them: {ui, ledger, texts} for AcceptanceTrees.usable.
+const approval = (texts = trees(), over = {}) => {
+  const previews = { 'items-list': Object.fromEntries(Object.entries(texts).map(([k, v]) => [`${k}.aria.yml`, Ui.sha256(v)])) };
+  const specHashes = { 'items-list': 'spec-hash-1' };
+  const ledger = [{ kind: 'ui_preview_rendered', screen: 'items-list', _ts: 1 }, { kind: 'ui_preview_approved', screen: 'items-list', _ts: 2, files: previews['items-list'], spec: 'spec-hash-1' }];
+  return { ui: { previews, specHashes }, ledger, texts: { 'items-list': texts }, ...over };
+};
+const approved = (texts) => AT.usable(approval(texts));
+
+module.exports = { model, screen, specs, criterion, four, caseOf, locators, trees, approval, approved };
