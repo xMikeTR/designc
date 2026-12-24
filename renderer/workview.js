@@ -596,7 +596,7 @@ function workItemHtml(it, st, active) {
     <div class="note">${what}${it.repo ? ` · repo ${esc(it.repo)}` : ''}</div>
     ${dw ? `<ul>${dw}</ul>` : ''}
     ${bugLinesHtml(it, state)}
-    ${addKindHtml(it, state)}
+    ${addKindHtml(it, state)}${uncheckedLine(it, state)}
     ${problems.map(m => `<div class="note" style="color:var(--err)">${esc(m)}</div>`).join('')}
     ${outOfScope(it).map(el => `<div class="note"><button class="btn" data-work="addreq" data-id="${esc(it.id)}" data-el="${esc(el)}">Add ${esc(el)} to ${esc(Work.reqs(it).length === 1 ? Work.reqs(it)[0] : 'a requirement')}</button></div>`).join('')}
     ${recheckHtml(it, froze)}
