@@ -98,8 +98,8 @@ test('user sends off a two-unit change as one handover; it is pushed with a PR a
   await expect(pm.getByRole('button', { name: 'Send off again' })).toBeEnabled({ timeout: 15000 });
   await pm.getByRole('button', { name: 'Send off again' }).click();
   await expect(page.getByText(/^PR updated: orders \(handover \d{8}-[0-9a-f]{8}\) is pushed to the open PR/)).toBeVisible({ timeout: 60000 });
-  expect(az.calls().filter(c => c[0] === 'repos' && c[2] === 'create')).toHaveLength(1);
-  expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
+  await expect.poll(() => az.calls().filter(c => c[0] === 'repos' && c[2] === 'create').length).toBe(1);
+  await expect.poll(() => execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
 });
 
 // F2 H2: the Factory parks the run at a checkpoint (a row in the registry's pipeline ledger, as its projector writes it). The change shows the
@@ -134,6 +134,7 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   await expect.poll(() => pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker)), { timeout: 15000 }).toEqual([]);
   await pm.getByRole('button', { name: 'Send off', exact: true }).click();
   await expect(page.getByText(/^Sent: orders as handover /)).toBeVisible({ timeout: 60000 });
+  await expect.poll(() => yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover).toBeTruthy();
   const handover = yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover;
   await expect(pm.locator('[data-pm="factory"]')).toContainText('Sent, awaiting build');
 
@@ -167,14 +168,14 @@ test('a Factory checkpoint shows the failed unit and resume command; fixing the 
   const before = fs.readFileSync(path.join(reg, 'handovers', handover, 'handover.yaml'), 'utf8');
   await pm.getByRole('button', { name: 'Send off again' }).click();
   await expect(page.getByText(/^PR updated: orders \(handover /)).toBeVisible({ timeout: 60000 });
-  expect(az.calls().filter(c => c[0] === 'repos' && c[2] === 'create')).toHaveLength(1); // the same PR
-  expect(yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover).toBe(handover);
-  expect(fs.readdirSync(path.join(reg, 'handovers'))).toEqual([handover]); // one folder, same name
+  await expect.poll(() => az.calls().filter(c => c[0] === 'repos' && c[2] === 'create').length).toBe(1); // the same PR
+  await expect.poll(() => yaml.load(fs.readFileSync(path.join(reg, 'changes/orders.yaml'), 'utf8')).handover).toBe(handover);
+  await expect.poll(() => fs.readdirSync(path.join(reg, 'handovers'))).toEqual([handover]); // one folder, same name
+  await expect.poll(() => fs.readFileSync(path.join(reg, 'handovers', handover, 'handover.yaml'), 'utf8')).not.toBe(before); // re-frozen in place with the fixed design
   const after = fs.readFileSync(path.join(reg, 'handovers', handover, 'handover.yaml'), 'utf8');
-  expect(after).not.toBe(before); // re-frozen in place with the fixed design
   expect(after).toContain(`id: ${handover}`);
-  expect(execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
-  expect(git('status', '--porcelain')).toBe('');
+  await expect.poll(() => execFileSync('git', ['rev-parse', 'change/orders'], { cwd: bare, encoding: 'utf8' }).trim()).toBe(readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'change_sent').pop().commit);
+  await expect.poll(() => git('status', '--porcelain')).toBe('');
   await expect(pm.locator('[data-pm="factory"]')).toContainText('You sent again after this');
 });
 
