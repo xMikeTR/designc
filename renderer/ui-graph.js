@@ -155,6 +155,7 @@ const UiStateGraph = (() => {
     if (!isMap(g.sp.host) && g.initial.length === 1) for (const x of controlsWithoutData(g, opts)) {
       const ctl = visible(g, opts, x.control), cm = visible(g, opts, x.commit);
       add('UG011', 'warning', x.states, `'${ctl}' leads to ${cm}, but nothing says what it saves.`, 'Add fields, add a scenario, or remove it.');
+      f[f.length - 1].control = x.control; // which control, so a popup can tell the finding is its own (renderer/ui-screen-notes.js)
     }
     // 12. with overlays: an overlay state that no combined path reaches
     const ovs = overlayList(g, opts);

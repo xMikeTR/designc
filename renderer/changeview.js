@@ -502,6 +502,24 @@ function premergeUnits() {
     return { key: u.key, kind: u.kind, id: u.id, elements: u.elements, requirements: u.kind === 'requirement' ? [u.id] : it ? Work.reqs(it).map(String) : [], placed: u.placed };
   });
 }
+// Advice on the registry screens this change touches (UiScreenNotes): a screen whose spec text differs from the base branch's, or is new there.
+// Asked from git once per base, branch and set of spec texts; until it answers there is no row. Only touched screens are listed, so old approved screens add no noise.
+function chgUiAdvice() {
+  const c = changeNow(), files = (A.ui && A.ui.specs) || []; if (!c || !files.length) return null;
+  const texts = files.map(f => `${f.path}\0${textOf(f.path) ?? f.text}`).join('\u0001'), key = `${c.base}|${CH.current.branch}|${texts}`;
+  if (!CH.uiTouched || CH.uiTouched.key !== key) {
+    const mine = CH.uiTouched = { key, screens: null };
+    (async () => {
+      try {
+        const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base), screens = new Set();
+        for (const f of files) { const r = b ? await host.gitShow(b.hash, f.path) : null; if (!r || r.text == null || r.text !== (textOf(f.path) ?? f.text)) screens.add(f.path.split('/').pop().replace(/\.json$/, '')); }
+        mine.screens = screens;
+      } catch { mine.screens = new Set(); } finally { if (CH.uiTouched === mine && A.activity === 'design') renderSidebar(); }
+    })();
+  }
+  return CH.uiTouched.screens ? UiScreenNotes.forTouched(UiScreenNotes.parse(files, textOf), CH.uiTouched.screens, A.testScenarios) : null;
+}
+
 function premergeCheck() {
   const c = changeNow(); if (!c || !CH.pm) return null;
   const units = premergeUnits(), dd = chgDiffEnsure();
@@ -517,7 +535,7 @@ function premergeCheck() {
     journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
   });
   const findings = A.model ? DesignReview.findings(A.model, units.map(u => ({ id: u.id, elements: u.elements })), { structure: { diff: dd && dd.diff }, review: typeof DesigncCanvas !== 'undefined' ? DesigncCanvas.review : null }) : [];
-  return { ...result, findings, diffError: dd && dd.error, c };
+  return { ...result, findings, diffError: dd && dd.error, c, uiAdvice: chgUiAdvice() };
 }
 
 function premergeHtml() {
@@ -562,6 +580,7 @@ function premergeHtml() {
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
+    ${r.uiAdvice && (r.uiAdvice.items.length || r.uiAdvice.skipped.length) ? row('uiadvice', 'Screen advice', tag('', plural(r.uiAdvice.items.length, 'warning')), UiScreenNotes.html(r.uiAdvice, esc, 'Advice, for the screens this change touches. It never blocks Send off.')) : ''}
     ${row('rebase', 'Base', rebaseStatus, rebaseDetail)}
     ${sendDetail}
     ${factoryDetail}

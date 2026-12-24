@@ -186,7 +186,7 @@ const READERS = {
     if (!a.screen) return specs.length ? cap(JSON.stringify(Ui.specList(specs))) : 'No UI specs yet in ui/specs/.';
     if (typeof a.screen !== 'string' || !/^[a-z][a-z0-9-]*$/.test(a.screen)) return 'screen must be lower case letters, digits and hyphens.';
     const f = specs.find(x => x.path === `ui/specs/${a.screen}.json`);
-    return f ? cap(f.text) : `No spec for ${a.screen}. Call read_ui_spec with no screen to list them.`;
+    return f ? cap(f.text) + UiScreenNotes.agentText(UiScreenNotes.screen(specs, textOf, a.screen, A.testScenarios)) : `No spec for ${a.screen}. Call read_ui_spec with no screen to list them.`;
   },
   read_ui_pack: () => {
     if (!A.ui || !A.ui.pack || !(A.ui.pack.components.length || A.ui.pack.templates.length)) return 'No UI pack is pinned in ui/pack/. A person pins one from its kind: ui registry.';
@@ -818,7 +818,7 @@ drafted_by: ide-agent
     const pics = Object.keys((A.ui && A.ui.previews && A.ui.previews[screen]) || {}).filter(rel => !rel.includes('/') && rel.endsWith('.png'))
       .map(rel => (A.uiImages || {})[`${screen}/${rel}@${A.ui.previews[screen][rel]}`]).filter(Boolean);
     const table = `<table class="uispec"><thead><tr><th>Slot</th><th>Component</th><th>Data</th><th>Why</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.slot)}</td><td>${esc(r.component)}</td><td>${esc(r.data)}</td><td>${esc(r.why)}</td></tr>`).join('')}</tbody></table>`;
-    const notes = [...(m.supersedes ? [`Replaces the bound spec of ${screen}. A person approves the new previews and binds it.`] : []), ...m.notes];
+    const notes = [...(m.supersedes ? [`Replaces the bound spec of ${screen}. A person approves the new previews and binds it.`] : []), ...m.notes, ...(legacy ? [] : UiScreenNotes.agentNotes(UiScreenNotes.forDraft(UiScreenNotes.parse(A.ui && A.ui.specs, textOf), m.spec, A.testScenarios)))];
     return { title: legacy ? `Draft legacy spec ${screen}` : `${m.supersedes ? 'Replace' : 'Mint'} spec ${screen}`, detail: String(a.why || '').slice(0, 300),
       preview: `${notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}<div class="muted">${esc(`${m.spec.template}, ${Object.keys(m.spec.states || {}).length} states`)}</div>${table}${pics.length ? `<div class="uipics">${pics.map(u => `<img src="${esc(u)}" alt="previous preview" style="max-width:120px">`).join('')}</div>` : ''}`,
       apply: async () => { AG.approved.set(m.path, Date.now()); await host.write(m.path, m.text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return legacy ? `Created ${m.path} as minted. It is a draft of the legacy screen and is never bound; the person copies it to ui/specs/ with Copy as new spec.` : `Created ${m.path} as minted. A person renders the previews, then approves and binds it.`; } };

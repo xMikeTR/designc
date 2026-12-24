@@ -35,6 +35,12 @@ What is a dead end? A state with no outgoing transition is fine when it is a res
 
 - Mockups view: a "State graph" note under the preview header, from `Mockup.render(...).graphNotes`.
 - `edit_mockup` (agent): the result text carries "State graph advice: ...", from `Mockup.checkDraft(...).notes`.
+- Registry screens (`ui/specs/*.json`), from `renderer/ui-screen-notes.js` (`UiScreenNotes`). A popup resolves to its host page, a page to all its popups and to the registry's test scenarios already in memory (`A.testScenarios`; nothing is read per render). Opening a page shows every warning; opening a popup shows those whose control or states belong to that popup. Advice only, nothing is blocked:
+  - the UI list in the Design sidebar: under the screen's row, next to Render previews and Approve and bind (which stay enabled), with a go-to link;
+  - the confirm of Approve and bind;
+  - the change review (Send off), row "Screen advice", only for screens this change touches (spec differs from the base branch or is new); a touched popup brings its page only for findings that involve it;
+  - the agent: `read_ui_spec` (with a screen) appends "State graph advice", and `mint_ui_spec` puts the same lines on its approval card.
+  When the scenarios are not loaded, UG011 is left out and the note says so.
 - Handover: see below.
 
 ## XState machine
