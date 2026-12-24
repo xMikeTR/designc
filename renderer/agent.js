@@ -174,7 +174,7 @@ const READERS = {
   },
   read_model: a => A.modelText ? cap(numbered(A.modelText, a.from || 1, a.to || Infinity)) + (modelSpans() ? '\n' + spansNote() : '') : `No model at ${A.cfg.model} yet.`,
   get_findings: () => JSON.stringify(A.diags.map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line, file: f.loc.file, message: f.msg, hint: f.hint, unknownProperty: f.unknown || undefined, suppressed: f.suppressed || undefined }))),
-  get_gate: () => JSON.stringify({ ready: A.gate.ready, blocking: A.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (A.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), acceptance_without_checks: AcceptanceChecks.lines(AcceptanceChecks.report(A.acceptance)) }),
+  get_gate: () => JSON.stringify({ ready: A.gate.ready, blocking: A.gate.clauses.map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), worth_a_look: (A.gate.warnings || []).map(c => ({ kind: c.kind, text: c.text, line: c.line, file: c.file })), acceptance_without_checks: AcceptanceChecks.lines(AcceptanceChecks.report(A.acceptance, acceptancePlans())) }),
   list_runs: () => Explain.listText(Ledger.liveRuns(A.ledger)),
   explain_run: a => Explain.explainText(Ledger.liveRuns(A.ledger), a && a.run ? String(a.run) : null),
   list_decisions: () => JSON.stringify({

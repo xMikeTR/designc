@@ -33,19 +33,26 @@ const AcceptanceChecks = (() => {
     return out;
   }
 
+  // Checks the generated spec adds from the screen spec (renderer/acceptance-states.js, never written into the criterion file). `plans` is its
+  // plan() or absent; they count with the case's own assertions, so a case with either has a check.
+  const caseInfo = (plans, a, title) => ((plans && plans[String(a.id)]) || { cases: {} }).cases[title] || {};
+  const derived = (plans, a, title) => { const p = plans && plans[String(a.id)], c = p && p.cases[title]; return c ? c.checks.length : 0; };
+  const total = (plans, a, v) => assertions(a, v.c) + derived(plans, a, v.title);
+
   // The data of one criterion's spec: [{index, state, test, assertions}], visible cases only.
-  const caseRows = a => visibleCases(a).map(v => ({ index: v.index, state: v.state, test: v.title, assertions: assertions(a, v.c) }));
+  const caseRows = (a, plans) => visibleCases(a).map(v => ({ index: v.index, state: v.state, test: v.title, assertions: total(plans, a, v) }));
 
   // For designc and agents: the UI criteria of `criteria` with at least one visible case that has no check. A criterion that is still a
   // TODO draft is left to its own block (UI.unfinished), so it is never said twice. Returns
   // [{id, path, element, cases: [{at, index, state, test, assertions, undeclared}], missing: [the cases with 0]}], missing non-empty only.
-  function report(criteria) {
+  // `plans` (AcceptanceStates.plan) adds the checks the generated spec derives from the screen spec; each case then also carries `setup`.
+  function report(criteria, plans) {
     const C = core(), out = [];
     for (const a of Array.isArray(criteria) ? criteria : []) {
       if (!a || !a.id || !Array.isArray(a.cases)) continue;
       if (!(C.verifiedBy(a) || []).includes('ui')) continue;
       if (ui().unfinished('acceptance', a)) continue;
-      const cases = visibleCases(a).map(v => ({ at: v.at, index: v.index, state: v.state, test: v.title, assertions: assertions(a, v.c), undeclared: undeclared(a, v.c) }));
+      const cases = visibleCases(a).map(v => ({ at: v.at, index: v.index, state: v.state, test: v.title, assertions: total(plans, a, v), undeclared: undeclared(a, v.c), setup: caseInfo(plans, a, v.title).setup || '', note: caseInfo(plans, a, v.title).note || '', why: caseInfo(plans, a, v.title).why || '' }));
       const missing = cases.filter(x => x.assertions === 0);
       if (missing.length) out.push({ id: String(a.id), path: a._path || `acceptance/${a.id}.yaml`, element: a.element == null ? null : String(a.element), cases, missing });
     }
@@ -57,7 +64,7 @@ const AcceptanceChecks = (() => {
   function line(r) {
     const names = r.missing.map(m => `'${m.test}'`);
     const bad = [...new Set(r.missing.flatMap(m => m.undeclared))];
-    return `${r.id}: ${quoteList(names)} ${names.length === 1 ? 'has' : 'have'} no check yet, so nothing proves ${names.length === 1 ? 'it' : 'them'}.${bad.length ? ` Its uses name ${quoteList(bad)}, which the file does not declare.` : ''}`;
+    return `${r.id}: ${quoteList(names)} ${names.length === 1 ? 'has' : 'have'} no check yet, so nothing proves ${names.length === 1 ? 'it' : 'them'}.${r.missing.filter(m => m.why).map(m => ` For '${m.test}': ${m.why}.`).join('')}${bad.length ? ` Its uses name ${quoteList(bad)}, which the file does not declare.` : ''}`;
   }
   const lines = rep => rep.map(line);
 
@@ -92,6 +99,6 @@ const AcceptanceChecks = (() => {
     return { text: dump(doc), changed: changes.map(x => ({ test: x.v.title, uses: x.uses })), added, lostComments: /^\s*#/m.test(text) };
   }
 
-  return { SCHEMA, ownUses, assertions, undeclared, visibleCases, caseRows, report, line, lines, doc, fillText };
+  return { SCHEMA, derived, ownUses, assertions, undeclared, visibleCases, caseRows, report, line, lines, doc, fillText };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = AcceptanceChecks;
