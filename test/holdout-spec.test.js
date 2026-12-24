@@ -27,7 +27,7 @@ test('holdout-spec prints the generated spec for one holdout case, with the hash
     const r = await run(['holdout-spec', '--registry', dir, '--criterion', 'AC-UI-1', '--case', '4']);
     assert.equal(r.code, 0, r.err);
     assert.ok(r.out.includes(HOLDOUT_GIVEN) || r.out.includes('Quillfeather') || r.out.includes(HOLDOUT_THEN), 'the Factory gets the holdout case');
-    assert.match(r.out, /test\(/);
+    assert.match(r.out, /test(?:\.fixme)?\(/); // a holdout case with no uses is test.fixme, never a passing empty test
     const j = JSON.parse((await run(['holdout-spec', '--registry', dir, '--criterion', 'AC-UI-1', '--case', '4', '--json'])).out);
     assert.equal(j.sha256, Core.holdoutCaseHash(f.criteria[0].cases[4]));
     assert.equal(j.state, 'ready');

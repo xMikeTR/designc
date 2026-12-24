@@ -174,6 +174,22 @@ async function readsTurn() {
   return 'end_turn';
 }
 
+// MOCK_SCRIPT=checks: Grill-me fills the missing checks of a UI criterion. Reads get_gate (acceptance_without_checks), then mints
+// the locators and uses of the cases the line names, as a card the person approves.
+async function checksTurn() {
+  const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
+  await say('Reading which criteria have no check. ');
+  let lines = [];
+  await tool('c1', 'designc: get_gate', 'read', async () => { lines = JSON.parse(await call('get_gate', {})).acceptance_without_checks; return lines.join(' | '); });
+  const id = (/^(\S+):/.exec(lines[0] || '') || [])[1];
+  if (!id) { await say('Every criterion has a check.'); return 'end_turn'; }
+  await tool('c2', 'designc: mint_acceptance (fill checks)', 'other', () => call('mint_acceptance', { criterion: id, requirement: 'QT-1',
+    locators: { list: { role: 'table', name: 'Bookings' }, spinner: { role: 'status', name: 'Loading bookings' }, none: { role: 'status', name: 'No bookings' } },
+    cases: [{ test: 'ready', uses: ['list'] }, { test: 'loading', uses: ['spinner'] }, { test: 'empty', uses: ['none'] }] }));
+  await say('I drafted the checks; approve the card to write them.');
+  return 'end_turn';
+}
+
 async function turn(prompt) {
   cancelled = false;
   if (process.env.MOCK_SCRIPT === 'reads') return readsTurn();
@@ -183,6 +199,7 @@ async function turn(prompt) {
   if (process.env.MOCK_SCRIPT === 'addpack') return addPackTurn();
   if (process.env.MOCK_SCRIPT === 'legacy') return legacyTurn();
   if (process.env.MOCK_SCRIPT === 'scenarios') return scenariosTurn();
+  if (process.env.MOCK_SCRIPT === 'checks') return checksTurn();
   if (process.env.MOCK_SCRIPT === 'study') return studyTurn();
   if (process.env.MOCK_SCRIPT === 'quiet') return quietTurn();
   const plan = s => update({ sessionUpdate: 'plan', entries: [

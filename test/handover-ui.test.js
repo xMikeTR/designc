@@ -16,7 +16,7 @@ test('acceptanceSpecs skips holdout cases, so a generated spec never carries the
   const all = r.files.map(x => x.text).join('\n');
   assert.ok(!all.includes('zebra-holdout') && !all.includes('Quillfeather'));
   const ui1 = r.files.find(x => x.path.endsWith('ac-ui-1.spec.ts') || x.path.includes('AC-UI-1')).text;
-  assert.equal((ui1.match(/^  test\(/gm) || []).length, 4, 'four visible cases');
+  assert.equal((ui1.match(/^  test(?:\.fixme)?\(/gm) || []).length, 4, 'four visible cases');
   assert.ok(!/\(2\)/.test(ui1), 'the holdout ready case does not shift numbering');
 });
 
