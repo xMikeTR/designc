@@ -67,15 +67,16 @@ async function status(root) {
 }
 
 async function refs(root) {
-  const r = await run(root, ['for-each-ref', '--format=%(refname)%1f%(objectname)%1f%(HEAD)', 'refs/heads', 'refs/tags']);
+  const r = await run(root, ['for-each-ref', '--format=%(refname)%1f%(objectname)%1f%(HEAD)', 'refs/heads', 'refs/tags', 'refs/remotes']);
   if (r.error) return { error: r.error };
-  const branches = [], tags = [];
+  const branches = [], tags = [], remotes = [];
   for (const line of r.out.split('\n').filter(Boolean)) {
     const [ref, hash, head] = line.split('\x1f');
     if (ref.startsWith('refs/heads/')) branches.push({ name: ref.slice(11), hash, current: head === '*' });
     else if (ref.startsWith('refs/tags/')) tags.push({ name: ref.slice(10), hash });
+    else if (ref.startsWith('refs/remotes/') && !ref.endsWith('/HEAD')) remotes.push({ name: ref.slice(13), hash }); // remote-tracking, read only: a base with no local branch
   }
-  return { branches, tags };
+  return { branches, tags, remotes };
 }
 
 async function log(root, rel, max) {
@@ -254,10 +255,21 @@ async function merge(root, name, opts = {}) {
   return conflicts.length ? { conflicts, error: `Merge conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` } : { error: r.error };
 }
 
+// The base branch of a change: the local branch, else its remote-tracking branch origin/<base>. A clone that only has origin/main has no local main,
+// and nothing here makes one. {hash, ref, remote} (ref is the full ref name). The one place the Send off / change path finds its base.
+async function resolveBase(root, base) {
+  if (typeof base !== 'string' || !SAFE_REF.test(base)) return { error: `${base} is not a branch name` };
+  for (const [ref, remote] of [[`refs/heads/${base}`, false], [`refs/remotes/origin/${base}`, true]]) {
+    const r = await run(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    if (!r.error && r.out.trim()) return { hash: r.out.trim(), ref, remote };
+  }
+  return { error: `${base} is not in this repo (no local branch, and no origin/${base})` };
+}
+
 // Has the base moved on since the branch was cut? True when the base's tip is not reachable from the branch (so a rebase onto it
 // has something to do). {moved, base: hash, branch: hash}. Both must be local branches; nothing is fetched.
 async function baseMoved(root, base, branch) {
-  const b = await resolveRef(root, base); if (b.error) return b;
+  const b = await resolveBase(root, base); if (b.error) return b;
   const t = await resolveRef(root, branch); if (t.error) return t;
   const r = await run(root, ['merge-base', '--is-ancestor', b.hash, t.hash]);
   return { moved: !!r.error, base: b.hash, branch: t.hash };
@@ -336,18 +348,18 @@ async function rebaseState(root) {
   return { inProgress: true, conflicts: await conflictedFiles(root), branch };
 }
 
-// Rebase the current branch onto a local branch. Never resolves a conflict: git stops, the conflicted files come back as a list and
+// Rebase the current branch onto a branch (the local one, else origin/<it>). Never resolves a conflict: git stops, the conflicted files come back as a list and
 // the rebase stays open in the working tree for a person (Open the file, or Abort). Needs a clean tree. Not on the target itself.
 async function rebase(root, onto) {
   if (typeof onto !== 'string' || !SAFE_REF.test(onto)) return { error: `${onto} is not a valid branch name` };
   const have = await refs(root); if (have.error) return { error: have.error };
-  if (!have.branches.some(b => b.name === onto)) return { error: `No branch named ${onto}` };
+  const target = await resolveBase(root, onto); if (target.error) return { error: `No branch named ${onto}` };
   const cur = have.branches.find(b => b.current);
   if (!cur) return { error: 'Switch to a branch first.' };
   if (cur.name === onto) return { error: `You are on ${onto}: nothing to rebase.` };
   const st = await status(root); if (st.error) return { error: st.error };
   if (st.files.length) return { error: 'Commit or stash your changes before rebasing.' };
-  const r = await run(root, ['rebase', onto]);
+  const r = await run(root, ['rebase', target.ref]);
   if (!r.error) { const h = await run(root, ['rev-parse', 'HEAD']); return h.error ? { error: h.error } : { ok: true, hash: h.out.trim() }; }
   const conflicts = await conflictedFiles(root);
   if (conflicts.length) return { conflicts, error: `Rebase conflict in ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}. Nothing was resolved for you.` };
@@ -456,4 +468,4 @@ async function changedSince(dir, commit, patterns) {
   return r.error ? null : r.out.split('\0').some(Boolean);
 }
 
-module.exports = { repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, baseMoved, mainState, fetchBase, bringInMain, rebase, rebaseAbort, rebaseState, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };
+module.exports = { resolveBase, repoState, initRepo, head, isAncestor, findRepo, status, refs, log, show, stage, unstage, discard, commit, branch, switchTo, fetch, pull, push, publish, stashPush, stashList, stashApply, stashDrop, stashPop, merge, baseMoved, mainState, fetchBase, bringInMain, rebase, rebaseAbort, rebaseState, deleteBranch, diffNames, changeRecords, changedSince, codeSpecs, hasLedgerUnion, addLedgerUnion, run, within, HASH };

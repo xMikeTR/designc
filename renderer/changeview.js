@@ -255,7 +255,7 @@ function chgDiffEnsure() {
   const mine = CH.diff = { key, model: A.model, diff: null, error: null, pending: true };
   (async () => {
     try {
-      const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base);
+      const refs = await host.gitRefs(), b = BaseRef.find(refs, c.base);
       if (!b) { mine.error = `The base branch ${c.base} is not here, so the design diff is not drawn.`; return; }
       const files = {}, paths = [A.cfg.model, ...Object.keys(A.modelFiles || {})];
       for (const p of paths) { const r = await host.gitShow(b.hash, p); if (r && r.text != null) files[p] = r.text; }
@@ -512,7 +512,7 @@ function chgUiAdvice() {
     const mine = CH.uiTouched = { key, screens: null };
     (async () => {
       try {
-        const refs = await host.gitRefs(), b = (refs.branches || []).find(x => x.name === c.base), screens = new Set();
+        const refs = await host.gitRefs(), b = BaseRef.find(refs, c.base), screens = new Set();
         for (const f of files) { const r = b ? await host.gitShow(b.hash, f.path) : null; if (!r || r.text == null || r.text !== (textOf(f.path) ?? f.text)) screens.add(f.path.split('/').pop().replace(/\.json$/, '')); }
         mine.screens = screens;
       } catch { mine.screens = new Set(); } finally { if (CH.uiTouched === mine && A.activity === 'design') renderSidebar(); }
@@ -521,13 +521,19 @@ function chgUiAdvice() {
   return CH.uiTouched.screens ? UiScreenNotes.forTouched(UiScreenNotes.parse(files, textOf), CH.uiTouched.screens, A.testScenarios) : null;
 }
 
+// The gate as Send off sees it: questions that belong to an earlier build, whose handover differs from what a freeze would carry now, do not block (earlier-questions.js).
+function sendGate() {
+  if (EarlierQuestions.candidates(A.ledger || []).length) EarlierInputs.refresh().then(changed => { if (changed && A.activity === 'design') renderSidebar(); });
+  return EarlierQuestions.gateFor(A.gate, A.ledger || [], EarlierInputs.verdicts());
+}
+
 function premergeCheck() {
   const c = changeNow(); if (!c || !CH.pm) return null;
   const units = premergeUnits(), dd = chgDiffEnsure();
   const rev = Premerge.latestReview(A.ledger || [], c.id);
   if (rev && CH.pm.tip && rev.commit !== CH.pm.tip && CH.pm.changed[rev.commit] === undefined) premergeFetchChanged(rev.commit, CH.pm.tip);
   const result = Premerge.evaluate({
-    units, gate: { g: A.gate, model: A.model, decisions: A.decisions || [] }, diff: dd && dd.diff, diffKnown: !(dd && dd.pending),
+    units, gate: { g: sendGate().gate, model: A.model, decisions: A.decisions || [] }, diff: dd && dd.diff, diffKnown: !(dd && dd.pending),
     parity: { testScenarios: (A.testScenarios || []).map(t => ({ id: String(t.rec.id), requirement: t.rec.requirement })), scenarios: A.parity || [], last: parityLast,
       divergences: (A.ledger || []).filter(e => e.kind === 'parity_divergence') },
     review: { events: A.ledger || [], change: c.id, tip: CH.pm.tip, changed: rev && rev.commit !== CH.pm.tip ? (CH.pm.changed[rev.commit] === undefined ? null : CH.pm.changed[rev.commit]) : [] },
@@ -536,7 +542,7 @@ function premergeCheck() {
     journeys: (() => { const st = chgScreenState(); return st ? { features: A.features || [], touched: st.touched, affected: st.affected, events: A.ledger || [] } : null; })(),
   });
   const findings = A.model ? DesignReview.findings(A.model, units.map(u => ({ id: u.id, elements: u.elements })), { structure: { diff: dd && dd.diff }, review: typeof DesigncCanvas !== 'undefined' ? DesigncCanvas.review : null }) : [];
-  return { ...result, findings, diffError: dd && dd.error, c, uiAdvice: chgUiAdvice() };
+  return { ...result, findings, diffError: dd && dd.error, c, uiAdvice: chgUiAdvice(), earlier: sendGate().earlier };
 }
 
 function premergeHtml() {
@@ -580,6 +586,7 @@ function premergeHtml() {
   return `<h4 class="hint" data-pm-head>Send off</h4><div data-pm-body>
     <div class="desc" data-pm-checked>Checked: the gate (errors), design review, base up to date, every gap this change creates owned by a work item.</div>
     ${row('gate', 'Gate', gt.ready ? tag('pass', 'green') : tag('fail', plural(gt.clauses.length, 'blocking item')), gateDetail)}
+    ${(r.earlier || []).length ? row('earlier', 'Questions from the earlier build', tag('', plural(r.earlier.length, 'question')), `<ul data-pm-earlier>${r.earlier.map(e => `<li data-earlier-nd="${esc(e.nd.id)}">${esc(e.nd.id)}: ${esc(e.nd.question || '')} <span class="desc">raised on an earlier build (run ${esc(e.run)}, handover ${esc(e.handover)}); it does not block this design, which has changed since.</span></li>`).join('')}</ul>`) : ''}
     ${row('review', 'Design review', rs.approved ? tag('pass', 'approved') : tag('fail', 'not approved'), revDetail)}
     ${row('parity', 'Parity (blocks Built, not Send off)', pr.some(p => p.state === 'fail') ? tag('open', 'failing') : tag(pr.length ? 'pass' : '', pr.length ? 'ok' : 'none'), parDetail)}
     ${jr.length ? row('journeys', 'Journeys', jg.some(x => x.state !== 'pass') ? tag('open', 'not passing') : jg.length ? tag('pass', 'gate passing') : tag('', 'advice only'), jDetail) : ''}
@@ -681,7 +688,7 @@ function factoryPane(c, lastSent, pm) {
   const fs = FactoryState.derive({ handover: c.handover, sent: true, events: A.ledger || [], onMain: !!(pm && pm.main && pm.main.done), lastSentTs: lastSent ? lastSent._ts : null, platform: A.platform });
   const tagc = { awaiting: 'open', building: 'open', checkpoint: 'fail', parked: 'fail', failed: 'fail', built: 'pass', done: 'pass' }[fs.state] || '';
   const branch = CH.current.branch, code = t => `<code>${esc(t)}</code>`;
-  let body = '';
+  let body = '', showApprove = false;
   if (fs.state === 'awaiting') body = `<div>No Factory run has started for handover ${esc(c.handover)}. Approve the PR (at the commit sent); the Factory builds it from that commit. Approve only: do not merge or complete the PR, the Factory does that after the build.</div>${approveOnPrButton(lastSent)}`;
   else if (fs.state === 'building') body = `<div>Run ${esc(fs.runId)} is building${fs.stage ? `: ${esc(fs.stage)}${fs.detail ? ` (${esc(fs.detail)})` : ''}` : ''}.</div>`;
   else if (fs.state === 'checkpoint') {
@@ -691,7 +698,7 @@ function factoryPane(c, lastSent, pm) {
       : `The Factory needs a re-plan for run ${esc(fs.runId)}.`;
     // The Factory says whose problem it is (run_ended.payload.explanation.fix_in). "Fix the design" is advice only when it is the design; otherwise its own steps.
     const x = fs.explanation, plan = Explain.checkpointPlan({ x, kind: fs.kind, branch, handover: c.handover, runId: fs.runId });
-    const steps = plan.steps.map(esc);
+    const steps = plan.steps.map(esc); showApprove = plan.showApprove;
     body = `<div data-fs-findings>${what}${fs.findings ? ` <span class="desc">${esc(fs.findings)}</span>` : ''}</div>${x ? factoryWhy(x) : ''}
       <div>${fs.resent ? 'You sent again after this. ' : ''}${steps.length ? `What to do: ${steps.map((t, i) => `${i + 1}. ${t}`).join(' ')}` : ''}${esc(plan.tail)}</div>
       ${plan.showResume ? `<div data-fs-resume>${code(fs.resume)} <button class="lnk" data-chg="fs-copy" title="Copy the resume command">Copy</button></div>` : ''}${plan.altDesign ? `<div data-fs-design-route>${esc(plan.altDesign)}</div>` : ''}${plan.showApprove ? approveOnPrButton(lastSent) : ''}`;
@@ -699,6 +706,10 @@ function factoryPane(c, lastSent, pm) {
   else if (fs.state === 'failed') body = `<div>Run ${esc(fs.runId)} ended ${esc(fs.label.replace(/^Run /, ''))}${fs.reason ? `: ${esc(fs.reason)}` : ''}.</div>${fs.explanation ? factoryWhy(fs.explanation, true) : ''}${fs.resent ? resentNote(fs, lastSent) : ''}`;
   else if (fs.state === 'built') body = `<div>The Factory merged the code (run ${esc(fs.runId)})${fs.codePr ? `: <span data-fs-code-pr>${esc(fs.codePr)}</span>` : ''}. Registry ${esc(c.base)} gets the design when the registry PR completes.</div>`;
   else if (fs.state === 'done') body = `<div>Registry ${esc(c.base)} holds handover ${esc(c.handover)}. The change is built and merged.</div>`;
+  // Whenever Approve on PR is not offered, one plain line says why.
+  const offered = fs.state === 'awaiting' || showApprove || (fs.resent && (fs.state === 'parked' || fs.state === 'failed'));
+  const why = offered ? null : EarlierQuestions.approveWhy({ state: fs.state, resent: fs.resent, hasPr: !!(lastSent && lastSent.pr), showApprove, blockers: (premergeCheck() || { gate: { clauses: [] } }).gate.clauses.length });
+  if (why) body += `<div class="desc" data-fs-approve-why>${esc(why)}</div>`;
   // Drift seen from git: the remote's base has commits this branch lacks.
   const mv = pm && pm.main && pm.main.moved && fs.state !== 'done';
   const drift = mv ? `<div data-pm-main-moved>origin/${esc(c.base)} has ${plural(pm.main.total, 'commit')} this branch lacks:<ul>${pm.main.commits.map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="btn" data-chg="bring-main">Bring in main</button> <span class="desc">Merges origin/${esc(c.base)} into ${esc(branch)} here; nothing is pushed. Then Send off again.</span></div>` : '';
@@ -802,6 +813,7 @@ function sendoffChange(c) {
 }
 async function changeSendoff() {
   const c = changeNow(); if (!c || !CH.pm || !CH.current || A.freezing) return;
+  await EarlierInputs.refresh(true); // earlier questions are judged against the design as it is now, not as it was at the last render
   const r = premergeCheck();
   if (!r || !r.ready) return toast(`Send off is blocked: ${r ? plural(r.blockers.length, 'thing') + ' to fix first' : 'git has not been read yet'}.`, 'warning');
   if (dirtyBuffers()) return toast('Save or close your unsaved edits first: a handover copies what is committed.', 'warning');

@@ -2002,7 +2002,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   if (change) item = { id: change.id, requirement: [...new Set(change.units.flatMap(u => u.requirements))], elements: [...new Set(change.units.flatMap(u => u.in_scope))] };
   if (item && !change) await drEnsureBefore();
   if (item && !change && !dry && !preview) await fcEnsure(item); // R2: Factory's own refusals count like designc's (withKind below) // the design review gate compares the model with the last handover's
-  const scoped = change ? Core.scopedGate(A.gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions, settled: Work.settled(item, A.ledger || []) })) : null;
+  const scoped = change ? Core.scopedGate(sendGate().gate, { model: A.model, elements: item.elements, requirement: item.requirement, decisions: A.decisions }) : item ? withKind(item, Core.scopedGate(A.gate, { model: A.model, elements: item.elements || [], requirement: Work.reqs(item), decisions: A.decisions, settled: Work.settled(item, A.ledger || []) })) : null;
   if (item && scoped.freezable === false) return say(`${item.id} is a spike: it is never frozen. Its result is a recorded finding.`, 'warning');
   const start = item && scoped ? Work.startState(scoped) : null;
   const showFirst = () => { openSpecial('special:work'); setTimeout(() => { const el = document.querySelector(`[data-workitem="${CSS.escape(item.id)}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 50); };
