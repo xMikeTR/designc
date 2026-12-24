@@ -107,7 +107,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   const shim = makeAgentShim(scratch('designc-e2e-shim-'), { realNpx });
   shims.push(shim.log);
   const app = await electron.launch({
-    args: [APP, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu', reg],
+    args: [APP, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu', ...(process.env.DESIGNC_SCALE ? [`--force-device-scale-factor=${process.env.DESIGNC_SCALE}`] : []), reg], // DESIGNC_SCALE=2 for a sharp screenshot
     cwd: APP,
     env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1' },
   });

@@ -13,6 +13,7 @@
    Findings are advice. Levels: 'error' for a graph that is broken (the schema checks in ui.js already refuse these),
    'warning' for a graph that is legal but leaves a user stuck or a case unspecified. Nothing here blocks. */
 const UiStateGraph = (() => {
+  const Writes = typeof module === 'object' && typeof require === 'function' ? require('./ui-writes.js') : UiWrites;
   const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const arr = v => (Array.isArray(v) ? v : []);
   const show = v => (typeof v === 'string' ? v : JSON.stringify(v));
@@ -88,7 +89,7 @@ const UiStateGraph = (() => {
     return set;
   }
 
-  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009', 'UG010'];
+  const ORDER = ['UG001', 'UG002', 'UG003', 'UG004', 'UG005', 'UG006', 'UG007', 'UG008', 'UG009', 'UG010', 'UG011'];
 
   function analyse(spec, opts) {
     const g = read(spec), f = [];
@@ -150,7 +151,13 @@ const UiStateGraph = (() => {
         add('UG010', 'warning', [n, ...src], `Screen '${g.sp.screen}', state '${n}': the data says ${keys.join(', ')} failed to load (${dataOf[k0].source})${g.st(n).error ? `, with the message "${g.st(n).error}"` : ''}. The state machine says '${n}' is reached only from ${src.map(x => `'${x}'`).join(', ')}, a state a commits transition (a write such as Save) starts, so only a failed write gets there. The screen would show the load error in place of ${keys.join(', ')}, which did load.`, `If a write failed, make 'failed' name a data key for that write (source 'POST ...') instead of ${keys.join(', ')}. If a load can fail there, add a transition into '${n}' from the loading state, or use your load-failure state.`);
       }
     }
-    // 11. with overlays: an overlay state that no combined path reaches
+    // 11. a control that leads to a write while nothing says what it writes (UG011, renderer/ui-writes.js; the Factory refuses the same at plan time)
+    if (!isMap(g.sp.host) && g.initial.length === 1) for (const x of controlsWithoutData(g, opts)) {
+      const ctl = visible(g, opts, x.control), cm = visible(g, opts, x.commit);
+      add('UG011', 'warning', x.states, `'${ctl}' leads to ${cm}, but nothing says what it saves.`, 'Add fields, add a scenario, or remove it.');
+      f[f.length - 1].control = x.control; // which control, so a popup can tell the finding is its own (renderer/ui-screen-notes.js)
+    }
+    // 12. with overlays: an overlay state that no combined path reaches
     const ovs = overlayList(g, opts);
     if (ovs.length && g.initial.length === 1) {
       const m = combined(g, ovs), seenO = new Set(m.reach().map(x => x.o));
@@ -165,13 +172,37 @@ const UiStateGraph = (() => {
     return out;
   }
 
+  // UG011 input. A screen writes when a transition says `commits` or a data key's source is not a GET (page or overlays); a scenario of the page or
+  // an overlay (opts.scenarios, structured records with `steps`) that clicks the control is the data. Findings follow the handover's own paths.
+  function controlsWithoutData(g, opts) {
+    const ovs = overlayList(g, opts), specs = [g.sp, ...ovs];
+    const writes = specs.some(s => arr(s.transitions).some(t => isMap(t) && t.commits === true) || Object.values(isMap(s.data) ? s.data : {}).some(d => isMap(d) && /^\s*(POST|PUT|PATCH|DELETE)\b/i.test(String(d.source))));
+    if (!writes) return [];
+    const names = new Set(specs.map(s => s.screen));
+    const has = pick => new Set(g.names.filter(n => pick(g.st(n))));
+    const ctx = {
+      pending: has(s => arr(s.pending).length > 0), unsaved: has(s => s.unsaved === true), failed: has(s => arr(s.failed).length > 0),
+      acts: Writes.scenarioActs(arr(opts && opts.scenarios).filter(r => isMap(r) && names.has(r.screen))),
+    };
+    return Writes.dataless(paths(g.sp, opts), ctx);
+  }
+  // The control's visible label when a placement with that locator has one (props label, text or title), else its accessible name.
+  function visible(g, opts, c) {
+    for (const s of [g.sp, ...overlayList(g, opts)]) for (const list of Object.values(isMap(s.slots) ? s.slots : {})) for (const pl of arr(list)) {
+      if (!isMap(pl) || !isMap(pl.locator) || pl.locator.role !== c.role || pl.locator.name !== c.name || !isMap(pl.props)) continue;
+      const label = ['label', 'text', 'title'].map(k => pl.props[k]).find(v => typeof v === 'string' && v.trim());
+      if (label) return label.trim();
+    }
+    return c.name;
+  }
+
   function summary(g, reach) {
     const ok = goodTrans(g);
     return { states: g.names.length, transitions: g.trans.length, reachable: reach ? reach.size : 0, initial: g.initial.length === 1 ? g.initial[0] : null, events: named(g).length, unreachable: reach ? g.names.length - reach.size : null, valid: ok.length === g.trans.length };
   }
 
   // Findings for a draft that people see as notes: the warnings only (errors are already refused by the schema checks).
-  const notes = spec => analyse(spec).findings.filter(x => x.level === 'warning').map(x => `${x.message} ${x.fix}`);
+  const notes = (spec, opts) => analyse(spec, opts).findings.filter(x => x.level === 'warning').map(x => `${x.message} ${x.fix}`);
 
   // ---- XState v5 machine config. Plain JSON: {id, initial, states: {name: {on: {EVENT: 'target'}, meta}}}.
   // Config shape per https://stately.ai/docs/machines (id, initial, states, on with a target string) and /docs/states (meta on a state).

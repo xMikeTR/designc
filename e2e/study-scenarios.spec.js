@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { copyRegistry, launch, cleanup } = require('./helpers');
+const { shot } = require('./journey-shared');
 
 let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
@@ -63,9 +64,27 @@ test('user can mint a structured test scenario and see it blocked from binding b
   const { reg } = copyRegistry('fixtures/scenario-registry');
   const cfgFile = path.join(reg, 'designc.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', acpAgents: { mock: { label: 'Mock agent', command: 'node', args: [path.join(__dirname, '..', 'dev/mock-acp-agent.js')], env: { MOCK_SCRIPT: 'scenarios' } } } }, null, 2));
+  // A rendered preview of the popup screen 'orders-grid-tags-menu', so its Approve and bind is enabled (same set-up as packs.spec.js).
+  const sha = b => require('crypto').createHash('sha256').update(b).digest('hex'), png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  fs.mkdirSync(path.join(reg, 'ui/previews/orders-grid-tags-menu'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'ui/previews/orders-grid-tags-menu/ready-chromium-linux.png'), png);
+  fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
+  const Ui = require('../renderer/ui.js'), under = d => fs.readdirSync(path.join(reg, 'ui/pack', d)).map(f => ({ path: `ui/pack/${d}/${f}`, text: fs.readFileSync(path.join(reg, 'ui/pack', d, f), 'utf8') }));
+  const packHash = Ui.packHash(Ui.packFiles(Ui.withoutPlanned({ components: under('components'), templates: under('templates') }), 'ui/pack/'), require('../renderer/core.js')._shared.hash16);
+  fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-pin-1', ts: Date.now() - 120000, by: 'e2e', kind: 'ui_pinned', pack: 'ui-pack', registry: 'ui-pack', hash: packHash }) + '\n');
+  fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-render-1', ts: Date.now() - 60000, by: 'factory', kind: 'ui_preview_rendered', screen: 'orders-grid-tags-menu', spec_hash: sha(fs.readFileSync(path.join(reg, 'ui/specs/orders-grid-tags-menu.json'))), files: { 'ready-chromium-linux.png': sha(png) }, image: 'ready-chromium-linux.png' }) + '\n');
   session = await launch(reg);
   const { app, page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
+  // UG011 on a registry screen: the popup 'orders-grid-tags-menu' holds 'Manual apply', which leads to Save with nothing saying what it saves. The warning is
+  // beside Approve and bind, which stays enabled (advice only), and the other popup of the page shows none.
+  const popupRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-uiapprove="orders-grid-tags-menu"]') });
+  await expect(popupRow.locator('[data-ug="UG011"]')).toContainText("'Manual apply' leads to Save, but nothing says what it saves.");
+  await expect(popupRow.getByRole('button', { name: 'Approve and bind' })).toBeEnabled();
+  await expect(page.locator('#sbBody .item').filter({ has: page.locator('[data-uiapprove="orders-grid-bulk-tag"]') }).locator('[data-ug]')).toHaveCount(0);
+  await page.waitForTimeout(1500); // let the sidebar settle, then bring the row into the picture
+  await page.evaluate(() => document.querySelector('[data-uiapprove="orders-grid-tags-menu"]').scrollIntoView({ block: 'center' }));
+  await shot(page, 'ug011-screen');
   // The strict mint reads the requirement page, so the person chooses the folder of pages first (a native dialog; answer it, then leave the import review).
   await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(reg, 'import'));
   await page.locator('[data-a="importreq"]').click();
