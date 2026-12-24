@@ -8,6 +8,7 @@
   const AS = typeof require === 'function' && typeof module === 'object' ? require('./acceptance-states.js') : AcceptanceStates;
   const AC = typeof require === 'function' && typeof module === 'object' ? require('./acceptance-checks.js') : AcceptanceChecks;
   const SG = typeof require === 'function' && typeof module === 'object' ? require('./ui-graph.js') : UiStateGraph;
+  const UM = typeof require === 'function' && typeof module === 'object' ? require('./ui-modal.js') : UiModal;
   // ---------- handover ----------
   // The model resolved for whatever coding agent takes the handover (docs/handover-elements.schema.json), so
   // none of them has to parse the DSL: every element under its hierarchical id (System/Container/Component),
@@ -392,13 +393,18 @@ export { expect };
         return { name: n, path: c.file, text };
       });
       const tplText = ui.pack.templates.find(x => x.path === tpl.file).text;
-      add(f); add({ path: tpl.file, text: tplText }); comps.forEach(add);
+      // A modal popup: the manifests that provide modal travel too, though no slot places them (else the build would call them uncatalogued).
+      // All of them, in name order: their useWhen/avoidWhen guides the choice. A template that provides it is already copied.
+      const mods = UM.isModal(spec) ? UM.providers([...pack.components.values()].map(c => c.m)).map(m => pack.components.get(m.name)) : [];
+      const modal = mods.map(c => { const text = (ui.pack.components.find(x => x.path === c.file) || {}).text; if (UI.isPlanned({ text })) plannedNames.add(c.m.name); return { name: c.m.name, path: c.file, text }; });
+      add(f); add({ path: tpl.file, text: tplText }); comps.forEach(add); modal.forEach(add);
       const hold = ui.holdouts && ui.holdouts[screen];
       screens.push({
         screen,
         spec: { path: f.path, sha256: UI.sha256(f.text) },
         template: { path: tpl.file, sha256: UI.sha256(tplText) },
         components: comps.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text), ...(UI.isPlanned({ text: c.text }) ? { status: 'planned' } : {}) })),
+        ...(modal.length ? { modal: { components: modal.map(c => ({ name: c.name, path: c.path, sha256: UI.sha256(c.text), ...(UI.isPlanned({ text: c.text }) ? { status: 'planned' } : {}) })) } } : {}),
         previews: { approved_ts: prev.approved_ts == null ? null : prev.approved_ts, files: Object.fromEntries(Object.keys(prev.files).sort().map(k => [k, prev.files[k]])) },
         machine: null,
         paths: null,

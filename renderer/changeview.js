@@ -521,7 +521,7 @@ function chgUiAdvice() {
       } catch { mine.screens = new Set(); } finally { if (CH.uiTouched === mine && A.activity === 'design') renderSidebar(); }
     })();
   }
-  return CH.uiTouched.screens ? UiScreenNotes.forTouched(UiScreenNotes.parse(files, textOf), CH.uiTouched.screens, A.testScenarios) : null;
+  return CH.uiTouched.screens ? UiScreenNotes.forTouched(UiScreenNotes.parse(files, textOf), CH.uiTouched.screens, A.testScenarios, A.ui && A.ui.pack) : null;
 }
 
 // The gate as Send off sees it: questions that belong to an earlier build, whose handover differs from what a freeze would carry now, do not block (earlier-questions.js).

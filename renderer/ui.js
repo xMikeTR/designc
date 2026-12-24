@@ -6,6 +6,7 @@
    standalone kit's validate.ts: pack (check 1), spec (check 2), states (check 3) and the holdout clause. */
 const Ui = (() => {
   const S = typeof require === 'function' && typeof module === 'object' ? require('./ui-schemas.js') : UiSchemas;
+  const UM = typeof require === 'function' && typeof module === 'object' ? require('./ui-modal.js') : UiModal;
   // Token groups a spec may use. The groups are read from the project's W3C design-tokens/tokens.json.
   const CLOSED_TOKEN_GROUPS = ['space', 'color', 'density', 'tone'];
   const REQUIRED_STATES = ['ready', 'loading', 'empty', 'error'];
@@ -195,6 +196,8 @@ const Ui = (() => {
       for (const e of validate('ui-template', t)) problems.push(fmt(f.path, e.at, `schema: ${e.msg}`));
       if (isMap(t) && typeof t.name === 'string') tpls.set(t.name, { file: f.path, t });
     }
+    // `provides` on a template claims something about its `layout` component, so it needs one.
+    for (const [, { file, t }] of tpls) if (UM.provides(t, 'modal') && !isMap(t.layout)) problems.push(fmt(file, '/provides', `Template '${t.name}' provides modal but has no layout`, 'Name the layout component that provides it (layout), or remove provides and mark the library component that does'));
     return { components: comps, templates: tpls, problems };
   }
 
@@ -471,6 +474,7 @@ const Ui = (() => {
     for (const [screen, s] of [...parsed].sort((a, b) => (a[0] < b[0] ? -1 : 1))) if (!held.has(screen)) coverage.push(`${s.path}: no holdout sample (ui/holdout/${screen}.json), so a page hard-coded to the visible sample would pass`);
     stateRules({ parsed, acceptance, scenarios, push, coverage });
     hostRules({ parsed, push });
+    if (readP) for (const { path, spec } of [...parsed.values()].sort(byPath2)) { const g = UM.gap(spec, (readP.templates.get(spec.template) || {}).t, [...readP.components.values()].map(c => c.m)); if (g) notes.push(fmt(path, '/host/mode', `UG012 ${g.message}`, g.fix)); }
     overlayRules({ parsed, push });
     previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push });
     // U2: the same check 4 for UI elements that are UI through an ancestor, when the registry requires it. Not project-wide clauses: they come
@@ -837,7 +841,7 @@ const Ui = (() => {
     const row = (kind, f) => {
       let d = null; try { d = JSON.parse(f.text); } catch { /* the problem says so */ }
       const ok = isMap(d), status = ok && typeof d.status === 'string' ? d.status : null, problems = mine(f.path);
-      return { path: f.path, kind, readable: ok, name: ok && typeof d.name === 'string' ? d.name : baseName(f.path), status, category: ok && typeof d.category === 'string' ? d.category : null, problems, bindable: status === 'minted' && !problems.length };
+      return { path: f.path, kind, readable: ok, name: ok && typeof d.name === 'string' ? d.name : baseName(f.path), status, category: ok && typeof d.category === 'string' ? d.category : null, provides: ok && Array.isArray(d.provides) ? d.provides.filter(x => typeof x === 'string') : [], problems, bindable: status === 'minted' && !problems.length };
     };
     return [...[...components].sort(byPath2).map(f => row('component', f)), ...[...templates].sort(byPath2).map(f => row('template', f))];
   }
