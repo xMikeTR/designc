@@ -815,12 +815,12 @@ drafted_by: ide-agent
     const m = Ui.mintSpec({ screen, spec: a.spec, supersedes: a.supersedes, existing: old ? old.text : null, pack, groups, legacy, reach });
     if (m.error) return { error: m.error };
     const rows = Ui.specRows(m.spec);
-    const pics = Object.keys((A.ui && A.ui.previews && A.ui.previews[screen]) || {}).filter(rel => !rel.includes('/') && rel.endsWith('.png'))
-      .map(rel => (A.uiImages || {})[`${screen}/${rel}@${A.ui.previews[screen][rel]}`]).filter(Boolean);
+    // The same pictures as the Design list: one per state, each labelled and opened on its own (data-uizoom -> openImageFull).
+    const pics = Ui.previewStates((A.ui && A.ui.previews && A.ui.previews[screen]) || {}).map(x => ({ ...x, key: `${screen}/${x.rel}@${x.hash}`, url: (A.uiImages || {})[`${screen}/${x.rel}@${x.hash}`] })).filter(x => x.url);
     const table = `<table class="uispec"><thead><tr><th>Slot</th><th>Component</th><th>Data</th><th>Why</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.slot)}</td><td>${esc(r.component)}</td><td>${esc(r.data)}</td><td>${esc(r.why)}</td></tr>`).join('')}</tbody></table>`;
     const notes = [...(m.supersedes ? [`Replaces the bound spec of ${screen}. A person approves the new previews and binds it.`] : []), ...m.notes, ...(legacy ? [] : UiScreenNotes.agentNotes(UiScreenNotes.forDraft(UiScreenNotes.parse(A.ui && A.ui.specs, textOf), m.spec, A.testScenarios)))];
     return { title: legacy ? `Draft legacy spec ${screen}` : `${m.supersedes ? 'Replace' : 'Mint'} spec ${screen}`, detail: String(a.why || '').slice(0, 300),
-      preview: `${notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}<div class="muted">${esc(`${m.spec.template}, ${Object.keys(m.spec.states || {}).length} states`)}</div>${table}${pics.length ? `<div class="uipics">${pics.map(u => `<img src="${esc(u)}" alt="previous preview" style="max-width:120px">`).join('')}</div>` : ''}`,
+      preview: `${notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}<div class="muted">${esc(`${m.spec.template}, ${Object.keys(m.spec.states || {}).length} states`)}</div>${table}${pics.length ? `<div class="uipics" style="display:flex;flex-wrap:wrap;gap:6px">${pics.map(x => `<figure style="margin:0;max-width:120px"><button class="lnk" data-uizoom="${esc(x.key)}" title="Open ${esc(x.label)} full size" aria-label="Open ${esc(x.label)} of ${esc(screen)} full size" style="padding:0"><img src="${esc(x.url)}" alt="Previous preview of ${esc(screen)}: ${esc(x.label)}" style="max-width:120px"></button><figcaption style="font-size:11px"><b>${esc(x.label)}</b></figcaption></figure>`).join('')}</div>` : ''}`,
       apply: async () => { AG.approved.set(m.path, Date.now()); await host.write(m.path, m.text); A.tree = await host.tree(); await loadRegistry(); recompile(); renderAll(); return legacy ? `Created ${m.path} as minted. It is a draft of the legacy screen and is never bound; the person copies it to ui/specs/ with Copy as new spec.` : `Created ${m.path} as minted. A person renders the previews, then approves and binds it.`; } };
   },
   propose_preview_file: async a => {
