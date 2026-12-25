@@ -75,7 +75,8 @@ test('label has no message; summary counts ticks', () => {
 
 test('multi-repo: one repo is set, a mix is refused', () => {
   const repos = { api: '../api', web: '../web' };
-  const one = Fix.plan([issue({ file: 'api/src/A/x.cs' })], { ...ctx, repos });
+  const one = Fix.plan([issue({ file: 'api/src/A/x.cs' })], { ...ctx, repos, elementOf: f => (f.startsWith('api/src/A/') ? 'A' : null) });
+  assert.deepStrictEqual(one.prefill.elements, ['A']); // looked up with its repo key, as the list does
   assert.strictEqual(one.prefill.repo, '../api');
   assert.deepStrictEqual(one.prefill.writes, ['src/A/x.cs']);
   const mix = Fix.plan([issue({ file: 'api/a.cs' }), issue({ file: 'web/b.cs' })], { ...ctx, repos });

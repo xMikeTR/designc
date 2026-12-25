@@ -19,7 +19,7 @@ const CodeIssuesFix = (() => {
   // What the checklist shows for one issue: severity, rule, file:line. Never the message.
   const label = i => [String(i.severity || '').replace(/[^a-z]/g, '').slice(0, 10), safeRule(i.rule) || 'unnamed rule', where(i) || (i.hiddenPath ? 'path not shown' : 'no file')].filter(Boolean).join(', ');
 
-  // issues: the ticked ones. ctx: {repos: designc.json repos {key: path}|null, resolve(name) -> bool (is a design element), elementOf(file) -> name|null,
+  // issues: the ticked ones. ctx: {repos: designc.json repos {key: path}|null, resolve(name) -> bool (is a design element), elementOf(file as listed, repo key included) -> name|null,
   // pattern: PathPattern}. Returns {error} or {title, prefill, notes: [what the person still has to decide]}.
   function plan(issues, ctx = {}) {
     const list = (issues || []).filter(Boolean);
@@ -35,7 +35,7 @@ const CodeIssuesFix = (() => {
     const key = [...used][0] || null;
     const strip = f => (key ? f.slice(key.length + 1) : f);
     const notes = [];
-    const names = [...new Set(files.filter(Boolean).map(f => (ctx.elementOf ? ctx.elementOf(strip(f)) : null)).filter(Boolean))];
+    const names = [...new Set(files.filter(Boolean).map(f => (ctx.elementOf ? ctx.elementOf(f) : null)).filter(Boolean))];
     const elements = names.filter(n => (ctx.resolve ? ctx.resolve(n) : false));
     if (!elements.length || elements.length < names.length || files.some(f => !f)) notes.push('Choose the elements this item changes.');
     const PP = ctx.pattern;
