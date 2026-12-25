@@ -123,7 +123,7 @@ const CodeIssues = (() => {
     if (!doc) return { ...base, state: 'unscanned', headline: 'Not scanned yet. Extract the code map to scan.', ran: 0 };
     const ran = base.scanners.filter(s => s.state === 'ran').length;
     const errs = (doc.errors || []).map(e => clean(e, 200));
-    if (!ran) return { ...base, state: 'failed', headline: `Scan failed: none of the ${total} scanners ran${errs.length ? ` (${errs.join('; ')})` : ''}. Nothing here is a result.`, ran };
+    if (!ran) return { ...base, state: 'failed', headline: `Nothing was scanned: none of the ${total} scanners ran${errs.length ? ` (${errs.join('; ')})` : ''}. Nothing here is a result.`, ran };
     const n = base.issues.length;
     const head = n ? `${n} ${n === 1 ? 'issue' : 'issues'} found by ${ran} of ${total} scanners.` : `Scanned: ${ran} of ${total} scanners ran, nothing found.`;
     return { ...base, state: 'done', ran, headline: ran < total ? `${head} The scanners below did not run, so their kind of issue was not checked.` : head };

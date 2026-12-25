@@ -36,16 +36,16 @@ function ciRow(i) {
   const where = i.file ? `${i.file}${i.line ? ':' + i.line : ''}` : (i.hiddenPath ? 'path outside the scanned repo, not shown' : 'no file');
   const el = ciElementOf(i.file), attrs = i.file ? `data-code="${esc(i.file)}" data-line="${i.line || ''}" title="Open ${esc(where)}"` : '';
   return `<div class="item ci-row" data-ci-row data-sev="${esc(i.severity)}" ${attrs}><div class="l1"><span class="tag ${i.severity === 'low' ? '' : i.severity === 'medium' ? 'warning' : 'fail'}">${esc(i.severity)}</span> <span class="id">${esc(i.rule)}</span></div>`
-    + `<div class="l2">${esc(i.message)}</div><div class="l2" style="font-family:var(--mono);font-size:11px">${esc(where)}</div>`
-    + `<div class="l2"><span class="tag ${el ? '' : 'minted'}" data-ci-el>${el ? esc(el) : 'unmapped'}</span></div></div>`;
+    + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere">${esc(i.message)}</div><div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere;font-family:var(--mono);font-size:11px">${esc(where)}</div>`
+    + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere"><span class="tag ${el ? '' : 'minted'}" data-ci-el>${el ? esc(el) : 'unmapped'}</span></div></div>`;
 }
 function ciMissingRows(scanners) {
   const platform = A.platform || 'linux';
   return scanners.filter(s => s.state !== 'ran').map(s => {
     const cmd = CodeIssues.installFor(s.tool, platform);
     return `<div class="item" data-ci-scanner="${esc(s.tool)}" data-state="${esc(s.state)}"><div class="l1"><b>${esc(s.name)}</b> <span class="tag warning">${s.state === 'missing' ? 'not installed' : 'did not run'}</span></div>`
-      + `<div class="l2">Would catch ${esc(CodeIssues.WOULD[s.tool])}.${s.state === 'failed' && s.reason ? ` ${esc(s.reason)}.` : ''}</div>`
-      + `<div class="l2"><code>${esc(cmd)}</code> <button class="lnk" data-ci-copy="${esc(cmd)}" aria-label="Copy the install command for ${esc(s.name)}">Copy</button></div></div>`;
+      + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere">Would catch ${esc(CodeIssues.WOULD[s.tool])}.${s.state === 'failed' && s.reason ? ` ${esc(s.reason)}.` : ''}</div>`
+      + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere"><code>${esc(cmd)}</code> <button class="lnk" data-ci-copy="${esc(cmd)}" aria-label="Copy the install command for ${esc(s.name)}">Copy</button></div></div>`;
   }).join('');
 }
 function codeIssuesSection() {
