@@ -95,12 +95,12 @@ const Ledger = (() => {
     change_reviewed: 'designc.jsonl',
     change_sent: 'designc.jsonl',
     parity_divergence: 'designc.jsonl',
+    sentence_not_needed: 'designc.jsonl',
   };
   // What a pipeline may append (docs/pipeline-contract.md). verify rule V9 holds pipeline.jsonl to this list; a kind
   // outside it (needs_decision_resolved, escape_classified, decision_promoted...) is a person's judgement.
   const PIPELINE_KINDS = ['task', 'check', 'needs_decision', 'asbuilt_edge', 'escape', 'false_positive', 'handover_closed', 'item_gate', 'item_awaiting_human', 'ui_acceptance_failed', 'item_conflict_deferred', 'wip_limit_changed', 'item_budget', 'item_judge', 'run_started', 'run_stage', 'run_ended', 'code_merged', 'parity_result', 'ui_result', 'ui_skipped', 'feature_result', 'stage_verdict', 'trace', 'outcome'];
   const PIPELINE_STREAM = 'pipeline.jsonl';
-
   const KINDS = Object.keys(STREAM).reduce((m, k) => { m[k] = { stream: STREAM[k] }; return m; }, {});
 
   // Envelope-level optional fields, allowed on every designc kind (contract.envelope).
@@ -122,7 +122,6 @@ const Ledger = (() => {
       required: ['scenario', 'check', 'outcome', 'source'],
       optional: ['ms', 'exit_code', 'reason'],
       enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'] },
-
       rules: ['fail_needs_evidence'],
     },
     eval: {
@@ -527,6 +526,7 @@ const Ledger = (() => {
       types: { scenario: 'string', requirement: 'string', reason: 'string', by: 'string' },
       rules: [],
     },
+    sentence_not_needed: { required: ['requirement', 'sentence', 'reason', 'by'], optional: ['undone'], enums: {}, types: { requirement: 'string', sentence: 'string', reason: 'string', by: 'string', undone: 'boolean' }, rules: [] }, // a person said a sentence needs no criterion (exact sentence, squashed); `undone` takes it back; the latest per sentence wins. Human only.
     // Error analysis: a person's verdict on one task attempt of a pipeline run (`observation` is its task span in
     // telemetry). Written by the app only; the latest per observation wins. `failure_mode` names a mode in
     // factory/taxonomy.yaml (null or absent: not assigned).

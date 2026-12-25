@@ -121,7 +121,7 @@ test('user can mint a structured test scenario and see it blocked from binding b
   await expect(questionClause.getByRole('button', { name: 'Open scenario' })).toBeVisible();
   const commitClause = page.locator('.clause').filter({ hasText: 'committing "Apply"' });
   await expect(commitClause.getByRole('button')).toHaveText(['Write test scenarios', 'Draft with the agent']);
-  await expect(page.locator('#sbBody .brcov')).toContainText(/BR coverage: \d+\/\d+ sentences/);
+  await expect(page.locator('#sbBody .brcov')).toContainText(/Sentence coverage: \d+ of \d+ sentences covered/);
   // Redraft guard: the requirement row now shows the count, and clicking it offers a choice instead of minting again.
   const reqRow = page.locator('#sbBody .item').filter({ has: page.locator('[data-draftts="ORD-1"]') });
   await expect(reqRow.locator('[data-draftts="ORD-1"]')).toHaveText('Test scenarios (1)');

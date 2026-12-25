@@ -46,6 +46,7 @@ const AddSnippets = (() => {
     const el = els.find(e => e.tags.has('UI')) || els[0], ui = el.tags.has('UI');
     const id = free(`${safe(r.id)}-ac-`, ctx.taken);
     const lines = [`id: ${esc(id)}`, `requirement: ${yq(r.id)}`, `element: ${yq(ctx.model.label(el.id))}`, `verified_by: [\${1|${ui ? 'ui,api' : 'api,ui'},event,p|}]`];
+    if (ctx.quote) lines.splice(2, 0, `source: ${yq(ctx.quote)}`); // the sentence this criterion covers, quoted from the page (data, escaped)
     if (ui) {
       const states = ['ready', 'loading', 'empty', 'error', ...(behindAuth(ctx.model, el) ? ['forbidden'] : [])];
       let n = 2;
