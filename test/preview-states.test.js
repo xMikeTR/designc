@@ -35,3 +35,25 @@ test('FactoryState: a parked or failed run says whether the handover was sent ag
   const failed = [ev[0], { ...ev[1], status: 'failed' }];
   assert.equal(d(failed, t(3)).state, 'failed'); assert.equal(d(failed, t(3)).resent, true); assert.equal(d(failed, t(1)).resent, false);
 });
+
+const head = 'These states have identical pictures: ';
+const tail = '. Check that is what you want: a person could not tell them apart.';
+
+
+test('sameWarning: none alike gives nothing', () => {
+  assert.equal(Ui.sameWarning({ 'a-desktop-chromium.png': 'h1', 'b-desktop-chromium.png': 'h2' }), '');
+  assert.equal(Ui.sameWarning(undefined), '');
+});
+test('sameWarning: one pair', () => {
+  assert.equal(Ui.sameWarning({ 'editing-desktop-chromium.png': 'h', 'invalid-desktop-chromium.png': 'h', 'ready-desktop-chromium.png': 'x' }), `${head}editing and invalid${tail}`);
+});
+test('sameWarning: two groups', () => {
+  const f = { 'editing-d-c.png': 'h', 'invalid-d-c.png': 'h', 'loading-d-c.png': 'k', 'saving-d-c.png': 'k' };
+  assert.equal(Ui.sameWarning(f), `${head}editing and invalid; loading and saving${tail}`);
+});
+test('sameWarning: three alike', () => {
+  assert.equal(Ui.sameWarning({ 'a-d-c.png': 'h', 'b-d-c.png': 'h', 'c-d-c.png': 'h' }), `${head}a, b and c${tail}`);
+});
+test('sameWarning: the same state in two browsers is not a warning', () => {
+  assert.equal(Ui.sameWarning({ 'ready-d-chromium.png': 'h', 'ready-d-firefox.png': 'h' }), '');
+});

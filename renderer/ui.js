@@ -710,6 +710,13 @@ const Ui = (() => {
       same: [...new Set(rows.filter(o => o.hash === r.hash && o.state !== r.state).map(o => o.state))] }));
   }
   const sameText = r => (r && r.same && r.same.length ? `Looks the same as ${r.same.length > 1 ? r.same.slice(0, -1).join(', ') + ' and ' + r.same[r.same.length - 1] : r.same[0]}` : '');
+  // The sentence the approve prompt adds when different states have identical pictures; '' when none. Advice only, blocks nothing.
+  function sameWarning(files) {
+    const by = new Map(); previewStates(files).forEach(r => { if (!by.has(r.hash)) by.set(r.hash, new Set()); by.get(r.hash).add(r.state); });
+    const list = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
+    const groups = [...by.values()].filter(g => g.size > 1).map(g => list([...g].sort()));
+    return groups.length ? `These states have identical pictures: ${groups.join('; ')}. Check that is what you want: a person could not tell them apart.` : '';
+  }
   // The Approve button on a spec. {label, enabled, why} or null when the spec's status has no button. It is enabled only when
   // approving would be valid at once: no other UI clause stands (a clause that names an element is check 4's, the rest are not), the
   // latest render is of the spec as it is on disk, and the files on disk are the ones that render wrote.
@@ -984,6 +991,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

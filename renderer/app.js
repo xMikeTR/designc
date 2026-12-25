@@ -414,7 +414,7 @@ async function approveUiPreviews(screen) {
   const st = Ui.approveState({ spec, path: f.path, ledger: A.ledger, clauses: (A.gate.clauses || []).filter(c => c.kind === 'ui'), previews: A.ui.previews, specHashes: A.ui.specHashes });
   if (!st || !st.enabled) return toast(st ? st.why : `${screen} cannot be approved in this status.`, 'warning');
   const binds = spec.status === 'minted';
-  if (!confirm(`${st.label} for ${screen}? You, ${A.user}, say the page pictures in ui/previews/${screen}/ are the screen you want${binds ? ', and bind the spec: it is then frozen, and a change is a new spec' : ''}. Rendering again, or editing a picture or the spec, undoes the approval.${UiScreenNotes.agentText(UiScreenNotes.screen(A.ui.specs, textOf, screen, A.testScenarios, A.ui.pack))}`)) return;
+  if (!confirm(`${st.label} for ${screen}? You, ${A.user}, say the page pictures in ui/previews/${screen}/ are the screen you want${binds ? ', and bind the spec: it is then frozen, and a change is a new spec' : ''}. Rendering again, or editing a picture or the spec, undoes the approval.${(w => (w ? `\n\n${w}` : ''))(Ui.sameWarning((A.ui.previews || {})[screen]))}${UiScreenNotes.agentText(UiScreenNotes.screen(A.ui.specs, textOf, screen, A.testScenarios, A.ui.pack))}`)) return;
   if (binds) {
     const text = await host.read(f.path);
     await host.write(f.path, JSON.stringify({ ...JSON.parse(text), status: 'bound' }, null, 2) + (/\n$/.test(text) ? '\n' : ''));
