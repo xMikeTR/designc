@@ -97,3 +97,56 @@ test('audit.onExtract false turns the scan off and the list says it was not scan
   expect(fs.existsSync(path.join(reg, '.designc/audit/issues.json'))).toBe(false);
   void dir;
 });
+
+test('Plan a fix puts the ticked issues into one work item, with no scanner text, and cancelling writes nothing', { skip: !unix && 'fake scanners are sh scripts' }, async () => {
+  const { dir, reg } = copyRegistry('sample-registry', { codebase: true });
+  session = await launch(reg, { env: prepare(dir) });
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  const sec = page.locator('#sbBody [data-sec="issues"]');
+  await expect(sec.locator('[data-ci-row]')).toHaveCount(2);
+  await shot(page, 'list-plan-a-fix.png');
+  const worked = () => fs.existsSync(path.join(reg, 'work')) ? fs.readdirSync(path.join(reg, 'work')).filter(f => f.endsWith('.yaml')) : [];
+  const before = worked();
+  const card = page.locator('.askbox .askcard');
+  // Pressing the button does not open the file; Cancel writes nothing.
+  await sec.locator('[data-ci-row]').nth(1).getByRole('button', { name: /Plan a fix/ }).click();
+  await expect(card).toContainText('medium, csharp-weak-hash, ' + FILE + ':1');
+  await expect(card).not.toContainText('MD5');
+  await expect(card.locator('[data-summary]')).toHaveText('1 issue ticked');
+  expect(await page.evaluate(() => A.active)).not.toBe(`code:${FILE}`);
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  expect(worked()).toEqual(before);
+  // Ticking none writes nothing.
+  await sec.locator('[data-ci-row]').nth(1).getByRole('button', { name: /Plan a fix/ }).click();
+  await card.locator('[data-check="1"]').uncheck();
+  await expect(card.locator('[data-summary]')).toContainText('Nothing ticked');
+  await card.getByRole('button', { name: 'Plan the fix' }).click();
+  expect(worked()).toEqual(before);
+  // Cancelling the title writes nothing.
+  await sec.locator('[data-ci-row]').nth(1).getByRole('button', { name: /Plan a fix/ }).click();
+  await card.getByRole('button', { name: 'Plan the fix' }).click();
+  await page.locator('.askcard input').fill('x');
+  await page.locator('.askcard').getByRole('button', { name: 'Cancel' }).click();
+  expect(worked()).toEqual(before);
+  // Two issues, one item.
+  await sec.locator('[data-ci-row]').nth(1).getByRole('button', { name: /Plan a fix/ }).click();
+  await card.locator('[data-check="0"]').check();
+  await expect(card.locator('[data-summary]')).toHaveText('2 issues ticked');
+  if (process.env.DESIGNC_SHOTS) await card.screenshot({ path: path.join(process.env.DESIGNC_SHOTS, 'checklist-plan-a-fix.png') });
+  await card.getByRole('button', { name: 'Plan the fix' }).click();
+  await page.locator('.askcard input').fill('Fix the scan findings');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => worked().length).toBe(before.length + 1);
+  const file = worked().find(f => !before.includes(f));
+  const text = fs.readFileSync(path.join(reg, 'work', file), 'utf8');
+  expect(text).toContain('GHSA-aaaa-bbbb-cccc at src/Fares.Portal/package-lock.json');
+  expect(text).toContain(`csharp-weak-hash at ${FILE}:1`);
+  expect(text).toContain('a new scan no longer reports them');
+  expect(text).not.toContain('MD5');
+  expect(text).not.toContain('left-pad');
+  expect(text).not.toMatch(/^requirement:/m);
+  expect(text).toContain('"src/Fares.Portal/package-lock.json"');
+  expect(text).toContain(`"${FILE}"`);
+});

@@ -32,10 +32,10 @@ function ciElementOf(file) {
   }
   return best ? best.name : null;
 }
-function ciRow(i) {
+function ciRow(i, n) {
   const where = i.file ? `${i.file}${i.line ? ':' + i.line : ''}` : (i.hiddenPath ? 'path outside the scanned repo, not shown' : 'no file');
   const el = ciElementOf(i.file), attrs = i.file ? `data-code="${esc(i.file)}" data-line="${i.line || ''}" title="Open ${esc(where)}"` : '';
-  return `<div class="item ci-row" data-ci-row data-sev="${esc(i.severity)}" ${attrs}><div class="l1"><span class="tag ${i.severity === 'low' ? '' : i.severity === 'medium' ? 'warning' : 'fail'}">${esc(i.severity)}</span> <span class="id">${esc(i.rule)}</span></div>`
+  return `<div class="item ci-row" data-ci-row data-sev="${esc(i.severity)}" ${attrs}><div class="l1"><span class="tag ${i.severity === 'low' ? '' : i.severity === 'medium' ? 'warning' : 'fail'}">${esc(i.severity)}</span> <span class="id">${esc(i.rule)}</span> <button class="lnk" data-ci-fix="${n}" aria-label="Plan a fix for ${esc(i.rule)}">Plan a fix</button></div>`
     + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere">${esc(i.message)}</div><div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere;font-family:var(--mono);font-size:11px">${esc(where)}</div>`
     + `<div class="ci-t" style="color:var(--fg2);font-size:12px;margin-top:2px;user-select:text;white-space:normal;overflow-wrap:anywhere"><span class="tag ${el ? '' : 'minted'}" data-ci-el>${el ? esc(el) : 'unmapped'}</span></div></div>`;
 }
@@ -56,7 +56,7 @@ function codeIssuesSection() {
   const when = st.state === 'done' && c.doc && c.doc.scannedAt ? ` Scanned ${esc(new Date(c.doc.scannedAt).toLocaleString())}.` : '';
   const net = `<div class="hint" data-ci-net>osv-scanner sends the names and versions of your packages to api.osv.dev to look up known vulnerabilities. gitleaks and semgrep run on this machine and send nothing, unless DESIGNC_SEMGREP_CONFIG names an online rule pack. Issues are advice and never block the gate.</div>`;
   const head = `<div class="hint" data-ci-state="${st.state}"><b>${esc(st.headline)}</b>${when}</div>`;
-  const rows = st.state === 'done' ? st.issues.slice(0, CI_SHOWN).map(ciRow).join('') + (st.issues.length > CI_SHOWN ? `<div class="hint">and ${st.issues.length - CI_SHOWN} more, all in .designc/audit/issues.json</div>` : '') : '';
+  const rows = st.state === 'done' ? st.issues.slice(0, CI_SHOWN).map((i, n) => ciRow(i, n)).join('') + (st.issues.length > CI_SHOWN ? `<div class="hint">and ${st.issues.length - CI_SHOWN} more, all in .designc/audit/issues.json</div>` : '') : '';
   const missing = st.state === 'done' || st.state === 'failed' ? ciMissingRows(st.scanners) : '';
   const errs = c.doc && st.state !== 'off' && st.state !== 'scanning' ? (c.doc.errors || []).map(e => `<div class="hint">${esc(e)}</div>`).join('') : '';
   return section('issues', `Code issues${st.state === 'done' ? ` (${st.issues.length})` : ''}`, net + head + errs + rows + missing);
@@ -67,4 +67,22 @@ document.addEventListener('click', e => {
   if (!b) return;
   e.stopPropagation();
   navigator.clipboard.writeText(b.dataset.ciCopy).then(() => toast('Install command copied. Run it yourself in a terminal.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning'));
+}, true);
+// Plan a fix: tick the issues that go into ONE work item (code-issues-fix.js decides what the item says), then workNew asks for the title.
+// Writes nothing until the title is confirmed. Never builds, sends or approves anything.
+async function ciPlanFix(n) {
+  const all = ((A.ci && A.ci.doc && A.ci.doc.issues) || []).slice(0, CI_SHOWN); if (!all[n]) return;
+  const ticked = await askChecklist('Plan a fix: which issues go into this one work item?', all.map((i, k) => ({ value: k, label: CodeIssuesFix.label(i), checked: k === n })), { summary: t => CodeIssuesFix.summary(t.length), ok: 'Plan the fix' });
+  if (ticked == null) return;
+  if (!ticked.length) return toast('Nothing ticked, so no work item was made.', 'warning');
+  const p = CodeIssuesFix.plan(ticked.map(k => all[k]), { repos: A.cfg.repos || null, pattern: PathPattern, elementOf: ciElementOf, resolve: name => !!(A.model && Core.resolveElement(A.model, name)) });
+  if (p.error) return toast(p.error, 'warning');
+  if (p.notes.length) toast(p.notes.join(' '), 'warning');
+  await workNew(p.prefill);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-ci-fix]');
+  if (!b) return;
+  e.stopPropagation();
+  ciPlanFix(Number(b.dataset.ciFix));
 }, true);

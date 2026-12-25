@@ -832,7 +832,7 @@ The scan is on by default. To turn it off, set this in `designc.json`:
 "audit": { "onExtract": false }
 ```
 
-After **Extract Code Map** finishes, designc scans the committed tree of the codebase (or each of `repos`) in the background and puts the findings on the design: **Badges: health** shows them per element, by category, and the Code issues list in the Code map sidebar shows each one (severity, rule, message, file and line, element); a row opens its file. A scanner that is not installed or did not run is named there with what it would catch and an install command to copy; designc never installs anything, and an empty list never reads as safe. Only osv-scanner talks to the network (package names and versions to api.osv.dev). Issues are advice and never block the gate.
+After **Extract Code Map** finishes, designc scans the committed tree of the codebase (or each of `repos`) in the background and puts the findings on the design: **Badges: health** shows them per element, by category, and the Code issues list in the Code map sidebar shows each one (severity, rule, message, file and line, element); a row opens its file. A scanner that is not installed or did not run is named there with what it would catch and an install command to copy; designc never installs anything, and an empty list never reads as safe. Only osv-scanner talks to the network (package names and versions to api.osv.dev). Issues are advice and never block the gate. **Plan a fix** on a row opens a checklist of the issues (that one ticked): the ticked ones go into one work item, which keeps only each rule, file and line and our own advice, never the scanner's text. Nothing is built or sent.
 
 | Category | Tool | Finds |
 | --- | --- | --- |
