@@ -9,6 +9,7 @@
 // Semgrep: the default rules are the local pack in audit/semgrep/, so no code or rule fetch leaves the machine and it
 // works offline. Set DESIGNC_SEMGREP_CONFIG (or --semgrep-config) to use another pack, e.g. p/default where allowed.
 const fs = require('fs');
+const CodeIssues = require('../renderer/code-issues.js');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -33,6 +34,8 @@ function namespace(runs, ns, { level } = {}) {
       // a result without a level takes its rule's default (semgrep and osv put the severity there)
       const rule = Number.isInteger(res.ruleIndex) ? rules[res.ruleIndex] : rules.find(x => x.id === res.ruleId || x.id === `${ns}/${res.ruleId}`);
       if (!res.level && rule && rule.defaultConfiguration && rule.defaultConfiguration.level) res.level = rule.defaultConfiguration.level;
+      // osv-scanner leaves the level out and keeps the real severity (a CVSS score) in the rule's properties
+      if (ns === 'osv') res.level = CodeIssues.levelOf(CodeIssues.severityOf(res, rule));
       if (typeof res.ruleId === 'string' && !res.ruleId.startsWith(`${ns}/`)) res.ruleId = `${ns}/${res.ruleId}`;
       if (level) res.level = level;
     }
@@ -49,13 +52,14 @@ function gitleaks(work, out, env) {
   if (missing(r)) return { skipped: `${exe('gitleaks', env)} not found (install gitleaks, or set ${BIN.gitleaks})` };
   const runs = fs.existsSync(report) ? readRuns(report) : null;
   if (!runs) return { skipped: `gitleaks did not run: ${tail(r.stderr) || `exit ${r.status}`}` };
-  return { runs: namespace(runs, 'gitleaks', { level: 'error' }) };
+  return { runs: CodeIssues.scrubSecrets(namespace(runs, 'gitleaks', { level: 'error' })) };
 }
 
 // osv-scanner over the lockfiles in the copy (package-lock.json, packages.lock.json, ...). Exit 0: clean, 1: vulnerabilities.
-// It asks api.osv.dev, so without network it is skipped with the reason.
+// It asks api.osv.dev, so without network it is skipped with the reason. --no-resolve: without it, manifests are also sent to
+// deps.dev or a package registry to work out indirect packages.
 function osv(work, out, env) {
-  const r = run(exe('osv', env), ['scan', 'source', '--recursive', '--format', 'sarif', work], { env });
+  const r = run(exe('osv', env), ['scan', 'source', '--recursive', '--no-resolve', '--format', 'sarif', work], { env });
   if (missing(r)) return { skipped: `${exe('osv', env)} not found (install osv-scanner, or set ${BIN.osv})` };
   if (r.status !== 0 && r.status !== 1) {
     if (/no package sources found/i.test(r.stderr || '')) return { runs: [] };
@@ -110,4 +114,7 @@ function summarise(runs, categoryOf) {
   return by;
 }
 
-module.exports = { SECURITY_TOOLS, CATEGORIES, LOCAL_RULES, scanWith, namespace, prefixUris, summarise, exe };
+// Ids of the local semgrep pack, so a scanner that prefixes them with the pack's install path can be undone.
+const knownRuleIds = () => { try { return [...fs.readFileSync(path.join(LOCAL_RULES, 'designc-security.yml'), 'utf8').matchAll(/^\s*- id:\s*(\S+)/gm)].map(m => m[1]); } catch { return []; } };
+
+module.exports = { knownRuleIds, SECURITY_TOOLS, CATEGORIES, LOCAL_RULES, scanWith, namespace, prefixUris, summarise, exe };

@@ -100,7 +100,7 @@ else { console.error('fake gh: unexpected ' + a.join(' ')); process.exit(2); }
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
 // `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh } = {}) {
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh, env: extraEnv = {} } = {}) {
   const userData = keep || scratch('designc-e2e-ud-');
   if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
@@ -109,7 +109,10 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
   const app = await electron.launch({
     args: [APP, `--user-data-dir=${userData}`, '--no-sandbox', '--disable-gpu', ...(process.env.DESIGNC_SCALE ? [`--force-device-scale-factor=${process.env.DESIGNC_SCALE}`] : []), reg], // DESIGNC_SCALE=2 for a sharp screenshot
     cwd: APP,
-    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1' },
+    // The code scan is on after Extract by default: no journey may reach a real scanner on the machine running the tests.
+    // A journey that wants scanners passes `env` with fake ones.
+    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1',
+      DESIGNC_GITLEAKS: path.join(userData, 'no-gitleaks'), DESIGNC_OSV_SCANNER: path.join(userData, 'no-osv-scanner'), DESIGNC_SEMGREP: path.join(userData, 'no-semgrep'), ...extraEnv },
   });
   const page = await app.firstWindow();
   page.on('dialog', d => d.accept());

@@ -826,13 +826,13 @@ The sample registry ships the fixture: `behaviour/idempotent-consumer.p` (monito
 
 ### Security scan on Extract Code Map
 
-Turn it on in `designc.json`:
+The scan is on by default. To turn it off, set this in `designc.json`:
 
 ```json
-"audit": { "onExtract": true }
+"audit": { "onExtract": false }
 ```
 
-After **Extract Code Map** finishes, designc scans the committed tree of the codebase (or each of `repos`) in the background and puts the findings on the design: **Badges: health** shows them per element, by category.
+After **Extract Code Map** finishes, designc scans the committed tree of the codebase (or each of `repos`) in the background and puts the findings on the design: **Badges: health** shows them per element, by category, and the Code issues list in the Code map sidebar shows each one (severity, rule, message, file and line, element); a row opens its file. A scanner that is not installed or did not run is named there with what it would catch and an install command to copy; designc never installs anything, and an empty list never reads as safe. Only osv-scanner talks to the network (package names and versions to api.osv.dev). Issues are advice and never block the gate.
 
 | Category | Tool | Finds |
 | --- | --- | --- |
@@ -853,7 +853,7 @@ node audit/audit.js security --registry /path/to/registry      # JSON summary on
 node audit/audit.js scan /path/to/repo --out /tmp/audit --security   # add the three to a full scan
 ```
 
-Limits: gitleaks reads the files at HEAD, not git history (run `gitleaks git` on the repo for that). osv-scanner needs lockfiles: for .NET, turn on `RestorePackagesWithLockFile`. The local semgrep pack is small and high-signal; it is not a full SAST.
+Limits: gitleaks reads the files at HEAD, not git history (run `gitleaks git` on the repo for that). osv-scanner reads lockfiles and old .NET `packages.config` files, and checks only the packages they name (`--no-resolve`): for newer .NET projects, turn on `RestorePackagesWithLockFile` to cover indirect packages. The local semgrep pack is small and high-signal; it is not a full SAST.
 
 ### Gate a branch in CI
 
