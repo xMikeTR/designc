@@ -240,8 +240,8 @@ function scanTree(work, out, o) {
   const byTool = new Map(); // one run per tool: projects of one solution share a compiler
   for (const r of runs) { const k = (r.tool && r.tool.driver && r.tool.driver.name) || 'unknown'; if (!byTool.has(k)) byTool.set(k, r); else byTool.get(k).results.push(...(r.results || [])); }
   const merged = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [...byTool.values()].map(r => ({ ...r, results: r.results || [] })) };
-  const seen = new Set(); // projects share files, so dedupe again after the merge
-  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const sec = /^(gitleaks|osv|semgrep)\//.test(r.ruleId || ''); const k = JSON.stringify(sec ? [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region && l.region.startLine] : [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); // a security finding is one per rule and line if (seen.has(k)) return false; seen.add(k); return true; });
+  const seen = new Set(); // projects share files, so dedupe again after the merge; a security finding is one per rule and line
+  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const sec = /^(gitleaks|osv|semgrep)\//.test(r.ruleId || ''); const k = JSON.stringify(sec ? [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region && l.region.startLine] : [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); if (seen.has(k)) return false; seen.add(k); return true; });
   return stamp(merged, work);
 }
 

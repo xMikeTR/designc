@@ -63,18 +63,19 @@ async function extractCodebase() {
   }
   await loadAsbuilt(); recompile(); if (A.active !== 'special:wizard') openSpecial('special:codemap'); renderAll();
   toast(`Mapped ${plural(r.stats.deployables, 'deployable')}, ${plural(r.stats.edges, 'dependency', )} from ${plural(r.stats.projects, 'project')}${r.stats.unresolved ? `; ${r.stats.unresolved} could not be resolved` : ''}.`);
-  if (A.cfg.audit && A.cfg.audit.onExtract === true) securityScan();
+  if (!(A.cfg.audit && A.cfg.audit.onExtract === false)) securityScan();
 }
-// designc.json audit.onExtract: after the map, scan the code for secrets, vulnerable dependencies and insecure patterns and put the
-// findings on the design (health.json, Badges: health). Runs in the background; the map is already done.
+// Scanning is on after Extract unless designc.json has audit.onExtract: false. It scans for secrets, vulnerable dependencies and
+// insecure patterns, puts the findings on the design (health.json, Badges: health) and the list in the Code issues section.
+// Runs in the background; the map is already done and a failed or slow scan never takes it away.
 async function securityScan() {
   if (A.securityScanning) return;
-  A.securityScanning = true;
+  A.securityScanning = true; A.ci = A.ci || {}; A.ci.failure = null; renderSidebar();
   toast('Scanning the code for secrets, vulnerable dependencies and insecure patterns...');
   let r;
-  try { r = await host.auditSecurity(); } finally { A.securityScanning = false; }
-  if (!r || r.unavailable) return toast(`Security scan not run: ${(r && r.unavailable) || 'no answer'}`, 'warning');
-  await loadHealth(); renderAll();
+  try { r = await host.auditSecurity(); } catch (e) { r = { unavailable: e.message }; } finally { A.securityScanning = false; }
+  if (!r || r.unavailable) { A.ci.failure = (r && r.unavailable) || 'no answer'; renderSidebar(); return toast(`Security scan not run: ${A.ci.failure}`, 'warning'); }
+  await ciLoad(); await loadHealth(); renderAll();
   const show = [{ label: 'Show on the map', run: async () => { A.badges = 'health'; const s = $('#sheetBadges'); if (s) s.value = 'health'; A.sheetOpen = true; await openFile(A.cfg.model); renderAll(); } }];
   toast(SecuritySummary.text(r), SecuritySummary.level(r), Object.keys(r.byCategory || {}).length ? show : []);
 }
@@ -129,6 +130,7 @@ function codemapSidebar() {
   } else if (A.asbuilt) h += section('drift', 'Drift', `<div class="hint">Drift appears once ${esc(A.cfg.model)} has elements to compare against.</div>`);
   if (A.intent) h += section('intent', `Declared intent (${A.intent.missing.length})`, intentBody());
   if (A.cdrift && cmHasComponents()) h += section('cdrift', 'Components', cmDriftBody());
+  if (A.asbuilt) h += codeIssuesSection();
   if (f) h += codeAreasSection();
   if (f && f.unresolved.length) h += section('unres', `Unresolved (${f.unresolved.length})`, `<div class="hint">Extraction saw these but could not tie them to an element, so they are not on the map.</div>` +
     f.unresolved.map(u => `<div class="item" data-code="${esc(u.file)}" data-line="${u.line}"><div class="l1"><span class="id">${esc(u.where)}</span></div><div class="l2">${esc(u.what)}</div><div class="l2" style="font-family:var(--mono);font-size:11px">${esc(u.file)}:${u.line}</div></div>`).join(''));
