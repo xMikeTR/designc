@@ -275,3 +275,21 @@ test('data scanner: validate judges the adapter, folders and manifest; merge lea
   assert.deepEqual(Setup.merge({ data: { adapter: 'off' } }, { data: null }).data, { adapter: 'off' }, 'a skipped section stays as it is');
   assert.deepEqual(Setup.merge({ data: { roots: ['x'] } }, { data: { adapter: 'auto', roots: 'x' } }).data, { adapter: 'auto', roots: ['x'] });
 });
+
+test('merge: the scan switch writes audit.onExtract false only when off, and keeps other audit keys', () => {
+  const base = { model: 'model/workspace.dsl', audit: { include: ['a.sarif'], onExtract: true } };
+  const draft = v => ({ kind: 'design', model: 'model/workspace.dsl', scanOnExtract: v });
+  assert.deepEqual(Setup.merge(base, draft(false)).audit, { include: ['a.sarif'], onExtract: false });
+  assert.deepEqual(Setup.merge(base, draft(true)).audit, { include: ['a.sarif'] });
+  assert.equal(Setup.merge({ audit: { onExtract: false } }, draft(true)).audit, undefined);
+  assert.deepEqual(Setup.merge({}, draft(false)).audit, { onExtract: false });
+  assert.equal('audit' in Setup.merge({}, draft(true)), false);
+});
+
+test('merge: a null or missing scan draft, or an audit that is not an object, leaves the file alone', () => {
+  const d = v => ({ kind: 'design', model: 'model/workspace.dsl', ...(v === undefined ? {} : { scanOnExtract: v }) });
+  assert.deepEqual(Setup.merge({ audit: { onExtract: false } }, d(null)).audit, { onExtract: false });
+  assert.deepEqual(Setup.merge({ audit: { onExtract: false } }, d()).audit, { onExtract: false });
+  assert.equal(Setup.merge({ audit: 'yes' }, d(false)).audit, 'yes');
+  assert.deepEqual(Setup.merge({ audit: ['x'] }, d(true)).audit, ['x']);
+});

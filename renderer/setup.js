@@ -225,6 +225,12 @@ const Setup = (() => {
       if (blank(draft.ux.minTextSize)) delete ux.minTextSize; else ux.minTextSize = Number(String(draft.ux.minTextSize).trim());
       if (Object.keys(ux).length) out.ux = ux; else delete out.ux;
     }
+    // The security scan after Extract Code Map: designc.json audit.onExtract. On (the default) leaves no key, and removes `audit` when that empties it;
+    // off writes `false`. Other `audit` keys are kept. A null draft, or an `audit` that is not an object, leaves the file as it is.
+    if (typeof draft.scanOnExtract === 'boolean' && (out.audit === undefined || (out.audit && typeof out.audit === 'object' && !Array.isArray(out.audit)))) {
+      if (!draft.scanOnExtract) out.audit = { ...(out.audit || {}), onExtract: false };
+      else if (out.audit) { const { onExtract, ...rest } = out.audit; if (Object.keys(rest).length) out.audit = rest; else delete out.audit; }
+    }
     // One dispatch target. A null draft (the file names several targets) leaves the section as it is.
     if (draft.dispatch && typeof draft.dispatch === 'object') {
       const d = draft.dispatch, old = out.dispatch && typeof out.dispatch === 'object' && !Array.isArray(out.dispatch) && ('command' in out.dispatch || typeof out.dispatch.check === 'string') ? out.dispatch : {};

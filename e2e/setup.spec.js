@@ -349,3 +349,26 @@ test('a data source adds read-only tables to the Data tab; a legacy reference wi
     expect(JSON.stringify(facts.data)).not.toContain('"ref":');
   } finally { await session.app.close().catch(() => {}); session = null; fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Set up: Code scanners shows which scanners are installed, with an install command, and turns the scan off', async () => {
+  test.setTimeout(120000);
+  const { reg } = copyRegistry('fixtures/scenario-registry');
+  const bin = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-scanners-'));
+  const gl = path.join(bin, 'gitleaks-fake'); fs.writeFileSync(gl, '#!/bin/sh\necho "8.18.2"\n', { mode: 0o755 });
+  session = await launch(reg, { env: { DESIGNC_GITLEAKS: gl, DESIGNC_OSV_SCANNER: path.join(bin, 'no-osv') } });
+  const { page } = session;
+  await page.evaluate(() => openSetup());
+  const sec = page.locator('#suSec-scanners');
+  await expect(sec).toContainText('Not checked yet');
+  await expect(sec.locator('[data-su-scanon]')).toBeChecked();
+  await sec.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(sec.locator('[data-su-scanner=gitleaks]')).toContainText('installed 8.18.2');
+  await expect(sec.locator('[data-su-scanner=gitleaks] [data-ci-copy]')).toHaveCount(0);
+  await expect(sec.locator('[data-su-scanner=osv]')).toContainText('not installed');
+  await expect(sec.locator('[data-su-scanner=osv] code')).not.toBeEmpty();
+  await expect(sec.locator('[data-su-scanner=osv] [data-ci-copy]')).toHaveCount(1);
+  await expect(sec.getByRole('button', { name: 'Check again' })).toBeVisible();
+  await sec.locator('[data-su-scanon]').uncheck();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => (JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).audit || {}).onExtract).toBe(false);
+});

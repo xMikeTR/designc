@@ -117,7 +117,7 @@ const CodeIssues = (() => {
   function viewState(doc, o = {}) {
     const total = TOOLS.length;
     const base = { total, scanners: (doc && doc.scanners) || [], issues: (doc && doc.issues) || [] };
-    if (o.onExtract === false) return { ...base, state: 'off', headline: 'Scan off. audit.onExtract is false in designc.json, so nothing was scanned and this is not a result.', ran: 0 };
+    if (o.onExtract === false) return { ...base, state: 'off', headline: 'Scan off (audit.onExtract is false in designc.json), so nothing was scanned and this is not a result. Turn it on in Set up, Code scanners.', ran: 0 };
     if (o.scanning) return { ...base, state: 'scanning', headline: 'Scanning...', ran: 0 };
     if (o.failure) return { ...base, state: 'failed', headline: `Scan failed: ${clean(o.failure, 300)}. Nothing here is a result.`, ran: 0 };
     if (!doc) return { ...base, state: 'unscanned', headline: 'Not scanned yet. Extract the code map to scan.', ran: 0 };
