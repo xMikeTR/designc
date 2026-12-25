@@ -24,11 +24,11 @@ const SU_FIELDS = {
     ['secretKeyEnv', 'Secret key variable', Setup.DEFAULTS.secretKeyEnv, 'The name of the variable that holds the secret key.']],
 };
 
-// One dispatch target as {label, command, resume}; null when the file names several targets, which this page leaves alone.
+// One dispatch target as {label, command, resume, stop, pause, check}; null when the file names several targets, which this page leaves alone.
 function setupDispatchDraft(d) {
   if (d && typeof d === 'object' && !Array.isArray(d) && !('command' in d) && !('label' in d) && Object.keys(d).filter(k => !(k === 'check' && typeof d[k] === 'string')).length) return null;
   const o = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
-  return { label: o.label || '', command: o.command || '', resume: o.resume || '', check: typeof o.check === 'string' ? o.check : '' };
+  return { label: o.label || '', command: o.command || '', resume: o.resume || '', stop: o.stop || '', pause: o.pause || '', check: typeof o.check === 'string' ? o.check : '' };
 }
 
 // The UI pack rows: each listed registry whose folder is a UI pack (main says), or one empty row (Setup.uiPackRows).
@@ -220,6 +220,8 @@ function setupDispatchHtml() {
     <div class="su-body">${row('command', 'Command', '<your build program> --handover {handover} --repo {repo}', 'One line. Leave blank for no Dispatch button.')}
     ${row('label', 'Button label', 'Build it', 'Shown on the button. Blank reads Dispatch.')}
     ${row('resume', 'Resume command', '<your build program> --handover {handover} --run-id {run}', 'Optional: restarts a parked run.')}
+    ${row('pause', 'Pause command', '<your build program> stop {run} --pause --repo {repo}', 'Optional: the Pause button on a running run. Runs in the background, not in the Terminal. It can use {run}, {repo} (the repo the run builds in) and the other placeholders. Blank: no Pause button.')}
+    ${row('stop', 'Cancel command', '<your build program> stop {run} --repo {repo}', 'Optional: the Cancel button on a running run. Runs in the background, not in the Terminal. Blank: no Cancel button.')}
     ${row('check', 'Factory check command', 'factory-s2 check', 'Optional. Runs on each work item\'s draft handover to show what Factory would refuse. Blank: made from the Command above by turning run into check. Ends with check; designc adds the folder and flags.')}
     <div class="su-act"><button class="btn" data-su-s2>Use factory-s2…</button><button class="btn" data-su-cmdcheck >Check command</button><div id="suRes-dispatch">${setupCommandHtml()}</div></div></div></div>`;
 }
@@ -256,7 +258,7 @@ function setupFieldLabel(field) {
   if (kind === 'model') return 'Model file';
   if (kind === 'data') return `Data scanner ${f === 'adapter' ? 'reader' : f === 'roots' ? 'folders' : 'manifest'}`;
   if (kind === 'ux') return 'Smallest text allowed';
-  if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : f === 'check' ? 'Factory check command' : 'label'}`;
+  if (kind === 'dispatch') return `Dispatch ${f === 'command' ? 'command' : f === 'resume' ? 'resume command' : f === 'pause' ? 'pause command' : f === 'stop' ? 'cancel command' : f === 'check' ? 'Factory check command' : 'label'}`;
   if (kind === 'uipacks') return `UI pack ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (kind === 'references') return `Reference ${+f + 1} ${g === 'key' ? 'name' : 'folder'}`;
   if (f === 'provider') return 'Model provider';
@@ -347,6 +349,7 @@ document.addEventListener('click', e => {
   if (t.matches('[data-su-s2]')) return host.chooseCodebase().then(async p => {
     if (!p) return;
     SU.draft.dispatch.command = s2Command(p); SU.draft.dispatch.label = SU.draft.dispatch.label || 'Build with S2';
+    { const l = RunControl.setupLines(SU.draft.dispatch.command); if (l) { SU.draft.dispatch.stop = l.stop; SU.draft.dispatch.pause = l.pause; } }   // Pause and Cancel for the same program
     SU.cmdCheck = await host.setupCommand(SU.draft.dispatch.command).catch(() => null); renderSetup();
   });
   if (t.matches('[data-su-cmdcheck]')) return host.setupCommand(SU.draft.dispatch.command).then(r => { SU.cmdCheck = r; renderSetup(); });

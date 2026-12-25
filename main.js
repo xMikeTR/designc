@@ -1,6 +1,6 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
 const IpcGuard = require('./ipc-guard');
-const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol, powerMonitor } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
 // nothing is handed to the system browser or file manager. A test that needs a dialog sets
@@ -204,7 +204,7 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1f24' : '#f3f4f6',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(E2E ? { backgroundThrottling: false } : {}) },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html')); quitGuard.attach(win);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
   // Headless screenshots for CI/docs: DESIGNC_SNAPSHOT=prefix, DESIGNC_STEPS=JSON array of renderer scripts.
@@ -803,10 +803,10 @@ handle('acp:prompt', async (key, text) => {
 });
 handle('acp:cancel', key => { hub.cancel(key); return true; });
 handle('acp:disconnect', key => { hub.disconnect(key); return true; });
-app.on('before-quit', () => { stopLsp(); peasyStop(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });
-// Once node-pty has run a shell, or an ACP agent has been connected, Node's normal teardown never finishes (it hangs
-// after 'exit' fires; process.exit and app.exit hang the same way), so leave directly. Shells and agents are already
-// killed in before-quit and state.json is saved synchronously.
+const quitGuard = require('./run-control.js').install({ app, handle, getWin: () => win, getRoot: () => root, readSettings, ensureTrusted, powerMonitor, enabled: () => !E2E || global.designcE2eQuitGuard === true, envFor: async () => childEnv(process.env, await inheritList(false, true)) });   // run:control (Pause, Cancel) and the quit question
+app.on('before-quit', e => { if (quitGuard.hold(e)) return; stopLsp(); peasyStop(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });
+// Once node-pty has run a shell, or an ACP agent has been connected, Node's normal teardown never finishes (it hangs after 'exit' fires;
+// process.exit and app.exit hang the same way), so leave directly. Shells and agents are killed in before-quit, state.json is saved synchronously.
 app.on('will-quit', () => { if (terminals || acpRan) process.reallyExit(0); });
 
 // ---------- AG-UI agents: remote agent services (e.g. MAF hosts via MapAGUIServer), HTTP POST + SSE ----------

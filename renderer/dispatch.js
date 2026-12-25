@@ -10,6 +10,14 @@ const Dispatch = (() => {
   const posix = s => `'${s.replace(/'/g, "'\\''")}'`;
   const pwsh = s => `'${s.replace(/'/g, "''")}'`;
 
+  // `stop` (cancel a run) and `pause` (pause it) are optional commands filled with {run}; present means a command, absent means no button.
+  function controlsError(t, where) {
+    for (const k of ['stop', 'pause']) {
+      if (k in t && !(typeof t[k] === 'string' && t[k].trim())) return `${where}.${k} must be a command, for example "factory-s2 ${k === 'stop' ? 'stop {run} --repo {repo}' : 'stop {run} --pause --repo {repo}'}".`;
+    }
+    return null;
+  }
+
   // `{label?, command}` is one target; otherwise each key names a target `{label?, command, enabled?}`, in file order.
   function settings(d) {
     if (d === undefined || d === null) return null;
@@ -20,8 +28,10 @@ const Dispatch = (() => {
     if ('command' in d || 'label' in d) {
       if (!text(d.command)) return { error: 'designc.json dispatch needs a command.' };
       if ('resume' in d && !text(d.resume)) return { error: 'designc.json dispatch.resume must be a command, for example "my-build --handover {handover} --run-id {run}".' };
+      const bad = controlsError(d, 'designc.json dispatch');
+      if (bad) return { error: bad };
       const label = text(d.label) || 'Dispatch';
-      return { label, targets: [{ key: 'default', label, command: d.command, resume: text(d.resume) && d.resume }] };
+      return { label, targets: [{ key: 'default', label, command: d.command, resume: text(d.resume) && d.resume, stop: text(d.stop) && d.stop, pause: text(d.pause) && d.pause }] };
     }
     const keys = Object.keys(d);
     if (!keys.length) return { error: 'designc.json dispatch has no targets. Give it a command, or named targets each with a command.' };
@@ -31,7 +41,9 @@ const Dispatch = (() => {
       if (t && t.enabled === false) continue;
       if (!t || typeof t !== 'object' || Array.isArray(t) || !text(t.command)) return { error: `designc.json dispatch.${key} needs a command.` };
       if ('resume' in t && !text(t.resume)) return { error: `designc.json dispatch.${key}.resume must be a command, for example "my-build --handover {handover} --run-id {run}".` };
-      targets.push({ key, label: text(t.label) || key, command: t.command, resume: text(t.resume) && t.resume });
+      const bad = controlsError(t, `designc.json dispatch.${key}`);
+      if (bad) return { error: bad };
+      targets.push({ key, label: text(t.label) || key, command: t.command, resume: text(t.resume) && t.resume, stop: text(t.stop) && t.stop, pause: text(t.pause) && t.pause });
     }
     if (!targets.length) return null;
     return { label: targets.length === 1 ? targets[0].label : 'Dispatch', targets };

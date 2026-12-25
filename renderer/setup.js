@@ -125,10 +125,10 @@ const Setup = (() => {
         const c = (typeof FactoryCheck !== 'undefined' ? FactoryCheck : require('./factorycheck.js')).derive({ check: String(d.check) });
         if (c.error) errs.push({ field: 'dispatch.check', msg: c.error });
       }
-      if (!blank(d.command) || !blank(d.label) || !blank(d.resume)) {
+      if (!blank(d.command) || !blank(d.label) || !blank(d.resume) || !blank(d.stop) || !blank(d.pause)) {
         if (blank(d.command)) errs.push({ field: 'dispatch.command', msg: 'Enter the command that builds a handover, like my-build --handover {handover} --repo {repo}.' });
         else { const c = D.command(String(d.command), full); if (c && c.error) errs.push({ field: 'dispatch.command', msg: c.error }); }
-        if (!blank(d.resume)) { const c = D.command(String(d.resume), full); if (c && c.error) errs.push({ field: 'dispatch.resume', msg: c.error }); }
+        for (const f of ['resume', 'stop', 'pause']) if (!blank(d[f])) { const c = D.command(String(d[f]), full); if (c && c.error) errs.push({ field: `dispatch.${f}`, msg: c.error }); }
       }
     }
     // Smallest text allowed (ux.minTextSize, px): blank is the default; otherwise a number from 1 to 100.
@@ -229,7 +229,7 @@ const Setup = (() => {
     if (draft.dispatch && typeof draft.dispatch === 'object') {
       const d = draft.dispatch, old = out.dispatch && typeof out.dispatch === 'object' && !Array.isArray(out.dispatch) && ('command' in out.dispatch || typeof out.dispatch.check === 'string') ? out.dispatch : {};
       const next = { ...old };
-      for (const f of ['label', 'command', 'resume', 'check']) { if (blank(d[f])) delete next[f]; else next[f] = String(d[f]).trim(); }
+      for (const f of ['label', 'command', 'resume', 'stop', 'pause', 'check']) { if (blank(d[f])) delete next[f]; else next[f] = String(d[f]).trim(); }
       if (next.command || next.check) out.dispatch = next; else if (!out.dispatch || 'command' in (out.dispatch || {}) || typeof (out.dispatch || {}).check === 'string') delete out.dispatch;
     }
     return out;
