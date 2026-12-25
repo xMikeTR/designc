@@ -100,8 +100,12 @@ rules:
     metadata: { cwe: "CWE-611: XML External Entity Reference", owasp: "A05:2021 Security Misconfiguration" }
     pattern-either:
       - pattern: DtdProcessing.Parse
-      - pattern-regex: \bProhibitDtd\s*=\s*false\b
-      - pattern-regex: \bXmlResolver\s*=\s*new\s+(?:[\w.]+\.)?XmlUrlResolver\s*\(
+      - pattern: $X.ProhibitDtd = false
+      - pattern: 'new $T { ..., ProhibitDtd = false, ... }'
+      - pattern: $X.XmlResolver = new XmlUrlResolver(...)
+      - pattern: 'new $T { ..., XmlResolver = new XmlUrlResolver(...), ... }'
+      - pattern: $X.XmlResolver = new System.Xml.XmlUrlResolver(...)
+      - pattern: 'new $T { ..., XmlResolver = new System.Xml.XmlUrlResolver(...), ... }'
 
   - id: csharp-process-start-from-string
     languages: [csharp]
@@ -113,11 +117,19 @@ rules:
           - pattern: Process.Start($ARG, ...)
           - pattern: new ProcessStartInfo($ARG, ...)
           - pattern: Process.Start($F, $ARG, ...)
+          - pattern: System.Diagnostics.Process.Start($ARG, ...)
+          - pattern: System.Diagnostics.Process.Start($F, $ARG, ...)
           - pattern: new ProcessStartInfo($F, $ARG, ...)
-          - pattern: $P.FileName = $ARG
-          - pattern: $P.Arguments = $ARG
+          - pattern: (ProcessStartInfo $P).FileName = $ARG
+          - pattern: (System.Diagnostics.ProcessStartInfo $P).FileName = $ARG
+          - pattern: $P.StartInfo.FileName = $ARG
+          - pattern: (ProcessStartInfo $P).Arguments = $ARG
+          - pattern: (System.Diagnostics.ProcessStartInfo $P).Arguments = $ARG
+          - pattern: $P.StartInfo.Arguments = $ARG
           - pattern: new ProcessStartInfo { ..., FileName = $ARG, ... }
           - pattern: new ProcessStartInfo { ..., Arguments = $ARG, ... }
+          - pattern: 'new Process { ..., StartInfo = { ..., FileName = $ARG, ... }, ... }'
+          - pattern: 'new Process { ..., StartInfo = { ..., Arguments = $ARG, ... }, ... }'
       - metavariable-regex:
           metavariable: $ARG
           regex: (?s)^(?=.*(?:\+|string\.Format|String\.Format|\$@?")).*$

@@ -184,9 +184,16 @@ test('local semgrep pack: flags the unsafe lines and leaves the safe ones', { sk
       ['psi.FileName = u + ".exe";', 'csharp-process-start-from-string'],
       ['psi.Arguments = $"/c {u}";', 'csharp-process-start-from-string'],
       ['var i = new ProcessStartInfo { FileName = "tool", Arguments = "-x " + u };', 'csharp-process-start-from-string'],
+      ['var i = new ProcessStartInfo(); i.Arguments = "/c " + u;', 'csharp-process-start-from-string'],
+      ['proc.StartInfo.Arguments = "/c " + u;', 'csharp-process-start-from-string'],
+      ['var pr = new Process { StartInfo = { FileName = "x", Arguments = $"-{u}" } };', 'csharp-process-start-from-string'],
+      ['System.Diagnostics.Process.Start("cmd", "/c " + u);', 'csharp-process-start-from-string'],
+      ['var x = new XmlReaderSettings { XmlResolver = new System.Xml.XmlUrlResolver() };', 'csharp-xml-external-entities'],
+      ['dialog.FileName = u + ".xlsx"; att.FileName = $"r-{u}.pdf"; cmd.Arguments = "a" + u; var o = new FileDto { FileName = u + ".csv" };'], // not a process
+      ['// doc.XmlResolver = new XmlUrlResolver(); s.ProhibitDtd = false;'],
       ['Process.Start("notepad.exe"); Process.Start("a" + "b" + "c"); psi.Arguments = "-v " + "-q"; psi.FileName = "tool.exe"; var i = new ProcessStartInfo("tool", "-x"); var j = new ProcessStartInfo { FileName = "tool", Arguments = "-x" };'],
     ];
-    fs.writeFileSync(path.join(tmp, 'R.cs'), ['class R { void A(string u) {', ...csLines.map(l => l[0]), '} }'].join('\n'));
+    fs.writeFileSync(path.join(tmp, 'R.cs'), ['class R { void A(string u, ProcessStartInfo psi) {', ...csLines.map(l => l[0]), '} }'].join('\n'));
     const csExpected = csLines.map((l, i) => l[1] && `R.cs:${i + 2}:${l[1]}`).filter(Boolean);
     fs.writeFileSync(path.join(tmp, 'p.tsx'), [
       'import { exec } from "child_process";',
