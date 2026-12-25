@@ -3,7 +3,9 @@
    folder (async; a result for a folder that was left meanwhile is dropped), then the list is redrawn once. The click re-reads the current
    manifest, adds provides: ["modal"] and shows the usual add_pack_component approval card: advice, never automatic, nothing written before Approve. */
 const MMK = { key: null, res: null };
-const mmComps = () => { const g = typeof cmUiGraph === 'function' ? cmUiGraph() : null; return (g && g.components) || []; };
+// The main codebase's own map, never the repo picked in the code map view: its files are what host.readCode resolves.
+const mmComps = () => (A.facts && A.facts.ui && A.facts.ui.components) || [];
+const mmHasCode = () => !!(A.cfg && (A.cfg.codebase || A.cfg.repos));
 const mmManifests = () => ((A.ui && A.ui.pack && A.ui.pack.components) || []).map(f => { try { return JSON.parse(f.text); } catch { return null; } }).filter(Boolean);
 async function mmLoad(key, root) {
   const manifests = mmManifests(), comps = mmComps(), sources = {};
@@ -18,11 +20,11 @@ async function mmLoad(key, root) {
 // The notes of one screen (UiScreenNotes.screen) as html, plus the suggestions when one of them is UG012.
 function mmNotes(sn, screen) {
   const base = UiScreenNotes.html(sn, esc, undefined, screen);
-  if (!sn.items.some(x => x.code === 'UG012') || !A.cfg.codebase) return base;
-  const key = [A.root && A.root.name, A.cfg.codebase, ...A.ui.pack.components.map(f => `${f.path}\0${f.text}`), ...mmComps().map(c => `${c.name}\0${c.file}`)].join('\u0001');
+  if (!sn.items.some(x => x.code === 'UG012') || !mmHasCode()) return base;
+  const key = [A.root && A.root.name, A.cfg.codebase, JSON.stringify(A.cfg.repos || null), ...A.ui.pack.components.map(f => `${f.path}\0${f.text}`), ...mmComps().map(c => `${c.name}\0${c.file}`)].join('\u0001');
   if (MMK.key !== key) { MMK.key = key; MMK.res = null; mmLoad(key, A.root); }
   if (!MMK.res) return base;
-  if (!MMK.res.length) return `${base}<div class="hint" data-mm-none>No component in the pack shows evidence of being a modal in its source.</div>`;
+  if (!MMK.res.length) return `${base}<div class="hint" data-mm-none>No sign of a modal in the pack components whose source could be read.</div>`;
   return base + MMK.res.map(s => { const e = s.evidence[0];
     return `<div class="hint" data-mm="${esc(s.name)}"><b>${esc(s.name)}</b> ${esc(s.file)}:${e.line} looks like a modal: ${esc(e.what)}, <code>${esc(e.text.slice(0, 80))}</code> <button class="lnk" data-mmark="${esc(s.name)}" title="Shows the change to its manifest for your approval. Nothing is written before">Mark as modal</button></div>`; }).join('');
 }

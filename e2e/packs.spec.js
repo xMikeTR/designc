@@ -534,28 +534,29 @@ test('Composing a screen with no UI pack and none listed offers to set one up, o
 });
 
 // UG012 beside a one-click fix: the source of a pack component shows it is a modal, so Mark as modal offers the manifest change behind the usual card.
-test('UG012 suggests Mark as modal from the component source: one card, Approve writes provides modal and the warning goes', async () => {
+// Once for a single codebase, once for a project split into repos (paths start with the repo's key and there may be no `codebase`).
+for (const [shape, cfg, file] of [['one codebase', { codebase: '../app' }, 'src/Dialog.tsx'], ['split repos', { codebase: undefined, repos: { Web: '../app' } }, 'Web/src/Dialog.tsx']]) test(`UG012 suggests Mark as modal from the component source (${shape}): one card, Approve writes provides modal and the warning goes`, async () => {
   test.setTimeout(120000);
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   const packDir = path.join(dir, 'ui-pack-registry');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), packDir, { recursive: true });
   const button = JSON.parse(fs.readFileSync(path.join(packDir, 'ui/components/Button.json'), 'utf8'));
   const dlg = path.join(packDir, 'ui/components/Dialog.json');
-  fs.writeFileSync(dlg, JSON.stringify({ ...button, name: 'Dialog', description: 'A dialog that asks first.', source: { path: 'src/Dialog.tsx' } }, null, 2) + '\n');
+  fs.writeFileSync(dlg, JSON.stringify({ ...button, name: 'Dialog', description: 'A dialog that asks first.', source: { path: file } }, null, 2) + '\n');
   fs.mkdirSync(path.join(dir, 'app/src'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'app/src/Dialog.tsx'), '// a dialog\nexport const Dialog = () => (\n  <div role="dialog" aria-modal="true">x</div>\n);\n');
   const spec = JSON.parse(fs.readFileSync(path.join(reg, 'ui/specs/bordereaux.json'), 'utf8'));
   fs.writeFileSync(path.join(reg, 'ui/specs/confirm-popup.json'), JSON.stringify({ screen: 'confirm-popup', component: 'ConfirmPopup', intent: 'Ask before a change.', ticket: spec.ticket, template: 'popover-form', data: {}, host: { screen: 'bordereaux', anchor: 'hdr', mode: 'modal' }, slots: {} }, null, 2));
   fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), ...cfg }, null, 2));
   session = await launch(reg);
   const { page } = session;
   await pinFromSidebar(page, reg);
   const sidebar = page.locator('#sbBody');
   await expect(sidebar.locator('[data-ug="UG012"]').first()).toBeVisible();
   const sug = sidebar.locator('[data-mm="Dialog"]').first();   // the UI list is drawn twice in this sidebar, as UG012 itself is
-  await expect(sug).toContainText('src/Dialog.tsx:3');
+  await expect(sug).toContainText(`${file}:3`);
   await expect(sug).toContainText('role dialog');
   await sug.getByRole('button', { name: 'Mark as modal' }).click();
   const card = page.locator('#agent .agcard');
