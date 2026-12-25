@@ -71,8 +71,8 @@ function scvHtml() {
   const unl = b.unlinked.length ? `<h4 class="hint">Not linked to a sentence</h4><div class="hint">These count as covering nothing until each one quotes a sentence.</div><ul data-scv-unlinked>${b.unlinked.map(u => `<li data-scv-un="${esc(u.kind)}:${esc(u.id)}">${esc(u.kind)} <button class="lnk" data-scv-open="${esc(u.path)}">${esc(u.id)}</button> <span class="desc">${esc(u.why)}</span>${u.link === false ? '' : ` <button class="btn" data-scv-link="${esc(u.path)}" data-scv-id="${esc(u.id)}">Link to a sentence</button>`}</li>`).join('')}</ul>` : '';
   const text = `<details data-scv-text><summary>Requirement text (${b.rows.length} sentences)</summary><ol>${b.rows.map(r => `<li tabindex="-1" data-scv-s="${r.index}">${esc(r.sentence)}</li>`).join('')}</ol></details>`;
   return `<label><b>Requirement ${esc(id)}</b> <span data-scv-count>${esc(s.line)}</span></label>
-    <div class="areabody" style="max-height:62vh"><table class="t" data-scv-table><thead><tr><th>Sentence in the requirement</th><th>Where it went</th></tr></thead><tbody>${b.rows.map(scvRow).join('')}</tbody></table>${unl}${text}</div>
-    <div class="hint" data-scv-foot role="status">${s.warn ? `<span style="color:var(--warn)">! ${esc(s.warn)} (warning only)</span>` : 'Every sentence is covered or marked not needed.'}</div>${close}`;
+    <div class="areabody" style="max-height:62vh">${b.empty ? '' : `<table class="t" data-scv-table><thead><tr><th>Sentence in the requirement</th><th>Where it went</th></tr></thead><tbody>${b.rows.map(scvRow).join('')}</tbody></table>`}${unl}${text}</div>
+    <div class="hint" data-scv-foot role="status">${s.warn ? `<span style="color:var(--warn)">! ${esc(s.warn)} (warning only)</span>` : b.empty ? '<b>No sentences were found in the requirement text.</b> The page may be empty or hold only headings, so nothing can be checked.' : 'Every sentence is covered or marked not needed.'}</div>${close}`;
 }
 function scvRedraw() {
   if (!SCV.el) return;

@@ -101,9 +101,9 @@ test('user links an old criterion to the sentence it covers and the rest of its 
   await page.locator('#sbBody [data-brcov="QT-1"]').click();
   const c = card(page);
   await expect(c.locator('[data-scv-row="2"]')).toContainText('! NOTHING');
-  await shot(session.app, 'not-linked.png');
   await c.locator('[data-scv-link]').click();
   await page.locator('.askcard').filter({ hasText: 'Which sentence' }).getByLabel('Prices never go below zero.').check();
+  await shot(session.app, 'not-linked.png');
   await page.locator('.askcard').filter({ hasText: 'Which sentence' }).getByRole('button', { name: 'Link' }).click();
   await expect(c.locator('[data-scv-row="2"]')).toContainText('Criterion AC-QT-OLD');
   await expect(c.locator('[data-scv-unlinked]')).toHaveCount(0);
@@ -137,4 +137,30 @@ test('Send off shows the sentences with no check and never blocks on them', asyn
   await shot(session.app, 'send-off.png');
   await row.getByRole('button', { name: 'Open' }).click();
   await expect(card(page)).toContainText('Requirement QT-1');
+});
+
+test('Add criterion opens the editor with the exact sentence as source, and after Save the row shows the criterion', async () => {
+  const reg = setup();
+  const sentence = 'Each booking shows its "net" price, for example $5 or ${price}.';
+  fs.writeFileSync(path.join(reg, 'pages/QT-1.md'), `# Bookings\n\nA reseller can list their bookings.\n\n${sentence}\n`);
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#sbBody [data-brcov="QT-1"]').click();
+  const c = card(page);
+  await expect(c.locator('[data-scv-row="1"]')).toContainText('! NOTHING');
+  await c.locator('[data-scv-add="1"]').click();
+  await expect(page.locator('[data-sentence-coverage]')).toHaveCount(0);
+  await expect(page.locator('#tabs .tab.active')).toContainText('.yaml');
+  const file = await page.evaluate(() => A.activeFile || [...A.buffers.keys()].pop());
+  expect(fs.existsSync(path.join(reg, file))).toBe(false);
+  const text = await page.evaluate(() => editor.getModel().getValue());
+  expect(text).toContain(`source: ${JSON.stringify(sentence)}\n`);
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => fs.existsSync(path.join(reg, file))).toBe(true);
+  expect(require('js-yaml').load(fs.readFileSync(path.join(reg, file), 'utf8')).source).toBe(sentence);
+  const id = path.basename(file, '.yaml');
+  await page.locator('#sbBody [data-brcov="QT-1"]').click();
+  await expect(card(page).locator('[data-scv-row="1"]')).toContainText(`Criterion ${id}`);
+  await expect(card(page).locator('[data-scv-row="1"]')).not.toContainText('! NOTHING');
 });

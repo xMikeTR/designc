@@ -8,30 +8,55 @@ const SentenceCoverage = (() => {
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   // ---------- splitting a page into sentences ----------
-  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  const decode = s => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+  const ENTITIES = {
+    amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ensp: ' ', emsp: ' ', thinsp: ' ', shy: '',
+    rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', sbquo: '\u201a', bdquo: '\u201e',
+    ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', laquo: '\u00ab', raquo: '\u00bb', lsaquo: '\u2039', rsaquo: '\u203a',
+    copy: '\u00a9', reg: '\u00ae', trade: '\u2122', bull: '\u2022', middot: '\u00b7', times: '\u00d7', divide: '\u00f7', deg: '\u00b0',
+    euro: '\u20ac', pound: '\u00a3', yen: '\u00a5', cent: '\u00a2', sect: '\u00a7', para: '\u00b6', plusmn: '\u00b1', frac12: '\u00bd',
+    larr: '\u2190', rarr: '\u2192', uarr: '\u2191', darr: '\u2193', harr: '\u2194', rArr: '\u21d2', le: '\u2264', ge: '\u2265', ne: '\u2260', check: '\u2713'
+  };
+  const decode = s => s.replace(/&(#x?[0-9a-f]+|[a-z][a-z0-9]*);/gi, (m, e) => {
     if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; }
-    return Object.prototype.hasOwnProperty.call(ENTITIES, e.toLowerCase()) ? ENTITIES[e.toLowerCase()] : m;
+    if (Object.prototype.hasOwnProperty.call(ENTITIES, e)) return ENTITIES[e];
+    const l = e.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ENTITIES, l) ? ENTITIES[l] : m;
   });
+  // Tags that sit inside a line of text: they vanish and add no space ("<b>T</b>ag" is "Tag"). Every other tag separates.
+  const INLINE = /<\/?(?:b|strong|em|i|u|s|strike|del|ins|span|a|code|tt|kbd|samp|var|sub|sup|font|small|big|mark|abbr|cite|q|dfn|time|bdi|bdo|ac:(?:link|link-body|plain-text-link-body|emoticon|inline-comment-marker|placeholder|image)|ri:[a-z-]+)(?=[\s/>])[^>]*>/gi;
+  const ANYTAG = /<\/?[A-Za-z][^>]*>/g;
+  // The ONE normal form of text from a page or a quote: inline tags gone with no space, other tags a space, entities decoded, whitespace squashed.
+  const normalize = t => squash(decode(String(t == null ? '' : t).replace(INLINE, '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(ANYTAG, ' ')));
+  // What the first version made of a page: every tag a space. Quotes copied from that text stay valid.
+  const legacy = t => squash(decode(String(t == null ? '' : t).replace(ANYTAG, ' ')));
   // Dots that do not end a sentence. Each is protected while splitting.
   const ABBREV = /\b(?:e\.g|i\.e|etc|vs|cf|approx|Mr|Mrs|Ms|Dr|St|Inc|Ltd)\./gi;
+  const HARD = '\u0001';
   // The units of a page: one per paragraph, list item or table row; headings and markup are not requirements and are left out.
+  // Block tags and <br> end a unit. A source newline is only whitespace in HTML; in markdown consecutive plain lines are one paragraph
+  // until a blank line, heading, rule, list item or table row (an indented line continues the list item above it).
   function blocks(pageText) {
     let t = String(pageText == null ? '' : pageText).replace(/\r\n?/g, '\n');
     t = t.replace(/^---\n[\s\S]*?\n---[ \t]*(?:\n|$)/, '');
     t = t.replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ');
-    t = t.replace(/<h([1-6])\b[^>]*>[\s\S]*?<\/h\1>/gi, '\n');
-    t = t.replace(/<\/t[dh]>/gi, ' ').replace(/<\/?(?:p|div|li|tr|ul|ol|table|tbody|thead|section|article|blockquote|pre|br|hr)\b[^>]*>/gi, '\n');
-    t = decode(t.replace(/<[^>]*>/g, ' '));
+    t = t.replace(/<h([1-6])\b[^>]*>[\s\S]*?<\/h\1>/gi, HARD);
+    t = t.replace(/<\/t[dh]>/gi, ' ').replace(/<\/?(?:p|div|li|tr|ul|ol|table|tbody|thead|section|article|blockquote|pre|br|hr)\b[^>]*>/gi, HARD);
     const out = [];
-    for (let line of t.split('\n')) {
-      if (/^\s*#{1,6}\s/.test(line)) continue;                       // a markdown heading
-      if (/^\s*\|?[\s:|-]+\|?\s*$/.test(line) && /[-]/.test(line)) continue; // a table rule or a rule line
-      line = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');           // a list marker
-      if (/^\s*\|.*\|\s*$/.test(line)) line = line.replace(/^\s*\||\|\s*$/g, '').split('|').map(squash).filter(Boolean).join(' ');
-      line = squash(line);
-      if (/[A-Za-z0-9]/.test(line)) out.push(line);
+    let cur = null, isItem = false;
+    const flush = () => { if (cur !== null) { const x = normalize(cur); if (/[A-Za-z0-9]/.test(x)) out.push(x); } cur = null; isItem = false; };
+    for (const seg of t.split(HARD)) {
+      flush();
+      for (const line of seg.split('\n')) {
+        if (!line.trim()) { flush(); continue; }
+        if (/^\s*#{1,6}\s/.test(line)) { flush(); continue; }                           // a markdown heading
+        if (/^\s*\|?[\s:|-]+\|?\s*$/.test(line) && /[-]/.test(line)) { flush(); continue; } // a table rule or a rule line
+        const item = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
+        if (item !== line) { flush(); cur = item; isItem = true; continue; }          // a list item
+        if (/^\s*\|.*\|\s*$/.test(line)) { flush(); cur = line.replace(/^\s*\||\|\s*$/g, '').split('|').map(squash).filter(Boolean).join(' '); flush(); continue; }
+        if (cur !== null && (!isItem || /^\s/.test(line))) cur += ' ' + line; else { flush(); cur = line; }
+      }
     }
+    flush();
     return out;
   }
   function splitBlock(block) {
@@ -71,18 +96,22 @@ const SentenceCoverage = (() => {
     }
     return false;
   }
+  // Quote and sentence go through the same normal form first (raw tags and entities in a quote do not matter).
   function covers(quote, sentence) {
-    const q = tail(squash(quote)), s = tail(squash(sentence));
+    const q = tail(normalize(quote)), s = tail(normalize(sentence));
     if (!q || !s) return false;
     if (holdsSentence(q, s)) return true;
-    return hasWhole(s, q) && q.split(' ').length >= 3 && q.length * 2 >= s.length;
+    if (hasWhole(s, q) && q.split(' ').length >= 3 && q.length * 2 >= s.length) return true;
+    // A quote copied from the first version's text (tags turned into spaces: "The total , once set") equals the sentence, spaces aside.
+    const fold = x => x.replace(/\s+/g, '');
+    return splitBlock(q).some(p => tail(fold(p)) === fold(s));
   }
 
   // ---------- quotes on items ----------
   // `source` is one sentence or a list of them. Returns the non-empty squashed quotes.
   function quotesOf(item) {
     const s = item && item.source;
-    return (Array.isArray(s) ? s : s == null ? [] : [s]).filter(x => typeof x === 'string').map(squash).filter(Boolean);
+    return (Array.isArray(s) ? s : s == null ? [] : [s]).filter(x => typeof x === 'string').map(normalize).filter(Boolean);
   }
   // What a person or tool gives as `source` (a string or a list) against the page: {sources} (squashed, in order) or {error}.
   // A missing source is accepted ({sources: []}). A quote that is not in the page, whitespace aside, is refused.
@@ -92,10 +121,9 @@ const SentenceCoverage = (() => {
     if (!list.length) return { sources: [] };
     if (list.some(x => typeof x !== 'string' || !squash(x))) return { error: 'source must be one sentence of the requirement page, or a list of them, quoted verbatim.' };
     if (pageText == null) return { error: 'source cannot be checked: the requirement page could not be read. Choose the import folder, or leave source out.' };
-    const page = squash(decode(String(pageText).replace(/<[^>]*>/g, ' ')));
-    const raw = squash(pageText);
-    for (const x of list) if (!page.includes(squash(x)) && !raw.includes(squash(x))) return { error: `source "${squash(x)}" is not in the requirement page (quote it verbatim, whitespace aside).` };
-    return { sources: list.map(squash) };
+    const page = normalize(pageText), old = legacy(pageText);
+    for (const x of list) if (!page.includes(normalize(x)) && !old.includes(legacy(x))) return { error: `source "${normalize(x)}" is not in the requirement page (quote it verbatim, whitespace aside).` };
+    return { sources: list.map(normalize) };
   }
   const yq = s => JSON.stringify(s);
   // The YAML for a criterion's source: one line for one quote, a flow list for several. '' when none.
@@ -139,14 +167,16 @@ const SentenceCoverage = (() => {
     // Items that quote no sentence: no quote at all (only criteria, which may be linked), or a quote no sentence has any more.
     const used = new Set(rows.flatMap(r => r.items.map(i => `${i.kind}\0${i.id}`)));
     const unlinked = items.filter(it => it.link && !it.quotes.length).map(it => ({ kind: it.kind, id: it.id, path: it.path, why: 'no quote' }));
-    const stale = items.filter(it => it.quotes.length && !used.has(`${it.kind}\0${it.id}`)).map(it => ({ kind: it.kind, id: it.id, path: it.path, why: 'its quote is not a sentence of the requirement now', link: !!it.link }));
+    const part = q => rows.some(r => tail(r.sentence).includes(tail(q)));   // the quote is on the page, but too short to cover
+    const stale = items.filter(it => it.quotes.length && !used.has(`${it.kind}\0${it.id}`)).map(it => ({ kind: it.kind, id: it.id, path: it.path, why: it.quotes.some(part) ? 'its quote is too short to cover a sentence' : 'its quote is not a sentence of the requirement now', link: !!it.link }));
     const n = s => rows.filter(r => r.status === s).length;
     const counts = { total: rows.length, nothing: n('nothing'), noCheck: n('no_check'), notNeeded: n('not_needed'), covered: rows.length - n('nothing') };
-    return { ok: true, rows, unlinked: [...unlinked, ...stale], counts };
+    return { ok: true, rows, unlinked: [...unlinked, ...stale], counts, empty: rows.length === 0 };
   }
   // The short line: "6 of 8 sentences covered", with what is wrong in plain words (empty when nothing is).
   function summary(b) {
     if (!b || !b.ok) return { line: '', warn: '' };
+    if (b.empty) return { line: 'No sentences found in the requirement text', warn: '' };
     const c = b.counts, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
     const parts = [];
     if (c.nothing) parts.push(`${plural(c.nothing, 'sentence')} went nowhere`);
@@ -154,6 +184,6 @@ const SentenceCoverage = (() => {
     return { line: `${c.covered} of ${plural(c.total, 'sentence')} covered`, warn: parts.join(', ') };
   }
 
-  return { squash, sentences, covers, quotesOf, verifySource, sourceYaml, notNeeded, build, summary };
+  return { squash, normalize, sentences, covers, quotesOf, verifySource, sourceYaml, notNeeded, build, summary };
 })();
 if (typeof module === 'object' && module.exports) module.exports = SentenceCoverage;

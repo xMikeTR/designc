@@ -1,7 +1,6 @@
 /* Agent panel. Agents propose; deterministic checks and a human decide.
    Loaded after app.js and shares its state (A) and helpers. */
 'use strict';
-
 // ---------------------------------------------------------------- the agent & policy
 // One agent per folder kind (agents.js): the app picks it from the folder, the person never does. Its tools are the union of what
 // the old roles had; the steps for one job are skills (skills/), loaded with load_skill or sent by the button that starts the job.
@@ -877,7 +876,8 @@ drafted_by: ide-agent
     const pl = PModel.link({ id: 'this criterion', verified_by: vb, p: a.p }, PModel.read(A.behaviourFiles || []));
     if (pl && pl.problems.length) return { error: `${pl.problems.join(' ')} Read behaviour/ with read_registry_file for the names; a person writes the .p files.` };
     if (a.terms != null && (!Array.isArray(a.terms) || a.terms.some(t => typeof t !== 'string' || !t.trim()))) return { error: 'terms must be a list of names from the pinned domain packs.' };
-    if (!A.requirements.some(r => r.id === a.requirement)) return { error: `Requirement ${a.requirement} is not in the registry. Ask the person which requirement this belongs to.` }; const sv = a.source == null ? { sources: [] } : SentenceCoverage.verifySource(a.source, A.importDir ? ((await importPage(a.requirement)).text ?? null) : null); if (sv.error) return { error: sv.error };
+    if (!A.requirements.some(r => r.id === a.requirement)) return { error: `Requirement ${a.requirement} is not in the registry. Ask the person which requirement this belongs to.` };
+    const sv = a.source == null ? { sources: [] } : SentenceCoverage.verifySource(a.source, A.importDir ? ((await importPage(a.requirement)).text ?? null) : null); if (sv.error) return { error: sv.error };
     // Every criterion names the element it is about (the handover freeze refuses one without). Default to the one in scope; several is an error naming them.
     if (!a.element || !String(a.element).trim()) {
       const open = (A.work || []).filter(i => Work.states([i], A.ledger || [])[i.id] !== 'done');
