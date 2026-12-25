@@ -826,7 +826,7 @@ The sample registry ships the fixture: `behaviour/idempotent-consumer.p` (monito
 
 ### Security scan on Extract Code Map
 
-The scan is on by default. To turn it off, set this in `designc.json`:
+The scan is on by default. Turn it off, and see which of the three scanners are installed (with the install command to copy), in **Set up, Code scanners**; it writes this to `designc.json`:
 
 ```json
 "audit": { "onExtract": false }

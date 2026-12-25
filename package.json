@@ -70,6 +70,7 @@
       "headless/**",
       "audit/audit.js",
       "audit/rollup.js",
+      "audit/scanner-check.js",
       "audit/security.js",
       "audit/semgrep/**",
       "node_modules/js-yaml/**",

@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('host', {
   cancelCheck: id => ipcRenderer.invoke('check:cancel', id),
   chat: messages => ipcRenderer.invoke('llm:chat', messages),
   setupEnv: names => ipcRenderer.invoke('setup:env', names),
+  setupScanners: () => ipcRenderer.invoke('setup:scanners'),
   setupCommand: cmd => ipcRenderer.invoke('setup:command', cmd),
   factoryCheck: req => ipcRenderer.invoke('factory:check', req),
   peasyStatus: () => ipcRenderer.invoke('peasyai:status'),

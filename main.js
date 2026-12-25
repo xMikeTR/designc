@@ -442,10 +442,10 @@ handle('codebase:extract', async p => {
   const uiKeys = refs && refs.refs ? refs.refs.filter(r => r.kind !== 'data').map(r => r.key) : [];
   try { return await extract(dir, { ...(s.extract || {}), ...(s.ui ? { ui: uiWithPack(s.ui), uiKeys } : {}), ...(s.data !== undefined ? { data: s.data } : {}) }); } catch (e) { return { error: `Extraction failed: ${e.message}` }; }
 });
-// Security scan after Extract Code Map (designc.json audit.onExtract): gitleaks, osv-scanner and semgrep over the committed tree of the
-// codebase or each repo, rolled onto the model as health.json (audit/audit.js security). It runs programs from PATH over the code, so it waits
-// for the folder to be trusted, like git and decision checks. It runs as a child (Electron as node) so the window stays responsive.
-// Anything but a clean answer is {unavailable: reason}: the scan never blocks the map.
+// Security scan after Extract Code Map (designc.json audit.onExtract): gitleaks, osv-scanner, semgrep over the committed tree, rolled onto the model
+// as health.json. It runs programs from PATH over the code, so it waits for a trusted folder.
+// It runs as a child (Electron as node) so the window stays responsive; anything but a clean answer is {unavailable}, never blocking the map.
+handle('setup:scanners', async () => require('./audit/scanner-check.js').check({ env: childEnv(process.env, await inheritList()) }));   // Set up: is each scanner installed (a version call only)
 handle('audit:security', async () => {
   if (!root) return { unavailable: 'no folder is open' };
   if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };

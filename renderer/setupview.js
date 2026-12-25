@@ -48,10 +48,11 @@ async function openSetup() {
     dispatch: setupDispatchDraft(c.dispatch),
     uiRequired: Ui.requiredSetting(c).on, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
     ux: { minTextSize: c.ux && typeof c.ux === 'object' && c.ux.minTextSize != null ? String(c.ux.minTextSize) : '' }, uxOk: c.ux === undefined || (!!c.ux && typeof c.ux === 'object' && !Array.isArray(c.ux)),
+    scanOnExtract: !(c.audit && typeof c.audit === 'object' && c.audit.onExtract === false), auditOk: c.audit === undefined || (!!c.audit && typeof c.audit === 'object' && !Array.isArray(c.audit)),
     uiPacks: null,
     data: { adapter: (c.data && c.data.adapter) || 'auto', roots: Setup.dataRoots(c.data && c.data.roots).join('\n'), manifest: (c.data && c.data.manifest) || '' } };
   SU.draft.uiPacks = c.registries === undefined || (c.registries && typeof c.registries === 'object' && !Array.isArray(c.registries)) ? await setupUiPackDraft(c) : null;
-  SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.sendoff = null; SU.errors = []; SU.busy = '';
+  SU.skip = { llm: false, langfuse: false }; SU.modelOther = false; SU.results = {}; SU.sendoff = null; SU.scanners = null; SU.errors = []; SU.busy = '';
   await setupCheckModel();
   await setupRefreshEnv();
   openSpecial('special:setup');
@@ -74,7 +75,7 @@ async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
-const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
+const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, scanOnExtract: SU.draft.kind === 'design' && SU.draft.auditOk ? SU.draft.scanOnExtract : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
 
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
@@ -196,6 +197,24 @@ function setupSendOffHtml() {
   return `<div class="block su-sec" id="suSec-sendoff"><h3>Sending a change off</h3><div class="note">Send off pushes the change branch and opens a PR into the base. Nothing merges until the Factory has built it. For Azure DevOps this needs the Azure CLI (<code>az login</code>, then <code>az extension add --name azure-devops</code>); designc acts as you and stores no token.</div>
     <div class="su-body">${body}<div class="su-act"><button class="btn" data-su-sendoff>${r ? 'Check again' : 'Check'}</button></div></div></div>`;
 }
+// Code scanners: the switch for designc.json audit.onExtract, and which of the three scanners are installed. Checked only on the button
+// (it starts each program once to ask its version). Names, wording and install commands come from CodeIssues; designc never installs one.
+async function setupScannersCheck() { SU.scanners = await host.setupScanners().catch(e => ({ error: String(e.message || e) })); }
+function setupScannerRow(r) {
+  const cmd = CodeIssues.installFor(r.tool, A.platform || 'linux');
+  const status = r.state === 'installed' ? `<span class="tag">installed${r.version ? ` ${esc(r.version)}` : ''}</span>` : r.state === 'missing' ? '<span class="tag warning">not installed</span>' : `<span class="tag fail">could not run</span> ${esc(r.reason || '')}`;
+  return `<div class="su-env" data-su-scanner="${esc(r.tool)}" data-state="${esc(r.state)}"><b>${esc(CodeIssues.NAME[r.tool])}</b> ${status}<br><small>Catches ${esc(CodeIssues.WOULD[r.tool])}.</small>`
+    + (r.state === 'installed' ? '' : `<br><code>${esc(cmd)}</code> <button class="lnk" data-ci-copy="${esc(cmd)}" aria-label="Copy the install command for ${esc(CodeIssues.NAME[r.tool])}">Copy</button>`) + '</div>';
+}
+function setupScannersHtml() {
+  const head = '<div class="block su-sec" id="suSec-scanners"><h3>Code scanners</h3>';
+  if (!SU.draft.auditOk) return `${head}<div class="note">designc.json <code>audit</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>`;
+  const r = SU.scanners;
+  const body = !r ? '<div class="su-res">Not checked yet. Choose Check to see which scanners are installed.</div>' : r.error ? `<div class="su-env"><span class="dot fail"></span>${esc(r.error)}</div>` : r.map(setupScannerRow).join('');
+  return `${head}<div class="note">Issues are advice and never block the gate. designc never installs a scanner: copy the command and run it yourself. osv-scanner looks up package names and versions online (api.osv.dev); gitleaks and semgrep send nothing (semgrep uses a local rule pack).</div>
+    <div class="su-body"><label class="su-check"><input type="checkbox" data-su-scanon ${SU.draft.scanOnExtract ? 'checked' : ''}> Scan the code for security issues after Extract Code Map</label>
+    ${body}<div class="su-act"><button class="btn" data-su-scancheck>${r ? 'Check again' : 'Check'}</button></div></div></div>`;
+}
 // UI screen specs: designc.json ui.required. One switch; saving writes or removes the key (Setup.merge) and keeps the rest of `ui`.
 function setupUiHtml() {
   if (!SU.draft.uiOk) return '<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">designc.json <code>ui</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
@@ -243,6 +262,7 @@ function renderSetup() {
     ${SU.draft.kind === 'design' ? setupDispatchHtml() : ''}
     ${SU.draft.kind === 'design' ? setupUiPackHtml() : ''}
     ${SU.draft.kind === 'design' ? setupDataHtml() : ''}
+    ${SU.draft.kind === 'design' ? setupScannersHtml() : ''}
     ${SU.draft.kind === 'design' ? setupUiHtml() : ''}
     ${SU.draft.kind === 'design' ? setupSendOffHtml() : ''}
     ${['design', 'ui'].includes(SU.draft.kind) ? setupUxHtml() : ''}
@@ -320,6 +340,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.matches('[data-su-starter]')) { SU.starter = t.checked; return; }
   if (t.matches('[data-su-layout]')) { SU.layout = t.checked; return; }
+  if (t.matches('[data-su-scanon]')) { SU.draft.scanOnExtract = t.checked; return; }
   if (t.matches('[data-su-uireq]')) { SU.draft.uiRequired = t.checked; return; }
   if (t.matches('[data-su-kind]')) { SU.draft.kind = t.dataset.suKind; return renderSetup(); }
   if (t.matches('[data-su-modelsel]')) { if (t.value === '__other') SU.modelOther = true; else { SU.modelOther = false; SU.draft.llm.model = t.value; } SU.results.llm = null; return renderSetup(); }
@@ -336,7 +357,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
-  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-sendoff], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
+  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-sendoff], [data-su-scancheck], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
   if (t.matches('[data-su-refadd]')) { const data = t.dataset.suRefadd === 'data'; SU.draft.references.push({ key: SU.draft.references.length ? '' : data ? 'warehouse' : 'wpf', path: '', kind: data ? 'data' : 'legacy', adapter: 'auto', roots: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
@@ -353,6 +374,7 @@ document.addEventListener('click', e => {
     SU.cmdCheck = await host.setupCommand(SU.draft.dispatch.command).catch(() => null); renderSetup();
   });
   if (t.matches('[data-su-cmdcheck]')) return host.setupCommand(SU.draft.dispatch.command).then(r => { SU.cmdCheck = r; renderSetup(); });
+  if (t.matches('[data-su-scancheck]')) return setupScannersCheck().then(renderSetup);
   if (t.matches('[data-su-sendoff]')) return setupSendOffCheck().then(renderSetup);
   if (t.matches('[data-su-adc]')) return setupRefreshEnv().then(renderSetup);
   if (t.dataset.suTest) return setupTest(t.dataset.suTest);
