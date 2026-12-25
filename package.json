@@ -45,6 +45,7 @@
       "read-guard.js",
       "trust-settings.js",
       "trust-commands.js",
+      "run-control.js",
       "ipc-guard.js",
       "mockup-serve.js",
       "mockup-setup-io.js",

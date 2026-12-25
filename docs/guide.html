@@ -410,9 +410,16 @@ python3 scripts/fetch-jira.py https://jira.example.com ~/req-pages --jql "projec
 <p>A run with no panel is an older run: you get the reason line only.</p>
 <h3>Resume, or start again?</h3>
 <ul>
-  <li><strong>Resume</strong> continues the same run. It shows on a parked run (one waiting for you). It asks the same confirm card as Build, and it is refused until what the run waits on is answered.</li>
+  <li><strong>Resume</strong> continues the same run. It shows on a parked run (one waiting for you), a paused run and a cancelled run. It asks the same confirm card as Build, and it is refused until what the run waits on is answered.</li>
   <li><strong>Start again with a new run id</strong> is for four causes, and there Resume is not offered: <code>scope_reverted</code>, <code>tool_format</code>, <code>reply_cut_off</code> and <code>no_progress</code>. The same run id does not retry the task the Factory gave up on. Fix what What to do says, then press <strong>Build it</strong> on the handover again; its confirm card shows the command.</li>
-  <li><strong>A run that failed or was cancelled</strong> has no Resume either. <strong>Build it</strong> starts a new run.</li>
+  <li><strong>A run that failed</strong> has Resume only when the Factory's own <strong>What to do</strong> says to re-run with that run id. Otherwise <strong>Build it</strong> starts a new run.</li>
+</ul>
+<h3>Pause or cancel a running run</h3>
+<ul>
+  <li>A run with no end shows <strong>Pause</strong> and <strong>Cancel</strong>. <strong>Pause</strong> runs at once: the row says "Pausing: finishing the current task" until the run ends. <strong>Cancel</strong> asks first (finished tasks are kept and you can resume), then the row says "Cancelling".</li>
+  <li>designc runs the command in the background, not in the Terminal, because the build occupies the Terminal. If the command fails, its message shows under the row and the buttons come back. If the run has not ended after a while, the row says so and you can press again.</li>
+  <li>They need two commands, <code>stop</code> and <code>pause</code>, in Set up, Dispatch. If your command runs <code>factory-s2</code>, the row offers <strong>Set up Pause and Cancel</strong>: one click writes both. Otherwise it links to Set up.</li>
+  <li>Quitting designc while a build you started in its Terminal is running asks <strong>A build is running</strong>: <strong>Pause and quit</strong> (waits for the current task, then quits), <strong>Quit anyway</strong> or <strong>Stay</strong>. A run started elsewhere is not asked about.</li>
 </ul>
 <p class="note">Build it starts a new run only when your dispatch command leaves the run id out (the Factory then picks one from the date and time). If the command names a run id itself, change that id first, or it goes back to the old run.</p>
 <p class="note">Every Build and Resume asks first: nothing is typed into the Terminal until you press Confirm, and nothing is run while a program is busy in the Terminal.</p>

@@ -88,3 +88,13 @@ test('settingsCommands: dispatch.resume and a named target resume are listed, so
   assert.notEqual(fp('one'), fp('two'));
   assert.equal(fp(''), TC.fingerprint(TC.settingsCommands({ dispatch: { command: 'b' } })));   // no resume: nothing new to approve
 });
+
+test('settingsCommands: dispatch stop and pause are listed, flat and per target, so a changed one asks again', () => {
+  const l = TC.settingsCommands({ dispatch: { command: 'b', stop: 'b stop {run}', pause: 'b stop {run} --pause' } });
+  assert.deepEqual(l.map(x => x.source), ['designc.json dispatch.command', 'designc.json dispatch.stop', 'designc.json dispatch.pause']);
+  const t = TC.settingsCommands({ dispatch: { s2: { command: 'x', stop: 'x stop {run}', pause: 'x p {run}' } } });
+  assert.deepEqual(t.map(x => x.source), ['designc.json dispatch.s2.command', 'designc.json dispatch.s2.stop', 'designc.json dispatch.s2.pause']);
+  const fp = (k, v) => TC.fingerprint(TC.settingsCommands({ dispatch: { command: 'b', [k]: v } }));
+  assert.notEqual(fp('stop', 'one'), fp('stop', 'two'));
+  assert.notEqual(fp('pause', 'one'), fp('pause', 'two'));
+});

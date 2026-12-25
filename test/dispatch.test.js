@@ -96,16 +96,16 @@ test('settings: no dispatch means no button; a malformed one is a problem, not a
 
 test('settings: the single {label?, command} form is one target', () => {
   assert.deepEqual(Dispatch.settings({ command: 'go {handover}' }),
-    { label: 'Dispatch', targets: [{ key: 'default', label: 'Dispatch', command: 'go {handover}', resume: null }] });
+    { label: 'Dispatch', targets: [{ key: 'default', label: 'Dispatch', command: 'go {handover}', resume: null, stop: null, pause: null }] });
   assert.deepEqual(Dispatch.settings({ label: 'Build with S', command: 'go' }),
-    { label: 'Build with S', targets: [{ key: 'default', label: 'Build with S', command: 'go', resume: null }] });
+    { label: 'Build with S', targets: [{ key: 'default', label: 'Build with S', command: 'go', resume: null, stop: null, pause: null }] });
 });
 
 test('settings: a map of named targets, in file order; a label defaults to the key', () => {
   const s = Dispatch.settings({ pipeline: { label: 'Build with my pipeline', command: 'a {handover}' }, headless: { command: 'b {repo}' } });
   assert.deepEqual(s.targets, [
-    { key: 'pipeline', label: 'Build with my pipeline', command: 'a {handover}', resume: null },
-    { key: 'headless', label: 'headless', command: 'b {repo}', resume: null },
+    { key: 'pipeline', label: 'Build with my pipeline', command: 'a {handover}', resume: null, stop: null, pause: null },
+    { key: 'headless', label: 'headless', command: 'b {repo}', resume: null, stop: null, pause: null },
   ]);
   assert.equal(s.label, 'Dispatch', 'several targets: the button is generic and asks which');
 });

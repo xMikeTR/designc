@@ -1007,7 +1007,7 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     return (events || []).filter(e => e.kind === 'needs_decision' && typeof e.id === 'string' && e.id && word(e.id).test(text));
   }
 
-  // Whether a parked run can be resumed (`events` derived): it is parked, its handover is open, and every
+  // Whether a parked or cancelled run can be resumed (`events` derived): it is parked or cancelled, its handover is open, and every
   // needs-decision it waits on (named in the park reason, or an open one carrying payload.run_id) is answered
   // in a form the pipeline accepts. `confirm` lists what a person should see before resuming anyway;
   // `decisions` are the decision ids answers name, for the app to check they exist.
@@ -1018,7 +1018,7 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     const out = { ok: false, run, handover: last ? last.handover || null : null, blockers: [], confirm: [], answered: [], decisions: [] };
     if (!last) { out.blockers.push(`There is no run ${run} in the ledger.`); return out; }
     if (last.kind === 'run_started') out.blockers.push(`Run ${run} is running again.`);
-    else if (last.status !== 'parked') out.blockers.push(`Run ${run} is not parked: it ${last.status === 'succeeded' ? 'succeeded' : last.status === 'cancelled' ? 'was cancelled' : last.status}.`);
+    else if (last.status !== 'parked' && last.status !== 'cancelled') out.blockers.push(`Run ${run} is not parked: it ${last.status === 'succeeded' ? 'succeeded' : last.status === 'cancelled' ? 'was cancelled' : last.status}.`);
     const closed = ev.filter(e => e.kind === 'handover_closed' && e.handover === out.handover && (e._ts || 0) > (last._ts || 0)).pop();
     if (closed) out.blockers.push(`Handover ${out.handover} was closed (${closed.outcome}), so its runs are final.`);
     const waits = last.kind === 'run_ended' ? parkedOn(ev, last.reason) : [];

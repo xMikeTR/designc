@@ -150,7 +150,7 @@ async function dispatchHandoverRun(id, item) {
     repo, base: (A.cfg.work || {}).mainBranch || 'main',
   }, A.platform);
   if (cmd.error) { toast(cmd.error, 'error'); return; }
-  return confirmAndRun({ verb: 'Build', handover: id, repo: /\{repo\}/.test(target.command) ? repo : null, builder: target.label, line: cmd });
+  return confirmAndRun({ verb: 'Build', handover: id, target: target.key, repo: /\{repo\}/.test(target.command) ? repo : null, builder: target.label, line: cmd });
 }
 // A build needs a git repo with a base commit to work in. If there is none, offer to create one (or pick one) before typing the command.
 async function dispatchRepoReady(item) {
@@ -223,7 +223,9 @@ async function confirmAndRun(m) {
   if (!(await buildTrusted(m))) return false;
   if (!(await askBuild({ ...m, note: pre.note }))) return false;
   if (!(await buildTrusted(m))) return false;   // the card can sit open: ask again at the moment of sending
-  return runInTerminal(m.line, m.verb, !!pre.restart);
+  const ran = await runInTerminal(m.line, m.verb, !!pre.restart);
+  if (ran) rcLaunched(m);   // so quitting can tell this run from one started elsewhere
+  return ran;
 }
 // Folder trust at the click, not only when the shell opened: a pull or checkout may have changed the commands since. The main process
 // rescans (and asks when they changed), and returns the dispatch section on disk; the line was built from A.cfg, so they must agree.
@@ -289,6 +291,6 @@ async function resumeRunRun(run) {
     repo: dispatchAbs(A.cfg.codebase || null), base: (A.cfg.work || {}).mainBranch || 'main',
   }, A.platform);
   if (cmd.error) { toast(cmd.error, 'error'); return; }
-  return confirmAndRun({ verb: 'Resume', handover: chk.handover, repo: /\{repo\}/.test(target.resume) ? dispatchAbs(A.cfg.codebase || null) : null, builder: `${target.label} (run ${run})`, line: cmd });
+  return confirmAndRun({ verb: 'Resume', handover: chk.handover, run, target: target.key, repo: /\{repo\}/.test(target.resume) ? dispatchAbs(A.cfg.codebase || null) : null, builder: `${target.label} (run ${run})`, line: cmd });
 }
 if (typeof module !== 'undefined') module.exports = { termClipboardKey, termTrackInput, termReadiness };
