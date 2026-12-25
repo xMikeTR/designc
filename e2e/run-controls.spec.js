@@ -239,8 +239,7 @@ test('no pause command: Pause and quit is left out; Quit anyway quits', async ()
   await session.app.evaluate(({ app }) => app.quit());
   const q = c.page.locator('[data-quit-card]');
   await expect(q.getByRole('button')).toHaveText(['Quit anyway', 'Stay']);
-  await q.getByRole('button', { name: 'Quit anyway' }).click();
-  await gone;
+  await Promise.all([gone, q.getByRole('button', { name: 'Quit anyway' }).click().catch(() => {})]);   // the window closes under the click
 });
 
 test('a run started outside designc does not ask on quit', async () => {
