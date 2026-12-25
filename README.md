@@ -838,7 +838,7 @@ After **Extract Code Map** finishes, designc scans the committed tree of the cod
 | --- | --- | --- |
 | `secret` | [gitleaks](https://github.com/gitleaks/gitleaks) | API keys, tokens, passwords and connection strings in files. Always an error. Run with `--redact`: the secret itself is never stored |
 | `vulnerable-dependency` | [osv-scanner](https://github.com/google/osv-scanner) | Packages with known vulnerabilities, from lockfiles (`package-lock.json`, `packages.lock.json`, ...). Needs api.osv.dev |
-| `security` | [semgrep](https://semgrep.dev) | Insecure code: SQL built from strings, TLS checks off, unsafe deserializers, weak hashes, `eval`, raw HTML in React, shell commands from values, tokens in localStorage, and Python equivalents |
+| `security` | [semgrep](https://semgrep.dev) | Insecure code: SQL built from strings, TLS checks off, old SSL/TLS versions, unsafe deserializers, weak hashes and ciphers (DES, ECB), XML external entities, shell commands built from strings (C# `Process.Start`), `eval`, raw HTML in React, shell commands from values, tokens in localStorage, and Python equivalents |
 
 Install the three on PATH, or name each one with `DESIGNC_GITLEAKS`, `DESIGNC_OSV_SCANNER`, `DESIGNC_SEMGREP`. A missing tool, or one that cannot reach its database, is skipped and named in the result; the others still run. The scan runs programs over the code, so the folder must be trusted, as for git.
 

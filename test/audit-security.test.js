@@ -159,6 +159,35 @@ test('local semgrep pack: flags the unsafe lines and leaves the safe ones', { sk
       '  var f = new System.Runtime.Serialization.Formatters.Binary.BinaryFormatter();',
       '  var h = MD5.Create();',
       '} }'].join('\n'));
+    // old .NET Framework and modern C#: one line each, bad lines first then good lines (a bad line is named in `bad` below)
+    const csLines = [
+      ['ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | SecurityProtocolType.Ssl3;', 'csharp-old-tls-protocol'],
+      ['ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls11;', 'csharp-old-tls-protocol'],
+      ['var p = SslProtocols.Tls | SslProtocols.Tls12;', 'csharp-old-tls-protocol'],
+      ['var p = SslProtocols.Ssl2;', 'csharp-old-tls-protocol'],
+      ['var p = SslProtocols.Tls12 | SslProtocols.Tls13 | SslProtocols.None; var q = SecurityProtocolType.SystemDefault | SecurityProtocolType.Tls12;'],
+      ['var e = DES.Create();', 'csharp-weak-encryption'],
+      ['var e = new TripleDESCryptoServiceProvider();', 'csharp-weak-encryption'],
+      ['var e = RC2.Create();', 'csharp-weak-encryption'],
+      ['var e = new TripleDESCng();', 'csharp-weak-encryption'],
+      ['aes.Mode = CipherMode.ECB;', 'csharp-weak-encryption'],
+      ['var e = Aes.Create(); aes.Mode = CipherMode.CBC;'],
+      ['var s = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse };', 'csharp-xml-external-entities'],
+      ['s.ProhibitDtd = false;', 'csharp-xml-external-entities'],
+      ['doc.XmlResolver = new XmlUrlResolver();', 'csharp-xml-external-entities'],
+      ['var s = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }; var d = new XmlDocument(); s.ProhibitDtd = true; s.DtdProcessing = DtdProcessing.Ignore; doc.XmlResolver = null;'],
+      ['Process.Start("a " + u);', 'csharp-process-start-from-string'],
+      ['Process.Start($"a {u}");', 'csharp-process-start-from-string'],
+      ['Process.Start(string.Format("a {0}", u));', 'csharp-process-start-from-string'],
+      ['Process.Start("tool.exe", "-x " + u);', 'csharp-process-start-from-string'],
+      ['var i = new ProcessStartInfo("cmd", $"/c {u}");', 'csharp-process-start-from-string'],
+      ['psi.FileName = u + ".exe";', 'csharp-process-start-from-string'],
+      ['psi.Arguments = $"/c {u}";', 'csharp-process-start-from-string'],
+      ['var i = new ProcessStartInfo { FileName = "tool", Arguments = "-x " + u };', 'csharp-process-start-from-string'],
+      ['Process.Start("notepad.exe"); Process.Start("a" + "b" + "c"); psi.Arguments = "-v " + "-q"; psi.FileName = "tool.exe"; var i = new ProcessStartInfo("tool", "-x"); var j = new ProcessStartInfo { FileName = "tool", Arguments = "-x" };'],
+    ];
+    fs.writeFileSync(path.join(tmp, 'R.cs'), ['class R { void A(string u) {', ...csLines.map(l => l[0]), '} }'].join('\n'));
+    const csExpected = csLines.map((l, i) => l[1] && `R.cs:${i + 2}:${l[1]}`).filter(Boolean);
     fs.writeFileSync(path.join(tmp, 'p.tsx'), [
       'import { exec } from "child_process";',
       'export const P = ({ html, id }: any) => { exec(`git log ${id}`); exec("ls");',
@@ -171,6 +200,7 @@ test('local semgrep pack: flags the unsafe lines and leaves the safe ones', { sk
     assert.deepStrictEqual(hits, [
       'Q.cs:2:csharp-sql-built-from-strings', 'Q.cs:4:csharp-insecure-deserialization', 'Q.cs:5:csharp-weak-hash',
       'p.tsx:2:node-shell-command-from-input', 'p.tsx:3:dom-inner-html-assignment', 'p.tsx:4:react-dangerously-set-inner-html',
-    ]);
+      ...csExpected,
+    ].sort());
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

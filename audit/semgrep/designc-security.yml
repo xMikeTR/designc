@@ -63,6 +63,68 @@ rules:
     metadata: { cwe: "CWE-942: Permissive Cross-domain Policy" }
     pattern: $P.AllowAnyOrigin()
 
+  - id: csharp-old-tls-protocol
+    languages: [csharp]
+    severity: ERROR
+    message: SSL 2.0/3.0 and TLS 1.0/1.1 are broken or retired. Use Tls12 or Tls13, or SystemDefault so the OS picks.
+    metadata: { cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm" }
+    pattern-either:
+      - pattern: SecurityProtocolType.Ssl3
+      - pattern: SecurityProtocolType.Tls
+      - pattern: SecurityProtocolType.Tls11
+      - pattern: SslProtocols.Ssl2
+      - pattern: SslProtocols.Ssl3
+      - pattern: SslProtocols.Tls
+      - pattern: SslProtocols.Tls11
+      - pattern-regex: \bSystem\.(?:Net|Security\.Authentication)\.(?:SecurityProtocolType|SslProtocols)\.(?:Ssl2|Ssl3|Tls|Tls11)\b
+
+  - id: csharp-weak-encryption
+    languages: [csharp]
+    severity: WARNING
+    message: DES, 3DES, RC2 and ECB mode are weak. Use AES (Aes.Create, AesGcm) with a mode that hides patterns, such as CBC with a MAC or GCM.
+    metadata: { cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm" }
+    pattern-either:
+      - pattern: DES.Create(...)
+      - pattern: TripleDES.Create(...)
+      - pattern: RC2.Create(...)
+      - pattern: new DESCryptoServiceProvider(...)
+      - pattern: new TripleDESCryptoServiceProvider(...)
+      - pattern: new RC2CryptoServiceProvider(...)
+      - pattern: new TripleDESCng(...)
+      - pattern: CipherMode.ECB
+
+  - id: csharp-xml-external-entities
+    languages: [csharp]
+    severity: ERROR
+    message: XML parsing is set to resolve DTDs or external entities, which lets the document read files or call out. Use DtdProcessing.Prohibit (or Ignore) and XmlResolver = null.
+    metadata: { cwe: "CWE-611: XML External Entity Reference", owasp: "A05:2021 Security Misconfiguration" }
+    pattern-either:
+      - pattern: DtdProcessing.Parse
+      - pattern-regex: \bProhibitDtd\s*=\s*false\b
+      - pattern-regex: \bXmlResolver\s*=\s*new\s+(?:[\w.]+\.)?XmlUrlResolver\s*\(
+
+  - id: csharp-process-start-from-string
+    languages: [csharp]
+    severity: ERROR
+    message: A command or its arguments are built from strings, so a value can inject more commands. Pass a constant file name and use ProcessStartInfo.ArgumentList for each argument.
+    metadata: { cwe: "CWE-78: OS Command Injection", owasp: "A03:2021 Injection" }
+    patterns:
+      - pattern-either:
+          - pattern: Process.Start($ARG, ...)
+          - pattern: new ProcessStartInfo($ARG, ...)
+          - pattern: Process.Start($F, $ARG, ...)
+          - pattern: new ProcessStartInfo($F, $ARG, ...)
+          - pattern: $P.FileName = $ARG
+          - pattern: $P.Arguments = $ARG
+          - pattern: new ProcessStartInfo { ..., FileName = $ARG, ... }
+          - pattern: new ProcessStartInfo { ..., Arguments = $ARG, ... }
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?s)^(?=.*(?:\+|string\.Format|String\.Format|\$@?")).*$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?s)^(?!\s*(?:@?"[^"]*"\s*\+\s*)*@?"[^"]*"\s*$).*$
+
   # ------------------------------------------------------------------ TypeScript / JavaScript
   - id: js-eval
     languages: [typescript, javascript]
