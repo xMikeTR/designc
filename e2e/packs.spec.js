@@ -481,11 +481,13 @@ test('a UI pack is pinned: the screen spec step walks compose, render previews, 
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   const pv = path.join(reg, 'ui/previews/bordereaux'), hashes = {};
   fs.mkdirSync(path.join(pv, 'placements'), { recursive: true });
-  for (const st of ['ready', 'loading', 'empty', 'error', 'filtered']) { const f = `${st}-chromium-linux.png`; fs.writeFileSync(path.join(pv, f), Buffer.concat([PNG, Buffer.from(st)])); hashes[f] = sha(fs.readFileSync(path.join(pv, f))); }
+  for (const st of ['ready', 'loading', 'empty', 'error', 'filtered']) { const f = `${st}-chromium-linux.png`; fs.writeFileSync(path.join(pv, f), Buffer.concat([PNG, Buffer.from(st === 'error' ? 'empty' : st)])); hashes[f] = sha(fs.readFileSync(path.join(pv, f))); }
   fs.writeFileSync(path.join(pv, 'placements/ready__header-chromium-linux.png'), PNG); hashes['placements/ready__header-chromium-linux.png'] = sha(PNG);
   fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-ui-rendered', ts: Date.now() - 60000, by: 'factory', kind: 'ui_preview_rendered', screen: 'bordereaux', spec_hash: sha(fs.readFileSync(specFile)), files: hashes, image: 'ready-chromium-linux.png' }) + '\n');
   await expect(flow.locator('[data-flow="uiapprove"]')).toHaveText('Next: Approve and bind bordereaux');
+  const said = []; page.on('dialog', d => said.push(d.message()));
   await flow.locator('[data-flow="uiapprove"]').click();
+  await expect.poll(() => said.join()).toContain('These states have identical pictures: empty and error. Check that is what you want: a person could not tell them apart.');
   await expect.poll(() => JSON.parse(fs.readFileSync(specFile, 'utf8')).status).toBe('bound');
   // 4. Done: the step is a filled dot, and test scenarios are next.
   await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('●');
