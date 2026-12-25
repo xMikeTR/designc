@@ -241,7 +241,7 @@ function scanTree(work, out, o) {
   for (const r of runs) { const k = (r.tool && r.tool.driver && r.tool.driver.name) || 'unknown'; if (!byTool.has(k)) byTool.set(k, r); else byTool.get(k).results.push(...(r.results || [])); }
   const merged = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [...byTool.values()].map(r => ({ ...r, results: r.results || [] })) };
   const seen = new Set(); // projects share files, so dedupe again after the merge
-  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const k = JSON.stringify([r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); if (seen.has(k)) return false; seen.add(k); return true; });
+  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const sec = /^(gitleaks|osv|semgrep)\//.test(r.ruleId || ''); const k = JSON.stringify(sec ? [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region && l.region.startLine] : [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); // a security finding is one per rule and line if (seen.has(k)) return false; seen.add(k); return true; });
   return stamp(merged, work);
 }
 
@@ -459,6 +459,8 @@ function securityAudit({ registry, semgrepConfig, now = new Date() }) {
   fs.writeFileSync(path.join(auditDir, 'security.sarif'), JSON.stringify(sarif, null, 1));
   fs.writeFileSync(path.join(reg, 'health.json'), JSON.stringify(health, null, 2) + '\n');
 
+  writeIssues(auditDir, { repos, runs, scannedAt: now.toISOString() });
+
   const HealthMap = require('../renderer/health-map.js');
   const SEC = new Set(Security.CATEGORIES.map(c => c.category).concat('security'));
   const byCategory = {}, byElement = {};
@@ -467,6 +469,17 @@ function securityAudit({ registry, semgrepConfig, now = new Date() }) {
   const unmappedSecurity = Object.entries(all).filter(([c]) => SEC.has(c)).reduce((a, [c, n]) => a + n, 0) - Object.values(byCategory).reduce((a, n) => a + n, 0);
   return { repos, byCategory, byElement, unmappedSecurity, total: mapped.length, newSecurity: mapped.filter(m => m.new && SEC.has(m.category)).length,
     health: 'health.json', sarif: '.designc/audit/security.sarif' };
+}
+
+// The list the Code map view shows: .designc/audit/issues.json (git-ignored with the SARIF). Finding text only from the scanners'
+// own output after gitleaks results were scrubbed; a write failure here never loses the health.json that was already written.
+function writeIssues(auditDir, { repos, runs, scannedAt }) {
+  try {
+    const CodeIssues = require('../renderer/code-issues.js');
+    const doc = { version: 1, scannedAt, issues: CodeIssues.normalise(runs, { known: Security.knownRuleIds() }),
+      scanners: CodeIssues.scannerStates(repos), errors: repos.filter(r => r.error).map(r => `${r.key ? r.key + ': ' : ''}${r.error}`) };
+    fs.writeFileSync(path.join(auditDir, 'issues.json'), JSON.stringify(doc, null, 1));
+  } catch (e) { console.error(`audit: could not write issues.json: ${e.message}`); }
 }
 
 function security(argv) {
