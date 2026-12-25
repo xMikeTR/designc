@@ -853,7 +853,7 @@ node audit/audit.js security --registry /path/to/registry      # JSON summary on
 node audit/audit.js scan /path/to/repo --out /tmp/audit --security   # add the three to a full scan
 ```
 
-Limits: gitleaks reads the files at HEAD, not git history (run `gitleaks git` on the repo for that). osv-scanner needs lockfiles: for .NET, turn on `RestorePackagesWithLockFile`. The local semgrep pack is small and high-signal; it is not a full SAST.
+Limits: gitleaks reads the files at HEAD, not git history (run `gitleaks git` on the repo for that). osv-scanner reads lockfiles and old .NET `packages.config` files, and checks only the packages they name (`--no-resolve`): for newer .NET projects, turn on `RestorePackagesWithLockFile` to cover indirect packages. The local semgrep pack is small and high-signal; it is not a full SAST.
 
 ### Gate a branch in CI
 

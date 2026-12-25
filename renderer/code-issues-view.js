@@ -54,7 +54,7 @@ function codeIssuesSection() {
   const onExtract = A.cfg.audit && A.cfg.audit.onExtract === false ? false : true;
   const st = CodeIssues.viewState(c.doc || null, { onExtract, scanning: !!A.securityScanning, failure: c.failure, platform: A.platform });
   const when = st.state === 'done' && c.doc && c.doc.scannedAt ? ` Scanned ${esc(new Date(c.doc.scannedAt).toLocaleString())}.` : '';
-  const net = `<div class="hint" data-ci-net>osv-scanner sends the names and versions of your packages to api.osv.dev to look up known vulnerabilities. Nothing else leaves this machine: gitleaks and semgrep run locally, semgrep with its metrics off and local rules only. Issues are advice and never block the gate.</div>`;
+  const net = `<div class="hint" data-ci-net>osv-scanner sends the names and versions of your packages to api.osv.dev to look up known vulnerabilities. gitleaks and semgrep run on this machine and send nothing, unless DESIGNC_SEMGREP_CONFIG names an online rule pack. Issues are advice and never block the gate.</div>`;
   const head = `<div class="hint" data-ci-state="${st.state}"><b>${esc(st.headline)}</b>${when}</div>`;
   const rows = st.state === 'done' ? st.issues.slice(0, CI_SHOWN).map(ciRow).join('') + (st.issues.length > CI_SHOWN ? `<div class="hint">and ${st.issues.length - CI_SHOWN} more, all in .designc/audit/issues.json</div>` : '') : '';
   const missing = st.state === 'done' || st.state === 'failed' ? ciMissingRows(st.scanners) : '';

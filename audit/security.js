@@ -56,9 +56,10 @@ function gitleaks(work, out, env) {
 }
 
 // osv-scanner over the lockfiles in the copy (package-lock.json, packages.lock.json, ...). Exit 0: clean, 1: vulnerabilities.
-// It asks api.osv.dev, so without network it is skipped with the reason.
+// It asks api.osv.dev, so without network it is skipped with the reason. --no-resolve: without it, manifests are also sent to
+// deps.dev or a package registry to work out indirect packages.
 function osv(work, out, env) {
-  const r = run(exe('osv', env), ['scan', 'source', '--recursive', '--format', 'sarif', work], { env });
+  const r = run(exe('osv', env), ['scan', 'source', '--recursive', '--no-resolve', '--format', 'sarif', work], { env });
   if (missing(r)) return { skipped: `${exe('osv', env)} not found (install osv-scanner, or set ${BIN.osv})` };
   if (r.status !== 0 && r.status !== 1) {
     if (/no package sources found/i.test(r.stderr || '')) return { runs: [] };

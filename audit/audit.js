@@ -241,7 +241,7 @@ function scanTree(work, out, o) {
   for (const r of runs) { const k = (r.tool && r.tool.driver && r.tool.driver.name) || 'unknown'; if (!byTool.has(k)) byTool.set(k, r); else byTool.get(k).results.push(...(r.results || [])); }
   const merged = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs: [...byTool.values()].map(r => ({ ...r, results: r.results || [] })) };
   const seen = new Set(); // projects share files, so dedupe again after the merge; a security finding is one per rule and line
-  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const sec = /^(gitleaks|osv|semgrep)\//.test(r.ruleId || ''); const k = JSON.stringify(sec ? [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region && l.region.startLine] : [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); if (seen.has(k)) return false; seen.add(k); return true; });
+  for (const run of merged.runs) run.results = run.results.filter(r => { const l = r.locations && r.locations[0] && r.locations[0].physicalLocation; const sec = /^(gitleaks|osv|semgrep)\//.test(r.ruleId || ''); const k = JSON.stringify(sec && l && l.region && l.region.startLine ? [r.ruleId, l.artifactLocation && l.artifactLocation.uri, l.region.startLine] : [r.ruleId, l && l.artifactLocation && l.artifactLocation.uri, l && l.region, r.message && r.message.text]); if (seen.has(k)) return false; seen.add(k); return true; });
   return stamp(merged, work);
 }
 
@@ -325,9 +325,11 @@ function walk(dir) {
 }
 
 // Elements of the design model with the paths from d.code, ids as hierarchical labels (the key the overlay joins on).
-function modelElements(dir) {
+// optional: a legacy codebase is scanned before it has a design, so no model means no elements and every finding is unmapped.
+function modelElements(dir, { optional = false } = {}) {
   const reg = require('../headless').open(dir);
   const m = reg.model;
+  if (!m && optional) return [];
   if (!m) die(`no design model in ${dir}`);
   const out = [];
   for (const [id, e] of m.elements) {
@@ -439,7 +441,7 @@ function securityAudit({ registry, semgrepConfig, now = new Date() }) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 
   const sarif = { version: '2.1.0', $schema: 'https://json.schemastore.org/sarif-2.1.0.json', runs };
-  const elements = modelElements(reg).map(e => (multi && e.repo ? { ...e, paths: e.paths.map(p => `${e.repo}/${p}`) } : e));
+  const elements = modelElements(reg, { optional: true }).map(e => (multi && e.repo ? { ...e, paths: e.paths.map(p => `${e.repo}/${p}`) } : e));
   const readContext = (p, line) => {
     let dir, rel = p;
     if (multi) { const i = p.indexOf('/'); const k = p.slice(0, i); if (!multi[k]) return undefined; dir = dirOf(k); rel = p.slice(i + 1); } else dir = dirOf(null);

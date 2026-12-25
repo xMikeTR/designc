@@ -146,3 +146,24 @@ test('semgrep is run with metrics off, no version check and the local rule pack 
     assert.ok(gl.argv.includes('--redact'));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('a legacy codebase with no design model is still scanned; two packages with one advisory both stay; osv does not resolve online', { skip: !unix && 'fake scanners are sh scripts' }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-'));
+  try {
+    const reg = path.join(tmp, 'registry'), code = path.join(tmp, 'code'), bin = path.join(tmp, 'bin'), log = path.join(tmp, 'osv-args.json');
+    for (const d of [reg, code, bin]) fs.mkdirSync(d);
+    fs.writeFileSync(path.join(code, 'packages.config'), '<packages/>\n');
+    git(code, 'init', '-q', '-b', 'main'); git(code, 'add', '-A'); git(code, 'commit', '-qm', 'x');
+    fs.writeFileSync(path.join(reg, 'designc.json'), JSON.stringify({ codebase: '../code' }));
+    const hit = pkg => ({ ruleId: 'CVE-0000-0001', ruleIndex: 0, message: { text: `Package '${pkg}' is vulnerable` }, locations: at('packages.config') });
+    const env = {
+      DESIGNC_GITLEAKS: path.join(tmp, 'no-gitleaks'), DESIGNC_SEMGREP: path.join(tmp, 'no-semgrep'),
+      DESIGNC_OSV_SCANNER: fake(bin, 'osv-scanner', `require('fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv));process.stdout.write(${JSON.stringify(sarif('osv-scanner', [hit('A@1'), hit('B@1')], [{ id: 'CVE-0000-0001', properties: { 'security-severity': '9.8' } }]))});process.exit(1)`),
+    };
+    const old = {}; for (const k of Object.keys(env)) { old[k] = process.env[k]; process.env[k] = env[k]; }
+    try { Audit.securityAudit({ registry: reg }); } finally { for (const k of Object.keys(env)) old[k] === undefined ? delete process.env[k] : (process.env[k] = old[k]); }
+    const doc = JSON.parse(fs.readFileSync(path.join(reg, '.designc', 'audit', 'issues.json'), 'utf8'));
+    assert.deepStrictEqual(doc.issues.map(i => [i.severity, i.message]), [['critical', "Package 'A@1' is vulnerable"], ['critical', "Package 'B@1' is vulnerable"]]);
+    assert.ok(JSON.parse(fs.readFileSync(log, 'utf8')).includes('--no-resolve'));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
