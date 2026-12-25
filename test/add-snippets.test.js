@@ -269,3 +269,12 @@ test('a test scenario with bare given/when/then is not an unfinished record', ()
   assert.equal(Ui.unfinished('scenario', { title: 't', given: ['given'], when: ['when'], then: ['then'] }), false);
   assert.equal(Ui.unfinished('quality', { attribute: 'a', stimulus: 'stimulus' }), true); // unchanged: its own existing rule
 });
+
+test('ac: a quote becomes source, with the snippet characters escaped, and the file stays valid for the gate', () => {
+  const q = 'Pay $5 {max}\\ on "day" one.';
+  const b = AS.build('ac', { requirement, model, taken: [], quote: q });
+  const rec = yaml.load(expand(b.template));
+  assert.equal(rec.source, q);
+  assert.deepEqual(Core.acceptanceClauses({ model, acceptance: [rec], requirements: [requirement] }), []);
+  assert.equal(yaml.load(expand(AS.build('ac', { requirement, model, taken: [] }).template)).source, undefined);
+});

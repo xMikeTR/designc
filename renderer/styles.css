@@ -512,3 +512,5 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .mk-body{display:flex;flex:1;min-height:0}
 .mk-frame{flex:1;width:100%;border:0;background:#fff;min-height:300px}
 .mk-side{flex:none;width:260px;padding:8px 12px;border-left:1px solid var(--edge);overflow:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.mk-drafts{margin:0;padding-left:16px}
+.scv-hit{background:color-mix(in srgb,var(--warn) 22%,transparent);outline:1px solid var(--warn)}
+[data-scv-table] td{white-space:normal}[data-scv-table] .lnk{text-align:left;white-space:normal}
