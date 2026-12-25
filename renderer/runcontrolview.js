@@ -128,13 +128,15 @@ async function rcOwned() {
 }
 // Main holds the quit and asks here. Nothing of designc's running: 'go'. Else the card: Stay (the default, and Escape), Pause and quit, Quit anyway.
 async function rcQuitAsk() {
-  if (RCV.quit) return;
+  // The card is already up (also while it waits for the run to end): say so again and put focus back on Stay. One card only.
+  if (RCV.quit) { if (RCV.quit.el) { await host.quitAnswer('shown'); const st = RCV.quit.el.querySelector('[data-quit=stay]'); if (st) st.focus(); } return; }
+  RCV.quit = {};                                   // set before the first await, so two asks close together draw one card
   const owned = await rcOwned();
   const plan = RunControl.quitPlan(owned, owned.length > 0 && owned.every(r => rcPauseTarget(r)));
-  if (!plan.ask) return host.quitAnswer('go');
-  RCV.quit = { owned };
+  if (!plan.ask) { RCV.quit = null; return host.quitAnswer('go'); }
+  RCV.quit.owned = owned;
   await host.quitAnswer('shown');
-  const el = document.createElement('div'); el.className = 'askbox'; el.dataset.quitCard = '';
+  const el = document.createElement('div'); RCV.quit.el = el; el.className = 'askbox'; el.dataset.quitCard = '';
   const body = (text, err, choices) => {
     el.innerHTML = `<div class="askcard" style="width:520px;max-width:92vw" role="dialog" aria-modal="true" aria-label="${esc(plan.title)}"><label><b>${esc(plan.title)}</b></label>
       <div class="hint" data-quit-text>${esc(text)}</div>${err ? `<div class="hint" data-quit-error role="alert" style="color:var(--warn)">${esc(err)}</div>` : ''}

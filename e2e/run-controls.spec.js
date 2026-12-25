@@ -272,3 +272,72 @@ test('Build view with a running run, a pausing run, the cancel card and the quit
   await expect(c.page.locator('[data-quit-card]')).toBeVisible();
   await shot('4-quit-question.png');
 });
+
+// ---- Resume uses the run's own repo; a repeat quit is never held silently ----------------------------------------------------
+async function resumeCard(c, run) {
+  await c.page.locator('[data-act="build"]').click();
+  await c.runs.locator(`[data-resume="${run}"]`).click();
+  return c.page.locator('[data-build]');
+}
+test('Resume fills {repo} from the run own repo: the card and the line that runs show it, not the codebase', async () => {
+  const other = path.join(os.tmpdir(), 'designc-e2e-other-repo');
+  const c = await boot({
+    dispatch: { resume: null },
+    rows: ({ add }) => {
+      add('run_started', { run: 'run-o', handover: 'h1', resume: { args: ['run', 'h1', '--repo', other, '--run-id', 'run-o'] } });
+      add('run_ended', { run: 'run-o', handover: 'h1', status: 'parked', reason: 'paused by you, resume with x' });
+    },
+  });
+  fs.writeFileSync(path.join(c.reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', codebase: '../app-repo', dispatch: { label: 'Build it', command: 'echo hi', resume: `echo resumed {run} {repo} >> '${c.rlog}'` } }));
+  await c.page.reload();
+  const card = await resumeCard(c, 'run-o');
+  await expect(card.locator('[data-build-repo]')).toContainText(other);
+  await expect(card.locator('[data-build-repo]')).not.toContainText('app-repo');
+  await expect(card.locator('[data-build-line]')).toContainText(other);
+  await card.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(() => lines(c.rlog), { timeout: 20000 }).toEqual([`resumed run-o ${other}`]);
+});
+test('Resume with no recorded repo falls back to the codebase', async () => {
+  const c = await boot({
+    dispatch: { resume: null },
+    rows: ({ add }) => {
+      add('run_started', { run: 'run-n', handover: 'h1' });
+      add('run_ended', { run: 'run-n', handover: 'h1', status: 'parked', reason: 'paused by you, resume with x' });
+    },
+  });
+  fs.writeFileSync(path.join(c.reg, 'designc.json'), JSON.stringify({ model: 'model/workspace.dsl', codebase: '../app-repo', dispatch: { label: 'Build it', command: 'echo hi', resume: `echo resumed {run} {repo} >> '${c.rlog}'` } }));
+  await c.page.reload();
+  const card = await resumeCard(c, 'run-n');
+  await expect(card.locator('[data-build-repo]')).toContainText('app-repo');
+  await card.getByRole('button', { name: 'Confirm' }).click();
+  await expect.poll(() => lines(c.rlog), { timeout: 20000 }).toEqual([`resumed run-n ${c.reg + '/../app-repo'}`]);
+});
+
+test('a repeat quit with the card up gives one card and the window stays open', async () => {
+  const c = await boot();
+  await build(c);
+  await guardOn();
+  await session.app.evaluate(({ app }) => app.quit());
+  const q = c.page.locator('[data-quit-card]');
+  await expect(q).toBeVisible();
+  await c.page.locator('[data-act="design"]').focus();
+  await session.app.evaluate(({ app }) => { app.quit(); app.quit(); });
+  await sleep(2600);                                                     // longer than the answer wait
+  await expect(q).toHaveCount(1);
+  await expect(q.getByRole('button', { name: 'Stay' })).toBeFocused();   // refocused
+  await q.getByRole('button', { name: 'Stay' }).click();
+  await expect(q).toHaveCount(0);
+});
+test('a repeat quit after the page lost the card asks again, and never leaves designc stuck', async () => {
+  const c = await boot();
+  await build(c);
+  await guardOn();
+  await session.app.evaluate(({ app }) => app.quit());
+  await expect(c.page.locator('[data-quit-card]')).toBeVisible();
+  await c.page.evaluate(() => { document.querySelector('[data-quit-card]').remove(); RCV.quit = null; });   // as after a reload
+  await expect(c.page.locator('[data-quit-card]')).toHaveCount(0);
+  await session.app.evaluate(({ app }) => app.quit());
+  await expect(c.page.locator('[data-quit-card]')).toHaveCount(1);       // asked again
+  await c.page.keyboard.press('Escape');
+  await expect(c.page.locator('[data-quit-card]')).toHaveCount(0);
+});

@@ -191,3 +191,44 @@ test('shellFor: a login shell for bash, plain -c otherwise, PowerShell on Window
   assert.deepEqual(Main.shellFor('linux', { SHELL: '/bin/dash' }).args('x'), ['-c', 'x']);
   assert.equal(Main.shellFor('win32', {}).exe, 'powershell.exe');
 });
+
+test('resumeRepo: the run own absolute repo, else the fallback as before', () => {
+  assert.equal(RC.resumeRepo([start(['--repo', '/w/other'])], 'r1', '/w/code'), '/w/other');
+  assert.equal(RC.resumeRepo([start(['run', 'h'])], 'r1', '/w/code'), '/w/code');
+  assert.equal(RC.resumeRepo([start(['--repo', 'rel'])], 'r1', '/w/code'), '/w/code');
+  assert.equal(RC.resumeRepo([], 'r1', '/w/code'), '/w/code');
+});
+
+// The quit guard in main, with a fake app and window.
+function guard({ enabled = true } = {}) {
+  const sent = [], handlers = {}, calls = { quit: 0, close: 0 };
+  const win = { isDestroyed: () => false, webContents: { isDestroyed: () => false, isCrashed: () => false, send: (...a) => sent.push(a) }, on() {}, close: () => calls.close++ };
+  const app = { quit: () => calls.quit++, whenReady: () => new Promise(() => {}) };
+  const g = Main.install({ app, handle: (n, f) => { handlers[n] = f; }, getWin: () => win, getRoot: () => '/r', readSettings: () => ({}), ensureTrusted: async () => true, envFor: async () => ({}), enabled: () => enabled });
+  const hold = () => { let prevented = false; const r = g.hold({ preventDefault: () => { prevented = true; } }); return r && prevented; };
+  return { sent, handlers, calls, hold };
+}
+test('quit guard: a repeat quit while shown asks the page again and restarts the timer; nobody answering lets the quit go', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const g = guard();
+  assert.equal(g.hold(), true);
+  assert.equal(g.sent.length, 1);
+  g.handlers['quit:answer']('shown');
+  t.mock.timers.tick(5000);
+  assert.equal(g.calls.quit, 0);                 // shown: the question is up, no timeout
+  assert.equal(g.hold(), true);                  // the person quits again (the page may have lost the card)
+  assert.equal(g.sent.length, 2);                // asked again
+  t.mock.timers.tick(2100);
+  assert.equal(g.calls.quit, 1);                 // nobody answered: the quit goes ahead, never stuck
+});
+test('quit guard: a repeat quit answered again stays held; Stay releases', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const g = guard();
+  g.hold(); g.handlers['quit:answer']('shown');
+  g.hold(); g.handlers['quit:answer']('shown');
+  t.mock.timers.tick(5000);
+  assert.equal(g.calls.quit, 0);
+  g.handlers['quit:answer']('stay');
+  assert.equal(g.hold(), true);                  // a later quit asks afresh
+  assert.equal(g.sent.length, 3);
+});

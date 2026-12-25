@@ -24,7 +24,8 @@ New: `renderer/runcontrol.js` (pure), `renderer/runcontrolview.js`, `run-control
 ## Decisions
 
 - Left alone: `trust-settings.js` (the settings-approval gate) does not list `resume` either; folder trust covers `stop` and `pause`.
-- Known gap: Resume uses `codebase` for `{repo}`, not the run's own repo; a run built in a work item's own repo resumes with the wrong repo. Not changed here.
+- Resume fills `{repo}` from the run's own recorded `--repo` when it is an absolute path (as Pause and Cancel do), else from `codebase`. The confirm card and the line show the same repo.
+- A second quit while the question is up asks the page again (and refocuses Stay) rather than being held silently; if the page does not answer within two seconds, the quit goes ahead.
 - macOS: closing the window is not guarded (the app and Terminal stay alive); Cmd+Q is.
 
 ## Tests

@@ -71,7 +71,11 @@ function install({ app, handle, getWin, getRoot, readSettings, ensureTrusted, en
   function ask(how) {
     const w = live();
     if (!w || released || shuttingDown || !enabled()) return false;
-    if (asking) return true;
+    // A repeat quit while the question is up asks the page again: if it lost the card (a reload) and says nothing, the quit goes ahead.
+    if (asking) {
+      if (asking.shown) { asking.shown = false; clearTimeout(asking.timer); asking.timer = setTimeout(() => { if (asking && !asking.shown) finish(asking.how); }, ANSWER_MS); w.webContents.send('quit:ask', how); }
+      return true;
+    }
     asking = { how, timer: setTimeout(() => { if (asking && !asking.shown) finish(asking.how); }, ANSWER_MS) };
     w.webContents.send('quit:ask', how);
     return true;

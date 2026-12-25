@@ -29,6 +29,9 @@ const RunControl = (() => {
     return { repo: found };
   }
 
+  // The repo a Resume fills {repo} with: the one the run recorded when it is absolute, else `fallback` (the configured codebase), as before.
+  const resumeRepo = (events, run, fallback) => repoOf(events, run).repo || fallback;
+
   // ---- the line ---------------------------------------------------------------------------------------------------------------
   // The targets of a dispatch section that have the command for an action ('pause' or 'cancel'): [{key, label, template}].
   function targetsFor(section, action) {
@@ -172,6 +175,6 @@ const RunControl = (() => {
     return { ask: true, title: 'A build is running', runs: owned.map(r => r.run), choices, default: 'stay' };
   }
 
-  return { repoOf, targetsFor, offered, lineFor, tokens, setupLines, setupFor, isPaused, resumable, pendingStore, ownedRuns, quitPlan, STUCK_MS, WORD, KEYS };
+  return { repoOf, resumeRepo, targetsFor, offered, lineFor, tokens, setupLines, setupFor, isPaused, resumable, pendingStore, ownedRuns, quitPlan, STUCK_MS, WORD, KEYS };
 })();
 if (typeof module !== 'undefined') module.exports = RunControl;

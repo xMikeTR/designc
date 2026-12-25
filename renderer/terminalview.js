@@ -286,11 +286,12 @@ async function resumeRunRun(run) {
   if (!target) return;
   const lg = dispatchLegacy(target.resume);
   if (lg.error) { toast(lg.error, 'error'); return; }
+  const repo = RunControl.resumeRepo(A.ledger, run, dispatchAbs(A.cfg.codebase || null));   // the run's own repo, else the codebase
   const cmd = Dispatch.command(target.resume, {
     handover: dispatchAbs(`handovers/${chk.handover}`), registry: A.root.root, run, legacy: lg.value,
-    repo: dispatchAbs(A.cfg.codebase || null), base: (A.cfg.work || {}).mainBranch || 'main',
+    repo, base: (A.cfg.work || {}).mainBranch || 'main',
   }, A.platform);
   if (cmd.error) { toast(cmd.error, 'error'); return; }
-  return confirmAndRun({ verb: 'Resume', handover: chk.handover, run, target: target.key, repo: /\{repo\}/.test(target.resume) ? dispatchAbs(A.cfg.codebase || null) : null, builder: `${target.label} (run ${run})`, line: cmd });
+  return confirmAndRun({ verb: 'Resume', handover: chk.handover, run, target: target.key, repo: /\{repo\}/.test(target.resume) ? repo : null, builder: `${target.label} (run ${run})`, line: cmd });
 }
 if (typeof module !== 'undefined') module.exports = { termClipboardKey, termTrackInput, termReadiness };
