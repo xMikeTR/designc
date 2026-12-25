@@ -133,7 +133,8 @@ test('Send off shows the sentences with no check and never blocks on them', asyn
   const row = pm.locator('[data-pm-sentences] [data-sentadv="QT-1"]');
   await expect(row).toContainText('3 sentences went nowhere, 1 sentence has no check');
   expect(await pm.locator('[data-pm-blockers] li').evaluateAll(l => l.map(x => x.dataset.blocker))).not.toContain('sentences');
-  await row.scrollIntoViewIfNeeded();
+  // The sidebar may redraw while the page settles, so scroll by a fresh lookup in one step rather than on a held element.
+  await page.evaluate(() => document.querySelector('[data-pm-sentences] [data-sentadv="QT-1"]')?.scrollIntoView({ block: 'center' }));
   await shot(session.app, 'send-off.png');
   await row.getByRole('button', { name: 'Open' }).click();
   await expect(card(page)).toContainText('Requirement QT-1');
