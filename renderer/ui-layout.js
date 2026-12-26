@@ -1,5 +1,4 @@
 /* designc desktop: which source file each popup belongs in. Pure, no I/O, dual-load like renderer/ui-modal.js.
-   docs: plans/page-layout.md (rules 1 to 5 and 7). Nothing calls this yet (step D1).
 
    The page's file never moves. A popup goes in the page's feature folder: the page's own folder when it is already named after the
    screen or component, else <page folder>/<screen id>. The same component popped up from two different pages goes to shared/ beside
@@ -65,14 +64,17 @@ const UiLayout = (() => {
         file = join(commonParent(ps.map(id => folder.get(id))), 'shared', p.component + extOf(byId.get(ps[0]).file));
       } else file = join(folder.get(page.screen), (p.component || p.screen) + ext);
       if (!perPage.has(page.screen)) perPage.set(page.screen, []);
-      perPage.get(page.screen).push({ screen: p.screen, file, shared: !!shared, own: !!p.file });
+      perPage.get(page.screen).push({ screen: p.screen, component: p.component || p.screen, file, shared: !!shared, own: !!p.file });
     }
     for (const page of [...perPage.keys()].sort()) {
-      const list = perPage.get(page), taken = new Set();
-      // Two different popups on one path: the first by screen id keeps it, the next get -<screen id> before the extension.
+      const list = perPage.get(page);
+      // One component is one file, however many popups show it. A default path that another component's own `file` already names gives
+      // way: it gets -<screen id> before the extension. A path the spec names is never changed.
+      const taken = new Map(list.filter(e => e.own).map(e => [e.file, e.component]));
       for (const e of list) {
-        if (taken.has(e.file) && !e.shared) { const x = extOf(e.file); e.file = `${e.file.slice(0, e.file.length - x.length)}-${e.screen}${x}`; }
-        taken.add(e.file);
+        if (!e.own && !e.shared && taken.has(e.file) && taken.get(e.file) !== e.component) {
+          const x = extOf(e.file); e.file = `${e.file.slice(0, e.file.length - x.length)}-${e.screen}${x}`;
+        }
       }
       const code = (typeof codeOf === 'function' ? codeOf(byId.get(page).component) : null) || [];
       const bad = code.length ? list.filter(e => !code.some(c => PP.matches(c, e.file))) : [];

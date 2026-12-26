@@ -49,10 +49,12 @@ test('popup in a popup belongs to the top page; cycles, missing hosts and old-st
   assert.deepEqual(files(L.plan({ specs })), { a: 'src/loans/A.tsx', b: 'src/loans/B.tsx' });
 });
 
-test('two different popups on one path: first by screen id keeps it, the other gets -<screen id>, stable on re-run', () => {
-  const specs = [page('loans', 'src/loans/Loans.tsx'), pop('z-edit', 'loans', 'Edit'), pop('a-edit', 'loans', 'Edit'), pop('m', 'loans', 'M', { file: 'src/loans/Edit.tsx' })];
+test('one component is one file; a path the spec names is kept and the default gives way, whatever the input order', () => {
+  const twice = [page('loans', 'src/loans/Loans.tsx'), pop('z-edit', 'loans', 'Edit'), pop('a-edit', 'loans', 'Edit')];
+  assert.deepEqual(files(L.plan({ specs: twice })), { 'a-edit': 'src/loans/Edit.tsx', 'z-edit': 'src/loans/Edit.tsx' });
+  const specs = [page('loans', 'src/loans/Loans.tsx'), pop('a-edit', 'loans', 'Edit'), pop('m', 'loans', 'M', { file: 'src/loans/Edit.tsx' })];
   const r = L.plan({ specs });
-  assert.deepEqual(files(r), { 'a-edit': 'src/loans/Edit.tsx', m: 'src/loans/Edit-m.tsx', 'z-edit': 'src/loans/Edit-z-edit.tsx' });
+  assert.deepEqual(files(r), { 'a-edit': 'src/loans/Edit-a-edit.tsx', m: 'src/loans/Edit.tsx' });
   assert.deepEqual(L.plan({ specs: [...specs].reverse() }), r);
 });
 
