@@ -222,8 +222,7 @@ async function loadSettings() {
   const k = Setup.kind(A.cfg);
   if (k.problem && k.problem !== A.kindProblem) toast(k.problem, 'warning');
   const ur = Ui.requiredSetting(A.cfg);
-  if (ur.problem && ur.problem !== A.uiRequiredProblem) toast(ur.problem, 'warning');
-  A.uiRequiredProblem = ur.problem;
+  const urp = [ur.problem, UiLayout.setting(A.cfg).problem].filter(Boolean).join(' ') || null; if (urp && urp !== A.uiRequiredProblem) toast(urp, 'warning'); A.uiRequiredProblem = urp;
   A.kind = k.kind; A.kindProblem = k.problem;
   $('#shell').classList.toggle('kind-study', A.kind === 'study');
   $('#shell').classList.toggle('kind-domain', A.kind === 'domain');

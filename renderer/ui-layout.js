@@ -38,7 +38,9 @@ const UiLayout = (() => {
 
   // specs: every screen spec parsed (not only those in a handover). codeOf(component) -> the element's d.code patterns, or null/[].
   // Returns { popups: {<screenId>: {file, shared}}, outside: [{page, popup, file}] }, both in stable order.
-  function plan({ specs, codeOf } = {}) {
+  // repoOf(component) -> the repo key its element works in, or null (optional). A shared folder cannot span repos, so the same popup on pages
+  // of two different repos is not shared; pages of one repo still share. Without it every page counts as one repo.
+  function plan({ specs, codeOf, repoOf } = {}) {
     const all = (Array.isArray(specs) ? specs : []).filter(isMap).sort((a, b) => cmp(String(a.screen), String(b.screen)));
     const byId = new Map(all.filter(s => typeof s.screen === 'string').map(s => [s.screen, s]));
     // A popup in a popup belongs to the page at the top of the chain; a cycle or a chain ending in an old-style host has no page.
@@ -52,10 +54,11 @@ const UiLayout = (() => {
     for (const { page } of items) if (!folder.has(page.screen)) folder.set(page.screen, featureFolder(page));
     // Rule 4: a component whose popups sit on two or more different pages.
     const pagesOf = new Map();
-    for (const { p, page } of items) { const k = p.component; if (!pagesOf.has(k)) pagesOf.set(k, new Set()); pagesOf.get(k).add(page.screen); }
+    const keyOf = (p, page) => `${p.component}\0${(typeof repoOf === 'function' && repoOf(page.component)) || ''}`;
+    for (const { p, page } of items) { const k = keyOf(p, page); if (!pagesOf.has(k)) pagesOf.set(k, new Set()); pagesOf.get(k).add(page.screen); }
     const result = {}, outside = [], perPage = new Map();
     for (const { p, page } of items) {
-      const ext = extOf(page.file), pages = pagesOf.get(p.component);
+      const ext = extOf(page.file), pages = pagesOf.get(keyOf(p, page));
       const shared = !p.file && p.component && pages.size > 1;
       let file;
       if (typeof p.file === 'string' && p.file) file = p.file.replace(/\\/g, '/');
@@ -83,6 +86,26 @@ const UiLayout = (() => {
     }
     return { popups: Object.fromEntries(Object.keys(result).sort().map(k => [k, result[k]])), outside };
   }
-  return { setting, plan, featureFolder, norm };
+  // The model-aware inputs, one place for the handover, the UI list and the warning. A page element's code patterns as the handover carries them:
+  // its own d.code or the nearest ancestor's (when all its patterns are valid). In a split repo d.code is relative to the repo while a spec's `file`
+  // may carry the repo key as a prefix, so the patterns take that prefix when the page file has it.
+  const byName = (model, name) => [...model.elements.values()].find(x => x.name === name);
+  const up = (model, e) => (e.parent ? model.elements.get(e.parent) : null);
+  const repoKey = (model, name) => { for (let c = byName(model, name); c; c = up(model, c)) if (c.props['d.repo'] != null) return String(c.props['d.repo']).trim() || null; return null; };
+  const patterns = e => String(e.props['d.code']).split(',').map(x => x.trim()).filter(Boolean).map(x => PP.create(x));
+  const codeOf = (model, specs) => name => {
+    const e = byName(model, name);
+    let own = e && e.props['d.code'] != null ? e : null;
+    if (e && !own && (e.kind === 'container' || e.kind === 'component')) {
+      for (let c = up(model, e); c; c = up(model, c)) { if (c.props['d.code'] == null) continue; const ps = patterns(c); own = ps.length && ps.every(r => r.ok) ? c : null; break; }
+    }
+    if (!own) return null;
+    const repo = repoKey(model, name), file = (specs.find(x => x.component === name && !x.host) || {}).file || '';
+    const pre = repo && file.startsWith(repo + '/') ? repo + '/' : '';
+    return patterns(own).filter(r => r.ok).map(r => pre + r.value);
+  };
+  // Plan for a design: every spec, the model's code areas and repos. Null when the setting is off or there is no model.
+  const planFor = (model, specs, on = true) => (on && model && model.elements ? plan({ specs, codeOf: codeOf(model, specs), repoOf: n => repoKey(model, n) }) : null);
+  return { setting, plan, planFor, featureFolder, norm };
 })();
 if (typeof module === 'object' && module.exports) module.exports = UiLayout;

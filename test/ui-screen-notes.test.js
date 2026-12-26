@@ -77,3 +77,36 @@ test('textOf (an open buffer) wins over the file text', () => {
   const edited = files.map(f => f.path.endsWith('orders-grid-bulk-tag.json') ? { ...f, text: '{broken' } : f);
   assert.ok(N.screen(edited, p => (p.endsWith('orders-grid-bulk-tag.json') ? files.find(f => f.path === p).text : null), 'orders-grid-tags-menu', []).items.length === 1);
 });
+
+test('UG014: a popup whose planned file is outside the page code area warns, with the path and the way out; none when the setting is off', () => {
+  const UL = require('../renderer/ui-layout.js'), Core = require('../renderer/core.js');
+  const model = Core.parse('workspace "lib" { model { s = softwareSystem "Library" { loans = container "Loans" { tags "UI"\n properties { "d.code" "src/loans/LoansPage.tsx" } } } } }');
+  const lib = [{ screen: 'loans', component: 'Loans', file: 'src/loans/LoansPage.tsx', template: 't', slots: {}, status: 'bound' },
+    { screen: 'renew', component: 'RenewDialog', template: 't', slots: {}, status: 'bound', host: { screen: 'loans', anchor: 'a', mode: 'modal' } }];
+  const find = () => N.forScreen(lib, 'renew', []).items.filter(x => x.code === 'UG014');
+  try {
+    N.useLayout(sp => UL.planFor(model, sp, true));
+    const [g] = find();
+    assert.ok(g && g.screen === 'renew' && g.page === 'loans');
+    assert.match(N.text(g), /src\/loans\/RenewDialog\.tsx/);
+    assert.match(N.text(g), /d\.code.*"file"/);
+    assert.match(N.text(g), /handover names no popup files for loans/);
+    assert.equal(N.forScreen(lib, 'loans', []).items.filter(x => x.code === 'UG014').length, 1); // the page row shows it too
+    N.useLayout(sp => UL.planFor(model, sp, false));
+    assert.deepEqual(find(), []);
+    assert.equal(N.forScreen(lib, 'renew', []).layout, null);
+  } finally { N.useLayout(null); }
+});
+test('the popup row shows its planned file when the layout is on', () => {
+  const UL = require('../renderer/ui-layout.js'), Core = require('../renderer/core.js');
+  const model = Core.parse('workspace "lib" { model { s = softwareSystem "Library" { loans = container "Loans" { tags "UI"\n properties { "d.code" "src/**" } } } } }');
+  const lib = [{ screen: 'loans', component: 'Loans', file: 'src/loans/LoansPage.tsx', template: 't', slots: {}, status: 'bound' },
+    { screen: 'renew', component: 'RenewDialog', template: 't', slots: {}, status: 'bound', host: { screen: 'loans', anchor: 'a', mode: 'modal' } }];
+  try {
+    N.useLayout(sp => UL.planFor(model, sp, true));
+    const r = N.forScreen(lib, 'renew', []);
+    assert.deepEqual(r.layout, { file: 'src/loans/RenewDialog.tsx', shared: false });
+    assert.match(N.html(r, String, undefined, 'renew'), /Planned file: src\/loans\/RenewDialog\.tsx/);
+    assert.doesNotMatch(N.html(r, String), /Planned file/);
+  } finally { N.useLayout(null); }
+});

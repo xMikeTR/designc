@@ -293,3 +293,12 @@ test('merge: a null or missing scan draft, or an audit that is not an object, le
   assert.equal(Setup.merge({ audit: 'yes' }, d(false)).audit, 'yes');
   assert.deepEqual(Setup.merge({ audit: ['x'] }, d(true)).audit, ['x']);
 });
+
+test('ui.layout: on leaves no key, off writes "own", back on removes it and keeps the other ui keys', () => {
+  const S = require('../renderer/setup.js');
+  const off = S.merge({ kind: 'design', ui: { required: true } }, { uiLayout: false });
+  assert.deepEqual(off.ui, { required: true, layout: 'own' });
+  assert.deepEqual(S.merge(off, { uiLayout: true }).ui, { required: true });
+  assert.equal(S.merge(S.merge({ kind: 'design' }, { uiLayout: false }), { uiLayout: true }).ui, undefined);
+  assert.equal(S.merge({ kind: 'design' }, { uiLayout: true }).ui, undefined);
+});

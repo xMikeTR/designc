@@ -219,6 +219,11 @@ const Setup = (() => {
       if (draft.uiRequired) out.ui = { ...(out.ui || {}), required: true };
       else if (out.ui) { const { required, ...rest } = out.ui; if (Object.keys(rest).length) out.ui = rest; else delete out.ui; }
     }
+    // The switch "designc chooses the file for each popup" is ui.layout. On (the default) leaves no key; off writes "own". Other `ui` keys are kept.
+    if (typeof draft.uiLayout === 'boolean' && (out.ui === undefined || (out.ui && typeof out.ui === 'object' && !Array.isArray(out.ui)))) {
+      if (!draft.uiLayout) out.ui = { ...(out.ui || {}), layout: 'own' };
+      else if (out.ui) { const { layout, ...rest } = out.ui; if (Object.keys(rest).length) out.ui = rest; else delete out.ui; }
+    }
     // ux.minTextSize: blank removes the key (the default of 12 applies, and is never written); other ux keys are kept, and `ux` goes when empty.
     if (draft.ux && typeof draft.ux === 'object' && (out.ux === undefined || (out.ux && typeof out.ux === 'object' && !Array.isArray(out.ux)))) {
       const ux = { ...(out.ux || {}) };

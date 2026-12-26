@@ -361,17 +361,6 @@ export { expect };
     });
     return { files: out, holdouts: holdouts.sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : x.index - y.index)) };
   }
-  // A page element's code patterns for the layout check, as the handover carries them: its own d.code or the nearest ancestor's (codeAncestor). In a split repo d.code is
-  // relative to the repo while a spec's `file` may carry the repo key as a prefix (as handoverTests reads paths), so the patterns take that prefix when the page file has it.
-  const layoutCode = (model, specs) => name => {
-    const e = [...model.elements.values()].find(x => x.name === name), own = e && (e.props['d.code'] != null ? e : codeAncestor(model, e));
-    if (!own) return null;
-    let repo = null; for (let c = e; c && !repo; c = c.parent ? model.elements.get(c.parent) : null) if (c.props['d.repo'] != null) repo = String(c.props['d.repo']).trim();
-    const file = (specs.find(x => x.component === name && !x.host) || {}).file || '';
-    const pre = repo && file.startsWith(repo + '/') ? repo + '/' : '';
-    const pats = String(own.props['d.code']).split(',').map(x => x.trim()).filter(Boolean).map(x => PP.create(x)).filter(r => r.ok).map(r => pre + r.value);
-    return pats;
-  };
   // The UI half of a handover. Screens are the specs joined (by component name) to the in-scope UI-tagged elements, or to every UI
   // element for a whole freeze. A UI element is the element or one inside a UI-tagged element (Ui.isUiTagged, as the gate judges it). A spec that is not bound, or has no approved previews, refuses the freeze (the gate says so first).
   // `ui`: {specs: [{path, text}], pack: {components, templates}, pin: {name, hash} | null, previews: [{screen, approved_ts, files}],
@@ -385,7 +374,7 @@ export { expect };
     const parsedSpecs = [];
     for (const f of ui.specs || []) { try { const o = JSON.parse(f.text); if (o && typeof o === 'object') parsedSpecs.push(o); } catch { /* refused in the loop below */ } }
     // Where each popup's file goes (ui.layout is the designc.json setting, passed by the app; absent or false writes none). Worked out from every spec, not only those in scope.
-    const lay = ui.layout ? UL.plan({ specs: parsedSpecs, codeOf: layoutCode(model, parsedSpecs) }).popups : {};
+    const lay = (UL.planFor(model, parsedSpecs, !!ui.layout) || { popups: {} }).popups;
     const popupInScope = spec => SG.isNewOverlay(spec) && parsedSpecs.some(h => h.screen === spec.host.screen && !SG.isNewOverlay(h) && uiNames.has(h.component));
     const screens = [], copies = [], seen = new Set(), plannedNames = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
