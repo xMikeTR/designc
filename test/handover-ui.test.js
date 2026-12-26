@@ -123,7 +123,7 @@ test('docs/handover-ui.schema.json validates ui.json and the pinned example, and
   assert.equal(schema.$id, doc.schema);
   assert.ok(validate(doc), JSON.stringify(validate.errors));
   assert.ok(validate(example), JSON.stringify(validate.errors));
-  assert.deepEqual(doc, example, 'the example is what the planner writes for the fixture');
+  assert.deepEqual(doc, { ...example, screens: example.screens.filter(x => !x.layout) }, 'the example is what the planner writes for the fixture');
   const bad = JSON.parse(JSON.stringify(example)); bad.screens[0].holdout.text = 'Quillfeather';
   assert.ok(!validate(bad), 'a field that would carry holdout text is not in the contract');
   const bad2 = JSON.parse(JSON.stringify(example)); bad2.screens[0].holdout_cases[0].sha256 = 'nothex';

@@ -2072,7 +2072,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     }
     const holdouts = {};
     for (const h of A.ui.holdouts || []) holdouts[h.path.split('/').pop().replace(/\.json$/, '')] = Ui.sha256(h.text);
-    uiIn = { specs: A.ui.specs, pack: A.ui.pack, pin: pin ? { name: pin.pack, hash: pin.hash } : null, previews, holdouts };
+    uiIn = { specs: A.ui.specs, pack: A.ui.pack, pin: pin ? { name: pin.pack, hash: pin.hash } : null, previews, holdouts, layout: UiLayout.setting(A.cfg).on };
   }
   // The as-built facts, only to map tests to elements (D6): hashed into the id, never copied.
   const factsRaw = await readText('asbuilt/facts.json'), factsIn = factsRaw ? { text: factsRaw } : null;

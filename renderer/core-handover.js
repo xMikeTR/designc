@@ -9,6 +9,7 @@
   const AC = typeof require === 'function' && typeof module === 'object' ? require('./acceptance-checks.js') : AcceptanceChecks;
   const SG = typeof require === 'function' && typeof module === 'object' ? require('./ui-graph.js') : UiStateGraph;
   const UM = typeof require === 'function' && typeof module === 'object' ? require('./ui-modal.js') : UiModal;
+  const UL = typeof require === 'function' && typeof module === 'object' ? require('./ui-layout.js') : UiLayout;
   // ---------- handover ----------
   // The model resolved for whatever coding agent takes the handover (docs/handover-elements.schema.json), so
   // none of them has to parse the DSL: every element under its hierarchical id (System/Container/Component),
@@ -360,6 +361,17 @@ export { expect };
     });
     return { files: out, holdouts: holdouts.sort((x, y) => (x.criterion < y.criterion ? -1 : x.criterion > y.criterion ? 1 : x.index - y.index)) };
   }
+  // A page element's code patterns for the layout check, as the handover carries them: its own d.code or the nearest ancestor's (codeAncestor). In a split repo d.code is
+  // relative to the repo while a spec's `file` may carry the repo key as a prefix (as handoverTests reads paths), so the patterns take that prefix when the page file has it.
+  const layoutCode = (model, specs) => name => {
+    const e = [...model.elements.values()].find(x => x.name === name), own = e && (e.props['d.code'] != null ? e : codeAncestor(model, e));
+    if (!own) return null;
+    let repo = null; for (let c = e; c && !repo; c = c.parent ? model.elements.get(c.parent) : null) if (c.props['d.repo'] != null) repo = String(c.props['d.repo']).trim();
+    const file = (specs.find(x => x.component === name && !x.host) || {}).file || '';
+    const pre = repo && file.startsWith(repo + '/') ? repo + '/' : '';
+    const pats = String(own.props['d.code']).split(',').map(x => x.trim()).filter(Boolean).map(x => PP.create(x)).filter(r => r.ok).map(r => pre + r.value);
+    return pats;
+  };
   // The UI half of a handover. Screens are the specs joined (by component name) to the in-scope UI-tagged elements, or to every UI
   // element for a whole freeze. A UI element is the element or one inside a UI-tagged element (Ui.isUiTagged, as the gate judges it). A spec that is not bound, or has no approved previews, refuses the freeze (the gate says so first).
   // `ui`: {specs: [{path, text}], pack: {components, templates}, pin: {name, hash} | null, previews: [{screen, approved_ts, files}],
@@ -372,6 +384,8 @@ export { expect };
     // A new-style overlay (a popup: host without state) has no model element of its own: it is in scope when the page that hosts it is.
     const parsedSpecs = [];
     for (const f of ui.specs || []) { try { const o = JSON.parse(f.text); if (o && typeof o === 'object') parsedSpecs.push(o); } catch { /* refused in the loop below */ } }
+    // Where each popup's file goes (ui.layout is the designc.json setting, passed by the app; absent or false writes none). Worked out from every spec, not only those in scope.
+    const lay = ui.layout ? UL.plan({ specs: parsedSpecs, codeOf: layoutCode(model, parsedSpecs) }).popups : {};
     const popupInScope = spec => SG.isNewOverlay(spec) && parsedSpecs.some(h => h.screen === spec.host.screen && !SG.isNewOverlay(h) && uiNames.has(h.component));
     const screens = [], copies = [], seen = new Set(), plannedNames = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
@@ -420,7 +434,7 @@ export { expect };
     const specsHere = screens.map(x => x._spec);
     for (const sc of screens) {
       const spec = sc._spec;
-      if (SG.isNewOverlay(spec)) { delete sc.machine; delete sc.paths; }
+      if (SG.isNewOverlay(spec)) { delete sc.machine; delete sc.paths; if (lay[sc.screen]) sc.layout = lay[sc.screen]; }
       else {
         const ovs = SG.overlaysOf(specsHere, spec.screen);
         sc.machine = SG.toXState(spec, { overlays: ovs });
@@ -433,6 +447,7 @@ export { expect };
     for (const s of screens) {
       for (const [rel, h] of Object.entries(s.previews.files)) idEntries.push(`preview\0${s.screen}/${rel}\0${h}`);
       if (s._hold) idEntries.push(`holdout\0${s.screen}\0${s._hold}`);
+      if (s.layout) idEntries.push(`layout\0${s.screen}\0${s.layout.file}\0${s.layout.shared}`);
       for (const h of s.holdout_cases) idEntries.push(`holdout_case\0${h.criterion}\0${h.case}\0${h.sha256}`);
     }
     const components = screens.map(s => ({ screen: s.screen, component: s._component }));
