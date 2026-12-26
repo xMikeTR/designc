@@ -55,6 +55,13 @@
               }
             }
           },
+          "layout": {
+            "description": "Present only on a new-style popup (host without state) when designc.json ui.layout is not \"own\" and the popup's file is inside its page element's code area: the source file the popup belongs in, in the same form as the page spec's `file`. `shared` is true when the same component is a popup of two or more pages. A consumer may ignore it.",
+            "type": "object",
+            "required": ["file", "shared"],
+            "additionalProperties": false,
+            "properties": { "file": { "type": "string", "minLength": 1 }, "shared": { "type": "boolean" } }
+          },
           "previews": {
             "type": "object",
             "required": ["approved_ts", "files"],
