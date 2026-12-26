@@ -218,9 +218,9 @@ function setupScannersHtml() {
 // UI screen specs: designc.json ui.required. One switch; saving writes or removes the key (Setup.merge) and keeps the rest of `ui`.
 function setupUiHtml() {
   if (!SU.draft.uiOk) return '<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">designc.json <code>ui</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
-  return `<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">Off by default. Turn it on when a UI element must never reach a handover without a screen spec.</div>
+  return `<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">What a handover needs from screen specs, and where popups go in the code.</div>
     <div class="su-body"><label class="su-check"><input type="checkbox" data-su-uireq ${SU.draft.uiRequired ? 'checked' : ''}> Require a screen spec for every UI element</label>
-    <small>A work item that changes a UI element cannot be frozen until a screen spec with approved previews covers it.</small></div>
+    <small>A work item that changes a UI element cannot be frozen until a screen spec with approved previews covers it. Off by default.</small></div>
     <div class="su-body"><label class="su-check"><input type="checkbox" data-su-uilay ${SU.draft.uiLayout ? 'checked' : ''}> designc chooses the file for each popup</label>
     <small>${esc(SU.draft.uiLayoutProblem || 'Off means this repo keeps its own structure: the handover names no popup files.')}</small></div></div>`;
 }
