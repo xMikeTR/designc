@@ -46,7 +46,7 @@ async function openSetup() {
   SU.draft = { kind: Setup.kind(c).kind, model: c.model || 'model/workspace.dsl', llm: pick(c.llm, ['provider', 'baseUrl', 'model', 'apiKeyEnv', 'project', 'region']), langfuse: pick(c.langfuse, ['baseUrl', 'publicKeyEnv', 'secretKeyEnv']),
     references: Object.entries(c.references && typeof c.references === 'object' ? c.references : {}).map(([key, r]) => ({ key, path: (r && r.path) || '', kind: r && r.kind === 'data' ? 'data' : 'legacy', adapter: (r && r.data && r.data.adapter) || 'auto', roots: Setup.dataRoots(r && r.data && r.data.roots).join(', ') })),
     dispatch: setupDispatchDraft(c.dispatch),
-    uiRequired: Ui.requiredSetting(c).on, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
+    uiRequired: Ui.requiredSetting(c).on, uiLayout: UiLayout.setting(c).on, uiLayoutProblem: UiLayout.setting(c).problem, uiOk: c.ui === undefined || (!!c.ui && typeof c.ui === 'object' && !Array.isArray(c.ui)),
     ux: { minTextSize: c.ux && typeof c.ux === 'object' && c.ux.minTextSize != null ? String(c.ux.minTextSize) : '' }, uxOk: c.ux === undefined || (!!c.ux && typeof c.ux === 'object' && !Array.isArray(c.ux)),
     scanOnExtract: !(c.audit && typeof c.audit === 'object' && c.audit.onExtract === false), auditOk: c.audit === undefined || (!!c.audit && typeof c.audit === 'object' && !Array.isArray(c.audit)),
     uiPacks: null,
@@ -75,7 +75,7 @@ async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
-const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, scanOnExtract: SU.draft.kind === 'design' && SU.draft.auditOk ? SU.draft.scanOnExtract : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
+const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, uiLayout: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiLayout : null, scanOnExtract: SU.draft.kind === 'design' && SU.draft.auditOk ? SU.draft.scanOnExtract : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
 
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
@@ -220,7 +220,9 @@ function setupUiHtml() {
   if (!SU.draft.uiOk) return '<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">designc.json <code>ui</code> is not an object. Fix it in the file; this page leaves it as it is. <button class="l" data-su-open>Open designc.json</button></div></div>';
   return `<div class="block su-sec" id="suSec-ui"><h3>UI screen specs</h3><div class="note">Off by default. Turn it on when a UI element must never reach a handover without a screen spec.</div>
     <div class="su-body"><label class="su-check"><input type="checkbox" data-su-uireq ${SU.draft.uiRequired ? 'checked' : ''}> Require a screen spec for every UI element</label>
-    <small>A work item that changes a UI element cannot be frozen until a screen spec with approved previews covers it.</small></div></div>`;
+    <small>A work item that changes a UI element cannot be frozen until a screen spec with approved previews covers it.</small></div>
+    <div class="su-body"><label class="su-check"><input type="checkbox" data-su-uilay ${SU.draft.uiLayout ? 'checked' : ''}> designc chooses the file for each popup</label>
+    <small>${esc(SU.draft.uiLayoutProblem || 'Off means this repo keeps its own structure: the handover names no popup files.')}</small></div></div>`;
 }
 // Smallest text allowed: designc.json ux.minTextSize, the minimum the gate judges text size tokens against.
 function setupUxHtml() {
@@ -342,6 +344,7 @@ document.addEventListener('change', async e => {
   if (t.matches('[data-su-layout]')) { SU.layout = t.checked; return; }
   if (t.matches('[data-su-scanon]')) { SU.draft.scanOnExtract = t.checked; return; }
   if (t.matches('[data-su-uireq]')) { SU.draft.uiRequired = t.checked; return; }
+  if (t.matches('[data-su-uilay]')) { SU.draft.uiLayout = t.checked; return; }
   if (t.matches('[data-su-kind]')) { SU.draft.kind = t.dataset.suKind; return renderSetup(); }
   if (t.matches('[data-su-modelsel]')) { if (t.value === '__other') SU.modelOther = true; else { SU.modelOther = false; SU.draft.llm.model = t.value; } SU.results.llm = null; return renderSetup(); }
   if (t.matches('[data-su-skip]')) { SU.skip[t.dataset.suSkip] = t.checked; return renderSetup(); }
@@ -381,3 +384,6 @@ document.addEventListener('click', e => {
   if (t.matches('[data-su-save]')) return setupSave();
   if (t.matches('[data-su-open]')) return openFile('designc.json');
 });
+
+// The UI list and the change review read the planned popup files and UG014 through the same plan the handover uses.
+UiScreenNotes.useLayout(specs => UiLayout.planFor(A.model, specs, UiLayout.setting(A.cfg).on));

@@ -73,3 +73,14 @@ test('bad input gives an empty plan', () => {
   for (const specs of [undefined, null, [], [null, 3, 'x']]) assert.deepEqual(L.plan({ specs }), { popups: {}, outside: [] });
   assert.deepEqual(L.plan(), { popups: {}, outside: [] });
 });
+
+test('the same popup on pages of two different repos is not shared; pages of one repo still share', () => {
+  const specs = [page('loans', 'a/src/loans/LoansPage.tsx', 'Loans'), page('holds', 'a/src/holds/HoldsPage.tsx', 'Holds'), page('fines', 'b/src/fines/FinesPage.tsx', 'Fines'),
+    pop('loans-ok', 'loans', 'ConfirmDialog'), pop('holds-ok', 'holds', 'ConfirmDialog'), pop('fines-ok', 'fines', 'ConfirmDialog')];
+  const repoOf = n => (n === 'Fines' ? 'b' : 'a');
+  const r = L.plan({ specs, repoOf });
+  assert.deepEqual(r.popups['loans-ok'], { file: 'a/src/shared/ConfirmDialog.tsx', shared: true });
+  assert.deepEqual(r.popups['holds-ok'], r.popups['loans-ok']);
+  assert.deepEqual(r.popups['fines-ok'], { file: 'b/src/fines/ConfirmDialog.tsx', shared: false });
+  assert.equal(L.plan({ specs }).popups['fines-ok'].shared, true); // without repoOf nothing changes
+});

@@ -18,3 +18,11 @@ Date: 2026-12-26
 ## Schema changes
 
 `docs/handover-ui.schema.json`: optional screen property `layout` (additive; same `designc.handover.ui/1`).
+
+## D3: show it and make it changeable
+
+- Set up this folder: a switch "designc chooses the file for each popup" in the UI screen specs block. Off writes `ui.layout: "own"`; on removes the key and keeps other `ui` keys. A bad value is shown under the switch and as the same toast as `ui.required`.
+- The popup's row in the UI list shows its planned file (and "shared"), read only.
+- UG014 (advisory warning, UI list and change review Screen advice): the planned file is outside the page's code area. Not shown when the setting is off.
+- One shared function (`UiLayout.planFor`, with `codeOf`) now serves the handover, the list and the warning; `layoutCode` moved there from `core-handover.js`.
+- Fix: `plan({ repoOf })`: the same popup on pages of two different repos is no longer shared; pages of one repo still share.

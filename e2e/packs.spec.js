@@ -570,3 +570,29 @@ for (const [shape, cfg, file] of [['one codebase', { codebase: '../app' }, 'src/
   await expect(sidebar.locator('[data-ug="UG012"]')).toHaveCount(0);
   await expect(sidebar.locator('[data-mm]')).toHaveCount(0);
 });
+
+test('Set up: the popup-file switch writes ui.layout "own", and the popup row shows its planned file only while it is on', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const model = path.join(reg, 'model', 'workspace.dsl');
+  fs.writeFileSync(model, fs.readFileSync(model, 'utf8').replace('"ASP.NET Core" {', '"ASP.NET Core" "UI" {'));
+  fs.mkdirSync(path.join(reg, 'ui/specs'), { recursive: true });
+  const base = { template: 't', slots: {}, status: 'planned' };
+  fs.writeFileSync(path.join(reg, 'ui/specs/bookings.json'), JSON.stringify({ ...base, screen: 'bookings', component: 'Bookings API', file: 'src/bookings/BookingsPage.tsx' }));
+  fs.writeFileSync(path.join(reg, 'ui/specs/renew.json'), JSON.stringify({ ...base, screen: 'renew', component: 'RenewDialog', host: { screen: 'bookings', anchor: 'a', mode: 'modal' } }));
+  session = await launch(reg);
+  const { page } = session;
+  const cfgFile = path.join(reg, 'designc.json'), cfg = () => JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  const row = page.locator('#sbBody .item:has([data-open="ui/specs/renew.json"])');
+  await expect(row.locator('[data-ug-layout]')).toContainText('src/bookings/RenewDialog.tsx');
+  await page.evaluate(() => openSetup());
+  await page.getByRole('checkbox', { name: 'designc chooses the file for each popup' }).uncheck();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().ui).toEqual({ layout: 'own' });
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect(row.locator('[data-ug-layout]')).toHaveCount(0);
+  await page.evaluate(() => openSetup());
+  await page.getByRole('checkbox', { name: 'designc chooses the file for each popup' }).check();
+  await page.locator('[data-su-save]').click();
+  await expect.poll(() => cfg().ui).toBeUndefined();
+});

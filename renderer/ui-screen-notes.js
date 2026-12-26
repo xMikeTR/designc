@@ -1,4 +1,4 @@
-/* designc desktop: the state-graph warnings (UG001-UG013) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
+/* designc desktop: the state-graph warnings (UG001-UG014) for a REGISTRY screen, where the person works on it. Pure, no I/O, dual-load.
    docs: docs/ui-state-graph.md (Where the warnings show)
 
    UiStateGraph.analyse works on a page with its overlays (popups) and the scenarios that click their controls. A registry screen is one
@@ -56,7 +56,11 @@ const UiScreenNotes = (() => {
     tmemo = { key, val: { tpls, ms } };
     return tmemo.val;
   }
-  function warnings(r, scenarios, pack) {
+  // UG014 and the planned file need the model and the setting, which this pure module does not have: the app hands in a function once (useLayout).
+  // layoutOf(specs) -> UiLayout.plan's {popups, outside}, or null when the setting is off. The same plan the handover uses.
+  let layoutOf = null;
+  const useLayout = fn => { layoutOf = typeof fn === 'function' ? fn : null; };
+  function warnings(r, scenarios, pack, all_) {
     const recs = records(scenarios), out = [], skipped = recs ? [] : ['UG011'];
     const all = SG.analyse(r.page, { overlays: r.overlays, scenarios: recs || [] }).findings.filter(f => f.level === 'warning' && (recs || f.code !== 'UG011'));
     for (const f of all) {
@@ -68,13 +72,19 @@ const UiScreenNotes = (() => {
     for (const o of r.overlays) for (const f of SG.analyse(o, { host: r.page }).findings) if (f.level === 'warning' && f.code !== 'UG011') out.push(row(f.code, f.level, f, o.screen, r.page.screen));
     const pk = packOf(pack);
     if (pk) for (const o of r.overlays) { const g = UM.gap(o, pk.tpls.get(o.template), pk.ms); if (g) out.push(row('UG012', 'warning', g, o.screen, r.page.screen)); }
-    return { out, skipped };
+    const lay = layoutOf && all_ ? layoutOf(all_) : null;
+    if (lay) for (const x of lay.outside) if (x.page === r.page.screen) {
+      const comp = r.page.component || r.page.screen;
+      out.push(row('UG014', 'warning', { message: `The popup ${x.popup} would go in ${x.file}, which is outside the code area of ${comp}.`,
+        fix: `Widen the code area (d.code) of ${comp} to include ${x.file}, or set "file" on the spec of ${x.popup}. Until then the handover names no popup files for ${r.page.screen}.` }, x.popup, r.page.screen));
+    }
+    return { out, skipped, lay };
   }
   function forScreen(specs, screen, scenarios, pack) {
     const r = resolve(specs, screen);
     if (!r) return { items: [], skipped: [] };
-    const w = warnings(r, scenarios, pack);
-    return { items: r.popup ? w.out.filter(x => x.screen === r.popup.screen) : w.out, skipped: w.skipped };
+    const w = warnings(r, scenarios, pack, specs);
+    return { items: r.popup ? w.out.filter(x => x.screen === r.popup.screen) : w.out, skipped: w.skipped, layout: r.popup && w.lay && w.lay.popups[r.popup.screen] || null };
   }
   function forTouched(specs, screens, scenarios, pack) {
     const seen = new Set(), items = []; let skipped = [];
@@ -98,9 +108,10 @@ const UiScreenNotes = (() => {
     const open = x => `<button class="lnk" data-open="${esc(x.path)}" title="Open ${esc(x.path)}">Go to ${esc(x.screen)}</button>`;
     return r.items.map(x => `<div class="hint" data-ug="${esc(x.code)}" data-ug-screen="${esc(x.screen)}" style="color:var(--warn)" title="${esc(NOTHING_BLOCKED)}">${esc(x.code)} ${esc(text(x))}${x.screen !== x.page && x.screen !== here ? ` (in ${esc(x.screen)}, a popup of ${esc(x.page)})` : ''}${x.screen === here ? '' : ` ${open(x)}`}</div>`).join('')
       + (r.items.length ? `<div class="hint" data-ug-advice>${esc(what || NOTHING_BLOCKED)}</div>` : '')
+      + (r.layout && here ? `<div class="hint" data-ug-layout>${r.layout.shared ? 'Planned file (shared): ' : 'Planned file: '}${esc(r.layout.file)}</div>` : '')
       + (r.skipped.length ? `<div class="hint" data-ug-skipped>${esc(r.skipped.join(', '))} not checked: the test scenarios are not loaded yet.</div>` : '');
   }
   const screen = (files, textOf, screenName, scenarios, pack) => forScreen(parse(files, textOf), screenName, scenarios, pack);
-  return { parse, resolve, forScreen, forTouched, forDraft, screen, agentText, agentNotes, html, text, pathOf, NOTHING_BLOCKED };
+  return { useLayout, parse, resolve, forScreen, forTouched, forDraft, screen, agentText, agentNotes, html, text, pathOf, NOTHING_BLOCKED };
 })();
 if (typeof module === 'object' && module.exports) module.exports = UiScreenNotes;
