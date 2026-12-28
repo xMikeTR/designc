@@ -2,7 +2,7 @@
    the mockup: protocol in main.js serves the page). Shown in a sandboxed frame; the view and the agent's edit_mockup tool write the spec at
    once, each write one undo step. Nothing here reaches the model, the gate, a freeze or a handover. docs/mockups.md has the message contract.
    Loaded after app.js (uses A, host, $, esc, openSpecial, askText, toast) and codemapview.js (cmUiGraph). */
-const MV = { guide: false, setup: false, sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set(), agreed: {} };
+const MV = { guide: false, setup: false, sel: [], selFor: null, name: null, state: null, mode: 'use', real: false, cache: {}, stacks: {}, rev: 0, loading: new Set(), agreed: {}, preview: null, previewRevision: 0 };
 // M4 hook: writers Start change runs after the spec is written, on the change branch. Each is async ({name, screen, element, requirement, change, write}) => {done: [paths]} | {error}; write(path, text) writes inside the registry. Empty by default.
 const MOCKUP_CARRY_OVER = [];
 // M4 writer: this mockup's acceptance and scenario drafts go to acceptance/ and test-scenarios/ with the chosen requirement. An id already taken is reported, never overwritten.
@@ -150,6 +150,32 @@ function mvDropLines(list) {
   for (const x of list) box.value = Mockup.removeLine(box.value, x.line);
 }
 
+// The iframe stays in the document (moving it to another parent would reload it).
+function mvLiveKey(name, url) { return JSON.stringify([A.root, name, url]); }
+function mvLiveStatus() {
+  const live = MV.preview, label = $('#mkPreviewStatus');
+  if (!live || !label || $('#mkFrame') !== live.frame) return;
+  label.title = live.invalid || 'A render acknowledgement is not a build, test or health check.';
+  label.textContent = live.invalid ? 'Invalid draft — preview paused' : live.session.rendered
+    ? `Model preview r${live.session.revision} rendered`
+    : live.timedOut ? `Preview r${live.session.revision} unconfirmed` : `Preview r${live.session.revision} updating…`;
+}
+function mvSendLive(live, spec, state) {
+  const before = live.session.revision;
+  const msg = live.session.request(spec, state);
+  if (before !== msg.revision) {
+    live.timedOut = false;
+    clearTimeout(live.timer);
+    live.timer = setTimeout(() => {
+      if (MV.preview !== live || live.session.revision !== msg.revision || live.session.rendered) return;
+      live.timedOut = true; mvLiveStatus();
+    }, 5000);
+  }
+  live.frame.contentWindow.postMessage(msg, '*');
+  mvPostMode();
+  mvLiveStatus();
+}
+
 function renderMockups() {
   const el = $('#special'); if (!el) return;
   if (!A.root) { el.innerHTML = '<div class="hint" style="padding:16px">Open a folder first.</div>'; return; }
@@ -163,15 +189,33 @@ function renderMockups() {
     if (!MV.loading.has(name)) { MV.loading.add(name); mvLoad(name).finally(() => { MV.loading.delete(name); mvRefresh(); }); }
     return;
   }
+  const url = mvPreviewUrl();
+  if (MV.real && !url) MV.real = false;
+  const key = mvLiveKey(name, url), live = MV.preview;
+  const sameFrame = MV.real && live && live.key === key && $('#mkFrame') === live.frame;
+  const problem = !cached.spec ? 'The draft is not a JSON object.' : MV.real ? Mockup.checkDraft(name, cached.spec, Ui).error : null;
+  if (problem && sameFrame && live.session.supported) {
+    live.invalid = problem;
+    for (const b of el.querySelectorAll('[data-mk=agree], [data-mk=startchange], [data-mk=newdraft], [data-mk=acc], [data-mk=scn], [data-mk=jira]')) b.disabled = true;
+    const undo = $('[data-mk=undo]'), redo = $('[data-mk=redo]');
+    if (undo) undo.disabled = !Mockup.canUndo(MV.stacks[name]) || mvIsAgreed(name);
+    if (redo) redo.disabled = !Mockup.canRedo(MV.stacks[name]) || mvIsAgreed(name);
+    mvLiveStatus();
+    return;
+  }
+  if (problem && MV.real) {
+    el.innerHTML = `<div class="mk"><div class="mk-bar">${mvPicker(names)}<label class="chk"><input type="checkbox" data-mk-real checked> Real components</label><button class="btn" data-mk="undo" ${Mockup.canUndo(MV.stacks[name]) && !mvIsAgreed(name) ? '' : 'disabled'}>Undo</button><button class="btn" data-mk="redo" ${Mockup.canRedo(MV.stacks[name]) && !mvIsAgreed(name) ? '' : 'disabled'}>Redo</button></div><div class="hint" style="padding:16px">${esc(problem)} The preview was not updated.</div></div>`;
+    return;
+  }
   if (!cached.spec) { el.innerHTML = `<div class="mk"><div class="mk-bar">${mvPicker(names)}</div><div class="hint" style="padding:16px">mockups/${esc(name)}/spec.json is not a JSON object. Undo, or ask the agent to rewrite it.</div></div>`; return; }
   const r = Mockup.render({ spec: cached.spec, ...mvPack(), state: MV.state, name });
   MV.state = r.state;
   // Selection belongs to one mockup and survives redraws; ids that no longer exist are dropped.
   if (MV.selFor !== name) { MV.sel = []; MV.selFor = name; }
   MV.sel = Mockup.pruneSel(MV.sel, r.placements.map(p => p.id));
-  const st = MV.stacks[name], url = mvPreviewUrl(), ag = MV.agreed[name];
-  if (MV.real && !url) MV.real = false;
-  el.innerHTML = `<div class="mk"><div class="mk-bar">${mvPicker(names)}
+  const st = MV.stacks[name], ag = MV.agreed[name];
+  const keep = sameFrame && (live.session.supported || live.session.matches(cached.spec, r.state));
+  const html = `<div class="mk"><div class="mk-bar">${mvPicker(names)}
       <button class="btn" data-mk="new">New screen</button>
       <label class="chk">State <select data-mk-state aria-label="State">${r.states.map(s => `<option ${s === r.state ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
       <span class="mk-modes" role="group" aria-label="Mode"><button class="btn" data-mk="mode" data-mode="use" aria-pressed="${MV.mode === 'use'}" title="Click the page as a user would">Use</button><button class="btn" data-mk="mode" data-mode="select" aria-pressed="${MV.mode === 'select'}" title="Click an element to put its locator in the agent chat box">Select</button></span>
@@ -179,6 +223,7 @@ function renderMockups() {
       <button class="btn" data-mk="reload" title="Draw the page again">Reload</button>
       ${url ? `<label class="chk"><input type="checkbox" data-mk-real ${MV.real ? 'checked' : ''}> Real components</label> <button class="btn" data-mk="setup" title="Check the preview page, or change how it is set up">Check setup</button>` : '<button class="btn" data-mk="setup" title="Draw mockups with your app\'s own components">Set up real components</button>'}
       <span class="chip" id="mkSel" ${MV.sel.length ? '' : 'hidden'}><span data-mk-count>${MV.sel.length} selected</span> <button class="btn" data-mk="ask">Ask the agent</button> <button class="btn" data-mk="clear">Clear</button></span>
+      ${MV.real ? '<span class="tag" id="mkPreviewStatus" role="status"></span>' : ''}
       <span class="spacer"></span>
       ${ag ? `<span class="tag" data-mk-status title="Agreed by ${esc(ag.by)} at ${esc(ag.at)}. Read-only.">${esc(Mockup.statusOf(ag))}${ag.change ? `: ${esc(ag.change)}` : ''}</span>
         ${ag.change && !mvResume(name) ? '' : '<button class="btn primary" data-mk="startchange">Start change</button>'}<button class="btn" data-mk="newdraft">New draft from this</button>`
@@ -188,7 +233,35 @@ function renderMockups() {
     ${r.graphNotes && r.graphNotes.length ? `<div class="note" style="padding:4px 12px" title="State graph checks (advice, nothing is blocked)"><b>State graph:</b> ${r.graphNotes.map(esc).join(' ')}</div>` : ''}
     <div class="mk-body"><iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe>
     <aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
-  const f = $('#mkFrame'); if (f) f.addEventListener('load', mvPostMode);
+  if (keep) {
+    // Replace toolbar/notes only. Never detach, replace or reset src on the live iframe.
+    const next = document.createElement('template'); next.innerHTML = html;
+    const mk = live.frame.closest('.mk'), body = live.frame.parentElement;
+    while (mk.firstChild !== body) mk.firstChild.remove();
+    const fresh = next.content.firstElementChild;
+    while (fresh.firstChild && !(fresh.firstChild.nodeType === 1 && fresh.firstChild.classList.contains('mk-body'))) mk.insertBefore(fresh.firstChild, body);
+    live.invalid = false;
+    mvSendLive(live, cached.spec, r.state);
+  } else {
+    if (live) clearTimeout(live.timer);
+    MV.preview = null;
+    el.innerHTML = html;
+    const f = $('#mkFrame');
+    if (f && MV.real) {
+      const current = { frame: f, key, session: Mockup.previewSession(() => ++MV.previewRevision), invalid: false };
+      MV.preview = current;
+      current.session.request(cached.spec, r.state);
+      f.addEventListener('load', () => {
+        if (MV.preview !== current || $('#mkFrame') !== f || current.invalid) return;
+        // A redraw while loading can have advanced the snapshot. Send the latest validated draft.
+        const c = MV.cache[MV.name];
+        if (c && c.spec && !Mockup.checkDraft(MV.name, c.spec, Ui).error) mvSendLive(current, c.spec, MV.state);
+      });
+      // Start the confirmation timer even when a server fails to load.
+      current.timer = setTimeout(() => { if (MV.preview === current && !current.session.rendered) { current.timedOut = true; mvLiveStatus(); } }, 5000);
+      mvLiveStatus();
+    } else if (f) f.addEventListener('load', mvPostMode);
+  }
   mvSide(name);
 }
 // ---- M4: acceptance and scenarios beside the mockup. Drafts live in mockups/<name>/acceptance/ and scenarios/ (the registry's own shapes), never in the registry's acceptance/ or test-scenarios/.
@@ -212,7 +285,7 @@ async function mvSide(name) {
   const side = $('#mkSide'); if (!side) return;
   const drafts = await mockupDrafts(name);
   if (MV.name !== name || $('#mkSide') !== side) return;
-  const lock = mvIsAgreed(name) ? ' disabled title="This mockup is agreed, so it is read-only. Use New draft from this to write more."' : '';
+  const lock = MV.preview?.invalid && MV.preview.frame === $('#mkFrame') ? ' disabled title="The draft is invalid."' : mvIsAgreed(name) ? ' disabled title="This mockup is agreed, so it is read-only. Use New draft from this to write more."' : '';
   const li = drafts.map(d => `<li><button class="lnk" data-mk="draft" data-path="${esc(d.path)}">${esc(d.id)}</button> <span class="hint">${d.kind}</span></li>`).join('');
   side.innerHTML = `<b>Acceptance and scenarios</b><div class="hint">Drafts for this mockup. They stay in mockups/${esc(name)}/ and never reach the gate.</div>
     <button class="btn" data-mk="acc"${lock}>Write acceptance</button> <button class="btn" data-mk="scn"${lock}>Write scenario</button> <button class="btn" data-mk="jira">Copy for Jira</button>
@@ -265,9 +338,17 @@ const mvPicker = names => `<label class="chk">Mockup <select data-mk-pick aria-l
 // The frame is sandboxed without allow-same-origin, so its origin is the string "null"; the source window is what identifies it.
 window.addEventListener('message', e => {
   const f = $('#mkFrame');
-  if (!f || e.source !== f.contentWindow || e.origin !== 'null') return;
+  if (A.active !== 'special:mockups' || !f || e.source !== f.contentWindow || e.origin !== 'null') return;
   const d = e.data;
   if (!d || typeof d !== 'object') return;
+  const live = MV.preview;
+  if (live && live.frame === f) {
+    if (d.type === 'mockup-rendered') {
+      if (live.session.acknowledge(d)) { clearTimeout(live.timer); mvLiveStatus(); }
+      return;
+    }
+    if (live.invalid || !live.session.accepts(d)) return;
+  }
   if (d.type === 'mockup-select' && MV.mode === 'select') {
     const clean = v => (typeof v === 'string' ? v.slice(0, 200) : null);
     const m = { id: clean(d.id) || '?', slot: clean(d.slot) || '?', component: clean(d.component) || '?', role: clean(d.role), name: clean(d.name) };
@@ -293,6 +374,7 @@ document.addEventListener('click', e => {
   if (from) { mockupFromScreen(from.dataset.mockupFrom); return; }
   const b = e.target.closest('[data-mk]'); if (!b) return;
   const a = b.dataset.mk;
+  if (MV.preview?.invalid && MV.preview.frame === $('#mkFrame') && ['agree', 'startchange', 'newdraft', 'acc', 'scn', 'jira'].includes(a)) return;
   if (a === 'new') mockupNew();
   else if (a === 'setup') mockupSetupOpen();
   else if (a === 'guide') { MV.guide = true; MV.setup = false; openSpecial('special:mockups'); renderMockups(); }
@@ -309,7 +391,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { MV.rev++; renderMockups(); }
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.rev++; renderMockups(); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
