@@ -91,6 +91,9 @@ test('UG014: a popup whose planned file is outside the page code area warns, wit
     assert.match(N.text(g), /src\/loans\/RenewDialog\.tsx/);
     assert.match(N.text(g), /d\.code.*"file"/);
     assert.match(N.text(g), /handover names no popup files for loans/);
+    // a page that names its model element: the warning names the element, not the component
+    const el = lib.map(x => (x.screen === 'loans' ? { ...x, component: 'LoansPage', element: 'Loans' } : x));
+    assert.match(N.text(N.forScreen(el, 'renew', []).items.find(x => x.code === 'UG014')), /outside the code area of Loans\./);
     assert.equal(N.forScreen(lib, 'loans', []).items.filter(x => x.code === 'UG014').length, 1); // the page row shows it too
     N.useLayout(sp => UL.planFor(model, sp, false));
     assert.deepEqual(find(), []);

@@ -375,12 +375,12 @@ export { expect };
     for (const f of ui.specs || []) { try { const o = JSON.parse(f.text); if (o && typeof o === 'object') parsedSpecs.push(o); } catch { /* refused in the loop below */ } }
     // Where each popup's file goes (ui.layout is the designc.json setting, passed by the app; absent or false writes none). Worked out from every spec, not only those in scope.
     const lay = (UL.planFor(model, parsedSpecs, !!ui.layout) || { popups: {} }).popups;
-    const popupInScope = spec => SG.isNewOverlay(spec) && parsedSpecs.some(h => h.screen === spec.host.screen && !SG.isNewOverlay(h) && uiNames.has(h.component));
+    const popupInScope = spec => SG.isNewOverlay(spec) && parsedSpecs.some(h => h.screen === spec.host.screen && !SG.isNewOverlay(h) && uiNames.has(UI.elementOf(h)));
     const screens = [], copies = [], seen = new Set(), plannedNames = new Set();
     const add = f => { if (!seen.has(f.path)) { seen.add(f.path); copies.push({ path: f.path, text: f.text }); } };
     for (const f of [...(ui.specs || [])].sort((x, y) => (x.path < y.path ? -1 : 1))) {
       let spec; try { spec = JSON.parse(f.text); } catch { throw new Error(`handover refused: ${f.path} does not parse as JSON`); }
-      if (!spec || typeof spec !== 'object' || !(uiNames.has(spec.component) || popupInScope(spec))) continue;
+      if (!spec || typeof spec !== 'object' || !(uiNames.has(UI.elementOf(spec)) || popupInScope(spec))) continue;
       const screen = spec.screen, what = SG.isNewOverlay(spec) ? `screen ${screen} (a popup of ${spec.host.screen})` : `screen ${screen}`;
       if (spec.status !== 'bound') throw new Error(`handover refused: ${what} is not bound (${f.path})`);
       const prev = (ui.previews || []).find(p => p.screen === screen);
@@ -413,9 +413,9 @@ export { expect };
         paths: null,
         _spec: spec,
         holdout: hold ? { path: `ui/holdout/${screen}.json`, sha256: hold } : null,
-        holdout_cases: holdoutCases.filter(h => h.element != null && resolveElementName(model, h.element) === spec.component).map(h => ({ criterion: h.criterion, case: h.index, state: h.state, sha256: h.sha256 })),
+        holdout_cases: holdoutCases.filter(h => h.element != null && UI.specOf(spec, resolveElementName(model, h.element))).map(h => ({ criterion: h.criterion, case: h.index, state: h.state, sha256: h.sha256 })),
         _hold: hold || null,
-        _component: spec.component,
+        _component: spec.component, _element: spec.element,
       });
     }
     if (!screens.length) return null;
@@ -439,8 +439,9 @@ export { expect };
       if (s.layout) idEntries.push(`layout\0${s.screen}\0${s.layout.file}\0${s.layout.shared}`);
       for (const h of s.holdout_cases) idEntries.push(`holdout_case\0${h.criterion}\0${h.case}\0${h.sha256}`);
     }
-    const components = screens.map(s => ({ screen: s.screen, component: s._component }));
-    screens.forEach(s => { delete s._hold; delete s._component; });
+    const components = screens.map(s => ({ screen: s.screen, component: s._component, ...(s._element ? { element: s._element } : {}) }));
+    screens.forEach(s => { delete s._hold; delete s._component; delete s._element; });
+    screens.forEach((s, i) => { if (components[i].element) s.element = components[i].element; });
     const doc = { schema: 'designc.handover.ui/1', pack: ui.pin ? { name: ui.pin.name, hash: ui.pin.hash } : null, screens };
     const binary = screens.flatMap(s => Object.entries(s.previews.files).map(([rel, sha256]) => ({ from: `ui/previews/${s.screen}/${rel}`, rel: `ui/previews/${s.screen}/${rel}`, sha256 })));
     return { copies, json: { path: 'ui.json', text: JSON.stringify(doc, null, 2) + '\n' }, idEntries, binary, screens: screens.map(s => s.screen), components, planned: [...plannedNames].sort() };
@@ -783,7 +784,7 @@ export { expect };
     const uiPart = handoverUi({ model: parsedModel, ui: uiIn, inScope: item ? item.elements : null, holdoutCases: acc.holdouts });
     // U3: the in-scope UI elements (Ui.isUiTagged, the rule under Ui.uiElementNames) that have no screen in ui.json, by element id, one by one: screens for some do not
     // silence the others. `ui_required` says the registry has ui.required on. Both are written only when they apply, so a handover without them is unchanged.
-    const screened = new Set(uiPart ? uiPart.components.map(c => c.component) : []);
+    const screened = new Set(uiPart ? uiPart.components.map(c => c.element || c.component) : []);
     const uiUnchecked = [...parsedModel.elements.values()].filter(e => (!item || item.elements.includes(e.name)) && !screened.has(e.name) && UI.isUiTagged(e, x => (x.parent ? parsedModel.elements.get(x.parent) : null))).map(e => parsedModel.label(e.id)).sort();
     const scn = handoverScenarioTests({ files: testScenarios, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [], apiContracts: apiIn || [], packs: domain || [] });
     const feat = handoverFeatures({ files: features, item, elementsDoc, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [] });
@@ -919,7 +920,7 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
       const f2p = [];
       const prefix = `tests/acceptance/${aSlug(e.id)}/`;
       for (const f of specs && specs.files ? specs.files : []) if (f.path.startsWith(prefix)) f2p.push({ kind: 'acceptance', path: f.path, command: `npx playwright test ${quote(f.path)}` });
-      for (const u of ui || []) if (u.component === e.name) { const p = `ui-contract/tests/${u.screen}.page.test.tsx`; f2p.push({ kind: 'ui-page', path: p, command: `npx vitest run --project ui-page ${quote(p)}` }); }
+      for (const u of ui || []) if ((u.element || u.component) === e.name) { const p = `ui-contract/tests/${u.screen}.page.test.tsx`; f2p.push({ kind: 'ui-page', path: p, command: `npx vitest run --project ui-page ${quote(p)}` }); }
       const row = { element: e.id };
       if (e.repo) row.repo = e.repo;
       out.push({ ...row, fail_to_pass: f2p.sort(byPath), pass_to_pass: [...p2p.values()].sort(byPath) });

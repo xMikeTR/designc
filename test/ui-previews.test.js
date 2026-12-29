@@ -50,7 +50,7 @@ const EXPECT = {
   'a placement added after approval': [`${P}: approval is stale: files changed since. Render again, then approve`],
   'spec edited after approval': [`${P}: approval is stale: the spec changed since. Render again, then approve`],
   'missing state picture': [`${P}: no approved preview for state filtered. Render the spec again, then approve`],
-  'UI element with no spec': ['no screen spec for component Other. Add ui/specs/<screen>.json with component "Other"'],
+  'UI element with no spec': ['no screen spec for component Other. Add ui/specs/<screen>.json with "element": "Other" (or component "<Name>" when the element is one component)'],
   'criterion limits the states': [],
   'no UI element': [],
 };

@@ -35,6 +35,7 @@ const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
 const BugIngest = require('./renderer/bug-ingest.js');
+const FactorySession = require('./factory-session');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
 const PeasyAI = require('./peasyai-client.js');
@@ -55,6 +56,7 @@ const { Terminals } = require('./terminal.js');
 
 let terminals = null;
 let win = null, root = null, watcher = null, watchTimer = null, changed = new Set();
+let factorySession = null;
 const running = new Map();
 const STATE_FILE = () => path.join(app.getPath('userData'), 'state.json');
 let state = { recent: [], trusted: [] };
@@ -105,6 +107,7 @@ const INDEX_URL = IpcGuard.ownIndexUrl(path.join(__dirname, 'renderer', 'index.h
 const fromOwnPage = e => IpcGuard.isOwnSender(e.senderFrame, INDEX_URL);
 
 function setRoot(dir) {
+  factorySession = null;
   stopLsp();
   peasyStop();
   if (typeof hub !== 'undefined') hub.disconnectAll();
@@ -1198,6 +1201,96 @@ handle('factory:check', async req => {
     });
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+// The preview kit (Factory owns it; designc keeps no copy): `factory-s2 kit status|add --app <dir>`. The program is derived from the same
+// Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard
+// (never a renderer-supplied absolute path), execFile with fixed arguments, 60 s. `add` runs only from a button press; status only reads.
+// Anything but a clean answer is {unavailable: reason}.
+// The wizard's app path is repo/dir, or just the repo alias for an app at that repo's root (codeTarget only knows alias + '/').
+function kitTarget(p, rel) {
+  const repos = repoRoots();
+  if (repos && Object.prototype.hasOwnProperty.call(repos, rel)) return { base: repos[rel], rel: '' };
+  return codeTarget(p, rel);
+}
+handle('factory:kit', async req => {
+  if (!root) return { unavailable: 'no folder is open' };
+  const action = req && req.action;
+  if (action !== 'status' && action !== 'add') return { unavailable: 'unknown kit action' };
+  const d = FactoryCheck.derive(readSettings().dispatch, 'kit');
+  if (d.error) return { unavailable: d.error };
+  let app;
+  try { const t = kitTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
+  if (!fs.existsSync(app)) return { unavailable: 'the app folder was not found' };
+  if (action === 'status' && req.explicit !== true) {
+    // The automatic read when the wizard opens never asks: an untrusted folder or unapproved settings answer {untrusted}, and the row offers a button.
+    if (state.trustAllFolders !== true && !folderTrusted()) return { untrusted: true };
+    if (!(await gateCheck('factory', { quiet: true })).ok) return { untrusted: true };
+  } else { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
+  const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
+  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update);
+  const auto = action === 'status' && req.explicit !== true, inh = await inheritList(auto, !auto);   // the automatic read never opens a dialog
+  return new Promise(resolve => {
+    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+      if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
+      if (err && err.killed) return resolve({ unavailable: 'it did not finish in 60 seconds' });
+      if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
+      const code = err ? err.code : 0;
+      resolve(action === 'status' ? FactoryCheck.parseKitStatus(stdout, code, stderr) : FactoryCheck.parseKitAdd(stdout, code, stderr));
+    });
+  });
+});
+// Build can attach to one Factory-owned source session. A native picker chooses the original repo, and only the
+// approved Factory command can be called. Background refresh never prompts for trust or starts the runtime.
+const sessionDetached = { unavailable: 'Attach to a Factory session first.', reattach: true };
+async function readFactorySession(session) {
+  if (!session?.cmd || session !== factorySession || session.registry !== root) return sessionDetached;
+  const command = FactorySession.command(readSettings().dispatch, session.repo, session.id);
+  if (JSON.stringify(command) !== JSON.stringify(session.cmd) || !(state.trustAllFolders || folderTrusted())) {
+    return { unavailable: 'Folder trust or the Factory command changed. Attach again to approve the current settings.', reattach: true };
+  }
+  if (session.pending) return session.pending;
+  session.pending = (async () => {
+    const approval = await gateCheck('factory', { quiet: true });
+    if (!approval.ok) return { unavailable: approval.message, reattach: true };
+    if (session !== factorySession || session.registry !== root) return sessionDetached;
+    if (JSON.stringify(FactorySession.command(readSettings().dispatch, session.repo, session.id)) !== JSON.stringify(command)) {
+      return { unavailable: 'The Factory command changed. Attach again.', reattach: true };
+    }
+    const result = await FactorySession.status(command, session);
+    if (session !== factorySession || session.registry !== root) return sessionDetached;
+    return { ...result, manualRefresh: session.manualRefresh };
+  })();
+  try { return await session.pending; } finally { session.pending = null; }
+}
+handle('factorySession:attach', async id => {
+  if (!root) return { unavailable: 'Open a folder first.' };
+  if (!FactorySession.validId(id)) return { unavailable: 'Use the 32-character session ID printed by Factory.' };
+  const session = { registry: root, id };
+  factorySession = session;
+  try {
+    const chosen = await dialog.showOpenDialog(win, { title: 'Choose the original source repository passed to Factory', properties: ['openDirectory'] });
+    if (chosen.canceled || !chosen.filePaths[0] || factorySession !== session) return { canceled: true };
+    session.repo = fs.realpathSync(chosen.filePaths[0]);
+    const command = FactorySession.command(readSettings().dispatch, session.repo, id);
+    if (command.error) return { unavailable: command.error };
+    const blocked = await gateProgram('factory', [command.exe, ...command.args].join(' '));
+    if (blocked) return { unavailable: blocked };
+    if (factorySession !== session) return { canceled: true };
+    session.cmd = command;
+    session.manualRefresh = /^dotnet(?:\.exe)?$/i.test(path.basename(command.exe)) && command.args[0] === 'run';
+    const first = await readFactorySession(session);
+    return first.reattach || !first.unavailable ? first : { ...first, attached: true }; // the session is held; only the first read failed
+  } catch {
+    return { unavailable: 'Could not attach to the Factory session. Choose the original source repository and try again.' };
+  } finally {
+    if (!session.cmd && factorySession === session) factorySession = null;
+  }
+});
+handle('factorySession:status', () => readFactorySession(factorySession));
+handle('factorySession:detach', () => { factorySession = null; });
+handle('factorySession:open', () => {
+  const session = factorySession;
+  return FactorySession.open({ session, current: () => session === factorySession, read: readFactorySession, openExternal: url => shell.openExternal(url) });
 });
 // PeasyAI (P's own MCP server): AI generation of P with compile, model-check and fix loops. The server is started lazily, over stdio,
 // only for a trusted folder, from designc.json `p.ai` (default `peasyai-mcp` from PATH), and only by something the person did:

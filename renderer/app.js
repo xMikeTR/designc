@@ -3025,7 +3025,7 @@ function buildSidebar() {
 // What Ledger.system3 needs to join rows to screens: each spec's screen and component, each parity scenario's screen.
 function system3Input() {
   const specs = [];
-  for (const f of ((A.ui && A.ui.specs) || [])) { try { const o = JSON.parse(f.text); if (o && typeof o.screen === 'string') specs.push({ screen: o.screen, component: o.component }); } catch { /* an unreadable spec joins nothing */ } }
+  for (const f of ((A.ui && A.ui.specs) || [])) { try { const o = JSON.parse(f.text); if (o && typeof o.screen === 'string') specs.push({ screen: o.screen, component: o.component, element: o.element }); } catch { /* an unreadable spec joins nothing */ } }
   return { specs, scenarios: (A.parity || []).map(s => ({ id: s.id, screen: s.screen })) };
 }
 function escapeMetricsHtml(L) {
@@ -3535,6 +3535,7 @@ function buildDash() {
   const totalCost = taskCosts.length ? taskCosts.reduce((a, c) => a + c, 0) : null;
   const needs = L.filter(e => e.kind === 'needs_decision');
   let h = `<div class="dash"><h1>Build</h1><p class="lede">What the coding pipeline did with the handed-over design, from <span class="code">ledger/*.jsonl</span>. The checks are the decisions' own checks, so a failure here is a design question, not only a red build.</p>`;
+  h += factorySessionBlock();
   h += runsBlock();
   h += telemetryBlock();
   if (L.some(e => e.sample)) h += `<span class="samplenote">Includes sample events from ledger/pipeline.jsonl</span>`;
@@ -3914,13 +3915,14 @@ host.onCheckOutput((_id, chunk) => appendOutput(chunk));
 
 async function onFolder(info) {
   if (!info) return;
+  resetFactorySessionView();
   lspStop();
   for (const [, b] of A.buffers) b.model.dispose();
   A.peasy = undefined;
   A.buffers.clear(); A.tabs = []; A.active = null; A.selected = null; A.zoom = 'fit'; A.cmSel = null; A.cmZoom = 'fit'; A.grill = { busy: false, questions: [], error: null };
   A.canvasApi = null; A.canvasLayout = null;
   A.cmLevel = 'container'; A.cmScope = null; A.asbuiltFull = null;
-  A.root = info; A.testDeps = null; A.tree = await host.tree();
+  A.root = info; if (typeof mvReset === 'function') mvReset(); A.testDeps = null; A.tree = await host.tree();
   // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
   A.importDir = await host.importRemembered().catch(() => null); A.concerns = {};
   await reloadAll();

@@ -25,6 +25,7 @@
         "additionalProperties": false,
         "properties": {
           "screen": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "element": { "type": "string", "description": "Present only when the spec sets `element`: the model element this screen realises. It takes precedence over the spec's component when a consumer joins a model element to a screen." },
           "spec": { "$ref": "#/$defs/file" },
           "template": { "$ref": "#/$defs/file" },
           "components": {

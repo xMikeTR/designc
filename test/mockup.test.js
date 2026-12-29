@@ -299,3 +299,42 @@ test('M4 carry-over writer copies drafts to the real places and never overwrites
   assert.equal(r2.error, undefined); assert.equal(r2.done.length, 2);
   assert.match(src, /data-mk="acc"\$\{lock\}/); assert.match(src, /async function mvWriteAcceptance\(\) \{\n  if \(mvIsAgreed/);
 });
+
+test('specFor: element (any name) and component are separate; a draft\'s stale element never survives', () => {
+  const stale = { ...spec, element: 'old-ui', component: 'OldPage' };
+  const a = Mockup.specFor(stale, { screen: 'maps', element: 'workbench-maps-ui', component: 'MapsPage' });
+  assert.equal(a.element, 'workbench-maps-ui'); assert.equal(a.component, 'MapsPage');
+  assert.equal(Mockup.checkDraft('maps', a, Ui).error, undefined);
+  const b = Mockup.specFor(stale, { screen: 'orders', element: 'OrdersPage' });
+  assert.equal(b.component, 'OrdersPage'); assert.ok(!('element' in b), 'no element when it equals the component, and the stale one is gone');
+  const c = Mockup.specFor(stale, { screen: 'orders', element: 'OrdersPage', component: 'OrdersPage' });
+  assert.ok(!('element' in c));
+});
+
+test('promote form and mint card: the element is picked apart from the component and a changed mapping is shown', () => {
+  const rd = f => require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', f), 'utf8');
+  const mv = rd('mockupview.js'), ag = rd('agent.js');
+  assert.match(mv, /key: 'component', label: 'React component'/);
+  assert.match(mv, /Name the model element the screen realises/);
+  assert.ok(!/The element is a component name/.test(mv), 'a kebab-case element is no longer refused as a component name');
+  assert.match(ag, /element: \$\{oldSpec && oldEl !== newEl \? `\$\{oldEl \|\| 'none'\} → \$\{newEl\}`/);
+  assert.match(ag, /component: \$\{m\.spec\.component\}/);
+});
+
+test('prefill picks the model element by element first; the promote diff shows a changed element', () => {
+  const mapped = { ...spec, element: 'workbench-maps-ui' };
+  assert.equal(Mockup.prefill({ spec: mapped, elements: ['Other', 'workbench-maps-ui', spec.component], rows: ['ready'] }).element, 'workbench-maps-ui');
+  assert.equal(Mockup.prefill({ spec: mapped, elements: [spec.component], rows: ['ready'] }).element, null, 'component no longer picks an element the spec overrides');
+  const d = Mockup.diff(spec, mapped);
+  assert.deepEqual(d.element, { from: spec.component, to: 'workbench-maps-ui' });
+  assert.equal(Mockup.diffText(d), `element: ${spec.component} → workbench-maps-ui.`);
+  assert.match(Mockup.diffText(Mockup.diff(spec, spec)), /No difference/);
+});
+
+test('diff: changing only the React component of a spec with an explicit element is a difference', () => {
+  const a = { ...spec, element: 'workbench-maps-ui', component: 'OldPage' }, b = { ...a, component: 'MapsPage' };
+  const d = Mockup.diff(a, b);
+  assert.equal(d.element, undefined);
+  assert.deepEqual(d.component, { from: 'OldPage', to: 'MapsPage' });
+  assert.equal(Mockup.diffText(d), 'component: OldPage → MapsPage.');
+});

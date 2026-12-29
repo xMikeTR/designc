@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { confine } = require('./paths');
 const Mockup = require('./renderer/mockup.js');
+const Ui = require('./renderer/ui.js');
 
 const read = (root, rel) => fs.readFileSync(confine(root, rel), 'utf8');
 function readDir(root, rel) {
@@ -33,6 +34,8 @@ function serve(root, rawUrl) {
     let url = null;
     try { const s = JSON.parse(read(root, 'designc.json')); url = s && s.ui && s.ui.preview && s.ui.preview.url; } catch { /* none */ }
     if (typeof url !== 'string') return text(404, 'designc.json has no ui.preview.url');
+    const checked = Mockup.checkDraft(name, spec, Ui);
+    if (checked.error) return text(400, checked.error);
     const r = Mockup.relayPage(spec, state, url);
     if (r.error) return text(400, r.error);
     return { status: 200, headers: { ...NO_STORE, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': r.csp }, body: r.html };

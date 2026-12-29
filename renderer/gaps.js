@@ -54,10 +54,10 @@ const Gaps = (() => {
     }
     else if (u && u.tagged.length) {
       for (const name of u.tagged) {
-        const sp = (ctx.screens || []).find(x => x.component === name);
+        const sp = (ctx.screens || []).find(x => (x.element || x.component) === name);
         if (!sp) {
           shown.add(name);
-          const lg = (ctx.legacy || []).find(x => x.component === name);
+          const lg = (ctx.legacy || []).find(x => (x.element || x.component) === name);
           out.push(row('po', `screen:${name}`, `${name} has no screen`, `No ui/specs file draws ${name}${lg ? `; a legacy spec (${lg.screen}) can be copied as the start` : ''}.`, lg ? { type: 'data', attr: 'data-uicopy', value: lg.screen, label: 'Copy legacy spec' } : null));
         } else if (!sp.approved) {
           shown.add(name);
@@ -89,7 +89,7 @@ const Gaps = (() => {
       let m;
       if ((m = /screen (\S+) is not bound/.exec(msg)) || (m = /screen (\S+) has no approved previews/.exec(msg))) {
         const sp = (ctx.screens || []).find(x => x.screen === m[1]);
-        out.push(row('builder', `screen:${sp ? sp.component : m[1]}`, `Screen ${m[1]} would stop the handover`, msg, sp ? screenAct(sp, false) : null));
+        out.push(row('builder', `screen:${sp ? (sp.element || sp.component) : m[1]}`, `Screen ${m[1]} would stop the handover`, msg, sp ? screenAct(sp, false) : null));
       } else if ((m = /scenario (\S+?):/.exec(msg)) && (ctx.scenarioRecs || []).some(r => String(r.id) === m[1] && r._path)) {
         out.push(row('builder', `scn:${m[1]}`, `Scenario ${m[1]} would stop the handover`, msg, { type: 'data', attr: 'data-file', value: ctx.scenarioRecs.find(r => String(r.id) === m[1]).path || ctx.scenarioRecs.find(r => String(r.id) === m[1])._path, label: 'Open scenario' }));
       } else if (/no code area, own or inherited/.test(msg)) {

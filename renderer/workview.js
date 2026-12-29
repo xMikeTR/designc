@@ -521,6 +521,12 @@ async function workKindNext(id, alt) {
     if (!grillInPanel(text)) toast('Record the finding needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
     return;
   }
+  if (n.action === 'reprodraft') {
+    const have = (A.testScenarios || []).find(t => Work.reproMatches(it, n.line, t.rec));
+    const text = `Draft the repro steps of bug line ${n.line.id} of work item ${it.id}${have ? ` (${have.path})` : ''}: ${Untrusted.wrap(`bug line ${n.line.id}`, [n.line.text, n.line.expected && `expected: ${n.line.expected}`, n.line.actual && `actual: ${n.line.actual}`, n.line.steps && `steps: ${n.line.steps}`, n.line.given && `given: ${n.line.given}`].filter(Boolean).join('; '))}. Ask me what you cannot tell from that, then call fill_repro_scenario once with item "${it.id}", line "${n.line.id}", real given, when and then sentences (no TODO) and why. Never invent a step.`;
+    if (!grillInPanel(text)) toast('Draft with the agent needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    return;
+  }
   if (n.action === 'repro') {
     const have = (A.testScenarios || []).find(t => n.line.id ? Work.reproMatches(it, n.line, t.rec) : [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
     if (have) return openFile(have.path);
@@ -663,7 +669,7 @@ function depthFor(req) {
   });
 }
 // The screen-spec facts of one requirement's UI elements for Flow.of (`s.screen`): is a pack pinned, is a kind: ui registry listed to pin
-// from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.component) and its previews.
+// from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.element, else spec.component) and its previews.
 // Is a UI pack pinned, and is a kind: ui registry listed to pin from: the two facts Flow and the Compose notice share.
 function uiPackFacts() {
   const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length));
@@ -672,7 +678,7 @@ function uiPackFacts() {
 function uiScreenFacts(req, tagged) {
   const { screens, legacy } = gapsScreens();
   return { ...uiPackFacts(), none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
-    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.component === name), legacy.find(x => x.component === name))) };
+    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => (x.element || x.component) === name), legacy.find(x => (x.element || x.component) === name))) };
 }
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
 function flowState(req) {
@@ -726,7 +732,7 @@ async function workFromRequirement(reqId) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return;
   if (!(req.elements || []).length) return toast(`Map ${reqId} to elements first: a work item changes design elements.`, 'warning');
   const elements = req.elements.map(n => { const e = A.model && Core.resolveElement(A.model, n); return e ? { name: n, code: Core.get(e, 'd.code'), repo: Core.get(e, 'd.repo') } : null; }).filter(Boolean);
-  const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component }; } catch { return null; } }).filter(Boolean);
+  const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component, element: s.element }; } catch { return null; } }).filter(Boolean);
   const d = Work.fromRequirement({ req, elements, screens, landing: Landing.forHandover(A.landings || [], [String(reqId)], A.ledger || []).items.length > 0, repos: A.cfg.repos || null, gate: (A.cfg.work || {}).gate || null });
   await workNew({ ...d.prefill, title: d.title });
   if (d.notes.length) toast(`Check the item: ${d.notes.join(' ')}`, 'warning');
@@ -1002,7 +1008,7 @@ async function workImportBugs(targetId) {
     const name = await askText('A short title for the new bug item', `Bugs from ${f.name.replace(/\.[^.]+$/, '')}`); if (name == null || !name.trim()) return;
     const id = Core.slugId(`W ${name}`.trim(), new Set((A.work || []).map(i => i.id)));
     path = `work/${id}.yaml`;
-    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps }));
+    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps, given: l.given }));
     after = Work.setKind(Work.prefill(WORK_TEMPLATE(id).replace('title: ""', `title: ${yamlStr(name.trim())}`), { requirement: where.req === '-' ? null : where.req, elements: where.elements, evidence: ev, reason: where.req === '-' ? `Bugs imported from ${f.name}` : null }), 'bug');
     title = `New bug item ${id} with ${plural(lines.length, 'bug line')}`;
   }

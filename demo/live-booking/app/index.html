@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f3eb">
+    <title>Flight booking</title>
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <div class="wordmark">
+          <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="9" fill="currentColor"/>
+            <path d="M8 24 26 10l-6 17-3-7-9 4Z M17 20l5-5" fill="none" stroke="#fffdf7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Flight booking</span>
+        </div>
+        <span class="sample-label">Sample booking</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="page-heading">
+        <h1>Review your trip</h1>
+        <p>Request a sample booking and review the approval decision.</p>
+      </div>
+
+      <div class="booking-layout">
+        <section class="itinerary" aria-labelledby="headline">
+          <div class="ticket">
+            <div class="ticket-head">
+              <h2 id="headline">Flight itinerary</h2>
+              <span class="flight-code">TAP <span>TP 1350</span></span>
+            </div>
+            <div class="route">
+              <div class="airport">
+                <strong>LIS</strong>
+                <span>Lisbon</span>
+              </div>
+              <svg class="route-art" viewBox="0 0 256 84" aria-hidden="true">
+                <path d="M8 64C66 10 126 7 180 38c27 15 45 22 68 21" fill="none" stroke="currentColor" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="3 6"/>
+                <circle cx="8" cy="64" r="3" fill="currentColor"/>
+                <circle cx="248" cy="59" r="3" fill="currentColor"/>
+                <g transform="translate(128 26) rotate(72)">
+                  <circle r="24" fill="#d5ebe1"/>
+                  <path d="M0-15c1.7 0 2.5 2 2.5 4v7.5L13 3v2.8L2.5 2.5v7l4 3v1.8L0 12.5l-6.5 1.8v-1.8l4-3v-7L-13 5.8V3l10.5-6.5V-11c0-2 .8-4 2.5-4Z" fill="#153d36"/>
+                </g>
+              </svg>
+              <div class="airport arrival">
+                <strong>LHR</strong>
+                <span>London Heathrow</span>
+              </div>
+            </div>
+            <dl class="ticket-times">
+              <div>
+                <dt>Departure</dt>
+                <dd><time datetime="09:10">09:10</time></dd>
+              </div>
+              <div>
+                <dt>Arrival</dt>
+                <dd><time datetime="11:55">11:55</time></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="itinerary-details">
+            <dl>
+              <div>
+                <dt>Passenger</dt>
+                <dd>Maya Chen</dd>
+              </div>
+              <div>
+                <dt>Travel date</dt>
+                <dd><time datetime="2027-09-12">12 Sep 2027</time></dd>
+              </div>
+              <div>
+                <dt>Trip</dt>
+                <dd>One way</dd>
+              </div>
+            </dl>
+            <div class="fare">
+              <p>Sample fare</p>
+              <strong>€184</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="approval" aria-labelledby="approval-title">
+          <div class="approval-head">
+            <h2 id="approval-title">Booking approval</h2>
+            <span id="stage" class="stage">Ready to start</span>
+          </div>
+          <p id="notice" class="notice" role="status">Try booking to start the approval flow.</p>
+          <div class="actions">
+            <button type="button" class="primary" id="request">Try booking</button>
+            <button type="button" class="positive" id="approve" disabled>Approve</button>
+            <button type="button" id="deny" disabled>Deny</button>
+          </div>
+          <div class="evidence">
+            <div class="evidence-head">
+              <h3>Evidence log</h3>
+              <button type="button" class="reset" id="reset">Reset</button>
+            </div>
+            <div role="log" aria-label="Booking evidence">
+              <ol id="events" role="list"></ol>
+              <p class="events-empty">Booking events will appear here.</p>
+            </div>
+          </div>
+          <div class="factory">
+            <div class="factory-head">
+              <div class="factory-meta">
+                <h3>Factory check</h3>
+                <span id="revision">Awaiting check result</span>
+              </div>
+              <span class="check-badge" id="check" data-state="pending">Pending</span>
+            </div>
+            <p id="check-message" hidden></p>
+            <p class="active-revision" id="active-revision">Active guard · Startup</p>
+            <div class="actions">
+              <button type="button" id="change" disabled>Change approval rule</button>
+              <button type="button" class="primary" id="apply" disabled>Apply revision</button>
+            </div>
+            <p id="change-error" role="alert" hidden></p>
+            <p id="apply-error" role="alert" hidden></p>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

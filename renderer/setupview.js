@@ -233,11 +233,11 @@ function setupUxHtml() {
 }
 function setupDispatchHtml() {
   const d = SU.draft.dispatch;
-  if (!d) return '<div class="block su-sec"><h3>Dispatch</h3><div class="note">designc.json names several dispatch targets. Edit them in the file; this page leaves them as they are. <button class="l" data-su-open>Open designc.json</button></div></div>';
+  if (!d) return '<div class="block su-sec" id="suSec-dispatch"><h3>Dispatch</h3><div class="note">designc.json names several dispatch targets. Edit them in the file; this page leaves them as they are. <button class="l" data-su-open>Open designc.json</button></div></div>';
   const errs = new Map(SU.errors.map(e => [e.field, e.msg]));
   const row = (f, label, ph, help) => `<label class="su-row${errs.has(`dispatch.${f}`) ? ' bad' : ''}"><span>${esc(label)}</span>
     <input data-su="dispatch.${f}" ${errs.has(`dispatch.${f}`) ? 'aria-invalid="true"' : ''} value="${esc(d[f])}" placeholder="${esc(ph)}" spellcheck="false"><small>${esc(errs.get(`dispatch.${f}`) || help)}</small></label>`;
-  return `<div class="block su-sec"><h3>Dispatch</h3><div class="note">How a frozen handover is built. Build shows this command on a confirm card; Confirm types it into the Terminal and presses Enter. Nothing runs until you confirm. Leave it blank until you have a build command. It can use {handover}, {repo}, {registry}, {base}, {run} and {legacy}. {repo} is the codebase set on the Code map.</div>
+  return `<div class="block su-sec" id="suSec-dispatch"><h3>Dispatch</h3><div class="note">How a frozen handover is built. Build shows this command on a confirm card; Confirm types it into the Terminal and presses Enter. Nothing runs until you confirm. Leave it blank until you have a build command. It can use {handover}, {repo}, {registry}, {base}, {run} and {legacy}. {repo} is the codebase set on the Code map.</div>
     <div class="su-body">${row('command', 'Command', '<your build program> --handover {handover} --repo {repo}', 'One line. Leave blank for no Dispatch button.')}
     ${row('label', 'Button label', 'Build it', 'Shown on the button. Blank reads Dispatch.')}
     ${row('resume', 'Resume command', '<your build program> --handover {handover} --run-id {run}', 'Optional: restarts a parked run.')}
