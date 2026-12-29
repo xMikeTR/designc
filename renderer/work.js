@@ -16,7 +16,7 @@ const Work = (() => {
   // A bug entry is what QA (or anyone) saw, in their own words, when there is no Jira issue: one line, plus expected and actual.
   // F3: it may also carry `id` (the line's id in its item, B1, B2: stable, never reused), `key` (the tracker's own id: a Jira or ADO key)
   // and `steps` (the reported repro steps, one line). A jira entry may carry `id` too.
-  const BUG_KEYS = ['expected', 'actual', 'id', 'key', 'steps'];
+  const BUG_KEYS = ['expected', 'actual', 'id', 'key', 'steps', 'given'];
   const LINE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
   const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
 
@@ -664,8 +664,8 @@ const Work = (() => {
     const str = v => (typeof v === 'string' ? v.trim() : '');
     const raw = [];
     list(item && item.evidence).forEach((e, index) => {
-      if (e && typeof e.bug === 'string' && e.bug.trim()) raw.push({ id: str(e.id), key: e.bug.trim(), source: str(e.key), text: e.bug.trim(), expected: str(e.expected), actual: str(e.actual), steps: str(e.steps), index });
-      else if (e && typeof e.jira === 'string' && e.jira.trim()) raw.push({ id: str(e.id), key: e.jira.trim(), source: e.jira.trim(), text: e.jira.trim(), expected: '', actual: '', steps: '', index });
+      if (e && typeof e.bug === 'string' && e.bug.trim()) raw.push({ id: str(e.id), key: e.bug.trim(), source: str(e.key), text: e.bug.trim(), expected: str(e.expected), actual: str(e.actual), steps: str(e.steps), given: str(e.given), index });
+      else if (e && typeof e.jira === 'string' && e.jira.trim()) raw.push({ id: str(e.id), key: e.jira.trim(), source: e.jira.trim(), text: e.jira.trim(), expected: '', actual: '', steps: '', given: '', index });
     });
     const used = new Set(raw.map(r => r.id).filter(Boolean).concat(movedIds(item)));
     let n = 0;
@@ -716,6 +716,8 @@ const Work = (() => {
     const names = reproOfs(rec);
     return names.includes(lineRef(item, line)) || names.includes(line.key) || (!!line.source && names.includes(line.source)) || (lines.length === 1 && names.includes(String(item.id)));
   }
+  // J3: a line with no `given` of its own starts its repro from a guess; the line and the repro card say so until a given is written.
+  const givenGuessed = line => !!line && !String(line.given || '').trim();
   // A repro test scenario file for one bug line: the ids and sentences designc can derive, TODOs for the rest. {path, text}. Named by the
   // line id (<item>-repro-B2); a line with no id (an item with no bug line) takes the next number.
   function reproStub(item, line, taken = []) {
@@ -850,7 +852,7 @@ const Work = (() => {
   }
   // One new bug entry as the flow line prefill() writes. line: {summary, expected, actual, id, key, steps}.
   function lineEntry(l) {
-    const parts = [`bug: ${jq(l.summary)}`, ...['expected', 'actual', 'id', 'key', 'steps'].filter(k => typeof l[k] === 'string' && l[k].trim()).map(k => `${k}: ${jq(l[k].trim())}`)];
+    const parts = [`bug: ${jq(l.summary)}`, ...['expected', 'actual', 'id', 'key', 'steps', 'given'].filter(k => typeof l[k] === 'string' && l[k].trim()).map(k => `${k}: ${jq(l[k].trim())}`)];
     return `  - { ${parts.join(', ')} }`;
   }
   // The next free line id of an item: one past every B<n> it uses (explicit, derived or moved away: a tombstone keeps its id).
@@ -961,6 +963,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, givenGuessed, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

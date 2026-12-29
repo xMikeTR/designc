@@ -394,6 +394,27 @@ handle('bugs:pick', async () => {
     return { name: path.basename(file), text: fs.readFileSync(file, 'utf8') };
   } catch (e) { return { error: `Could not read ${file}: ${e.message}` }; }
 });
+// J2: Jira tickets by key, through scripts/fetch-jira.py (read-only GET; the token is the one in JIRA_TOKEN / JIRA_USER, never stored or passed
+// as an argument). The script writes into a temp folder that is read and removed here. Returns {issues: [{key, title, body}], report} or {error};
+// `report` is the script's counts and reasons, which never carry ticket text. No ticket text is logged.
+const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
+handle('bugs:jiraState', async () => ({ token: !!process.env.JIRA_TOKEN, user: !!process.env.JIRA_USER }));
+handle('bugs:jira', async (base, keys) => {
+  if (typeof base !== 'string' || !base.trim()) return { error: 'Give the Jira site address, like https://example.atlassian.net.' };
+  if (!Array.isArray(keys) || !keys.length || keys.length > 20 || !keys.every(k => typeof k === 'string' && JIRA_KEY.test(k))) return { error: 'Give 1 to 20 issue keys like ABC-123.' };
+  if (!process.env.JIRA_TOKEN) return { error: 'JIRA_TOKEN is not set for designc. Set it (and JIRA_USER for Jira Cloud) where you start designc, then start it again.' };
+  const script = path.join(__dirname, 'scripts', 'fetch-jira.py').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-jira-'));
+  const env = { PATH: process.env.PATH || '', JIRA_TOKEN: process.env.JIRA_TOKEN, ...(process.env.JIRA_USER ? { JIRA_USER: process.env.JIRA_USER } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
+  try {
+    const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, base.trim(), dir, '--no-images', ...keys],
+      { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => resolve(err && err.code === 'ENOENT' ? null : `${stdout || ''}${stderr || ''}`.trim())));
+    if (report == null) return { error: 'python3 was not found on this machine, so designc cannot fetch from Jira.' };
+    const issues = [];
+    for (const k of keys) { try { issues.push({ key: k, text: fs.readFileSync(path.join(dir, `${k}.md`), 'utf8') }); } catch {} }
+    return { issues, report: report.split('\n').slice(0, 30).join('\n') };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 handle('import:remembered', async () => importDir);
 // Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.
 handle('import:use', async rel => {
