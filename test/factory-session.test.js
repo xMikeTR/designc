@@ -218,3 +218,23 @@ test('a refused open still applies the refreshed stopped snapshot to the panel',
   assert.equal(state.attached, false);
   assert.equal(state.stale, true);
 });
+
+test('a background poll does not release the busy state of an Open action in flight', async () => {
+  const view = await fs.readFile(path.join(__dirname, '../renderer/factory-session-view.js'), 'utf8');
+  const app = await fs.readFile(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  let finish;
+  const context = vm.createContext({
+    document: { addEventListener() {} }, setInterval() {}, A: { active: 'other' },
+    host: { factorySessionStatus: () => new Promise(resolve => { finish = resolve; }) },
+  });
+  vm.runInContext(app.split('\n').find(line => line.startsWith('const esc =')) + '\n' + view, context);
+  const state = vm.runInContext('factorySessionView', context);
+  Object.assign(state, { attached: true, result: { ...payload } });
+  state.polling = false;
+  const polling = context.pollFactorySession(false);   // background: does not set busy
+  state.busy = true;                                    // the user clicks Open while the poll is in flight
+  finish({ ...payload });
+  await polling;
+  assert.equal(state.busy, true);
+  assert.equal(state.polling, false);
+});

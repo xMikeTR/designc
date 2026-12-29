@@ -95,7 +95,7 @@ async function pollFactorySession(manual) {
   }
   try { updateFactorySessionView(view, await host.factorySessionStatus()); }
   catch { updateFactorySessionView(view, { unavailable: 'Could not read Factory session status. Try refreshing.' }); }
-  view.busy = false;
+  if (manual) view.busy = false; // only a manual poll set it; a background poll must not release an Open or Attach in flight
   view.polling = false;
   if (view === factorySessionView && (manual || JSON.stringify([view.result, view.error]) !== previous)) refreshFactorySessionBlock();
 }
