@@ -1,0 +1,46 @@
+'use strict';
+// Hermetic scripted simulation. No model or real tool invocation, and no evidence ledger.
+const { readInputs, options } = require('./compile.cjs');
+const { compileIR } = require('./ir.cjs');
+const { generateScenarios } = require('./paths.cjs');
+const { createGuard } = require('./guard.cjs');
+const { checkTrace } = require('./monitor.cjs');
+function simulate(ir, dataset, guardFactory = () => createGuard(ir, { policy: () => true })) {
+  return dataset.scenarios.map(scenario => {
+    const guard = guardFactory();
+    const actual = scenario.actions.map(action => {
+      const method = ['grant','deny'].includes(action.type) ? 'approval' : 'dispatch';
+      return guard[method](action).ok;
+    });
+    const trace = guard.trace();
+    const check = checkTrace(ir, trace);
+    return { id: scenario.id, ok: actual.length === scenario.expect.length &&
+      actual.every((v, i) => v === scenario.expect[i]) && check.ok,
+      actual, expected: scenario.expect, check, trace };
+  });
+}
+function counterexample(ir, results) {
+  // Mutation of an observation, not an actual tool effect: remove approval event from a positive trace.
+  const human = new Set(ir.tools.filter(t => t.approval === 'human').map(t => t.id));
+  const result = results.find(r => r.ok && r.trace.some(e => e.type === 'authorized' && human.has(e.tool)));
+  if (!result) return null;
+  const call = result.trace.find(e => e.type === 'authorized' && human.has(e.tool));
+  const mutatedTrace = result.trace.filter(e => !(e.type === 'approval' && e.decision === 'granted' &&
+    e.tool === call.tool && e.operation === call.operation && e.argsHash === call.argsHash));
+  const check = checkTrace(ir, mutatedTrace);
+  return { label: 'Synthetic counterexample: trusted approval omitted from trace', scenario: result.id, detected: !check.ok, violations: check.violations, trace: mutatedTrace };
+}
+module.exports = { simulate, counterexample };
+if (require.main === module) {
+  try {
+    const opts = options(process.argv.slice(2), ['model','agents','behaviour'], ['behaviour']);
+    const {agents, behaviour} = readInputs(opts);
+    const ir = compileIR(agents, behaviour);
+    const results = simulate(ir, generateScenarios(ir));
+    const failed = results.filter(r => !r.ok);
+    const mutation = counterexample(ir, results);
+    console.log(JSON.stringify({ designHash: ir.designHash, advisory: true,
+      scenarios: results.length, passed: results.length - failed.length, failed, mutation }, null, 2));
+    if (failed.length || (mutation && !mutation.detected)) process.exitCode = 1;
+  } catch (err) { console.error(err.message); process.exitCode = 1; }
+}

@@ -1,0 +1,109 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createHash } = require('node:crypto');
+const { modelInput, inputs, snapshot, evaluate, createSession } = require('../demo/live-booking/binding.cjs');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'binding-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'registry'));
+  const model = path.join(root, modelInput);
+  const base = fs.readFileSync(path.join(__dirname, '../demo/agent-assurance/workspace.dsl'), 'utf8');
+  fs.writeFileSync(model, base);
+  fs.copyFileSync(path.join(__dirname, '../demo/agent-assurance/behaviour.json'), path.join(root, 'behaviour.json'));
+  fs.mkdirSync(path.join(root, 'agent-assurance'));
+  for (const name of inputs.filter(p => p.startsWith('agent-assurance/'))) {
+    fs.copyFileSync(path.join(__dirname, '..', name), path.join(root, name));
+  }
+  return { root, model, base };
+}
+
+function passing(root, revision) {
+  const { modelRevision, inputHash } = snapshot(root);
+  return { status: 'passed', revision, modelRevision, inputHash, modelInput, message: 'Checked' };
+}
+
+test('the booking check refuses invalid DSL, unsafe approval and changed harness files', t => {
+  const { root, model, base } = fixture(t);
+  const first = snapshot(root);
+  assert.equal(first.modelRevision, createHash('sha256').update(base).digest('hex'));
+  assert.equal(evaluate(first).code, 0);
+  fs.writeFileSync(model, base.replace('"human"', '"none"'));
+  assert.equal(evaluate(snapshot(root)).code, 11);
+  fs.writeFileSync(model, base.replace('assistant -> api', 'assistant -> missing'));
+  assert.equal(evaluate(snapshot(root)).code, 10);
+  fs.writeFileSync(model, base);
+  fs.appendFileSync(path.join(root, 'agent-assurance/guard.cjs'), '\n');
+  assert.notEqual(snapshot(root).inputHash, first.inputHash);
+  assert.equal(evaluate(snapshot(root)).code, 14);
+});
+
+test('apply requires the latest passing bytes, rejects stale browser requests and switches the actual guard once', t => {
+  const { root, model, base } = fixture(t);
+  let result = passing(root, 1);
+  const session = createSession(root, () => result);
+  const initial = session.guard();
+  assert.equal(session.status().appliedRevision, 0);
+  const old = session.status();
+  fs.writeFileSync(model, base.replace('"6"', '"3"'));
+  assert.equal(session.status().canApply, false);
+  assert.equal(session.apply(old), false);
+  result = passing(root, 2);
+  const updated = session.status();
+  assert.equal(updated.canApply, true);
+  assert.equal(session.guard(), initial);
+  assert.equal(session.apply(old), false);
+  assert.equal(session.apply({ ...updated, inputHash: old.inputHash }), false);
+  assert.equal(session.apply(updated), true);
+  assert.equal(session.status().appliedRevision, 2);
+  assert.notEqual(session.guard(), initial);
+  assert.equal(session.apply(updated), false);
+  const module = { exports: {} };
+  vm.runInNewContext(session.guard(), { module });
+  const guard = module.exports.createGuard({ policy: () => true });
+  for (let i = 0; i < 3; i++) guard.dispatch({ type: 'transition', event: 'unknown' });
+  assert.equal(guard.dispatch({ type: 'transition', event: 'plan' }).reason, 'step_budget');
+  const active = session.guard();
+  result = { ...result, revision: 3, status: 'failed' };
+  assert.equal(session.apply(result), false);
+  fs.unlinkSync(model);
+  assert.equal(session.status().canApply, false);
+  assert.equal(session.guard(), active);
+});
+
+test('a change during apply or an unavailable session cannot advance the running revision', t => {
+  const { root, model, base } = fixture(t);
+  const result = passing(root, 1);
+  let reads = 0;
+  const session = createSession(root, () => {
+    if (++reads === 2) fs.writeFileSync(model, base + '\n');
+    return result;
+  });
+  assert.equal(session.apply(result), false);
+  assert.equal(session.status().appliedRevision, 0);
+  fs.writeFileSync(model, base);
+  assert.equal(createSession(root, () => null).apply(result), false);
+});
+
+test('a behaviour-only edit invalidates the pass and uses the same file limits as Factory', t => {
+  const { root } = fixture(t);
+  let check = passing(root, 1);
+  const session = createSession(root, () => check);
+  const graph = path.join(root, 'behaviour.json');
+  fs.appendFileSync(graph, ' '.repeat(1024 * 1024));
+  assert.equal(session.apply(check), false);
+  const next = passing(root, 2);
+  assert.equal(next.modelRevision, check.modelRevision);
+  assert.notEqual(next.inputHash, check.inputHash);
+  check = next;
+  assert.equal(session.apply(next), true);
+  fs.truncateSync(graph, 4 * 1024 * 1024 + 1);
+  check = { status: 'could_not_run', revision: 3, message: 'File too large' };
+  assert.equal(session.status().message, check.message);
+  assert.equal(session.apply(next), false);
+  assert.equal(session.appliedRevision(), 2);
+});
