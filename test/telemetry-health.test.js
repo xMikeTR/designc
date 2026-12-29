@@ -84,6 +84,24 @@ test('environment value equal to baseUrl adds nothing', async t => {
   assert.equal(result.suggestBaseUrl, undefined);
 });
 
+test('404 on observations and a 404 on health names a non-Langfuse server, not Langfuse', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: notFound(),
+  } });
+  assert.equal(result.error, 'http');
+  assert.equal(result.message, 'Something answers at http://localhost:3000 but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.');
+});
+
+test('health 200 with a JSON null body is inconclusive and fetchTelemetry still resolves', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: json(200, null),
+  } });
+  assert.equal(result.error, 'http');
+  assert.equal(result.message, 'Something answers at http://localhost:3000 but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.');
+});
+
 test('401 and 403 keep the auth message and do not run the health check', async t => {
   for (const status of [401, 403]) {
     const { result, calls } = await run(t, { routes: { [BASE + '/api/public/v2/observations']: json(status, { message: 'no' }) } });
