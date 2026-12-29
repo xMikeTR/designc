@@ -1019,7 +1019,7 @@ const Core = (() => {
     // ui: {pack: {components, templates}, specs, holdouts, tokens, sources, scenarios (parsed parity/scenarios)}. Opt-in: nothing runs without a pack or a spec.
     // A criterion joins a spec by its element's component name: the last segment of its elements.json id.
     const uiAcceptance = acceptance.filter(a => a && typeof a === 'object' && a.element && (verifiedBy(a) || []).includes('ui')).map(a => ({ a, el: Core.resolveElement(model, a.element) })).filter(x => x.el)
-      .map(({ a, el }) => ({ id: String(a.id), component: model.label(el.id).split('/').pop(), states: Array.isArray(a.states) ? a.states : [], cases: Array.isArray(a.cases) ? a.cases : [] }));
+      .map(({ a, el }) => ({ id: String(a.id), component: el.name, states: Array.isArray(a.states) ? a.states : [], cases: Array.isArray(a.cases) ? a.cases : [] }));
     // Check 4 (previews approved) joins an element tagged UI to a spec by name.
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
     // An element UI through an ancestor whose spec exists is handed over (handoverUi uses the same rule), so its spec is judged here even when ui.required is off.

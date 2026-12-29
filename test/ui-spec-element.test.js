@@ -83,3 +83,18 @@ test('gate: a case state missing from an element-mapped spec fails the state rul
   const clauses = Ui.clauses({ ...require('./helpers/ui.js').load(), specs: [{ path: f.specFile.path, text: JSON.stringify(spec) }], acceptance: [{ id: 'AC-1', component: KEBAB, states: ['error'], cases: [] }], uiElements: [], hash: require('./helpers/ui.js').load().hash }).clauses;
   assert.ok(clauses.some(c => /State 'error' is not in spec/.test(c.text)), JSON.stringify(clauses.map(c => c.text)));
 });
+
+test('full gate: an element with a slash in its name keeps its whole name, so a missing acceptance state still blocks', () => {
+  const f = fixture();
+  const name = 'Payments/Refunds';
+  const dsl = DSL.replace('softwareSystem "Bordereaux app"', 'softwareSystem "Bank"').replace('container "BordereauxList"', `container "${name}"`);
+  const model = Core.parse(dsl);
+  const el = [...model.elements.values()].find(e => e.name === name);
+  assert.ok(el && el.name === name, 'the resolved element name is the full path: ' + (el && el.name));
+  const spec = { ...f.specObj, element: name };
+  delete spec.states.error;
+  const ui = { ...require('./helpers/ui.js').load(), specs: [{ path: f.specFile.path, text: JSON.stringify(spec) }] };
+  const { ledger, ...rest } = ui;
+  const g = Core.gate({ model, diags: [], decisions: [], requirements: [], ledger, ui: rest, acceptance: [{ id: 'AC-1', requirement: 'R-1', element: 'Bank/' + name, states: ['error'], cases: [], verified_by: ['ui'] }] });
+  assert.ok(g.clauses.some(c => c.kind === 'ui' && /State 'error' is not in spec/.test(c.text) && /^acceptance\//.test(c.text)), JSON.stringify(g.clauses.map(c => [c.kind, c.text])));
+});
