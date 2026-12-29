@@ -127,7 +127,9 @@ test('the wizard is wired: toolbar button, tool, packaging, no shell command', (
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   assert.match(view, /Set up real components/); assert.match(view, /data-mk="setup"/);
   const wiz = fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8');
-  for (const label of ['Use another copy…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
+  const pure = fs.readFileSync(path.join(__dirname, '../renderer/mockup-setup.js'), 'utf8');
+  for (const label of ['Use another copy…', 'Add the preview page']) assert.ok(wiz.includes(label), label);
+  for (const label of ['Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(pure.includes(label), label);
   assert.doesNotMatch(wiz, /termInput|typeInTerminal|child_process/);
   const pkg = require('../package.json');
   assert.ok(pkg.build.files.includes('mockup-setup-io.js'));
@@ -138,20 +140,89 @@ test('the wizard is wired: toolbar button, tool, packaging, no shell command', (
   assert.match(fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8'), /mockup-setup\.js[\s\S]*mockupsetupview\.js/);
 });
 
-test('checklist: each undone step has the one existing button, done rows have none', () => {
-  const rows = f => Object.fromEntries(MS.checklist(f).map(r => [r.key, r]));
-  const a = rows({ pack: false, registry: false, asbuilt: false, hasUi: false, previewUrl: null });
-  assert.deepEqual([a.pack.done, a.map.done, a.real.done], [false, false, false]);
-  assert.equal(a.pack.button.act, 'uipack'); assert.equal(a.pack.button.label, 'Set up a UI pack');
-  assert.match(a.pack.text, /plain HTML/);
-  assert.equal(a.map.button.label, 'Extract the as-built map'); assert.equal(a.real.button.label, 'Set up real components');
-  assert.equal(a.start.button.label, 'New screen'); assert.equal(a.start.button2, null);
-  const b = rows({ pack: false, registry: true, asbuilt: true, hasUi: true, previewUrl: 'http://x/mockup.html' });
-  assert.equal(b.pack.button.act, 'pinui'); assert.equal(b.map.done, true); assert.equal(b.map.button, null);
-  assert.equal(b.real.done, true); assert.equal(b.real.button, null); assert.equal(b.start.button2.label, 'Pick a screen on the code map');
-  assert.equal(rows({ pack: true }).pack.button, null);
-  const c = rows({ asbuilt: true, hasUi: false });
-  assert.equal(c.map.done, false); assert.equal(c.map.button, null); // extracted but no screens: nothing to press
+// A made-up kit row, as FactoryCheck.kitRow answers it.
+const KITROW = { missing: { state: 'missing', text: 'The app has no preview kit.', files: [], button: { action: 'add', label: 'Add the preview kit (Factory v4)' } },
+  current: { state: 'current', text: 'Preview kit is current (v4).', files: [], button: null },
+  nocommand: { state: 'nocommand', text: 'Needs the Factory command (Set up, Dispatch)', files: [], button: { action: 'setup', label: 'Open the Dispatch setting' } } };
+const list = f => { const c = MS.checklist({ hasApp: true, kit: KITROW.missing, ...f }); return { ...c, by: Object.fromEntries(c.rows.map(r => [r.key, r])), keys: c.rows.map(r => r.key) }; };
+
+test('checklist: one ordered list, the UI pack first and the preview kit second', () => {
+  const c = list({});
+  assert.deepEqual(c.keys, ['pack', 'kit', 'address', 'cors', 'compmap', 'tokens', 'check', 'codemap', 'start']);
+  assert.equal(c.by.pack.button.act, 'mg:uipack'); assert.equal(c.by.pack.button.label, 'Set up a UI pack');
+  assert.match(c.by.pack.text, /plain HTML/);
+  assert.equal(list({ registry: true }).by.pack.button.act, 'mg:pinui');
+  assert.equal(list({ pack: true }).by.pack.state, 'done'); assert.equal(list({ pack: true }).by.pack.button, null);
+});
+
+test('checklist: a missing preview kit is suggested with the one Add button, and nothing else is offered ahead of it', () => {
+  const c = list({});
+  assert.equal(c.by.kit.state, 'todo'); assert.match(c.by.kit.text, /no preview kit/);
+  assert.deepEqual(c.by.kit.button, { act: 'kit:add', label: 'Add the preview kit (Factory v4)', update: false });
+  assert.equal(c.next, 'kit');
+  for (const k of ['address', 'cors', 'compmap']) { assert.equal(c.by[k].state, 'blocked', k); assert.equal(c.by[k].button, null, k); assert.match(c.by[k].why, /preview kit|address/, k); }
+  assert.equal(c.by.check.state, 'blocked');
+  assert.equal(c.by.tokens.state, 'todo'); // optional rows never wait on the chain
+  assert.equal(c.by.start.button.label, 'New screen');
+});
+
+test('checklist: a current kit, or the three page files without a Factory command, make the kit row done and open the next row', () => {
+  const a = list({ kit: KITROW.current, urlDraft: 'http://localhost:5173/ui-contract/preview/mockup.html' });
+  assert.equal(a.by.kit.state, 'done'); assert.equal(a.by.kit.button, null);
+  assert.equal(a.by.address.state, 'todo'); assert.equal(a.by.address.button.label, 'Save address'); assert.equal(a.next, 'address');
+  const b = list({ kit: KITROW.nocommand, pageComplete: true });
+  assert.equal(b.by.kit.state, 'done'); assert.equal(b.by.address.state, 'todo');
+  assert.equal(list({ kit: KITROW.nocommand }).by.kit.button.label, 'Open the Dispatch setting');
+  assert.equal(list({ kit: { state: 'loading', text: 'Checking the preview kit…', files: [], button: null } }).by.kit.state, 'checking');
+  assert.equal(list({ kit: { state: 'unavailable', text: 'x', files: [], button: { action: 'retry', label: 'Try again' } } }).by.kit.state, 'error');
+});
+
+test('checklist: address, cross-origin, component map and check run in that order, each with its one button', () => {
+  const base = { kit: KITROW.current, pageComplete: true, urlDraft: 'u', viteConfig: 'vite.config.ts' };
+  const a = list(base);
+  assert.equal(a.by.cors.state, 'blocked'); assert.match(a.by.cors.why, /address/);
+  const b = list({ ...base, url: 'http://x/ui-contract/preview/mockup.html' });
+  assert.equal(b.by.address.state, 'done'); assert.equal(b.by.cors.button.label, 'Add it to vite.config.ts'); assert.equal(b.next, 'cors');
+  assert.equal(b.by.compmap.button.act, 'ms:ask-registry'); assert.equal(b.by.check.button.act, 'ms:check');
+  const c = list({ ...base, url: 'u', corsOk: true, compMap: true, tokens: true });
+  assert.deepEqual(['cors', 'compmap', 'tokens'].map(k => c.by[k].state), ['done', 'done', 'done']);
+  assert.equal(c.next, 'check');
+  assert.equal(list({ ...base, url: 'u', viteConfig: '' }).by.cors.button, null); // no vite config: nothing to press, the text says what to add by hand
+});
+
+test('checklist: the check row is red with its reason and a button until green; busy shows checking', () => {
+  const base = { kit: KITROW.current, pageComplete: true, url: 'u' };
+  const red = list({ ...base, check: { ok: false, reason: 'CORS: add the line' } });
+  assert.equal(red.by.check.state, 'error'); assert.equal(red.by.check.text, 'CORS: add the line'); assert.equal(red.by.check.button.label, 'Check it');
+  const green = list({ ...base, check: { ok: true, reason: 'ok' } });
+  assert.equal(green.by.check.state, 'done');
+  const busy = list({ ...base, checking: true });
+  assert.equal(busy.by.check.state, 'checking'); assert.equal(busy.by.check.button, null);
+});
+
+test('checklist: no web app or an unreadable codebase blocks the kit row with the reason; the pack and start rows still work', () => {
+  const none = list({ hasApp: false, kit: null });
+  assert.equal(none.by.kit.state, 'blocked'); assert.match(none.by.kit.why, /No web app/); assert.equal(none.by.kit.button.act, 'ms:force');
+  assert.equal(none.by.tokens.button, null);
+  const err = list({ error: 'The codebase folder was not found.', hasApp: false, kit: null });
+  assert.equal(err.by.kit.why, 'The codebase folder was not found.'); assert.equal(err.by.kit.button, null);
+  assert.equal(err.by.start.button.label, 'New screen'); assert.equal(err.by.pack.state, 'todo');
+});
+
+test('checklist: the code map row offers Extract only before there is a map; Pick a screen once it has screens', () => {
+  assert.equal(list({}).by.codemap.button.label, 'Extract the as-built map');
+  assert.equal(list({ asbuilt: true }).by.codemap.button, null);
+  const g = list({ asbuilt: true, hasUi: true });
+  assert.equal(g.by.codemap.state, 'done'); assert.equal(g.by.start.button2.label, 'Pick a screen on the code map');
+  assert.equal(list({}).by.start.button2, null);
+});
+
+test('the pack row of the checklist uses Flow.packStep', () => {
+  const Flow = require('../renderer/flow.js');
+  for (const f of [{ pack: false, registry: true }, { pack: false, registry: false }]) {
+    const row = list(f).by.pack, s = Flow.packStep(f);
+    assert.deepEqual(row.button, { act: `mg:${s.action}`, label: s.label });
+  }
 });
 
 test('viteCors only touches a server key that is a direct property of the top-level config object', () => {
@@ -236,15 +307,6 @@ test('main resolves setup reads and writes through codeTarget, and the view keep
   const view = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupsetupview.js'), 'utf8');
   assert.match(view, /MS_APP_KEY/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8'), /function mockupOpen\(name\) \{\s*MV\.name[^\n]*MV\.setup = false/);
-});
-
-test('the pack row of the checklist uses Flow.packStep', () => {
-  const Flow = require('../renderer/flow.js');
-  for (const f of [{ pack: false, registry: true }, { pack: false, registry: false }]) {
-    const row = MS.checklist({ ...f, asbuilt: true }).find(r => r.key === 'pack'), s = Flow.packStep(f);
-    assert.deepEqual(row.button, { act: s.action, label: s.label });
-  }
-  assert.equal(MS.checklist({ pack: true }).find(r => r.key === 'pack').button, null);
 });
 
 test('choosing another app drops the previous app\'s kit state and ignores its late status answer', async () => {
@@ -352,13 +414,13 @@ test('a path conflict shows the Try again button its message names, on a behind 
     const { run } = kitView(async req => req.action === 'status' ? { state, factoryVersion: 4, appVersion: 3, edited: [] } : { refused: true, state: 'conflict', files: ['a.tsx'], reason: '' });
     run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
     await run(`msKitAct('add', false, 'a', 'behind')`);
-    const html = run('msKitRow()');
+    const html = run('(() => { const m = msKitModel(); return msRowBtn(m.button && { act: "kit:" + m.button.action, label: m.button.label }, { kitState: m.state }); })()');
     assert.match(run('MS.fkMsg.text'), /press Try again/, state);
     assert.match(html, /data-ms-kit-act="retry"[^>]*>Try again</, state);
     assert.doesNotMatch(html, /Update kit/, state);
     // pressing it rechecks the status and drops the message
     await run(`msKitAct('retry', false, 'a', '${state}')`);
     assert.equal(run('MS.fkMsg'), null);
-    assert.doesNotMatch(run('msKitRow()'), /Try again/);
+    assert.doesNotMatch(run('(() => { const m = msKitModel(); return msRowBtn(m.button && { act: "kit:" + m.button.action, label: m.button.label }, { kitState: m.state }); })()'), /Try again/);
   }
 });

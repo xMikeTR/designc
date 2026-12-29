@@ -220,16 +220,53 @@ const MockupSetup = (() => {
   const registryPrompt = app => `Draft ${join(app, 'ui-contract/registry.ts')} for the real-components Mockups view. It exports \`components\` (the component name from our UI pack, exactly as in its manifest, mapped to the real component) and \`layouts\` (one layout per template name). Read the component library's exports (and the Storybook stories if there are any) with search_codebase and read_code, and map only components that really exist. Do not invent any. Then call propose_preview_file with path ${join(app, 'ui-contract/registry.ts')} so I can review it.`;
   const tokensPrompt = app => `Draft ${join(app, 'design-tokens/tokens.json')} (W3C design tokens: groups space, color, density, tone) from the app's styles: read the CSS variables, the theme file or the Tailwind config with search_codebase and read_code. Only values that really exist. Then call propose_preview_file with path ${join(app, 'design-tokens/tokens.json')} so I can review it.`;
 
-  // The first-run checklist of the Mockups view: what is set up and the one button for each step that is not. f: {pack, registry, asbuilt,
-  // hasUi, previewUrl} (uiPackFacts, the code map, designc.json). Each row {key, done, optional, text, button: {act, label}}; a done row has no button.
+  // The one checklist of "Real components" (U2/U3 of plans/real-components-ux.md): every step in order, each with its state, the one button that
+  // fixes it and, when it cannot be fixed yet, why. Pure: the view gathers the facts and draws the rows. Nothing here runs anything.
+  // f: {error, hasApp, pack, registry, asbuilt, hasUi, kit (FactoryCheck.kitRow's answer, or null), pageComplete, url (saved), urlDraft, viteConfig (path or ''),
+  //     corsOk, compMap, tokens, check ({ok, reason} or null), checking}.
+  // Row {key, label, state: done | todo | blocked | error | checking, optional, text, why, button, button2}. A button is {act, label, update?} with act
+  // 'mg:<name>' (existing app actions), 'ms:<name>' (this page's own) or 'kit:<action>' (the preview kit row). Only a todo or error row has one,
+  // a done row keeps one only for an optional update (the kit). A blocked row names the row it waits on in `why`. Returns {rows, next}: next is the
+  // key of the first required row still to do (the order of the rows is the order to work in).
   function checklist(f) {
-    const flow = typeof Flow !== 'undefined' ? Flow : require('./flow.js'), step = f.pack ? null : flow.packStep(f), pack = step ? { act: step.action, label: step.label } : null;
-    return [
-      { key: 'pack', done: !!f.pack, optional: true, text: f.pack ? 'A UI pack is pinned: mockups use its components.' : 'No UI pack pinned: mockups are plain HTML boxes. You can still make them.', button: pack },
-      { key: 'map', done: !!f.hasUi, optional: true, text: f.hasUi ? 'The code map has screens: "Mock up" can start from one.' : f.asbuilt ? 'The code map has no UI screens. Only needed to start a mockup from an existing screen.' : 'No code map yet. Only needed to start a mockup from an existing screen.', button: f.asbuilt ? null : { act: 'extract', label: 'Extract the as-built map' } },
-      { key: 'real', done: !!f.previewUrl, optional: true, text: f.previewUrl ? `Real components: the preview page is set (${f.previewUrl}).` : 'Real components are not set up: mockups draw with plain boxes. Optional.', button: f.previewUrl ? null : { act: 'setup', label: 'Set up real components' } },
-      { key: 'start', done: false, optional: false, text: 'Start a mockup.', button: { act: 'new', label: 'New screen' }, button2: f.hasUi ? { act: 'screen', label: 'Pick a screen on the code map' } : null },
-    ];
+    const flow = typeof Flow !== 'undefined' ? Flow : require('./flow.js');
+    const pk = f.pack ? null : flow.packStep(f), kit = f.kit || null;
+    const row = (key, label, state, text, o = {}) => ({ key, label, state, optional: !!o.optional, text, why: state === 'blocked' ? (o.why || '') : '', button: state === 'checking' || (state === 'blocked' && !o.force) ? null : (o.button || null), button2: state === 'blocked' ? null : (o.button2 || null) });
+    const rows = [];
+    rows.push(row('pack', 'UI pack', f.pack ? 'done' : 'todo', f.pack ? 'Pinned: mockups use its components.' : 'Not pinned: mockups are plain HTML boxes. You can still make them.', { optional: true, button: pk ? { act: `mg:${pk.action}`, label: pk.label } : null }));
+    // The preview kit: done when Factory says current, or the three page files are in the app (a kit without a Factory command still works).
+    const kitDone = !!(f.pageComplete || (kit && kit.state === 'current'));
+    const kb = kit && kit.button ? { act: `kit:${kit.button.action}`, label: kit.button.label, update: !!kit.button.update } : null;
+    let kitRow;
+    if (f.error) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: f.error });
+    else if (!f.hasApp) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: 'No web app was found in the codebase. Set codebase in Set up, or press Set up anyway.', force: true, button: { act: 'ms:force', label: 'Set up anyway' } });
+    else if (kitDone) kitRow = row('kit', 'Preview kit', 'done', kit && kit.state === 'current' ? kit.text : 'The app has the preview page.', { button: kb });
+    else if (kit && kit.state === 'loading') kitRow = row('kit', 'Preview kit', 'checking', kit.text);
+    else kitRow = row('kit', 'Preview kit', kit && kit.state === 'unavailable' ? 'error' : 'todo', kit ? (kit.state === 'missing' ? 'The app has no preview kit. Factory has one: adding it copies the preview page into the app.' : kit.text) : 'The app has no preview page.', { button: kb });
+    rows.push(kitRow);
+    const kitWhy = kitDone ? null : 'Needs the preview kit first.';
+    const url = String(f.url || '').trim();
+    rows.push(url ? row('address', 'Dev server address', 'done', `Saved: ${url}`)
+      : kitWhy ? row('address', 'Dev server address', 'blocked', '', { why: kitWhy })
+      : row('address', 'Dev server address', 'todo', 'Not saved yet. Start the dev server (usually npm run dev), then save the address it serves the page at.', { button: f.urlDraft ? { act: 'ms:url', label: 'Save address' } : null }));
+    rows.push(f.corsOk ? row('cors', 'Cross-origin access', 'done', 'The vite config lets designc frame the page.')
+      : !url ? row('cors', 'Cross-origin access', 'blocked', '', { why: 'Needs the dev server address first.' })
+      : row('cors', 'Cross-origin access', 'todo', f.viteConfig ? 'designc draws the page from a sandbox, which Vite refuses by default. One line in the vite config allows it; restart the dev server after.' : 'No vite config was found. Add `server: { cors: { origin: true } }` to the dev server config by hand.', { button: f.viteConfig ? { act: 'ms:cors', label: `Add it to ${f.viteConfig}` } : null }));
+    rows.push(f.compMap ? row('compmap', 'Component map', 'done', 'ui-contract/registry.ts maps the pack\'s components to your real ones.')
+      : kitWhy ? row('compmap', 'Component map', 'blocked', '', { why: kitWhy })
+      : row('compmap', 'Component map', 'todo', 'Maps each pack component name to your real component. You ask the agent for a draft and approve the file as a card.', { button: { act: 'ms:ask-registry', label: 'Ask the agent to draft the registry' } }));
+    rows.push(f.tokens ? row('tokens', 'Theme tokens (optional)', 'done', 'design-tokens/tokens.json gives the page your colours and spacing.', { optional: true })
+      : row('tokens', 'Theme tokens (optional)', 'todo', 'Colours and spacing for the page. Without them it uses plain defaults.', { optional: true, button: f.hasApp ? { act: 'ms:ask-tokens', label: 'Ask the agent to draft the tokens' } : null }));
+    const ck = f.check || null;
+    rows.push(f.checking ? row('check', 'Check it', 'checking', 'Checking…')
+      : !url ? row('check', 'Check it', 'blocked', '', { why: 'Needs the dev server address first.' })
+      : ck && ck.ok ? row('check', 'Check it', 'done', ck.reason || 'The page answered.', { button: { act: 'ms:check', label: 'Check it again' } })
+      : ck ? row('check', 'Check it', 'error', ck.reason || 'The check failed.', { button: { act: 'ms:check', label: 'Check it' } })
+      : row('check', 'Check it', 'todo', 'Loads the saved address the way the sandbox will. Run it after the dev server is up.', { button: { act: 'ms:check', label: 'Check it' } }));
+    rows.push(row('codemap', 'Code map screens (optional)', f.hasUi ? 'done' : 'todo', f.hasUi ? 'The code map has screens: "Mock up" can start from one.' : f.asbuilt ? 'The code map has no UI screens. Only needed to start a mockup from an existing screen.' : 'No code map yet. Only needed to start a mockup from an existing screen.', { optional: true, button: !f.hasUi && !f.asbuilt ? { act: 'mg:extract', label: 'Extract the as-built map' } : null }));
+    rows.push(row('start', 'Start a mockup', 'todo', 'Draw a draft screen.', { button: { act: 'mg:new', label: 'New screen' }, button2: f.hasUi ? { act: 'mg:screen', label: 'Pick a screen on the code map' } : null }));
+    const next = (rows.find(r => !r.optional && (r.state === 'todo' || r.state === 'error')) || {}).key || null;
+    return { rows, next };
   }
 
   return { checklist, KIT_FILES, PREVIEW_DIR, VITE_CONFIGS, DEFAULT_PORT, kitSource, portOf, previewUrl, detect, detectAll, moduleScripts, pickModule, mask, look, viteCors, withPreviewUrl, writable, agentWritable, agentFile, verdict, registryPrompt, tokensPrompt };
