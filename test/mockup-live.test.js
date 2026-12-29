@@ -196,3 +196,11 @@ test('while Reload is pending the old frame is ignored', () => {
   assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading\) return;[\s\S]*?const live = MV\.preview;/);
   assert.match(view, /mvReset\(\) \{[^\n]*MV\.reloading = false/);
 });
+
+test('a second Reload keeps the old frame ignored until the last one settles, and a failed read cannot leave it stuck', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const line = view.split('\n').find(l => l.includes("a === 'reload'"));
+  assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
+  assert.match(line, /\.catch\(\(\) => \{\}\)\.finally/);
+  assert.match(line, /if \(seq === MV\.reloadSeq\) MV\.reloading = false/);
+});

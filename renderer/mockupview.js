@@ -42,7 +42,7 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.reloadSeq = 0; MV.selFor = null; MV.sel = []; MV.rev++; }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name) {
   const root = mvRootKey();
@@ -411,7 +411,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; const was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).finally(() => { if (root === mvRootKey()) { MV.reloading = false; MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; const seq = MV.reloadSeq = (MV.reloadSeq || 0) + 1, was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).catch(() => {}).finally(() => { if (root === mvRootKey()) { if (seq === MV.reloadSeq) MV.reloading = false; MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;
