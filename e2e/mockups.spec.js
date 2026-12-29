@@ -41,7 +41,8 @@ test('an unreadable spec.json shows why with a Reload button, does not retry in 
   session = await launch(reg);
   const { page, app } = session;
   // Stage the read failure in the main process (an e2e-only hook), not with file permissions: that works on every platform and for root.
-  await app.evaluate(() => { global.designcE2eReadError = rel => (rel === 'mockups/bordereaux/spec.json' ? 'EACCES: permission denied' : null); });
+  await app.evaluate(() => { global.__specReads = 0; global.designcE2eReadError = rel => (rel === 'mockups/bordereaux/spec.json' ? (global.__specReads++, 'EACCES: permission denied') : null); });
+  const failedReads = () => app.evaluate(() => global.__specReads);
   await page.getByRole('button', { name: 'Mockups' }).click();
   const special = page.locator('#special');
   await expect(special).toContainText('Could not read mockups/bordereaux/spec.json');
@@ -51,8 +52,10 @@ test('an unreadable spec.json shows why with a Reload button, does not retry in 
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => window.__mkLoading)).toBe(0);
   expect(await page.evaluate(() => window.__mkMut)).toBe(0);
-  // Reload while it is still unreadable keeps the message.
+  // Reload while it is still unreadable reads again, fails again, and keeps the message.
+  const before = await failedReads();
   await special.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(failedReads).toBe(before + 1);
   await expect(special).toContainText('Could not read mockups/bordereaux/spec.json');
   // Make it readable and press Reload: the mockup is drawn.
   await app.evaluate(() => { global.designcE2eReadError = null; });
