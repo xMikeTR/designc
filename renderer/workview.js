@@ -201,14 +201,12 @@ async function refreshRecheck() {
         model: A.model, decisions: A.decisions, requirements: A.requirements });
       WK.recheck[it.id] = { ...r, handover: h.id, key };
       const text = JSON.stringify(r.reasons.map(x => x.text));
-      // What this window appended wins only until the loaded ledger has caught up (it reloads a moment after a write, and two model reloads in that gap would log the same recheck twice).
-      // Entries are kept per registry and only for appends that succeeded; once the ledger holds at least as many rechecks of the item as at the write, the ledger is the truth.
-      const rows = (A.ledger || []).filter(e => e.kind === 'item_recheck' && e.item === it.id), n = rows.length, rk = `${A.root ? (A.root.root || A.root.name) : ''}\0${it.id}`, c = WK.rechecked[rk];
-      const pending = c && n < c.count, last = pending ? c : rows[n - 1];
+      // What this window appended wins only until the loaded ledger holds that event (matched by event_id, so another writer's entry cannot retire it). Kept per registry, and only for appends that succeeded.
+      const rk = `${A.root ? (A.root.root || A.root.name) : ''}\0${it.id}`, last = Work.lastRecheck(A.ledger, it.id, WK.rechecked[rk]);
       if (!last || last.handover !== h.id || last.stale !== r.stale || JSON.stringify(last.reasons) !== text) {
         const ev = { handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) };
         const res = await recordEvent('item_recheck', { item: it.id, ...ev });
-        if (res && res.ok) WK.rechecked[rk] = { ...ev, count: (pending ? c.count : n) + 1 };
+        if (res && res.ok && res.event) WK.rechecked[rk] = { ...ev, event_id: res.event.event_id };
       }
     }
   } finally { WK.rechecking = false; }

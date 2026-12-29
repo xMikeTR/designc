@@ -241,3 +241,27 @@ test('forRequirement: a duplicate screen row keeps blocks when any copy blocks',
   assert.equal(rows[0].lens, 'po', 'the PO row survives');
   assert.equal(rows[0].blocks, true, 'but it blocks, because the builder copy did');
 });
+
+test('item scope: a sibling requirement\'s clause keeps its own row; this requirement\'s own row speaks only for its own', () => {
+  const sib = { kind: 'acceptance', requirement: 'ORD-2', text: 'ORD-2 has no acceptance criteria' }, mine = { kind: 'acceptance', requirement: 'ORD-1', text: 'ORD-1 has no acceptance criteria' };
+  const rows = Gaps.forRequirement(ctxOf({ scoped: { clauses: [mine, sib] } }, { acceptance: 0 }), 'ORD-1');
+  const acc = rows.find(r => r.key === 'acceptance');
+  assert.equal(acc.blocks, true);
+  assert.equal(acc.action.value, 'acceptance|ORD-1');
+  const g = rows.filter(r => r.key.startsWith('gate:'));
+  assert.equal(g.length, 1, 'only the sibling is a gate row');
+  assert.match(g[0].detail, /ORD-2/);
+  assert.equal(g[0].action.clause, sib, 'with the clause\'s own button');
+  assert.equal(rows.filter(r => r.blocks).length, 2, 'both still count');
+  const unmapped = Gaps.forRequirement(ctxOf({ scoped: { clauses: [{ kind: 'requirement', requirement: 'ORD-2', text: 'ORD-2 is not traced' }] } }, { elements: 0 }), 'ORD-1');
+  assert.ok(unmapped.some(r => r.key.startsWith('gate:') && /ORD-2/.test(r.detail)));
+  assert.ok(!unmapped.find(r => r.key === 'mapped').blocks, 'the sibling clause does not make this row block');
+});
+
+test('a component with no code area is one blocker, not two (gate clause and dry-run refusal share a key)', () => {
+  const clause = { kind: 'code', severity: 'error', text: 'OrdersList has no code area, own or inherited from its container', about: ['OrdersList'], el: 'OrdersList' };
+  const refused = "handover refused: element 'OrdersList' has no code area, own or inherited";
+  const rows = Gaps.forRequirement(ctxOf({ scoped: { clauses: [clause] }, refused }), 'ORD-1').filter(r => /code/.test(r.key) || /no code area/.test(r.detail));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].blocks, true);
+});

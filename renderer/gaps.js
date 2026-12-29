@@ -69,14 +69,16 @@ const Gaps = (() => {
     if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
     const all = (ctx.scoped && ctx.scoped.clauses) || [];
-    const hidden = c => (c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n))) || (c.kind === 'requirement' && !(s.elements > 0)) || (c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) || (c.kind === 'acceptance' && c.todo && !(s.acceptance > 0));
+    // An item's gate also holds its sibling requirements' clauses: a row of this requirement speaks only for its own (a sibling's keeps its own gate row and button).
+    const mineC = c => c.requirement == null || String(c.requirement) === String(reqId);
+    const hidden = c => (c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n))) || (mineC(c) && ((c.kind === 'requirement' && !(s.elements > 0)) || (c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) || (c.kind === 'acceptance' && c.todo && !(s.acceptance > 0))));
     const clauses = all.filter(c => !hidden(c));
     // A clause the card shows as a friendlier row above still refuses a freeze: that row blocks.
     const spoken = all.filter(hidden), mark = (k, yes) => { if (yes) out.forEach(r => { if (r.key === k) r.blocks = true; }); };
     mark('mapped', spoken.some(c => c.kind === 'requirement'));
     mark('acceptance', spoken.some(c => c.kind === 'acceptance'));
     for (const c of spoken) if (c.kind === 'ui') { mark('uipack', true); (c.about || []).forEach(n => mark(`screen:${n}`, true)); }
-    clauses.slice(0, MAX_GATE).forEach((c, i) => out.push({ ...row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c }), blocks: true }));
+    clauses.slice(0, MAX_GATE).forEach((c, i) => out.push({ ...row('po', c.kind === 'code' && c.el ? `code:${c.el}` : `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c }), blocks: true }));
     if (clauses.length > MAX_GATE) out.push({ ...row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null), blocks: true });
     const landed = step('landed');
     if (landed && landed.state === 'open') out.push(row('po', 'landing', s.landing === 'proposed' ? 'Where it lands is not approved' : 'Not placed on the code map', s.landing === 'proposed' ? 'The change is drawn but nobody has approved it, so the handover carries no landing.' : 'Nothing says where the change goes in the code.', flowAct(by.landed)));

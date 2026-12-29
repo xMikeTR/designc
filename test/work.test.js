@@ -201,3 +201,13 @@ test('fromInbox turns the item template into a jira-target item that validates',
   const item = require('js-yaml').load(text.replace('title: ""', 'title: t').replace('TODO a command', 'true'));
   assert.deepEqual(Work.validate(item, { requirements: [], items: [] }), []);
 });
+
+test('Work.lastRecheck: this window\'s own append stands in until the ledger holds that event_id', () => {
+  const Work = require('../renderer/work.js');
+  const own = { event_id: 'mine', handover: 'H', stale: true, reasons: ['x'] };
+  const other = { kind: 'item_recheck', item: 'W-1', event_id: 'theirs', handover: 'H', stale: false, reasons: [] };
+  assert.equal(Work.lastRecheck([other], 'W-1', own), own, 'another writer\'s entry does not retire it');
+  assert.equal(Work.lastRecheck([other, { ...own, kind: 'item_recheck', item: 'W-1' }], 'W-1', own).event_id, 'mine', 'once loaded, the ledger answers');
+  assert.equal(Work.lastRecheck([other], 'W-1', undefined), other);
+  assert.equal(Work.lastRecheck([], 'W-1', undefined), undefined);
+});
