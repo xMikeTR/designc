@@ -115,3 +115,12 @@ test('given on bug evidence validates the same in JS and Python', () => {
   assert.deepEqual(py(bad), Work.validate(bad));
   assert.ok(py(bad).some(m => /given must be text/.test(m)));
 });
+
+test('fill is refused when the disk record was relinked to another bug line', () => {
+  const it = { ...bug(), evidence: [...bug().evidence, { id: 'B2', bug: 'Other', expected: 'e', actual: 'a', steps: 's' }] };
+  const t = withPath(stubOf(it));
+  const fill = Work.reproFillTarget({ path: t._path, ...good }, { testScenarios: [t], items: [it] });
+  const io = { load: yaml.load, dump: yaml.dump };
+  assert.match(Work.reproFillText(yaml.dump({ ...stubOf(it), repro_of: 'W-x#B2' }), t, fill, io).error, /different bug line/);
+  assert.ok(Work.reproFillText(yaml.dump(stubOf(it)), t, fill, io).text);
+});

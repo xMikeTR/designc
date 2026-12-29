@@ -778,6 +778,11 @@ const Work = (() => {
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { error: `${cached._path} is not a mapping now. Nothing was written.` };
     if (String(rec.id) !== String(cached.id)) return { error: `${cached._path} on disk is test scenario ${rec.id}, not ${cached.id}. Reload and ask again. Nothing was written.` };
     if (!reproOfs(rec).length) return { error: `${cached._path} on disk no longer has repro_of. Nothing was written.` };
+    // The disk record must still target the bug line the cache named: a relink on disk must not take B1's steps into B2's file.
+    if (fill && fill.item) {
+      const lines = bugLines(fill.item), was = lines.filter(l => reproMatches(fill.item, l, cached, lines));
+      if (was.length && !was.some(l => reproMatches(fill.item, l, rec, lines))) return { error: `${cached._path} on disk now names a different bug line (repro_of: ${reproOfs(rec).join(', ')}). Reload and ask again. Nothing was written.` };
+    }
     return { text: dump({ ...rec, given: fill.given, when: fill.when, then: fill.then }) };
   }
   // The last recorded result of a test scenario: the Factory's `stage_verdict` of stage `scenario` naming it. {outcome, ts} or null when
