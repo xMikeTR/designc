@@ -3,14 +3,16 @@
    the entries of invariants.yaml. The rule is a picker from the closed menu, never free text. */
 
 // The model's elements as invariants.js wants them: {id: the elements.json id, name}.
-function invariantElements(model) {
-  return model && model.elements ? [...model.elements.values()].map(e => ({ id: model.label(e.id), name: e.name })) : [];
-}
+const invariantElements = model => Invariants.elementsOf(model);
 // Problems of the list against the model, as registry errors: the gate's clause says what is wrong, the Problems panel lists each.
 function invariantProblems(model) {
-  return Invariants.validate(A.invariants, { elements: invariantElements(model) }).map(msg => ({ path: Invariants.FILE, line: 1, msg, text: `${Invariants.FILE}: ${msg}` }));
+  return A.invariantsError ? [] : Invariants.registryErrors({ list: A.invariants, error: null }, model);
 }
+// The file cannot be rewritten safely when it does not parse or holds an entry that is not a mapping (a `-` blank row): a write would drop it.
+function invariantsUnreadable() { return !!A.invariantsError || (A.invariants || []).some(e => !e || typeof e !== 'object' || Array.isArray(e)); }
+const INV_REPAIR = `${Invariants.FILE} cannot be read as a list of invariants, so nothing here can be added or edited. Open the file and fix it (see Problems); this list comes back once it parses.`;
 function invariantsSection() {
+  if (invariantsUnreadable()) return section('invariants', 'Invariants', `<div class="hint"><b>${esc(INV_REPAIR)}</b></div>`);
   const all = A.invariants || [], bad = (A.invariantProblems || []).length;
   const row = e => {
     if (!e || typeof e !== 'object') return '';
@@ -30,6 +32,7 @@ async function writeInvariants(list, note) {
 // id null: a new invariant; else the one to change.
 async function editInvariant(id) {
   if (!A.model) return;
+  if (invariantsUnreadable()) { toast(INV_REPAIR, 'warning'); return; }
   const list = A.invariants || [], cur = id == null ? null : list.find(e => String(e.id) === String(id));
   if (id != null && !cur) { toast(`${id} is not in ${Invariants.FILE}.`, 'warning'); return; }
   const els = invariantElements(A.model);
@@ -52,6 +55,7 @@ async function editInvariant(id) {
   await writeInvariants(cur ? list.map(e => (e === cur ? next : e)) : [...list, next], cur ? `Saved ${next.id}.` : `Added ${next.id}. It rides along in the next handover.`);
 }
 async function deleteInvariant(id) {
+  if (invariantsUnreadable()) { toast(INV_REPAIR, 'warning'); return; }
   const list = A.invariants || [];
   const go = await askChoice(`Remove ${id} from ${Invariants.FILE}? Handovers already frozen keep it.`, [{ label: 'Remove', value: true, primary: true }, { label: 'Cancel', value: false }]);
   if (!go) return;

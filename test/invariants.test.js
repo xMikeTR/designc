@@ -94,3 +94,70 @@ test('gate: an invariant problem is a registry clause that says what is wrong', 
   const g = Core.gate({ model: m, diags: [], decisions: [], requirements: [], ledger: [], registryErrors: [{ path: 'invariants.yaml', message: 'x', text: 'invariants.yaml: INV-003: unknown rule "z"' }] });
   assert.ok(g.clauses.some(c => c.kind === 'registry' && /unknown rule "z"/.test(c.text)));
 });
+
+// ---- Codex review fixes (IC3) ----
+test('scope: an exact hierarchical id works; a bare name only when exactly one element carries it', () => {
+  const two = [{ id: 'Shop', name: 'Shop' }, { id: 'Shop/Api', name: 'Api' }, { id: 'Shop/Web', name: 'Web' }, { id: 'Billing/Api', name: 'Api' }, { id: 'Billing', name: 'Billing' }];
+  assert.deepEqual(Inv.validate([{ ...good, scope: ['Shop/Api', 'Billing/Api', 'Web'] }], { elements: two }), []);
+  assert.match(Inv.validate([{ ...good, scope: ['Api'] }], { elements: two })[0], /"Api", which more than one element carries; write the System\/Container path/);
+  assert.deepEqual(Inv.doc([{ ...good, scope: ['Web', 'Billing/Api'] }], { elements: two }).invariants[0].scope, ['Billing/Api', 'Shop/Web']);
+});
+
+test('rule: a non-string rule is a validation error, never a thrown error', () => {
+  for (const rule of [{}, [], 3, null]) assert.match(Inv.validate([{ ...good, rule }], { elements: els })[0], /unknown rule/);
+});
+
+test('parse: blank or comment-only stays optional; a document with no invariants list is an error', () => {
+  assert.deepEqual(Inv.parse('  \n', yaml.load), { list: [], error: null });
+  assert.deepEqual(Inv.parse('# nothing yet\n', yaml.load), { list: [], error: null });
+  assert.deepEqual(Inv.parse('invariants: []\n', yaml.load), { list: [], error: null });
+  assert.match(Inv.parse('invariant:\n  - id: x\n', yaml.load).error.msg, /expected an invariants: list/);
+  assert.match(Inv.parse('invariants:\n', yaml.load).error.msg, /expected an invariants: list/);
+});
+
+test('gate inputs: invariants.yaml is a gate input and a dirty one is seen', () => {
+  assert.ok(Core.GATE_INPUTS.includes('invariants.yaml'));
+  assert.deepEqual(Core.dirtyInputs([{ path: 'invariants.yaml' }, { path: 'notes.md' }], {}), ['invariants.yaml']);
+});
+
+test('headless: the gate reads invariants.yaml with the same validator as the desktop', () => {
+  const GateInputs = require('../renderer/gate-inputs.js');
+  const run = inv => {
+    const files = { 'model/workspace.dsl': model.text }; if (inv != null) files['invariants.yaml'] = inv;
+    return GateInputs.run(GateInputs.assemble({ cfg: {}, files, yamlLoad: yaml.load })).gate.clauses.filter(c => c.kind === 'registry').map(c => c.text);
+  };
+  assert.deepEqual(run(null), []);
+  assert.deepEqual(run(yaml.dump({ invariants: [{ ...good, scope: ['Shop/Api'] }] })), []);
+  assert.match(run(yaml.dump({ invariants: [{ ...good, scope: ['Shop/Nope'] }] })).join(), /invariants\.yaml: INV-003: scope names "Shop\/Nope"/);
+  assert.match(run('invariant: []\n').join(), /invariants\.yaml/);
+  assert.match(run('invariants: [\n').join(), /invariants\.yaml/);
+});
+
+test('earlier questions: an invariants.json change counts as a changed design', () => {
+  const EQ = require('../renderer/earlier-questions.js');
+  const y = h => `id: H\nrevision: r-1\nfiles:\n  - { path: "model/workspace.dsl", hash: aa }\n  - { path: "invariants.json", hash: ${h} }\n`;
+  assert.equal(EQ.judge({ yaml: y('11') }, { yaml: y('22') }), 'changed');
+  assert.equal(EQ.judge({ yaml: y('11') }, { yaml: y('11') }), 'same');
+});
+
+test('sidebar: an unreadable invariants.yaml (parse error or a blank `-` row) refuses writes and shows the repair message', async () => {
+  const vm = require('node:vm');
+  const calls = { write: 0, toast: [] };
+  const ctx = {
+    Invariants: Inv, jsyaml: yaml, esc: s => String(s), section: (id, title, body, acts) => `${title}|${body}|${acts || ''}`,
+    host: { write: async () => { calls.write++; } }, toast: (m) => calls.toast.push(m), askForm: async () => ({}), askChoice: async () => true,
+    A: { invariants: [], invariantsError: null, invariantProblems: [], model: { elements: new Map(), label: x => x } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/invariantsview.js'), 'utf8') + '\nthis.api = { invariantsSection, editInvariant, deleteInvariant };', ctx);
+  assert.match(ctx.api.invariantsSection(), /Invariants \(0\).*newinv/);
+  for (const bad of [{ invariantsError: { line: 1, msg: 'x' }, invariants: [] }, { invariantsError: null, invariants: [null, { ...good }] }]) {
+    Object.assign(ctx.A, bad);
+    const html = ctx.api.invariantsSection();
+    assert.match(html, /cannot be read as a list of invariants/);
+    assert.doesNotMatch(html, /newinv|data-invedit/);
+    await ctx.api.editInvariant(null); await ctx.api.editInvariant('INV-003'); await ctx.api.deleteInvariant('INV-003');
+  }
+  assert.equal(calls.write, 0);
+  assert.equal(calls.toast.length, 6);
+});

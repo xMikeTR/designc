@@ -10,6 +10,7 @@
    COMPARED: the `path` + `hash` of every file in the `files:` list of the two handover.yaml texts that is a design input: model and includes,
      requirements, decisions, evals, scenarios, acceptance criteria, tokens, behaviour, vocabulary, ui specs, previews, component pack, domain packs,
      contracts, features. A change to any of them is a changed design.
+   (invariants.json is a design input: invariants.yaml is not copied, so it is the only record of the rules.)
    IGNORED: the header lines (id, created, by, revision: they say who/when/which name, not what), and every GENERATED file (isGenerated): designc
      derives them from the inputs above, so a generator upgrade with the same inputs is not a changed design.
    The revision (r- plus 8 hex) is read only to short-cut: a different model text is a changed design with no reads. The `handover` ledger events
@@ -21,7 +22,7 @@ const EarlierQuestions = (() => {
   // The one place revision strings are made comparable: the ledger stores 7de46471, handover.yaml has r-7de46471.
   const normRev = v => str(v).replace(/^r-/i, '').toLowerCase();
   // The one place that says which frozen files designc generates (not design inputs). A test keeps it in step with core-handover.js.
-  const GENERATED_NAMES = new Set(['elements.json', 'BUILD.md', 'dependencies.json', 'invariants.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json']);
+  const GENERATED_NAMES = new Set(['elements.json', 'BUILD.md', 'dependencies.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json']);
   const GENERATED_PREFIXES = ['tests/acceptance/', 'references/', 'ui-contract/tests/'];
   const isGenerated = p => GENERATED_NAMES.has(String(p)) || GENERATED_PREFIXES.some(x => String(p).startsWith(x));
   // {path: hash} of the design-input files a handover.yaml lists; null when it has no readable `files:` list.

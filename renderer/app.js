@@ -31,7 +31,7 @@ const A = {
   tabs: [], active: null,    // tab ids: file paths or 'special:build' / 'special:improve'
   activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: true,
   modelText: '', model: null, diags: [], gate: null,
-  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], invariants: [], invariantProblems: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
+  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], invariants: [], invariantsError: null, invariantProblems: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
   ledgerRaw: [], ledger: [], ledgerErrors: [], ledgerFiles: [],
   output: '', running: false, collapsed: new Set(['gaps']), fold: new Map(), suiteOpen: new Set(), index: null,
@@ -260,7 +260,7 @@ async function loadRegistry() {
   // IC3: invariants.yaml, one list at the registry root. A file that does not parse is a registry error like any other; the list is judged against the model in compileState.
   {
     const inv = Invariants.parse(await readText(Invariants.FILE), jsyaml.load);
-    A.invariants = inv.list;
+    A.invariants = inv.list; A.invariantsError = inv.error;
     if (inv.error) A.yamlErrors.push({ path: Invariants.FILE, line: inv.error.line, msg: inv.error.msg });
   }
   A.apiContractFiles = (await host.list('contracts/openapi', ['.yaml', '.yml'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
@@ -2091,12 +2091,15 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   }
   // A settled item with a required-screen refusal waiting: compare with an earlier handover of the design itself (ui_required is in the id, so the
   // switch would hide "already frozen"). Not already frozen: refuseScreen below refuses, so a plan built this way is never written.
+  // The invariants the freeze carries are read from the file on disk, never from the editor state: dirtyInputs and the clean-commit contract are about the file.
+  const invariantsOnDisk = Invariants.parse(await readText(Invariants.FILE), jsyaml.load);
+  if (invariantsOnDisk.error) throw new Error(`handover refused: ${Invariants.FILE} is not valid. ${invariantsOnDisk.error.msg}`);
   let plan;
   try {
     plan = Core.handoverPlan({
       reuseId: change && change.reuse ? change.reuse : null,
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
-      features: await read('features', ['.yaml', '.yml']), invariants: A.invariants,
+      features: await read('features', ['.yaml', '.yml']), invariants: invariantsOnDisk.list,
       landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: ACC, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
@@ -2504,6 +2507,7 @@ function clauseHelp(c) {
   if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or lower Smallest text allowed in Set up if that is intended.';
   if (c.kind === 'acceptance' && /: no case for state /.test(c.text)) return 'Add a case for that state to the criterion file: what the user sees (given, then).';
   if (c.kind === 'parse') return 'Fix the model first: the errors are underlined in the editor and listed in Problems. Nothing else can be judged until it parses.';
+  if (c.kind === 'registry' && /^invariants\.yaml\b/.test(c.text)) return 'Open invariants.yaml and change what the sentence names: the Invariants section in Design edits the same file. Until it is valid, a freeze is refused.';
   if (c.kind === 'registry') return 'Open the file and fix the YAML (indentation, a missing colon or an unclosed quote). Until it parses, the gate cannot read it.';
   if (c.kind === 'duplicate') return 'Two files use this id. Rename one or delete the one made by mistake.';
   if (c.kind === 'decision' && / has kind /.test(c.text)) return 'Set kind to business or technical in the decision file.';
