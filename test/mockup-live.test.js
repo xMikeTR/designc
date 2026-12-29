@@ -77,3 +77,24 @@ test('real preview protocol refuses schema-invalid drafts before creating a rela
     assert.equal(serve(root, 'mockup://m/bordereaux?state=ready&real=1').status, 400);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('live preview snapshots are scoped to the open registry', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  // onFolder drops every cached draft when the registry changes.
+  assert.match(app.slice(app.indexOf('async function onFolder')), /A\.root = info;[^\n]*mvReset\(\)/);
+  const grab = n => view.match(new RegExp(`function ${n}\\([^\\n]*\\n`))[0];
+  const ctx = { A: { root: { root: '/reg/a' } }, MV: { cache: {}, stacks: {}, agreed: {}, loading: new Set(), rev: 0 } };
+  vm.createContext(ctx);
+  vm.runInContext(['mvRootKey', 'mvReset', 'mvOwn'].map(grab).join('\n'), ctx);
+  ctx.MV.cache.booking = { text: '{}', spec: {}, root: '/reg/a' };
+  assert.equal(vm.runInContext('mvOwn(MV.cache.booking)', ctx), true);
+  // Switching registry without a reset still never counts the old draft as current.
+  ctx.A.root = { root: '/reg/b' };
+  assert.equal(vm.runInContext('mvOwn(MV.cache.booking)', ctx), false);
+  vm.runInContext('mvReset()', ctx);
+  assert.deepEqual(Object.keys(ctx.MV.cache), []);
+  // mvSendLive refuses a preview or snapshot from another root before posting.
+  assert.match(view, /function mvSendLive\(live, spec, state\) \{\n  if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
+  assert.match(view, /MV\.cache\[name\] = \{ text, spec: mvParse\(text\), root \}/);
+});

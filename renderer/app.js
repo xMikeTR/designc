@@ -3920,7 +3920,7 @@ async function onFolder(info) {
   A.buffers.clear(); A.tabs = []; A.active = null; A.selected = null; A.zoom = 'fit'; A.cmSel = null; A.cmZoom = 'fit'; A.grill = { busy: false, questions: [], error: null };
   A.canvasApi = null; A.canvasLayout = null;
   A.cmLevel = 'container'; A.cmScope = null; A.asbuiltFull = null;
-  A.root = info; A.testDeps = null; A.tree = await host.tree();
+  A.root = info; if (typeof mvReset === 'function') mvReset(); A.testDeps = null; A.tree = await host.tree();
   // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
   A.importDir = await host.importRemembered().catch(() => null); A.concerns = {};
   await reloadAll();

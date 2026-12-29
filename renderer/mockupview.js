@@ -38,11 +38,17 @@ function mvPack() {
 function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch { return null; } }
 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
+// Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
+function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name) {
+  const root = mvRootKey();
   let text = null;
   try { text = await host.read(mvPath(name)); } catch { /* gone */ }
+  if (root !== mvRootKey()) return null; // the registry changed while reading; never cache the old one's draft
   if (text == null) { delete MV.cache[name]; delete MV.stacks[name]; return null; }
-  MV.cache[name] = { text, spec: mvParse(text) };
+  MV.cache[name] = { text, spec: mvParse(text), root };
   if (!MV.stacks[name]) MV.stacks[name] = Mockup.stackOf(text);
   await mvLoadAgreed(name);
   return MV.cache[name];
@@ -52,7 +58,7 @@ async function mvWrite(name, text, push = true) {
   if (push) { if (!MV.stacks[name]) await mvLoad(name); MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
   AG.approved.set(mvPath(name), Date.now()); // every mockup write is sanctioned (a person's, or edit_mockup's), so an agent turn never flags it unapproved
   await host.write(mvPath(name), text);
-  MV.cache[name] = { text, spec: mvParse(text) }; MV.rev++;
+  MV.cache[name] = { text, spec: mvParse(text), root: mvRootKey() }; MV.rev++;
   A.tree = await host.tree();
 }
 // The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
@@ -161,6 +167,7 @@ function mvLiveStatus() {
     : live.timedOut ? `Preview r${live.session.revision} unconfirmed` : `Preview r${live.session.revision} updating…`;
 }
 function mvSendLive(live, spec, state) {
+  if (live.root !== mvRootKey() || !mvOwn(MV.cache[MV.name]) || MV.cache[MV.name].spec !== spec) return; // a snapshot from another registry never reaches this preview server
   const before = live.session.revision;
   const msg = live.session.request(spec, state);
   if (before !== msg.revision) {
@@ -248,14 +255,14 @@ function renderMockups() {
     el.innerHTML = html;
     const f = $('#mkFrame');
     if (f && MV.real) {
-      const current = { frame: f, key, session: Mockup.previewSession(() => ++MV.previewRevision), invalid: false };
+      const current = { frame: f, key, root: mvRootKey(), session: Mockup.previewSession(() => ++MV.previewRevision), invalid: false };
       MV.preview = current;
       current.session.request(cached.spec, r.state);
       f.addEventListener('load', () => {
         if (MV.preview !== current || $('#mkFrame') !== f || current.invalid) return;
         // A redraw while loading can have advanced the snapshot. Send the latest validated draft.
         const c = MV.cache[MV.name];
-        if (c && c.spec && !Mockup.checkDraft(MV.name, c.spec, Ui).error) mvSendLive(current, c.spec, MV.state);
+        if (mvOwn(c) && c.spec && !Mockup.checkDraft(MV.name, c.spec, Ui).error) mvSendLive(current, c.spec, MV.state);
       });
       // Start the confirmation timer even when a server fails to load.
       current.timer = setTimeout(() => { if (MV.preview === current && !current.session.rendered) { current.timedOut = true; mvLiveStatus(); } }, 5000);
