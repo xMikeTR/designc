@@ -306,12 +306,14 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
     // The model element the screen realises: a change of mapping is a difference too.
     const elOf = sp => (sp && (sp.element || sp.component)) || '';
     const el = elOf(current) !== elOf(next) ? { from: elOf(current), to: elOf(next) } : null;
-    return { planned: false, positional, added, removed, moved, changed, ...(el ? { element: el } : {}) };
+    // The page's own React component, apart from the element: changing only it is a difference too.
+    const cmp = (current && current.component || '') !== (next && next.component || '') ? { from: current && current.component || '', to: next && next.component || '' } : null;
+    return { planned: false, positional, added, removed, moved, changed, ...(el ? { element: el } : {}), ...(cmp ? { component: cmp } : {}) };
   }
   function diffText(d) {
     const note = d.positional ? ' Placements without data-ui-id are compared by position.' : '';
     if (d.planned) return `A new screen, planned: ${d.added.length} placement${d.added.length === 1 ? '' : 's'}.${note}`;
-    const parts = [...(d.element ? [`element: ${d.element.from || 'none'} → ${d.element.to || 'none'}`] : []), ...[['added', d.added], ['removed', d.removed], ['moved', d.moved], ['changed', d.changed]].filter(([, l]) => l.length).map(([k, l]) => `${k}: ${l.join(', ')}`)];
+    const parts = [...(d.element ? [`element: ${d.element.from || 'none'} → ${d.element.to || 'none'}`] : []), ...(d.component ? [`component: ${d.component.from || 'none'} → ${d.component.to || 'none'}`] : []), ...[['added', d.added], ['removed', d.removed], ['moved', d.moved], ['changed', d.changed]].filter(([, l]) => l.length).map(([k, l]) => `${k}: ${l.join(', ')}`)];
     return (parts.length ? parts.join('. ') + '.' : 'No difference from the current spec.') + note;
   }
   // Draft manifests (status planned) for the components a spec places that the pack has not: name, the props the mockup sets, the data

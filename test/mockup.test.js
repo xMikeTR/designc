@@ -330,3 +330,11 @@ test('prefill picks the model element by element first; the promote diff shows a
   assert.equal(Mockup.diffText(d), `element: ${spec.component} → workbench-maps-ui.`);
   assert.match(Mockup.diffText(Mockup.diff(spec, spec)), /No difference/);
 });
+
+test('diff: changing only the React component of a spec with an explicit element is a difference', () => {
+  const a = { ...spec, element: 'workbench-maps-ui', component: 'OldPage' }, b = { ...a, component: 'MapsPage' };
+  const d = Mockup.diff(a, b);
+  assert.equal(d.element, undefined);
+  assert.deepEqual(d.component, { from: 'OldPage', to: 'MapsPage' });
+  assert.equal(Mockup.diffText(d), 'component: OldPage → MapsPage.');
+});
