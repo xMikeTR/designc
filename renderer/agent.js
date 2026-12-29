@@ -208,7 +208,7 @@ const READERS = {
   },
   read_parity: async a => {
     // The current layout is parity/scenarios/; scenarios kept under parity/<module>/ (the older layout) are read too and said so.
-    let older = [];
+    let older;
     try { older = Parity.olderLayout(await host.listTree('parity', ['.yaml', '.yml']), t => jsyaml.load(t)).filter(o => !(A.parity || []).some(sc => sc.id === o.id)); } catch { older = []; }
     const all = [...(A.parity || []), ...older].filter(sc => !a.scenario || sc.id === a.scenario);
     const note = older.length ? `Older layout: ${older.length} scenario(s) read from parity/<module>/ (${[...new Set(older.map(o => o.module))].join(', ')}), not parity/scenarios/. Move them to parity/scenarios/ so the Parity view and work items see them.` : '';

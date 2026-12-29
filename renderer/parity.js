@@ -653,7 +653,7 @@ const Parity = (() => {
     for (const f of files || []) {
       const m = /^parity\/([^/]+)\/(?:scenarios\/)?[^/]+\.ya?ml$/.exec(f.path || '');
       if (!m || CURRENT_DIRS.includes(m[1])) continue;
-      let o = null; try { o = parse(f.text); } catch { o = null; }
+      let o; try { o = parse(f.text); } catch { o = null; }
       if (o && typeof o === 'object' && !Array.isArray(o) && typeof o.id === 'string' && o.id.trim() && Array.isArray(o.steps)) out.push({ ...o, id: o.id.trim(), module: m[1], _path: f.path });
     }
     return out;
