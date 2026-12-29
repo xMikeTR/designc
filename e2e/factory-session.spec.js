@@ -11,7 +11,8 @@ test.afterEach(async () => {
   cleanup();
 });
 
-test('attach to Factory, recover from a status read failure and detach @critical', async () => {
+// Registry copy, stand-in Factory script that prints the status file, and a snapshot writer.
+function setup() {
   const { dir, reg } = copyRegistry('sample-registry');
   const repo = fs.realpathSync(dir);
   const id = '1'.repeat(32);
@@ -36,6 +37,11 @@ test('attach to Factory, recover from a status read failure and detach @critical
       ...validation,
     },
   }));
+  return { reg, repo, id, status, save };
+}
+
+test('attach to Factory, recover from a status read failure and detach @critical', async () => {
+  const { reg, repo, id, status, save } = setup();
   save('ready', 'http://127.0.0.1:4173/');
   session = await launch(reg);
   const { app, page } = session;
@@ -98,4 +104,29 @@ test('attach to Factory, recover from a status read failure and detach @critical
   await expect(open).toHaveCount(0);
   await panel.getByRole('button', { name: 'Detach' }).click();
   await expect(panel.getByRole('button', { name: 'Attach to session' })).toBeVisible();
+});
+
+test('an attachment whose first status read fails recovers on its own, without Refresh @critical', async () => {
+  const { reg, repo, id, status, save } = setup();
+  expect(fs.existsSync(status)).toBe(false);
+  session = await launch(reg);
+  const { app, page } = session;
+  await app.evaluate((_electron, repo) => {
+    global.designcE2eDialog = (name, options) => {
+      if (name !== 'showOpenDialog' || !options.title.includes('original source repository')) throw new Error('Unexpected dialog: ' + name);
+      return { canceled: false, filePaths: [repo] };
+    };
+  }, repo);
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  const panel = page.locator('#factorySourceSession');
+  await panel.getByRole('button', { name: 'Attach to session' }).click();
+  await page.locator('.askcard input').fill(id);
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect(panel.getByRole('button', { name: 'Detach' })).toBeVisible();
+  await expect(panel).not.toContainText('source worktree');
+  // Only the first-read failure exists now; the next automatic poll (5 s) must pick the snapshot up with no click.
+  save('ready', 'http://127.0.0.1:4173/');
+  await expect(panel).toContainText('source worktree', { timeout: 15000 });
+  await expect(panel.getByRole('button', { name: 'Open runtime in browser' })).toBeVisible();
+  await expect(panel.getByText('Passed', { exact: true })).toBeVisible();
 });
