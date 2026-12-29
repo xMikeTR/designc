@@ -641,7 +641,7 @@ const Ui = (() => {
       const names = Object.keys(spec.states), hint = `The spec has: ${names.join(', ')}`;
       const bad = (at, state, extra) => push(fmt(at, '', `State '${show(state)}' is not in spec ${spec.screen}`, hint), { path, screen: spec.screen, ...extra });
       for (const a of acceptance) {
-        if (!a || a.component !== spec.component) continue;
+        if (!a || !specOf(spec, a.component)) continue;
         (Array.isArray(a.states) ? a.states : []).forEach((st, i) => { if (ACCEPTANCE_STATES.includes(st) && !names.includes(st)) bad(`acceptance/${a.id}/states/${i}`, st); });
         (Array.isArray(a.cases) ? a.cases : []).forEach((c, i) => { if (c && ACCEPTANCE_STATES.includes(c.state) && !names.includes(c.state)) bad(`acceptance/${a.id}/cases/${i}/state`, c.state); });
       }
@@ -672,7 +672,9 @@ const Ui = (() => {
   // lists (the spec's states when it has no criterion). One clause per element and spec, the first thing that is wrong, so the next
   // step is always clear; missing state pictures are listed together. Scoped to a work item through `about`.
   // A spec realises a model element by `element` first, else by `component` (the name of the one component it is).
-  const specOf = (spec, name) => !!spec && (spec.element === name || spec.component === name);
+  // An explicit element wins: such a spec realises that element only, whatever its component is called.
+  const elementOf = spec => (spec && typeof spec.element === 'string' && spec.element ? spec.element : spec && spec.component);
+  const specOf = (spec, name) => !!spec && elementOf(spec) === name;
   function previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push }) {
     const latest = (kind, screen) => (ledger || []).filter(e => e.kind === kind && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
     for (const name of uiElements) {
@@ -993,6 +995,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, specOf, previewRules, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, specOf, elementOf, previewRules, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;

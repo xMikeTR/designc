@@ -672,7 +672,7 @@ function uiPackFacts() {
 function uiScreenFacts(req, tagged) {
   const { screens, legacy } = gapsScreens();
   return { ...uiPackFacts(), none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
-    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.element === name) || screens.find(x => x.component === name), legacy.find(x => x.element === name) || legacy.find(x => x.component === name))) };
+    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => (x.element || x.component) === name), legacy.find(x => (x.element || x.component) === name))) };
 }
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
 function flowState(req) {

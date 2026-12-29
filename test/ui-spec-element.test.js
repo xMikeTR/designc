@@ -51,8 +51,12 @@ test('handover: element-matched spec is carried, ui.json has element, and ui_unc
   assert.ok(!('ui_unchecked' in head(p)), 'the second clause clears');
   const doc = JSON.parse(p.files.find(x => /(^|\/)ui\.json$/.test(x.path)).text);
   assert.equal(doc.screens.length, 1);
+  assert.equal(doc.screens[0].element, KEBAB, 'ui.json emits element on the screen');
   const copy = p.files.find(x => x.path.endsWith(doc.screens[0].spec.path));
   assert.equal(JSON.parse(copy.text).element, KEBAB, 'the copied spec, which ui.json hashes, carries element');
+  const Ajv2020 = require('ajv/dist/2020');
+  const check = new Ajv2020({ strict: false, allErrors: true }).compile(JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'docs', 'handover-ui.schema.json'), 'utf8')));
+  assert.ok(check(doc), JSON.stringify(check.errors));
 });
 
 test('handover: without element a kebab-case element stays unchecked; component equal to the name still matches', () => {
@@ -60,4 +64,22 @@ test('handover: without element a kebab-case element stays unchecked; component 
   const f = fixture(); // component BordereauxList, element named BordereauxList
   const p = Core.handoverPlan(inputs(f));
   assert.ok(!('ui_unchecked' in head(p)));
+});
+
+test('precedence: an explicit element overrides component', () => {
+  assert.equal(Ui.specOf({ element: 'a-ui', component: 'Foo' }, 'Foo'), false);
+  assert.equal(Ui.specOf({ element: 'a-ui', component: 'Foo' }, 'a-ui'), true);
+  assert.equal(Ui.specOf({ component: 'Foo' }, 'Foo'), true);
+  const f = fixture(), out = [];
+  const p = new Map([[f.specFile.path, { spec: { ...f.specObj, element: 'a-ui', component: 'BordereauxList' } }]]);
+  Ui.previewRules({ parsed: p, acceptance: [], ledger: [], previews: {}, specHashes: {}, uiElements: ['BordereauxList'], push: t => out.push(t) });
+  assert.ok(out.some(t => /no screen spec for component BordereauxList/.test(t)), 'component no longer satisfies an element the spec overrides');
+});
+
+test('gate: a case state missing from an element-mapped spec fails the state rule', () => {
+  const f = fixture();
+  const spec = { ...f.specObj, element: KEBAB };
+  delete spec.states.error;
+  const clauses = Ui.clauses({ ...require('./helpers/ui.js').load(), specs: [{ path: f.specFile.path, text: JSON.stringify(spec) }], acceptance: [{ id: 'AC-1', component: KEBAB, states: ['error'], cases: [] }], uiElements: [], hash: require('./helpers/ui.js').load().hash }).clauses;
+  assert.ok(clauses.some(c => /State 'error' is not in spec/.test(c.text)), JSON.stringify(clauses.map(c => c.text)));
 });

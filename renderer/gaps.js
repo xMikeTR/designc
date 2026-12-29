@@ -54,10 +54,10 @@ const Gaps = (() => {
     }
     else if (u && u.tagged.length) {
       for (const name of u.tagged) {
-        const sp = (ctx.screens || []).find(x => x.component === name);
+        const sp = (ctx.screens || []).find(x => (x.element || x.component) === name);
         if (!sp) {
           shown.add(name);
-          const lg = (ctx.legacy || []).find(x => x.component === name);
+          const lg = (ctx.legacy || []).find(x => (x.element || x.component) === name);
           out.push(row('po', `screen:${name}`, `${name} has no screen`, `No ui/specs file draws ${name}${lg ? `; a legacy spec (${lg.screen}) can be copied as the start` : ''}.`, lg ? { type: 'data', attr: 'data-uicopy', value: lg.screen, label: 'Copy legacy spec' } : null));
         } else if (!sp.approved) {
           shown.add(name);

@@ -1073,7 +1073,7 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     const at = e => (typeof e._ts === 'number' ? e._ts : typeof e.ts === 'number' ? e.ts : 0);
     const ev = derive(events || []).slice().sort((a, b) => at(a) - at(b));
     const tail = el => String(el == null ? '' : el).split('/').pop();
-    const specOf = el => (el ? (specs || []).find(sp => sp && (sp.element === el || sp.element === tail(el) || (sp.component && (sp.component === el || sp.component === tail(el))))) : null);
+    const specOf = el => (el ? (specs || []).find(sp => sp && (sp.element || sp.component) && ((sp.element || sp.component) === el || (sp.element || sp.component) === tail(el))) : null);
     const taskEl = new Map();
     for (const e of ev) if (e.kind === 'task' && e.task != null && e.element) taskEl.set(e.task, e.element);
     const screenOfRow = e => {

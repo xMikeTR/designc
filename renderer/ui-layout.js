@@ -54,7 +54,7 @@ const UiLayout = (() => {
     for (const { page } of items) if (!folder.has(page.screen)) folder.set(page.screen, featureFolder(page));
     // Rule 4: a component whose popups sit on two or more different pages.
     const pagesOf = new Map();
-    const keyOf = (p, page) => `${p.component}\0${(typeof repoOf === 'function' && repoOf(page.component)) || ''}`;
+    const keyOf = (p, page) => `${p.component}\0${(typeof repoOf === 'function' && repoOf(page.element || page.component)) || ''}`;
     for (const { p, page } of items) { const k = keyOf(p, page); if (!pagesOf.has(k)) pagesOf.set(k, new Set()); pagesOf.get(k).add(page.screen); }
     const result = {}, outside = [], perPage = new Map();
     for (const { p, page } of items) {
@@ -79,7 +79,7 @@ const UiLayout = (() => {
           const x = extOf(e.file); e.file = `${e.file.slice(0, e.file.length - x.length)}-${e.screen}${x}`;
         }
       }
-      const code = (typeof codeOf === 'function' ? codeOf(byId.get(page).component) : null) || [];
+      const code = (typeof codeOf === 'function' ? codeOf(byId.get(page).element || byId.get(page).component) : null) || [];
       const bad = code.length ? list.filter(e => !code.some(c => PP.matches(c, e.file))) : [];
       if (bad.length) bad.forEach(e => outside.push({ page, popup: e.screen, file: e.file }));
       else list.forEach(e => { result[e.screen] = { file: e.file, shared: e.shared }; });
@@ -100,7 +100,7 @@ const UiLayout = (() => {
       for (let c = up(model, e); c; c = up(model, c)) { if (c.props['d.code'] == null) continue; const ps = patterns(c); own = ps.length && ps.every(r => r.ok) ? c : null; break; }
     }
     if (!own) return null;
-    const repo = repoKey(model, name), file = (specs.find(x => (x.element === name || x.component === name) && !x.host) || {}).file || '';
+    const repo = repoKey(model, name), file = (specs.find(x => (x.element || x.component) === name && !x.host) || {}).file || '';
     const pre = repo && file.startsWith(repo + '/') ? repo + '/' : '';
     return patterns(own).filter(r => r.ok).map(r => pre + r.value);
   };

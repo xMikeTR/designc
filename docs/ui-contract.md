@@ -82,7 +82,7 @@ A UI pack works like a domain pack. It describes one component library and is re
 ```
 
 - `screen` is the same lower-case name used by `designc.json` `ui.screens`, parity scenarios and QA bugs. One spec per screen.
-- `element` (optional) is the model element, by name, that this screen realises, for an element whose name is not a component name (a container such as `workbench-maps-ui`). A UI element is matched to its spec by `element` first, then by `component`; `ui.json` carries `element` next to `component`. Leave it out when the element is named after the one component.
+- `element` (optional) is the model element, by name, that this screen realises, for an element whose name is not a component name (a container such as `workbench-maps-ui`). A UI element is matched to its spec by `element` when the spec has one (then `component` is not used for the match), else by `component`; `ui.json` carries `element` on the screen entry (and the spec copy has it too). Leave it out when the element is named after the one component.
 - `file` (optional) is the path of the page's source file in the app, so the generated page test knows what to import. Page tests are always generated from the spec; nobody writes them by hand.
 - There is one viewport. The spec has no `viewports` field; more viewports would be listed as coverage when they are added.
 - `locator` uses acceptance's `{role, name}` and its closed role list. It joins a placement to acceptance locators, parity recordings and the UI graph.
