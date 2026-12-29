@@ -5,8 +5,44 @@ const js = require('@eslint/js');
 const globals = require('globals');
 const promise = require('eslint-plugin-promise');
 
-// Renderer files are classic <script> tags, so a top-level const/function in one file is a global in the others.
-// Collect those names so no-undef still catches a real typo.
+// Renderer files are classic <script> tags, so a top-level const/function/class in one file is a global in the others.
+// Collect exactly those bindings (and UMD-style `root.X = ...` attaches) from the parsed source, so no-undef still
+// catches a real typo. espree comes with eslint.
+function bindingNames(node, out) {
+  if (!node) return;
+  if (node.type === 'Identifier') out.push(node.name);
+  else if (node.type === 'ObjectPattern') for (const p of node.properties) bindingNames(p.type === 'RestElement' ? p.argument : p.value, out);
+  else if (node.type === 'ArrayPattern') for (const e of node.elements) bindingNames(e, out);
+  else if (node.type === 'AssignmentPattern') bindingNames(node.left, out);
+  else if (node.type === 'RestElement') bindingNames(node.argument, out);
+}
+function topLevelNames(ast) {
+  const names = [];
+  const decl = (n) => {
+    if (n.type === 'VariableDeclaration') for (const d of n.declarations) bindingNames(d.id, names);
+    else if ((n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration') && n.id) names.push(n.id.name);
+  };
+  for (const n of ast.body) decl(n);
+  return names;
+}
+// `root.X = ...`, `window.X = ...` anywhere in the file (the UMD wrapper puts them inside a function).
+function attachedNames(node, out) {
+  if (!node || typeof node.type !== 'string') return;
+  if (node.type === 'AssignmentExpression' && node.left.type === 'MemberExpression' && !node.left.computed &&
+      node.left.object.type === 'Identifier' && ['root', 'window', 'globalThis', 'self'].includes(node.left.object.name) &&
+      node.left.property.type === 'Identifier') out.push(node.left.property.name);
+  for (const k of Object.keys(node)) {
+    const v = node[k];
+    if (Array.isArray(v)) v.forEach(c => attachedNames(c, out)); else if (v && typeof v.type === 'string') attachedNames(v, out);
+  }
+}
+function sharedNames(src) {
+  const espree = require('espree');
+  const ast = espree.parse(src, { ecmaVersion: 'latest', sourceType: 'script' });
+  const names = topLevelNames(ast);
+  attachedNames(ast, names);
+  return names;
+}
 function rendererGlobals() {
   const out = {};
   const dirs = [path.join(__dirname, 'renderer'), path.join(__dirname, 'renderer', 'canvas')];
@@ -14,14 +50,10 @@ function rendererGlobals() {
     if (!fs.existsSync(d)) continue;
     for (const f of fs.readdirSync(d)) {
       if (!f.endsWith('.js')) continue;
-      const src = fs.readFileSync(path.join(d, f), 'utf8');
-      // UMD-style attach: `root.Records = factory()`, `window.X = ...`.
-      for (const m of src.matchAll(/\b(?:root|window|globalThis|self)\.([A-Z][\w$]*)\s*=(?!=)/g)) out[m[1]] = 'writable';
-      for (const m of src.matchAll(/^(?:async\s+)?(?:const|let|var|function\*?|class)\s+([A-Za-z_$][\w$]*)([^\n]*)/gm)) {
-        out[m[1]] = 'writable';
-        // `let a = null, b = null, c;` on one line: pick up the later names too (approximate, first line only).
-        if (/^(?:const|let|var)/.test(m[0])) for (const x of m[2].matchAll(/,\s*([A-Za-z_$][\w$]*)\s*(?==(?!=)|;|,|$)/g)) out[x[1]] = 'writable';
-      }
+      let names;
+      try { names = sharedNames(fs.readFileSync(path.join(d, f), 'utf8')); }
+      catch (e) { throw new Error(`eslint.config.js: cannot parse ${path.relative(__dirname, path.join(d, f))} for its globals: ${e.message}`, { cause: e }); }
+      for (const n of names) out[n] = 'writable';
     }
   }
   // Short generic names (n, c, r, md, obj, req, ...) are top-level in one file but are locals everywhere else; as
@@ -35,7 +67,7 @@ const nodeGlobals = { ...globals.node };
 const testGlobals = { ...globals.node };
 
 module.exports = [
-  { ignores: ['node_modules/**', 'dist/**', 'fixtures/**', 'sample-codebase/**', 'sample-registry/**', 'docs/**', 'python/**', 'audit/tools/**', 'docker/**', '**/*.mjs'] },
+  { ignores: ['node_modules/**', 'dist/**', 'fixtures/**', 'sample-codebase/**', 'sample-registry/**', 'docs/**', 'python/**', 'audit/tools/**', 'docker/**', 'playwright-report/**', 'test-results/**', '**/*.mjs'] },
   js.configs.recommended,
   promise.configs['flat/recommended'],
   {
@@ -48,6 +80,7 @@ module.exports = [
   // Main process, scripts, tools, tests, e2e: CommonJS on Node.
   {
     files: ['**/*.js'],
+    ignores: ['renderer/**'], // the sandboxed renderer has no process, Buffer or __dirname
     languageOptions: { sourceType: 'commonjs', ecmaVersion: 'latest', globals: nodeGlobals },
   },
   // Renderer: browser scripts, many dual-loaded (window global plus module.exports for node:test).
@@ -63,6 +96,11 @@ module.exports = [
       'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', vars: 'local' }],
       'no-redeclare': ['error', { builtinGlobals: false }],
     },
+  },
+  // Dual-loaded renderer files that guard `typeof Buffer !== 'undefined'` so node:test can run them; no other renderer file may use it.
+  {
+    files: ['renderer/parity.js', 'renderer/setup.js'],
+    languageOptions: { globals: { Buffer: 'readonly' } },
   },
   // Recorder adapters run page code through Playwright evaluate, so browser names appear in Node files.
   {
