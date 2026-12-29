@@ -72,3 +72,50 @@ test('setup judges the check command', () => {
   assert.equal(Setup.validate(d('factory-s2 check')).some(e => e.field === 'dispatch.check'), false);
   assert.equal(Setup.validate(d('factory-s2')).some(e => e.field === 'dispatch.check'), true);
 });
+
+// U1b: the preview kit row. Same derivation as the check, with `kit` in place of `check`; fake outputs, no Factory.
+test('derive kit: the same command as the check, ending in kit', () => {
+  assert.deepEqual(FC.derive({ command: `factory-s2 ${RUN}` }, 'kit'), { exe: 'factory-s2', args: ['kit'], from: 'dispatch' });
+  assert.deepEqual(FC.derive({ command: `dotnet run --project /f/src/Factory.S2 -- ${RUN}` }, 'kit').args, ['run', '--project', '/f/src/Factory.S2', '--', 'kit']);
+  assert.deepEqual(FC.derive({ command: `a ${RUN}`, check: 'dotnet run --project "/my f" -- check' }, 'kit'), { exe: 'dotnet', args: ['run', '--project', '/my f', '--', 'kit'], from: 'check' });
+  assert.deepEqual(FC.derive({ check: 'factory-s2 check' }), { exe: 'factory-s2', args: ['check'], from: 'check' });
+  assert.equal(FC.derive(undefined, 'kit').unconfigured, true);
+});
+test('kit argv: fixed arguments, --update only when asked', () => {
+  const d = { exe: 'factory-s2', args: ['kit'] };
+  assert.deepEqual(FC.kitStatusArgv(d, '/a'), ['kit', 'status', '--app', '/a', '--json']);
+  assert.deepEqual(FC.kitAddArgv(d, '/a', false), ['kit', 'add', '--app', '/a', '--json']);
+  assert.deepEqual(FC.kitAddArgv(d, '/a', true), ['kit', 'add', '--app', '/a', '--update', '--json']);
+});
+test('parseKitStatus: the four states, and plain reasons for anything else', () => {
+  const j = o => JSON.stringify(o);
+  assert.deepEqual(FC.parseKitStatus(j({ state: 'behind', factory_version: 3, app_version: 2, edited: [] }), 0, ''), { state: 'behind', factoryVersion: 3, appVersion: 2, edited: [] });
+  assert.deepEqual(FC.parseKitStatus(j({ state: 'missing', factory_version: 3, app_version: null, edited: [] }), 0, ''), { state: 'missing', factoryVersion: 3, appVersion: null, edited: [] });
+  assert.deepEqual(FC.parseKitStatus(j({ state: 'edited', factory_version: 3, app_version: 3, edited: ['mockup-page.tsx', 7] }), 0, '').edited, ['mockup-page.tsx']);
+  assert.match(FC.parseKitStatus('', 2, 'unknown command kit').unavailable, /refused \(unknown command kit\)/);
+  assert.match(FC.parseKitStatus('not json', 0, '').unavailable, /did not print/);
+  assert.match(FC.parseKitStatus(j({ state: 'weird' }), 0, '').unavailable, /did not print/);
+  assert.match(FC.parseKitStatus('[]', 0, 'boom').unavailable, /\(boom\)/);
+  assert.match(FC.parseKitStatus(j({ state: 'current' }), 1, 'bad').unavailable, /did not print/);
+});
+test('parseKitAdd: ok, refused with the differing files, or unavailable', () => {
+  assert.deepEqual(FC.parseKitAdd('{}', 0, ''), { ok: true });
+  assert.deepEqual(FC.parseKitAdd(JSON.stringify({ edited: ['a.tsx'] }), 1, '').files, ['a.tsx']);
+  assert.deepEqual(FC.parseKitAdd('garbage', 1, 'refused').files, []);
+  assert.match(FC.parseKitAdd('', 2, 'missing --app').unavailable, /missing --app/);
+});
+test('kitRow: what the row says and offers in each state', () => {
+  const ok = FC.derive({ command: `factory-s2 ${RUN}` }, 'kit');
+  const st = (state, o) => ({ state, factoryVersion: 4, appVersion: 3, edited: [], ...o });
+  const none = FC.kitRow(FC.derive(undefined, 'kit'), null);
+  assert.equal(none.state, 'nocommand'); assert.equal(none.text, 'Needs the Factory command (Set up, Dispatch)'); assert.equal(none.button.action, 'setup');
+  assert.equal(FC.kitRow(ok, null).state, 'loading'); assert.equal(FC.kitRow(ok, null).button, null);
+  const un = FC.kitRow(ok, { unavailable: 'nope' }); assert.equal(un.state, 'unavailable'); assert.match(un.text, /nope/); assert.equal(un.button.action, 'retry');
+  assert.equal(FC.kitRow(ok, st('missing', { appVersion: null })).button.label, 'Add the preview kit (Factory v4)');
+  assert.equal(FC.kitRow(ok, st('missing')).button.update, undefined);
+  const beh = FC.kitRow(ok, st('behind')); assert.equal(beh.button.label, 'Update kit (v3 → v4)'); assert.equal(beh.button.update, true);
+  const ed = FC.kitRow(ok, st('edited', { edited: ['mockup-page.tsx'] }));
+  assert.deepEqual(ed.files, ['mockup-page.tsx']); assert.equal(ed.button.action, 'confirm'); assert.equal(ed.button.update, undefined);
+  const ed2 = FC.kitRow(ok, st('edited', { edited: ['mockup-page.tsx'] }), true); assert.equal(ed2.button.action, 'add'); assert.equal(ed2.button.update, true);
+  const cur = FC.kitRow(ok, st('current', { appVersion: 4 })); assert.equal(cur.state, 'current'); assert.equal(cur.button, null);
+});

@@ -127,7 +127,7 @@ test('the wizard is wired: toolbar button, tool, packaging, no shell command', (
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   assert.match(view, /Set up real components/); assert.match(view, /data-mk="setup"/);
   const wiz = fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8');
-  for (const label of ['Choose kit folder…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
+  for (const label of ['Use another copy…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
   assert.doesNotMatch(wiz, /termInput|typeInTerminal|child_process/);
   const pkg = require('../package.json');
   assert.ok(pkg.build.files.includes('mockup-setup-io.js'));

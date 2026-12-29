@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('host', {
   setupScanners: () => ipcRenderer.invoke('setup:scanners'),
   setupCommand: cmd => ipcRenderer.invoke('setup:command', cmd),
   factoryCheck: req => ipcRenderer.invoke('factory:check', req),
+  factoryKit: req => ipcRenderer.invoke('factory:kit', req),
   peasyStatus: () => ipcRenderer.invoke('peasyai:status'),
   peasyTool: (name, args) => ipcRenderer.invoke('peasyai:tool', name, args),
   peasyDraft: req => ipcRenderer.invoke('peasyai:draft', req),

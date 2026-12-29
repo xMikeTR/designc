@@ -52,12 +52,12 @@ In Select mode a click on a placement toggles it: the view keeps the selection p
 
 With no mockups, the Mockups view shows a setup checklist (UI pack, code map, real components, start); the sidebar keeps a "Setup checklist" link. "Set up real components" (toolbar, sidebar, checklist) opens a wizard that reads the codebase (designc.json `codebase`: a Vite app, a Storybook config, workspace packages) and has four steps, each a button the person presses:
 
-1. **Add the preview page**: copies the kit's `mockup.html`, `mockup-page.tsx`, `mockup-logic.ts` from a folder chosen with "Choose kit folder..." (the unzipped kit, its `ui-contract/preview`, or a Factory checkout) into `<app>/ui-contract/preview/`, through an approval card.
+1. **Add the preview page**: a **Preview kit** row first reads `factory-s2 kit status --app <app>` (the command is derived from the Dispatch setting the same way the Factory check is, with `kit` in place of `check`; with no Dispatch command the row says "Needs the Factory command (Set up, Dispatch)" and a button opens that setting). Missing: the card "Add the preview kit (Factory vN)" runs `kit add`. Behind: "Update kit (vA → vN)". Edited by hand: the files are listed and Update asks a second time before it passes `--update`. Current is green. Nothing is written until a button is pressed; designc holds no copy of the kit. The older route still works as a fallback: copies the kit's `mockup.html`, `mockup-page.tsx`, `mockup-logic.ts` from a folder chosen with "Use another copy..." (the unzipped kit, its `ui-contract/preview`, or a Factory checkout) into `<app>/ui-contract/preview/`, through an approval card.
 2. **Dev server**: the address field (default from the vite config or a `--port` in package.json) is saved into `ui.preview.url` with "Save address"; "Add it to vite.config.ts" adds `server.cors: { origin: true }` through a card.
 3. **Registry and tokens**: "Ask the agent to draft the registry / tokens" puts a request in the chat box (not sent); the agent answers with `propose_preview_file`, which is a card for `ui-contract/registry.ts` or `design-tokens/tokens.json` only.
 4. **Check it**: main fetches the page, then its script with `Origin: null`, and says green or red with the reason (nothing listening, 404, not HTML, missing script, CORS).
 
-The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.
+The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Besides the Factory kit command above, which runs only from a button press, nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.
 
 ## Agreed and Start change
 

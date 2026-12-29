@@ -48,7 +48,7 @@ test('user can set up real components: add the preview page, the vite line, the 
 
   // 1 Add the preview page, through a card.
   await expect(special.getByRole('button', { name: 'Add the preview page' })).toBeDisabled();
-  await special.getByRole('button', { name: 'Choose kit folder…' }).click();
+  await special.getByRole('button', { name: 'Use another copy…' }).click();
   await expect(special.locator('[data-ms-kit]')).toContainText(kit);
   await special.getByRole('button', { name: 'Add the preview page' }).click();
   await page.getByRole('button', { name: 'Write the files' }).click();
@@ -98,4 +98,35 @@ test('an empty registry shows the setup checklist, each step one button; the sid
   await page.getByRole('button', { name: 'Back to mockups' }).click();
   await expect(page.locator('#special [data-mg-list]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Setup checklist' })).toBeVisible();
+});
+
+test('the preview kit row: missing, Add through a button press, then current (fake Factory kit command)', async () => {
+  const { dir, reg } = copyRegistry('fixtures/ui-registry');
+  const appDir = path.join(dir, 'designc-ui-app');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ name: 'shop', devDependencies: { vite: '5' } }));
+  const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-kit.js');
+  const cfgPath = path.join(reg, 'designc.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  // No Dispatch command yet: the row says what it needs.
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const special = page.locator('#special');
+  await special.getByRole('button', { name: 'Set up real components' }).click();
+  await expect(special.locator('[data-ms-fkit="nocommand"]')).toContainText('Needs the Factory command (Set up, Dispatch)');
+  await expect(special.getByRole('button', { name: 'Open the Dispatch setting' })).toBeVisible();
+  await session.app.close(); session = null;
+
+  fs.writeFileSync(cfgPath, JSON.stringify({ ...cfg, dispatch: { check: `node "${fake}" check` } }));
+  session = await launch(reg);
+  const p2 = session.page, sp = p2.locator('#special');
+  await p2.getByRole('button', { name: 'Mockups' }).click();
+  await sp.getByRole('button', { name: 'Set up real components' }).click();
+  await expect(sp.locator('[data-ms-fkit="missing"]')).toContainText('The app has no preview kit.');
+  expect(fs.existsSync(path.join(appDir, 'ui-contract'))).toBe(false); // nothing is written until the card is pressed
+  await sp.getByRole('button', { name: 'Add the preview kit (Factory v4)' }).click();
+  await expect(sp.locator('[data-ms-fkit="current"]')).toContainText('Preview kit is current (v4)');
+  expect(fs.readFileSync(path.join(appDir, 'ui-contract', 'preview', 'mockup-page.tsx'), 'utf8')).toBe('page');
+  await expect(sp.getByText('The app has all three files.')).toBeVisible(); // detection ran again
 });

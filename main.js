@@ -1162,6 +1162,32 @@ handle('factory:check', async req => {
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+// The preview kit (Factory owns it; designc keeps no copy): `factory-s2 kit status|add --app <dir>`. The program is derived from the same
+// Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard
+// (never a renderer-supplied absolute path), execFile with fixed arguments, 60 s. `add` runs only from a button press; status only reads.
+// Anything but a clean answer is {unavailable: reason}.
+handle('factory:kit', async req => {
+  if (!root) return { unavailable: 'no folder is open' };
+  const action = req && req.action;
+  if (action !== 'status' && action !== 'add') return { unavailable: 'unknown kit action' };
+  const d = FactoryCheck.derive(readSettings().dispatch, 'kit');
+  if (d.error) return { unavailable: d.error };
+  let app;
+  try { const t = codeTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
+  if (!fs.existsSync(app)) return { unavailable: 'the app folder was not found' };
+  { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
+  const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
+  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update), inh = await inheritList(false, true);
+  return new Promise(resolve => {
+    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+      if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
+      if (err && err.killed) return resolve({ unavailable: 'it did not finish in 60 seconds' });
+      if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
+      const code = err ? err.code : 0;
+      resolve(action === 'status' ? FactoryCheck.parseKitStatus(stdout, code, stderr) : FactoryCheck.parseKitAdd(stdout, code, stderr));
+    });
+  });
+});
 // PeasyAI (P's own MCP server): AI generation of P with compile, model-check and fix loops. The server is started lazily, over stdio,
 // only for a trusted folder, from designc.json `p.ai` (default `peasyai-mcp` from PATH), and only by something the person did:
 // `peasyai:status` never starts a server in an untrusted folder and never asks; every action that runs it asks for folder trust

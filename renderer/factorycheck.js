@@ -17,7 +17,8 @@ const FactoryCheck = (() => {
   // 1. designc.json dispatch.check, when set: used as written ("factory-s2 check", "dotnet run --project <folder> -- check").
   // 2. Otherwise the dispatch command with `run` replaced by `check` (the word after `--` for `dotnet run ... -- run ...`,
   //    else the first `run` after the program). The arguments after `run` are dropped: designc supplies its own.
-  function derive(d) {
+  // `verb` picks the Factory subcommand the command ends with: `check` (the default) or `kit` (the preview kit, see kitRow below).
+  function derive(d, verb = 'check') {
     if (d === undefined || d === null) return { error: `No Dispatch command is set. ${FIRST}`, unconfigured: true };
     if (typeof d !== 'object' || Array.isArray(d)) return { error: `The Dispatch setting is not usable. ${FIRST}` };
     if (typeof d.check === 'string' && d.check.trim()) {
@@ -25,7 +26,7 @@ const FactoryCheck = (() => {
       if (/[\r\n]/.test(d.check)) return { error: 'The Factory check command must be one line.' };
       if (/[{}]/.test(d.check)) return { error: 'The Factory check command takes no {placeholders}: designc adds the handover folder and flags itself.' };
       if (w[w.length - 1] !== 'check') return { error: 'The Factory check command must end with check, for example factory-s2 check.' };
-      return { exe: w[0], args: w.slice(1), from: 'check' };
+      return { exe: w[0], args: [...w.slice(1, -1), verb], from: 'check' };
     }
     let cmd = typeof d.command === 'string' ? d.command : null;
     if (!cmd) {
@@ -39,7 +40,7 @@ const FactoryCheck = (() => {
     if (at < 0) return { error: 'The Dispatch command has no run to turn into check. Add a Factory check command (Set up, Dispatch), for example factory-s2 check.' };
     const pre = w.slice(1, at);
     if (w[0].includes('{') || pre.some(t => /[{}]/.test(t))) return { error: 'The Dispatch command names a {placeholder} before run, so the check command cannot be derived. Add a Factory check command (Set up, Dispatch).' };
-    return { exe: w[0], args: [...pre, 'check'], from: 'dispatch' };
+    return { exe: w[0], args: [...pre, verb], from: 'dispatch' };
   }
 
   // The argument list after the derived command's own: the handover folder, then the flags R1 reads. repo is left out when unknown.
@@ -81,6 +82,46 @@ const FactoryCheck = (() => {
   }
   const notes = (result, own) => (!result || result.unavailable ? [] : dedupe(result.warnings, own));
 
-  return { words, derive, argv, parse, dedupe, clauses, notes, actionOf };
+  // The preview kit (Factory `kit status|add`). designc holds no copy of the kit; Factory owns it. These parts need no process.
+  // d is derive(settings, 'kit'); app is the absolute app folder. Fixed arguments only: nothing here is shell text.
+  const kitStatusArgv = (d, app) => [...d.args, 'status', '--app', app, '--json'];
+  const kitAddArgv = (d, app, update) => [...d.args, 'add', '--app', app, ...(update ? ['--update'] : []), '--json'];
+  const STATES = ['missing', 'current', 'behind', 'edited'];
+  const strs = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
+  const jsonOf = out => { try { const j = JSON.parse(String(out || '').trim()); return j && typeof j === 'object' && !Array.isArray(j) ? j : null; } catch { return null; } };
+  const first = s => String(s || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
+  const ver = v => (Number.isInteger(v) && v >= 0 ? v : null);
+  // `kit status --json`: {state, factoryVersion, appVersion, edited} or {unavailable: reason}.
+  function parseKitStatus(stdout, exitCode, stderr) {
+    if (exitCode === 2) return { unavailable: `the command was refused (${first(stderr) || first(stdout) || 'usage error'}). This Factory may be too old to have kit status` };
+    const j = exitCode === 0 ? jsonOf(stdout) : null;
+    if (!j || !STATES.includes(j.state)) return { unavailable: `it did not print the kit status JSON${first(stderr) ? ` (${first(stderr)})` : ''}` };
+    return { state: j.state, factoryVersion: ver(j.factory_version), appVersion: ver(j.app_version), edited: strs(j.edited) };
+  }
+  // `kit add --json`: {ok: true}, {refused: true, files} (exit 1: local edits differ), or {unavailable: reason}.
+  function parseKitAdd(stdout, exitCode, stderr) {
+    if (exitCode === 0) return { ok: true };
+    const j = jsonOf(stdout);
+    if (exitCode === 1) return { refused: true, files: j ? [...strs(j.edited), ...strs(j.differing), ...strs(j.files)] : [], reason: j && typeof j.error === 'string' ? j.error : first(stderr) };
+    return { unavailable: `the command was refused (${first(stderr) || first(stdout) || 'usage error'})` };
+  }
+  const NEEDS = 'Needs the Factory command (Set up, Dispatch)';
+  // What the Preview kit row shows. derived = derive(settings.dispatch, 'kit'); status = parseKitStatus(...) or null while it loads;
+  // confirm = the person already pressed Update once on an edited kit. Returns {state, text, files, button: {action, label, update?} | null}.
+  // Buttons only ever ask: nothing is written until one is pressed (and edited needs two presses).
+  function kitRow(derived, status, confirm) {
+    if (!derived || derived.error) return { state: 'nocommand', text: NEEDS, detail: derived && derived.error && !derived.unconfigured ? derived.error : '', files: [], button: { action: 'setup', label: 'Open the Dispatch setting' } };
+    if (!status) return { state: 'loading', text: 'Checking the preview kit…', files: [], button: null };
+    if (status.unavailable) return { state: 'unavailable', text: `The preview kit could not be checked: ${status.unavailable}.`, files: [], button: { action: 'retry', label: 'Try again' } };
+    const v = status.factoryVersion, vs = v == null ? '' : ` v${v}`;
+    if (status.state === 'missing') return { state: 'missing', text: 'The app has no preview kit.', files: [], button: { action: 'add', label: `Add the preview kit (Factory${vs})` } };
+    if (status.state === 'current') return { state: 'current', text: `Preview kit is current${vs ? ` (${vs.trim()})` : ''}.`, files: [], button: null };
+    const from = status.appVersion == null ? '' : `v${status.appVersion}`;
+    if (status.state === 'behind') return { state: 'behind', text: `The app's preview kit is behind Factory's.`, files: [], button: { action: 'add', update: true, label: `Update kit${from && v != null ? ` (${from} → v${v})` : ''}` } };
+    return { state: 'edited', text: confirm ? 'Updating replaces these files with Factory\'s copy. Your edits to them are lost.' : 'These kit files in the app were edited by hand:', files: status.edited, confirm: !!confirm,
+      button: confirm ? { action: 'add', update: true, label: 'Yes, replace them' } : { action: 'confirm', label: 'Update kit…' } };
+  }
+
+  return { words, derive, argv, kitStatusArgv, kitAddArgv, parseKitStatus, parseKitAdd, kitRow, parse, dedupe, clauses, notes, actionOf };
 })();
 if (typeof module !== 'undefined') module.exports = FactoryCheck;
