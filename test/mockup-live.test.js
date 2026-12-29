@@ -1,0 +1,79 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Mockup = require('../renderer/mockup');
+const { serve } = require('../mockup-serve');
+const spec = require('../fixtures/ui-project/ui/specs/bordereaux.json');
+
+test('preview revision tracker deduplicates drafts and only confirms the exact requested state', () => {
+  let seq = 0;
+  const s = Mockup.previewSession(() => ++seq);
+  assert.equal(s.request(spec, 'ready').revision, 1);
+  assert.equal(s.request(structuredClone(spec), 'ready').revision, 1);
+  assert.equal(s.acknowledge({ type: 'mockup-rendered', revision: 1, state: 'empty' }), false);
+  assert.equal(s.acknowledge({ type: 'mockup-rendered', revision: 1, state: 'ready' }), true);
+  assert.equal(s.accepts({ revision: 1 }), true);
+  assert.equal(s.accepts({}), false);
+  assert.equal(s.request(spec, 'empty').revision, 2);
+  assert.equal(s.rendered, false);
+  assert.equal(s.supported, true);
+  assert.equal(s.accepts({ revision: 1 }), false);
+  assert.equal(s.acknowledge({ type: 'mockup-rendered', revision: 1, state: 'ready' }), false);
+  assert.equal(s.acknowledge({ type: 'mockup-rendered', revision: 2, state: 'empty' }), true);
+  assert.equal(s.accepts({ revision: 2 }), true);
+  const next = Mockup.previewSession(() => ++seq);
+  assert.equal(next.request(spec, 'empty').revision, 3);
+  assert.equal(next.accepts({}), true); // legacy fixture, before negotiation
+  assert.equal(next.accepts({ revision: 2 }), false);
+});
+
+test('the actual relay script routes revisioned snapshots and rejects untrusted or stale messages', () => {
+  const page = Mockup.relayPage(spec, 'ready', 'http://localhost:5173/preview.html');
+  assert.match(page.csp, /frame-src http:\/\/localhost:5173$/);
+  const data = page.html.match(/<script type="application\/json" id="mk-data">([\s\S]*?)<\/script>/)[1];
+  const script = page.html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const down = [], up = [], handlers = {};
+  const parent = { postMessage: d => up.push(d) }, child = { postMessage: d => down.push(d) };
+  const frame = { contentWindow: child, addEventListener: (k, cb) => { handlers[k] = cb; } };
+  vm.runInNewContext(script, { parent, document: { getElementById: id => id === 'mk-data' ? { textContent: data } : frame }, addEventListener: (k, cb) => { handlers[k] = cb; } });
+  const from = (source, d) => handlers.message({ source, data: d });
+  handlers.load();
+  assert.equal(down.at(-1).state, 'ready');
+  const update = { type: 'mockup-update', spec, state: 'empty', revision: 2 };
+  from({}, update);
+  assert.equal(down.length, 1);
+  from(parent, update);
+  assert.equal(down.at(-1).revision, 2);
+  assert.equal(down.at(-1).state, 'empty');
+  from(parent, { ...update, revision: 1, state: 'ready' });
+  from(parent, { ...update, revision: 3, spec: { screen: 'other' } });
+  assert.equal(down.length, 2);
+  from(child, { type: 'mockup-rendered', revision: 1, state: 'ready' });
+  from({}, { type: 'mockup-rendered', revision: 2, state: 'empty' });
+  from(child, { type: 'mockup-rendered', revision: 2, state: 'ready' });
+  from(child, { type: 'mockup-state', revision: 1, to: 'ready' });
+  assert.equal(up.length, 0);
+  from(child, { type: 'mockup-rendered', revision: 2, state: 'empty' });
+  assert.equal(up.length, 1);
+  from(parent, { type: 'mockup-mode', mode: 'select' });
+  assert.equal(down.at(-1).revision, 2);
+  assert.equal(down.at(-1).mode, 'select');
+  handlers.load(); // the child can reload due to HMR and gets the latest snapshot
+  assert.equal(down.at(-1).revision, 2);
+});
+
+test('real preview protocol refuses schema-invalid drafts before creating a relay', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-live-'));
+  try {
+    fs.mkdirSync(path.join(root, 'mockups/bordereaux'), { recursive: true });
+    const file = path.join(root, 'mockups/bordereaux/spec.json');
+    fs.writeFileSync(path.join(root, 'designc.json'), JSON.stringify({ ui: { preview: { url: 'http://localhost:5173/preview.html' } } }));
+    fs.writeFileSync(file, JSON.stringify(spec));
+    assert.equal(serve(root, 'mockup://m/bordereaux?state=ready&real=1').status, 200);
+    fs.writeFileSync(file, JSON.stringify({ ...spec, screen: 'wrong' }));
+    assert.equal(serve(root, 'mockup://m/bordereaux?state=ready&real=1').status, 400);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
