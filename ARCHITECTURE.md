@@ -129,6 +129,9 @@ graph TD
     app[renderer/app.js] --> core[renderer/core.js]
     app --> ledger[renderer/ledger.js]
     app --> canvas[renderer/canvas/*]
+    app --> mockview[renderer/mockupview.js]
+    mockview --> mock[renderer/mockup.js]
+    app --> sessionView[renderer/factory-session-view.js]
     agent[renderer/agent.js] --> app
     agent --> core
     agent --> policy[renderer/policy.js]
@@ -147,8 +150,15 @@ graph TD
     app -. registers props and AG rules .-> core
   end
   app --> host[preload.js window.host]
+  sessionView --> host
   agent --> host
   host --> main[main.js]
+  main --> serve[mockup-serve.js]
+  serve --> mock
+  mockview <-->|draft revision and acknowledgement| relay[Sandboxed mockup relay]
+  relay <-->|postMessage| kit[Factory React preview page]
+  main --> session[factory-session.js]
+  session -->|dev-session-status with optional revisioned checks| factoryCli[Approved Factory CLI]
   main --> store[ledger-store.js]
   store --> ledger
   main --> extract[extract/]
@@ -159,7 +169,37 @@ graph TD
   recorder[recorder/ + scripts/parity-record.js + scripts/feature-run.js] -. outside the app .-> parity
   qacli[scripts/parity-qa.js] -. outside the app .-> parityqa
   recorder --> store
+  subgraph Assurance["Standalone Node prototype"]
+    compiler[agent-assurance/compile.cjs] --> ir[ir.cjs]
+    compiler --> paths[paths.cjs]
+    compiler --> guard[guard.cjs]
+    compiler --> pgen[p.cjs]
+    paths --> ir
+    simulation[run.cjs] -->|readInputs| compiler
+    simulation --> ir
+    simulation --> paths
+    simulation --> guard
+    simulation --> monitor[monitor.cjs]
+  end
+  compiler -->|handoverAgents for DSL input| core
+  bookingDemo[demo/live-booking/run.cjs] -->|prepare editable registry| savedModel[registry/workspace.dsl]
+  bookingDemo -->|dev-session with local check profile| factoryCli
+  factoryCli -->|sample saved model and other inputs| bookingCheck[demo/live-booking/binding.cjs]
+  bookingCheck --> compiler
+  bookingCheck --> simulation
+  bookingDemo -->|latest Factory report outside worktree| bookingApp[Disposable booking app]
+  bookingApp -->|local rule shortcut| savedModel
+  bookingApp -->|startup and explicit local Apply| bookingCheck
+  bookingApp -->|simulated decisions| activeGuard[Pinned generated guard]
+  relay <-->|flight draft and acknowledgement| bookingApp
 ```
+
+The [agent assurance demo](demo/agent-assurance/README.md) combines exported agent declarations with a behaviour graph.
+It generates a simulated guard, scenarios and a bounded P project. The demo runs offline and writes no release evidence.
+The [live booking sample](demo/live-booking/README.md) opens a registry inside a temporary Factory worktree.
+The Build panel displays the sampled model digest and check message. The sample server compares the
+latest passing revision, model digest and complete input hash before and after evaluating a local
+`POST /apply`. A successful Apply replaces the in-memory guard and reloads the booking tabs to clear prior approvals.
 
 `renderer/ledger.js` is the one file loaded on both sides of the process boundary.
 Renderer script load order (`renderer/index.html`): js-yaml, `pathpattern.js`, `core.js`, `ledger.js`,
@@ -186,6 +226,8 @@ Used by structural-centrality-guard to determine escalation threshold.
 
 | System | Protocol | Direction | Canonical Name | Notes |
 |--------|---------|-----------|---------------|-------|
+| Real components | Sandboxed iframe and postMessage | Both | Factory preview kit | The relay sends validated drafts and state. A matching React commit confirms the revision. Older kits redraw on change. See [Mockups](docs/mockups.md). |
+| Source session | Trusted CLI, JSON v1 | Read | Factory | [Build](docs/factory-source-session.md) shows runtime status and advisory checks of declared files separately. A user action opens a ready local loopback URL. Detach leaves the runtime running. |
 | Registry folder | File system | Read, write, watch | Registry | Scoped by `inside()`; watcher is recursive, debounced 200 ms, skips `.git`, `node_modules`, `bin`, `obj` |
 | Codebase | File system | Read | Codebase | `codebaseDir()` resolves against the registry root; no write handler |
 | LLM gateway | HTTPS, OpenAI chat completions, SSE | Outbound | LLM gateway (LiteLLM) | Key from the env var named in `designc.json` |

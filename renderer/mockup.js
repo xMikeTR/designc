@@ -192,12 +192,35 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
      The frame is sandboxed and the child inherits the sandbox, so the child's origin is opaque ("null"): a postMessage with the app's
      origin as target is never delivered, and e.origin can never match. The check is the window: e.source is the child frame we made,
      and the target is that window. The spec is a draft with no secrets. */
+  // One clock per desktop view: each new frame gets a fresh tracker, each distinct snapshot a new revision.
+  // An acknowledgement proves a kit rendered that snapshot, not that tests, the model gate or a production build passed.
+  function previewSession(nextRevision) {
+    let key = null, pending = null, observed = null, supported = false;
+    return {
+      matches(spec, state) { return key === JSON.stringify([spec, state]); },
+      request(spec, state) {
+        const k = JSON.stringify([spec, state]);
+        if (k !== key) { key = k; pending = { type: 'mockup-update', spec, state, revision: nextRevision() }; }
+        return pending;
+      },
+      acknowledge(d) {
+        if (!pending || d.type !== 'mockup-rendered' || d.revision !== pending.revision || d.state !== pending.state) return false;
+        observed = d.revision; supported = true; return true;
+      },
+      accepts(d) { return supported || d.revision !== undefined ? !!pending && observed === pending.revision && d.revision === observed : true; },
+      get supported() { return supported; },
+      get revision() { return pending && pending.revision; },
+      get rendered() { return !!pending && observed === pending.revision; }
+    };
+  }
   const RELAY = `(function(){var D=JSON.parse(document.getElementById('mk-data').textContent),f=document.getElementById('mk-real'),mode='use',sel=[];
-function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode,selected:sel},'*');}
+function send(){if(f.contentWindow)f.contentWindow.postMessage({type:'designc-mockup',spec:D.spec,state:D.state,mode:mode,revision:D.revision,selected:sel},'*');}
 f.addEventListener('load',send);
 addEventListener('message',function(e){var d=e.data;if(!d||typeof d!=='object')return;
-if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){sel=d.ids.filter(function(x){return typeof x==='string'});send();}return;}
-if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state'))parent.postMessage(d,'*');});})();`;
+if(e.source===parent){if(d.type==='mockup-mode'){mode=d.mode==='select'?'select':'use';send();}else if(d.type==='mockup-selected'&&Array.isArray(d.ids)){sel=d.ids.filter(function(x){return typeof x==='string'});send();}else if(d.type==='mockup-update'&&Number.isSafeInteger(d.revision)&&d.revision>0&&d.revision>(D.revision||0)&&d.spec&&d.spec.screen===D.spec.screen&&typeof d.state==='string'){D.spec=d.spec;D.state=d.state;D.revision=d.revision;send();}return;}
+if(e.source!==f.contentWindow)return;
+if(d.type==='mockup-rendered'&&D.revision!==undefined&&d.revision===D.revision&&d.state===D.state)parent.postMessage(d,'*');
+else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undefined||d.revision===D.revision))parent.postMessage(d,'*');});})();`;
   const originOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; } };
   function relayPage(spec, state, url) {
     const origin = originOf(url);
@@ -418,6 +441,6 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
     else L.push('- none yet');
     return L.join('\n') + '\n';
   }
-  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, previewSession, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

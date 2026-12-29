@@ -37,7 +37,7 @@ test('reproStub is one file per line, named by the line id, and does not count u
   const it = two(), l = Work.bugLines(it)[1], f = Work.reproStub({ ...it, evidence: [{ bug: 'B', steps: 'click twice' }, ...it.evidence] }, { ...l, steps: 'click twice' }, []);
   assert.equal(f.path, 'test-scenarios/W-x-repro-B2.yaml');
   const y = yaml.load(f.text);
-  assert.equal(y.repro_of, 'W-x#B2'); assert.match(y.when[0], /TODO .*click twice/);
+  assert.equal(y.repro_of, 'W-x#B2'); assert.equal(y.when[0], 'click twice'); assert.ok(y.given[0]);
   assert.equal(Work.reproStub(it, l, ['W-x-repro-B2']).id, 'W-x-repro-B2-2');
 });
 test('passes: a result that is not a pass blocks, no result is only a note, the last result wins', () => {

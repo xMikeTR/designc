@@ -6,13 +6,13 @@
    agent prompt that carries a line fences it (Work.fenceData). */
 const BugImport = (() => {
   // The fields of a line. summary is required; the others are optional. A mapping names the CSV header each one is read from.
-  const FIELDS = ['summary', 'expected', 'actual', 'key', 'steps'];
-  const LABELS = { summary: 'Summary (one line)', expected: 'Expected', actual: 'Actual', key: 'Tracker key (the issue id)', steps: 'Repro steps' };
+  const FIELDS = ['summary', 'expected', 'actual', 'key', 'steps', 'given'];
+  const LABELS = { summary: 'Summary (one line)', expected: 'Expected', actual: 'Actual', key: 'Tracker key (the issue id)', steps: 'Repro steps', given: 'Starting state (where the person is)' };
   const PRESETS = {
     jira: { label: 'Jira CSV', mapping: { summary: 'Summary', key: 'Issue key', steps: 'Description' } },
     ado: { label: 'Azure DevOps CSV', mapping: { summary: 'Title', key: 'ID', steps: 'Repro Steps' } },
   };
-  const CAPS = { summary: 200, expected: 500, actual: 500, key: 64, steps: 1000 };
+  const CAPS = { summary: 200, expected: 500, actual: 500, key: 64, steps: 1000, given: 300 };
 
   // RFC 4180 with the usual mess: a BOM, CRLF or lone CR, quoted cells with "" and embedded commas or newlines, a missing final newline, and
   // a ;-separated or tab-separated export (the separator is read from the first record). Returns rows of cells; a blank row is dropped.
