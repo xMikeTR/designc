@@ -405,6 +405,14 @@ handle('bugs:jira', async (base, keys) => {
   if (!site) return { error: 'Give the Jira site address as https://, like https://example.atlassian.net (no login, query or spaces in it).' };
   if (!Array.isArray(keys) || !keys.length || keys.length > 20 || !keys.every(k => typeof k === 'string' && JIRA_KEY.test(k))) return { error: 'Give 1 to 20 issue keys like ABC-123.' };
   if (!process.env.JIRA_TOKEN) return { error: 'JIRA_TOKEN is not set for designc. Set it (and JIRA_USER for Jira Cloud) where you start designc, then start it again.' };
+  // The address may come from the registry's designc.json, so the token goes to a host only after the person said yes to that host here.
+  { const host = TS.jiraHostKey(site);
+    if (!TS.jiraHostKnown(state.jiraHosts, host)) {
+      const ask = TS.jiraHostAsk(host);
+      const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [ask.approve, ask.cancel], defaultId: 1, cancelId: 1, title: 'Send your Jira token to this site?', message: ask.message, detail: ask.detail });
+      if (r.response !== 0) return { declined: true, host };
+      state.jiraHosts = TS.jiraHostRemember(state.jiraHosts, host); saveState();
+    } }
   const script = path.join(__dirname, 'scripts', 'fetch-jira.py').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-jira-'));
   const env = { PATH: process.env.PATH || '', JIRA_TOKEN: process.env.JIRA_TOKEN, ...(process.env.JIRA_USER ? { JIRA_USER: process.env.JIRA_USER } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };

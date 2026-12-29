@@ -13,6 +13,8 @@ const h = (text, level = 2) => ({ type: 'heading', attrs: { level }, content: [{
 const p = text => ({ type: 'paragraph', content: [{ type: 'text', text }] });
 const ISSUES = { 'DEMO-1': { summary: 'Widget stays grey', description: { type: 'doc', version: 1, content: [h('Steps to reproduce'), p('Open the demo screen then press Go'), h('Expected'), p('The widget turns green'), h('Actual'), p('The widget stays grey'), h('Browser'), p('DemoBrowser 1')] }, updated: '2026-12-01T10:00:00.000+0000', issuetype: { name: 'Bug' }, labels: [], components: [] } };
 
+// Answers the native confirm (button index) and records its message.
+const stubConfirm = (app, answer) => app.evaluate((_e, a) => { global.__asked = []; global.designcE2eDialog = (kind, o) => { global.__asked.push(o.message); return { response: a }; }; }, answer);
 async function toWork(reg, env) {
   session = await launch(reg, { env });
   await session.page.getByRole('button', { name: 'Work', exact: true }).click();
@@ -69,6 +71,7 @@ test('fetch by key from a local server, check the line, and a key that is alread
   const base = `http://127.0.0.1:${server.address().port}`;
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   const page = await toWork(reg, { JIRA_TOKEN: 'demo-token' });
+  await stubConfirm(session.app, 0);
   let form = await openImport(page);
   await form.locator('[data-fkey="mode"]').selectOption('fetch');
   await form.getByLabel('Fetch: Jira site address').fill(base);
@@ -92,6 +95,9 @@ test('fetch by key from a local server, check the line, and a key that is alread
   expect(yaml.load(fs.readFileSync(file, 'utf8')).evidence[0].key).toBe('DEMO-1');
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).bugImport.jiraBase).toBe(base);
   expect(seen.length > 0 && seen.every(s => s.method === 'GET' && s.auth === 'Bearer demo-token')).toBe(true);
+  expect(await session.app.evaluate(() => global.__asked)).toEqual([`Send your Jira token to ${base.replace('http://', '')}?`]);   // asked once, naming the host
+  expect(JSON.parse(fs.readFileSync(path.join(session.userData, 'state.json'), 'utf8')).jiraHosts).toEqual([base.replace('http://', '')]);   // remembered in designc's own state
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).jiraHosts).toBeUndefined();
   // The line shows its guessed start; importing the same key again is refused and writes nothing.
   await page.evaluate(() => openSpecial('special:work'));
   const it = page.locator('#special [data-workitem]').first();
@@ -103,4 +109,24 @@ test('fetch by key from a local server, check the line, and a key that is alread
   await form.getByRole('button', { name: 'Read the ticket' }).click();
   await expect(page.locator('.toast, #toasts').filter({ hasText: 'already a line' }).first()).toBeVisible();
   expect(yaml.load(fs.readFileSync(file, 'utf8')).evidence.length).toBe(1);
+  expect(await session.app.evaluate(() => global.__asked)).toHaveLength(1);   // the second fetch did not ask again
+});
+
+test('saying no to the Jira token confirm sends nothing', async () => {
+  test.setTimeout(120000);
+  const seen = [];
+  server = http.createServer((req, res) => { seen.push(req.url); res.writeHead(404); res.end('{}'); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const page = await toWork(reg, { JIRA_TOKEN: 'demo-token' });
+  await stubConfirm(session.app, 1);   // Cancel
+  const form = await openImport(page);
+  await form.locator('[data-fkey="mode"]').selectOption('fetch');
+  await form.getByLabel('Fetch: Jira site address').fill(base);
+  await form.getByLabel('Fetch: issue keys').fill('DEMO-1');
+  await form.getByRole('button', { name: 'Read the ticket' }).click();
+  await expect(page.locator('.toast, #toasts').filter({ hasText: 'Nothing was sent' }).first()).toBeVisible();
+  expect(seen).toEqual([]);
+  expect(JSON.parse(fs.readFileSync(path.join(session.userData, 'state.json'), 'utf8')).jiraHosts).toBeUndefined();
 });

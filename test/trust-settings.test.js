@@ -238,3 +238,31 @@ test('main.js wiring: automatic paths are quiet, the approval has its own handle
   assert.match(main, /handle\('settings:approve'/);
   assert.match(main, /TS\.createGate\(/);
 });
+
+test('Jira host trust: a host is asked once, remembered per host, and nothing is remembered for a bad address', () => {
+  assert.equal(TS.jiraHostKey('https://Demo.Example.net/'), 'demo.example.net');
+  assert.equal(TS.jiraHostKey('http://127.0.0.1:8080'), '127.0.0.1:8080');
+  assert.equal(TS.jiraHostKey('nonsense'), null);
+  assert.equal(TS.jiraHostKnown(undefined, 'a.example.net'), false);
+  let list = TS.jiraHostRemember(undefined, 'a.example.net');
+  assert.deepEqual(list, ['a.example.net']);
+  assert.equal(TS.jiraHostKnown(list, 'a.example.net'), true);
+  assert.equal(TS.jiraHostKnown(list, 'b.example.net'), false);       // per host
+  assert.equal(TS.jiraHostKnown(list, 'a.example.net:8080'), false);  // the port is part of the host
+  assert.deepEqual(TS.jiraHostRemember(list, 'a.example.net'), ['a.example.net']);
+  assert.deepEqual(TS.jiraHostRemember(list, null), ['a.example.net']);
+  const ask = TS.jiraHostAsk('a.example.net');
+  assert.equal(ask.message, 'Send your Jira token to a.example.net?');
+  assert.match(ask.detail, /If you say no, nothing is sent/);
+});
+
+test('Jira host trust lives in the user\'s state file, never in the registry settings', () => {
+  const fs = require('fs'), path = require('path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const h = /handle\('bugs:jira'[\s\S]*?\n\}\);/.exec(main)[0];
+  assert.match(h, /state\.jiraHosts/);
+  assert.doesNotMatch(h, /readSettings\(\)\.jiraHosts|bugImport\.trusted/);
+  // the confirm comes after the address, keys and token are validated and before the script runs
+  assert.ok(h.indexOf('JIRA_TOKEN is not set') < h.indexOf('jiraHostAsk') && h.indexOf('jiraHostAsk') < h.indexOf('execFile'));
+  assert.match(h, /return \{ declined: true/);
+});

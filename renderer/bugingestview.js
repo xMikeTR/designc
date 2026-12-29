@@ -26,6 +26,7 @@ async function workImportJira(targetId) {
     base = src.base.trim();
     if (!st.token) return toast('JIRA_TOKEN is not set for designc. Set it where you start designc (and JIRA_USER for Jira Cloud), then start it again.', 'warning');
     const r = await host.fetchJiraBugs(base, BugIngest.keysOf(src.keys).keys);
+    if (r.declined) return toast(`Nothing was sent: you did not allow your Jira token to go to ${r.host}.`, 'info');
     if (r.error) return toast(r.error, 'error');
     if (r.unmatched && r.unmatched.length) toast(`Not returned under the key you gave: ${r.unmatched.join(', ')}${r.renamed && r.renamed.length ? `. Jira returned ${r.renamed.join(', ')} (an issue that moved keeps its new key)` : ''}.`, 'warning');
     tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title }); });
