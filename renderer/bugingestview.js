@@ -27,6 +27,7 @@ async function workImportJira(targetId) {
     if (!st.token) return toast('JIRA_TOKEN is not set for designc. Set it where you start designc (and JIRA_USER for Jira Cloud), then start it again.', 'warning');
     const r = await host.fetchJiraBugs(base, BugIngest.keysOf(src.keys).keys);
     if (r.error) return toast(r.error, 'error');
+    if (r.unmatched && r.unmatched.length) toast(`Not returned under the key you gave: ${r.unmatched.join(', ')}${r.renamed && r.renamed.length ? `. Jira returned ${r.renamed.join(', ')} (an issue that moved keeps its new key)` : ''}.`, 'warning');
     tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title }); });
     if (!tickets.length) return toast(`Nothing fetched. ${r.report || ''}`.trim(), 'warning');
     if (/skipped [A-Z]/.test(r.report || '')) toast(r.report.split('\n').filter(l => /skipped/.test(l)).slice(0, 4).join('; '), 'warning');
@@ -47,15 +48,14 @@ async function workImportJira(targetId) {
         hint: x === 'given' && p.guessed.includes('given') ? 'No preconditions heading in the ticket: the repro starts from a guess until you type one' : '' })),
       ...p.unmapped.map((u, i) => ({ key: `u${i}`, label: `Section "${u.heading || 'before the first heading'}": ${trunc(u.text, 80)}`, type: 'select', value: '',
         options: [{ value: '', label: 'Leave it out' }, ...BugIngest.FIELDS.filter(x => x !== 'key').map(x => ({ value: x, label: `Add to ${BugIngest.LABELS[x]}` }))], head: i === 0 ? 'Text the headings did not place' : '' })),
-    ], { ok: 'Use this line', extra: 'Skip this ticket', validate: v => (v.summary.trim() ? [] : ['A bug line needs a summary.']) });
+    ], { ok: 'Use this line', extra: 'Skip this ticket', validate: v => BugIngest.confirm(p, v, have).errors });
     if (!f) return;
     if (f.__extra) continue;
-    const by = {}; p.unmapped.forEach((_, i) => { if (f[`u${i}`]) by[i] = f[`u${i}`]; });
-    const { line, error } = BugIngest.toLine(BugIngest.assign({ fields: f, unmapped: p.unmapped }, by).fields);
-    if (error) return toast(error, 'warning');
-    lines.push(line); if (line.key) have.add(line.key);
+    const { line, key, errors } = BugIngest.confirm(p, f, have);
+    if (errors.length) return toast(errors[0], 'warning');
+    lines.push(line); if (key) have.add(key);
   }
-  if (refused.length) toast(`${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} already a line of ${target.id}; edit the line by hand to change it.`, 'warning');
+  if (refused.length) toast(`${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} already a line of ${target ? target.id : 'this import'}; edit the line by hand to change it.`, 'warning');
   if (!lines.length) return;
   let path, before = '', after, title;
   if (target) {

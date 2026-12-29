@@ -27,7 +27,11 @@ const BugIngest = (() => {
     const l = line.trim();
     let m = /^#{1,6}\s+(.+?)\s*#*$/.exec(l) || /^h[1-6]\.\s*(.+)$/i.exec(l) || /^\*\*([^*].*?)\*\*:?$/.exec(l) || /^\*([^*\s][^*]*?)\*:?$/.exec(l);
     if (!m) return null;
-    return m[1].replace(/\*+/g, '').trim().replace(/:\s*$/, '').trim();
+    const t = m[1].replace(/\*+/g, '').trim().replace(/:\s*$/, '').trim();
+    // A line starting with a single `# ` is a Jira wiki numbered-list item, not a Markdown title, unless it names a section we know
+    // (`# Steps to reproduce`). `##` and deeper stay headings.
+    if (/^#\s/.test(l) && !fieldOf(t)) return null;
+    return t;
   }
   const norm = s => String(s).toLowerCase().replace(/\s+/g, ' ').replace(/:$/, '').trim();
   function fieldOf(heading) {
@@ -39,11 +43,16 @@ const BugIngest = (() => {
   function parse(markdown, { key = '', summary = '' } = {}) {
     const text = String(markdown == null ? '' : markdown).replace(/\r\n?/g, '\n');
     const secs = [{ heading: '', field: null, body: [] }];
-    let fence = false;
-    for (const line of text.split('\n')) {
+    let fence = false, n = 0;
+    for (const raw of text.split('\n')) {
+      let line = raw;
       // A fence marker toggles once per occurrence: a one-line ```x``` or {code}x{code} opens and closes on the same line.
       if (/^\s*(```|\{code)/.test(line) && ((line.match(/```|\{code[:}]/g) || []).length % 2)) fence = !fence;
       const h = fence ? null : headingOf(line);
+      // A wiki numbered list (`# one`, `# two`) is kept as "1. one", "2. two" in the section's text.
+      const li = !fence && h == null ? /^\s*#\s+(.*)$/.exec(line) : null;
+      n = li ? n + 1 : 0;
+      if (li) line = `${n}. ${li[1]}`;
       if (h != null) secs.push({ heading: h, field: fieldOf(h), body: [] });
       else secs[secs.length - 1].body.push(line);
     }
@@ -94,6 +103,21 @@ const BugIngest = (() => {
     return { keys, bad };
   }
 
+  // What the person confirmed in the preview form, checked as it will be written: the unmapped sections they assigned count (so one can
+  // supply the summary), and the key must look like a Jira key and not already be a line (`have`: keys of the target and of lines earlier in
+  // this import). values: the form's fields plus `u<i>` for each unmapped section. -> {errors: [text], line, key}.
+  function confirm(parsed, values, have) {
+    const by = {}; parsed.unmapped.forEach((_, i) => { if (values[`u${i}`]) by[i] = values[`u${i}`]; });
+    const key = String(values.key == null ? '' : values.key).trim().toUpperCase();
+    const fields = assign({ fields: { ...parsed.fields, ...Object.fromEntries(FIELDS.map(f => [f, values[f]])), key }, unmapped: parsed.unmapped }, by).fields;
+    const errors = [];
+    if (key && !KEY.test(key)) errors.push('That is not a Jira key like ABC-123.');
+    else if (key && have && have.has(key)) errors.push(`${key} is already a bug line here.`);
+    const r = toLine(fields);
+    if (r.error) errors.push(r.error);
+    return { errors, line: r.line, key };
+  }
+
   // The line for Work.addLines from confirmed fields: only non-empty values. A summary is required: {error} without one.
   function toLine(fields) {
     const f = Object.fromEntries(FIELDS.map(k => [k, clean(fields && fields[k], CAPS[k])]));
@@ -115,6 +139,6 @@ const BugIngest = (() => {
     return t;
   }
 
-  return { jiraBase, FIELDS, LABELS, CAPS, KEY, SYNONYMS, parse, assign, split, keysOf, toLine, clean, headingOf };
+  return { jiraBase, FIELDS, LABELS, CAPS, KEY, SYNONYMS, parse, assign, confirm, split, keysOf, toLine, clean, headingOf };
 })();
 if (typeof module !== 'undefined') module.exports = BugIngest;

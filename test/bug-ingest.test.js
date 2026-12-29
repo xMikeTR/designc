@@ -112,3 +112,44 @@ test('jiraBase accepts only a plain https site root (http for localhost) and not
     assert.equal(BI.jiraBase(bad), null, String(bad));
   }
 });
+
+test('Jira wiki numbered lists under a known heading are kept as numbered steps, not dropped as headings', () => {
+  const r = BI.parse('h2. Steps to reproduce\n# Open the app\n# Click Save\nh2. Expected\nIt saves', {});
+  assert.equal(r.fields.steps, '1. Open the app 2. Click Save');
+  assert.equal(r.fields.expected, 'It saves');
+  assert.deepEqual(r.unmapped, []);
+  // a Markdown H1 that names a known section is still a heading; ## stays a heading either way
+  assert.equal(BI.parse('# Steps to reproduce\nOpen it', {}).fields.steps, 'Open it');
+  assert.equal(BI.parse('## Steps to reproduce\n# one\n# two', {}).fields.steps, '1. one 2. two');
+  // a fenced `# comment` is text and not renumbered
+  assert.match(BI.parse('h2. Steps\n{code}\n# note\n{code}', {}).fields.steps, /# note/);
+});
+
+test('confirm: an unmapped section assigned to Summary supplies the required summary', () => {
+  const p = BI.parse('Intro that has no heading', { key: 'DEMO-9' });
+  assert.equal(p.fields.summary, '');
+  const bad = BI.confirm(p, { ...p.fields, u0: '' }, new Set());
+  assert.deepEqual(bad.errors, ['A bug line needs a summary.']);
+  const ok = BI.confirm(p, { ...p.fields, u0: 'summary' }, new Set());
+  assert.deepEqual(ok.errors, []);
+  assert.equal(ok.line.summary, 'Intro that has no heading');
+});
+
+test('confirm: a key edited in the preview is normalised and checked against the keys already there', () => {
+  const p = BI.parse('## Expected\nIt works', { key: 'DEMO-1', summary: 'Widget' });
+  const have = new Set(['DEMO-2']);
+  assert.match(BI.confirm(p, { ...p.fields, key: 'demo-2' }, have).errors[0], /DEMO-2 is already a bug line/);
+  assert.match(BI.confirm(p, { ...p.fields, key: 'not a key' }, have).errors[0], /not a Jira key/);
+  const ok = BI.confirm(p, { ...p.fields, key: ' demo-3 ' }, have);
+  assert.deepEqual(ok.errors, []); assert.equal(ok.key, 'DEMO-3'); assert.equal(ok.line.key, 'DEMO-3');
+  assert.deepEqual(BI.confirm(p, { ...p.fields, key: '' }, have).errors, []); // a key is optional
+});
+
+test('the import view no longer assumes a target when a duplicate is refused, and reports unmatched keys', () => {
+  const fs = require('fs'), path = require('path');
+  const view = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'bugingestview.js'), 'utf8');
+  assert.match(view, /target \? target\.id : 'this import'/);
+  assert.match(view, /r\.unmatched/);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.doesNotMatch(main, /for \(const k of keys\) \{ try \{ issues\.push/);  // files are read by the keys the script wrote
+});

@@ -412,9 +412,15 @@ handle('bugs:jira', async (base, keys) => {
     const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, site, dir, '--no-images', ...keys],
       { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => resolve(err && err.code === 'ENOENT' ? null : `${stdout || ''}${stderr || ''}`.trim())));
     if (report == null) return { error: 'python3 was not found on this machine, so designc cannot fetch from Jira.' };
+    // The script names each file by the key Jira returned, which differs from the requested one after an issue moved projects: read what it wrote.
     const issues = [];
-    for (const k of keys) { try { issues.push({ key: k, text: fs.readFileSync(path.join(dir, `${k}.md`), 'utf8') }); } catch {} }
-    return { issues, report: report.split('\n').slice(0, 30).join('\n') };
+    for (const f of fs.readdirSync(dir).sort()) {
+      const m = /^([A-Z][A-Z0-9_]{0,30}-\d{1,10})\.md$/.exec(f);
+      if (m) { try { issues.push({ key: m[1], text: fs.readFileSync(path.join(dir, f), 'utf8') }); } catch {} }
+    }
+    const got = new Set(issues.map(i => i.key));
+    issues.sort((a, b) => (keys.indexOf(a.key) < 0 ? 99 : keys.indexOf(a.key)) - (keys.indexOf(b.key) < 0 ? 99 : keys.indexOf(b.key)));
+    return { issues, unmatched: keys.filter(k => !got.has(k)), renamed: issues.map(i => i.key).filter(k => !keys.includes(k)), report: report.split('\n').slice(0, 30).join('\n') };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 handle('import:remembered', async () => importDir);
