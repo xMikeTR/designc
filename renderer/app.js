@@ -2091,9 +2091,12 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   }
   // A settled item with a required-screen refusal waiting: compare with an earlier handover of the design itself (ui_required is in the id, so the
   // switch would hide "already frozen"). Not already frozen: refuseScreen below refuses, so a plan built this way is never written.
-  // The invariants the freeze carries are read from the file on disk, never from the editor state: dirtyInputs and the clean-commit contract are about the file.
-  const invariantsOnDisk = Invariants.parse(await readText(Invariants.FILE), jsyaml.load);
-  if (invariantsOnDisk.error) throw new Error(`handover refused: ${Invariants.FILE} is not valid. ${invariantsOnDisk.error.msg}`);
+  // The invariants the freeze carries are read from the file on disk, never from the editor buffer: dirtyInputs and the clean-commit contract are about the file.
+  // A missing file is optional; any other read failure refuses the freeze.
+  let invariantsOnDisk;
+  try { invariantsOnDisk = Invariants.parse((await host.exists(Invariants.FILE)) ? await host.read(Invariants.FILE) : null, jsyaml.load); }
+  catch (e) { return say(`Cannot freeze: ${Invariants.FILE} could not be read (${e.message || e}). Check the file is readable, then freeze again.`, 'warning'); }
+  if (invariantsOnDisk.error) return say(`Cannot freeze: ${Invariants.FILE} line ${invariantsOnDisk.error.line}: ${invariantsOnDisk.error.msg}. Open the file and fix it, then freeze again.`, 'warning');
   let plan;
   try {
     plan = Core.handoverPlan({

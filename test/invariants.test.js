@@ -104,7 +104,8 @@ test('scope: an exact hierarchical id works; a bare name only when exactly one e
 });
 
 test('rule: a non-string rule is a validation error, never a thrown error', () => {
-  for (const rule of [{}, [], 3, null]) assert.match(Inv.validate([{ ...good, rule }], { elements: els })[0], /unknown rule/);
+  for (const rule of [{}, [], 3, null]) assert.match(Inv.validate([{ ...good, rule }], { elements: els })[0], /rule must be a string/);
+  assert.match(Inv.validate([{ ...good, rule: [] }], { elements: els })[0], /got an array/);
 });
 
 test('parse: blank or comment-only stays optional; a document with no invariants list is an error', () => {
@@ -160,4 +161,22 @@ test('sidebar: an unreadable invariants.yaml (parse error or a blank `-` row) re
   }
   assert.equal(calls.write, 0);
   assert.equal(calls.toast.length, 6);
+});
+
+test('headless: a cyclic YAML alias in rule or severity is reported by type, and a symlinked invariants.yaml outside the registry is ignored', () => {
+  const os = require('node:os'), H = require('../headless/index.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-'));
+  try {
+    const reg = path.join(tmp, 'reg'); fs.mkdirSync(path.join(reg, 'model'), { recursive: true });
+    fs.writeFileSync(path.join(reg, 'model/workspace.dsl'), model.text);
+    const registry = () => H.check(reg).state.gate.clauses.filter(c => c.kind === 'registry').map(c => c.text).join('\n');
+    fs.writeFileSync(path.join(reg, 'invariants.yaml'), 'invariants:\n  - id: INV-1\n    severity: &s [*s]\n    rule: &r [*r]\n    why: w\n    fix: f\n');
+    const text = registry();
+    assert.match(text, /rule must be a string, got an array/);
+    assert.match(text, /severity must be hard or soft, got an array/);
+    // a symlink leaving the registry is not read (so its bad content raises nothing)
+    const outside = path.join(tmp, 'outside.yaml'); fs.writeFileSync(outside, 'nonsense: 1\n');
+    fs.rmSync(path.join(reg, 'invariants.yaml')); fs.symlinkSync(outside, path.join(reg, 'invariants.yaml'));
+    assert.equal(registry(), '');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

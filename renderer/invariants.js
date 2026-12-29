@@ -17,6 +17,8 @@ const Invariants = (() => {
   const RULES = { 'structured-logging': 'No string-built log calls: a constant message, values as structured fields.' };
   const SEVERITIES = ['hard', 'soft'];
   const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+  // What a value is, for a sentence: never JSON.stringify a value from the file (a cyclic YAML alias would throw).
+  const kindOf = v => (v === null ? 'null' : Array.isArray(v) ? 'an array' : typeof v === 'object' ? 'a mapping' : `a ${typeof v}`);
   const KEYS = ['id', 'severity', 'why', 'fix', 'scope', 'rule'];
   const text = v => (typeof v === 'string' ? v.trim() : '');
   const scopeOf = e => (e && e.scope == null ? [] : Array.isArray(e && e.scope) ? e.scope.map(s => String(s).trim()) : [String(e.scope).trim()]);
@@ -53,10 +55,11 @@ const Invariants = (() => {
       else if (!ID.test(text(e.id))) out.push(`${id}: the id must be a plain name (letters, digits, dot, dash, underscore).`);
       else if (seen.has(text(e.id))) out.push(`${id}: duplicate invariant id.`);
       seen.add(text(e.id));
-      if (!SEVERITIES.includes(e.severity)) out.push(`${id}: severity must be hard or soft${e.severity == null ? '' : `, not ${JSON.stringify(e.severity)}`}.`);
+      if (!SEVERITIES.includes(e.severity)) out.push(`${id}: severity must be hard or soft${e.severity == null ? '' : typeof e.severity === 'string' ? `, not ${JSON.stringify(e.severity)}` : `, got ${kindOf(e.severity)}`}.`);
       if (!text(e.why)) out.push(`${id}: say why the rule exists (one line).`);
       if (!text(e.fix)) out.push(`${id}: say what to do instead (one line).`);
-      if (typeof e.rule !== 'string' || !Object.prototype.hasOwnProperty.call(RULES, e.rule)) out.push(`${id}: unknown rule ${e.rule == null ? '(none)' : JSON.stringify(e.rule)}; the menu is ${Object.keys(RULES).join(', ')}.`);
+      if (typeof e.rule !== 'string') out.push(`${id}: rule must be a string${e.rule == null ? ' (none given)' : `, got ${kindOf(e.rule)}`}; the menu is ${Object.keys(RULES).join(', ')}.`);
+      else if (!Object.prototype.hasOwnProperty.call(RULES, e.rule)) out.push(`${id}: unknown rule ${JSON.stringify(e.rule)}; the menu is ${Object.keys(RULES).join(', ')}.`);
       if (e.scope != null && !Array.isArray(e.scope) && typeof e.scope !== 'string') out.push(`${id}: scope must be a list of element ids.`);
       else for (const s of scopeOf(e)) {
         if (ids.has(s) || names.get(s) === 1) continue;
