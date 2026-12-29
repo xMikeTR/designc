@@ -89,7 +89,9 @@ function hostCheck(url, allowed = []) {
 // The Jira address in the form can come from the registry's designc.json (bugImport.jiraBase), so a registry could aim the token at any
 // site. The first send to a host therefore needs a yes from the person, kept per host in designc's own user settings (state.json
 // jiraHosts), never in the registry. Pure: main.js owns the dialog and the state file.
-const jiraHostKey = site => { try { const u = new URL(String(site).trim()); return u.host.toLowerCase().replace(/\.(?=:|$)/, ''); } catch { return null; } };
+// The key is the full origin (scheme, host, effective port), so http and https, or two ports, are separate approvals. Entries saved before
+// that (a bare host) never equal an origin, so they are not trusted: the person is asked again.
+const jiraHostKey = site => { try { const u = new URL(String(site).trim()); return u.origin.toLowerCase().replace(/\.(?=:\d+$|$)/, ''); } catch { return null; } };
 const jiraHostKnown = (list, host) => !!host && Array.isArray(list) && list.some(h => typeof h === 'string' && h.toLowerCase() === host);
 const jiraHostRemember = (list, host) => (jiraHostKnown(list, host) || !host ? (Array.isArray(list) ? list : []) : [...(Array.isArray(list) ? list.filter(h => typeof h === 'string') : []), host]);
 function jiraHostAsk(host) {

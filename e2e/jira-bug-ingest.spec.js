@@ -95,8 +95,8 @@ test('fetch by key from a local server, check the line, and a key that is alread
   expect(yaml.load(fs.readFileSync(file, 'utf8')).evidence[0].key).toBe('DEMO-1');
   await expect.poll(() => JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).bugImport.jiraBase).toBe(base);
   expect(seen.length > 0 && seen.every(s => s.method === 'GET' && s.auth === 'Bearer demo-token')).toBe(true);
-  expect(await session.app.evaluate(() => global.__asked)).toEqual([`Send your Jira token to ${base.replace('http://', '')}?`]);   // asked once, naming the host
-  expect(JSON.parse(fs.readFileSync(path.join(session.userData, 'state.json'), 'utf8')).jiraHosts).toEqual([base.replace('http://', '')]);   // remembered in designc's own state
+  expect(await session.app.evaluate(() => global.__asked)).toEqual([`Send your Jira token to ${base}?`]);   // asked once, naming the host
+  expect(JSON.parse(fs.readFileSync(path.join(session.userData, 'state.json'), 'utf8')).jiraHosts).toEqual([base]);   // remembered in designc's own state
   expect(JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).jiraHosts).toBeUndefined();
   // The line shows its guessed start; importing the same key again is refused and writes nothing.
   await page.evaluate(() => openSpecial('special:work'));

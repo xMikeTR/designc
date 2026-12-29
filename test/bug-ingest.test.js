@@ -120,9 +120,23 @@ test('Jira wiki numbered lists under a known heading are kept as numbered steps,
   assert.deepEqual(r.unmapped, []);
   // a Markdown H1 that names a known section is still a heading; ## stays a heading either way
   assert.equal(BI.parse('# Steps to reproduce\nOpen it', {}).fields.steps, 'Open it');
-  assert.equal(BI.parse('## Steps to reproduce\n# one\n# two', {}).fields.steps, '1. one 2. two');
+  assert.equal(BI.parse('## Steps to reproduce\n# one\n# two', { format: 'wiki' }).fields.steps, '1. one 2. two');
   // a fenced `# comment` is text and not renumbered
   assert.match(BI.parse('h2. Steps\n{code}\n# note\n{code}', {}).fields.steps, /# note/);
+});
+
+test('Markdown keeps an unknown H1 as its own section; the list rule is for wiki text only', () => {
+  const md = '# Expected\nIt saves\n# Browser\nFirefox';
+  for (const format of ['markdown', 'auto']) {
+    const r = BI.parse(md, { format });
+    assert.equal(r.fields.expected, 'It saves');
+    assert.deepEqual(r.unmapped, [{ heading: 'Browser', text: 'Firefox' }]);
+  }
+  const w = BI.parse(md, { format: 'wiki' });
+  assert.equal(w.fields.expected, 'It saves 1. Browser Firefox');
+  assert.deepEqual(w.unmapped, []);
+  // auto reads text with wiki markers as wiki
+  assert.equal(BI.parse('h2. Steps\n# a\n# b', {}).fields.steps, '1. a 2. b');
 });
 
 test('confirm: an unmapped section assigned to Summary supplies the required summary', () => {

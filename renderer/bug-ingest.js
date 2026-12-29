@@ -23,14 +23,14 @@ const BugIngest = (() => {
     return t.length > cap ? `${t.slice(0, cap - 1)}…` : t;
   }
   // The heading a line is, or null: `#`..`######`, Jira `h1.`..`h6.`, or a line that is only bold (`*x*`, `**x**`, `**x:**`). Text of the heading, unformatted.
-  function headingOf(line) {
+  function headingOf(line, wiki) {
     const l = line.trim();
     let m = /^#{1,6}\s+(.+?)\s*#*$/.exec(l) || /^h[1-6]\.\s*(.+)$/i.exec(l) || /^\*\*([^*].*?)\*\*:?$/.exec(l) || /^\*([^*\s][^*]*?)\*:?$/.exec(l);
     if (!m) return null;
     const t = m[1].replace(/\*+/g, '').trim().replace(/:\s*$/, '').trim();
-    // A line starting with a single `# ` is a Jira wiki numbered-list item, not a Markdown title, unless it names a section we know
-    // (`# Steps to reproduce`). `##` and deeper stay headings.
-    if (/^#\s/.test(l) && !fieldOf(t)) return null;
+    // In Jira wiki text a line starting with a single `# ` is a numbered-list item, not a title, unless it names a section we know
+    // (`# Steps to reproduce`). `##` and deeper stay headings. In Markdown every `# ` line is a heading.
+    if (wiki && /^#\s/.test(l) && !fieldOf(t)) return null;
     return t;
   }
   const norm = s => String(s).toLowerCase().replace(/\s+/g, ' ').replace(/:$/, '').trim();
@@ -39,18 +39,21 @@ const BugIngest = (() => {
     return FIELDS.find(f => (SYNONYMS[f] || []).includes(h)) || null;
   }
 
-  // parse(markdown, {key, summary}) -> {fields, unmapped: [{heading, text}], guessed: [field]}. Headings inside a ``` fence are text.
-  function parse(markdown, { key = '', summary = '' } = {}) {
+  // Jira wiki text, told by its own markers (`h2.` headings, {code}/{noformat}/{panel}/{quote} blocks). Text without them is Markdown.
+  const isWiki = text => /^\s*h[1-6]\.\s/im.test(text) || /\{(code|noformat|panel|quote)[:}]/i.test(text);
+  // parse(markdown, {key, summary, format}) (format: 'markdown' | 'wiki' | 'auto', the default, which reads text as wiki only when it has wiki markers) -> {fields, unmapped: [{heading, text}], guessed: [field]}. Headings inside a ``` fence are text.
+  function parse(markdown, { key = '', summary = '', format = 'auto' } = {}) {
     const text = String(markdown == null ? '' : markdown).replace(/\r\n?/g, '\n');
+    const wiki = format === 'wiki' || (format === 'auto' && isWiki(text));
     const secs = [{ heading: '', field: null, body: [] }];
     let fence = false, n = 0;
     for (const raw of text.split('\n')) {
       let line = raw;
       // A fence marker toggles once per occurrence: a one-line ```x``` or {code}x{code} opens and closes on the same line.
       if (/^\s*(```|\{code)/.test(line) && ((line.match(/```|\{code[:}]/g) || []).length % 2)) fence = !fence;
-      const h = fence ? null : headingOf(line);
+      const h = fence ? null : headingOf(line, wiki);
       // A wiki numbered list (`# one`, `# two`) is kept as "1. one", "2. two" in the section's text.
-      const li = !fence && h == null ? /^\s*#\s+(.*)$/.exec(line) : null;
+      const li = wiki && !fence && h == null ? /^\s*#\s+(.*)$/.exec(line) : null;
       n = li ? n + 1 : 0;
       if (li) line = `${n}. ${li[1]}`;
       if (h != null) secs.push({ heading: h, field: fieldOf(h), body: [] });

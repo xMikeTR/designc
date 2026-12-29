@@ -239,20 +239,23 @@ test('main.js wiring: automatic paths are quiet, the approval has its own handle
   assert.match(main, /TS\.createGate\(/);
 });
 
-test('Jira host trust: a host is asked once, remembered per host, and nothing is remembered for a bad address', () => {
-  assert.equal(TS.jiraHostKey('https://Demo.Example.net/'), 'demo.example.net');
-  assert.equal(TS.jiraHostKey('http://127.0.0.1:8080'), '127.0.0.1:8080');
+test('Jira host trust: an origin is asked once, remembered per origin, and nothing is remembered for a bad address', () => {
+  assert.equal(TS.jiraHostKey('https://Demo.Example.net/'), 'https://demo.example.net');
+  assert.equal(TS.jiraHostKey('https://demo.example.net:443/x'), 'https://demo.example.net');
+  assert.equal(TS.jiraHostKey('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
   assert.equal(TS.jiraHostKey('nonsense'), null);
-  assert.equal(TS.jiraHostKnown(undefined, 'a.example.net'), false);
-  let list = TS.jiraHostRemember(undefined, 'a.example.net');
-  assert.deepEqual(list, ['a.example.net']);
-  assert.equal(TS.jiraHostKnown(list, 'a.example.net'), true);
-  assert.equal(TS.jiraHostKnown(list, 'b.example.net'), false);       // per host
-  assert.equal(TS.jiraHostKnown(list, 'a.example.net:8080'), false);  // the port is part of the host
-  assert.deepEqual(TS.jiraHostRemember(list, 'a.example.net'), ['a.example.net']);
-  assert.deepEqual(TS.jiraHostRemember(list, null), ['a.example.net']);
-  const ask = TS.jiraHostAsk('a.example.net');
-  assert.equal(ask.message, 'Send your Jira token to a.example.net?');
+  assert.equal(TS.jiraHostKnown(undefined, 'https://a.example.net'), false);
+  let list = TS.jiraHostRemember(undefined, 'https://a.example.net');
+  assert.deepEqual(list, ['https://a.example.net']);
+  assert.equal(TS.jiraHostKnown(list, 'https://a.example.net'), true);
+  assert.equal(TS.jiraHostKnown(list, 'https://b.example.net'), false);       // per host
+  assert.equal(TS.jiraHostKnown(list, 'https://a.example.net:8080'), false);  // the port is part of it
+  assert.equal(TS.jiraHostKnown(list, TS.jiraHostKey('http://a.example.net')), false);  // and so is the scheme
+  assert.equal(TS.jiraHostKnown(['a.example.net'], TS.jiraHostKey('https://a.example.net')), false);  // an old bare-host entry is not trusted
+  assert.deepEqual(TS.jiraHostRemember(list, 'https://a.example.net'), ['https://a.example.net']);
+  assert.deepEqual(TS.jiraHostRemember(list, null), ['https://a.example.net']);
+  const ask = TS.jiraHostAsk('https://a.example.net');
+  assert.equal(ask.message, 'Send your Jira token to https://a.example.net?');
   assert.match(ask.detail, /If you say no, nothing is sent/);
 });
 

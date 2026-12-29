@@ -21,7 +21,7 @@ async function workImportJira(targetId) {
   let tickets = [], base = '';
   if (src.mode === 'paste') {
     const s = BugIngest.split(src.text);
-    tickets = [BugIngest.parse(s.body, { key: BugIngest.keysOf(src.key).keys[0] || s.key, summary: src.summary.trim() || s.title })];
+    tickets = [BugIngest.parse(s.body, { key: BugIngest.keysOf(src.key).keys[0] || s.key, summary: src.summary.trim() || s.title, format: 'auto' })];
   } else {
     base = src.base.trim();
     if (!st.token) return toast('JIRA_TOKEN is not set for designc. Set it where you start designc (and JIRA_USER for Jira Cloud), then start it again.', 'warning');
@@ -29,7 +29,7 @@ async function workImportJira(targetId) {
     if (r.declined) return toast(`Nothing was sent: you did not allow your Jira token to go to ${r.host}.`, 'info');
     if (r.error) return toast(r.error, 'error');
     if (r.unmatched && r.unmatched.length) toast(`Not returned under the key you gave: ${r.unmatched.join(', ')}${r.renamed && r.renamed.length ? `. Jira returned ${r.renamed.join(', ')} (an issue that moved keeps its new key)` : ''}.`, 'warning');
-    tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title }); });
+    tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title, format: 'markdown' }); });
     if (!tickets.length) return toast(`Nothing fetched. ${r.report || ''}`.trim(), 'warning');
     if (/skipped [A-Z]/.test(r.report || '')) toast(r.report.split('\n').filter(l => /skipped/.test(l)).slice(0, 4).join('; '), 'warning');
   }
