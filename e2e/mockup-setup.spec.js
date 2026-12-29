@@ -108,7 +108,7 @@ test('user can walk the Real components checklist in order: kit, address, cross-
     if (req.url === '/ui-contract/preview/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
     res.statusCode = 404; res.end('no');
   });
-  await new Promise(r => srv.listen(0, r));
+  await new Promise(resolve => srv.listen(0, resolve));
   const port = srv.address().port;
   const { dir, reg } = copyRegistry('fixtures/ui-registry');
   const appDir = path.join(dir, 'designc-ui-app');
