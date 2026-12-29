@@ -287,15 +287,21 @@ async function fetchTelemetry(root, settings) {
 
 // The observations fetch got a 404 or no answer. Ask the server for its health (no auth) to tell "wrong version" from
 // "wrong address", and point at LANGFUSE_BASE_URL / LANGFUSE_HOST when the environment names a different server.
-// 'down': nothing answered. 'langfuse': a Langfuse health body (status OK or a version).
+// 'down': nothing listening (refused, DNS, unreachable host). 'error': any other transport failure, with its code
+// (TLS, timeout, ...). 'langfuse': a Langfuse health body (status OK or a version).
 // 'not-langfuse': 404 on health, or a 200 that is not JSON (HTML, plain text): a different app is on the port.
-// 'unverified': anything else (other status, JSON null, an object with no status or version): reason says why.
+// 'unverified': anything else (other status, body read failed, JSON null, an object with no status or version).
+const DOWN_CODES = ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH'];
 async function checkHealth(base) {
-  const r = await fetch(base + '/api/public/health', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) }).catch(() => null);
-  if (!r) return { state: 'down' };
+  const r = await fetch(base + '/api/public/health', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) }).catch(err => err);
+  if (r instanceof Error) {
+    const code = (r.cause && r.cause.code) || (typeof r.code === 'string' && r.code) || r.name || r.message;
+    return DOWN_CODES.includes(code) ? { state: 'down' } : { state: 'error', code: String(code) };
+  }
   if (r.status === 404) return { state: 'not-langfuse' };
   if (!r.ok) return { state: 'unverified', reason: `HTTP ${r.status}` };
-  const text = await r.text().catch(() => '');
+  const text = await r.text().catch(() => null);
+  if (text === null) return { state: 'unverified', reason: 'body read failed' };
   let body;
   try { body = JSON.parse(text); } catch { return { state: 'not-langfuse' }; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { state: 'unverified', reason: body === null ? 'JSON null' : 'unexpected JSON body' };
@@ -310,6 +316,10 @@ async function diagnoseUnreachable(cfg, e) {
     const health = await checkHealth(base);
     let message;
     if (health.state === 'down') message = `Nothing answers at ${base}. Check langfuse.baseUrl in designc.json.`;
+    else if (health.state === 'error') {
+      const tls = /^(UNABLE_TO_VERIFY|SELF_SIGNED|DEPTH_ZERO|CERT_|ERR_TLS_CERT|ERR_OSSL)/.test(health.code);
+      return { error: 'http', message: `Could not reach Langfuse at ${base}: ${health.code}.` + (tls ? ' This looks like a certificate problem (corporate proxy?), not a wrong address.' : '') };
+    }
     else if (health.state === 'not-langfuse') message = `Something answers at ${base} but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.`;
     else if (health.state === 'unverified') return { error: 'http', message: `Could not verify Langfuse at ${base} (health check: ${health.reason}). Original error: ${e.message}` };
     else if (e.network) message = e.message;

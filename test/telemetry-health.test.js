@@ -127,6 +127,33 @@ test('health 200 with HTML is not Langfuse', async t => {
   assert.equal(result.message, 'Something answers at http://localhost:3000 but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.');
 });
 
+test('health body read that fails mid-way is unverified, not not-Langfuse', async t => {
+  const broken = { ok: true, status: 200, text: async () => { throw new Error('socket hang up'); } };
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: broken,
+  } });
+  assert.equal(result.message, 'Could not verify Langfuse at http://localhost:3000 (health check: body read failed). Original error: Not Found');
+});
+
+test('a TLS error on health gives the certificate message, not Nothing answers', async t => {
+  const tls = new TypeError('fetch failed', { cause: Object.assign(new Error('cert'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }) });
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: tls,
+  } });
+  assert.equal(result.error, 'http');
+  assert.equal(result.message, 'Could not reach Langfuse at http://localhost:3000: UNABLE_TO_VERIFY_LEAF_SIGNATURE. This looks like a certificate problem (corporate proxy?), not a wrong address.');
+});
+
+test('ECONNREFUSED on health is down', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: refused(),
+  } });
+  assert.equal(result.message, 'Nothing answers at http://localhost:3000. Check langfuse.baseUrl in designc.json.');
+});
+
 test('401 and 403 keep the auth message and do not run the health check', async t => {
   for (const status of [401, 403]) {
     const { result, calls } = await run(t, { routes: { [BASE + '/api/public/v2/observations']: json(status, { message: 'no' }) } });
