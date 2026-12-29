@@ -77,7 +77,10 @@ visual('look: Code map', async () => {
   await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
   await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
   await expect(page.locator('#special svg text', { hasText: 'Fares.Api' }).first()).toBeVisible();
-  await look(session, 'code-map', [page.getByText(/xtracted \d+\/\d+\/\d+/)]);
+  // The extract date's width changes with the day (12/9 vs 12/29) and pushes the toolbar: pin its text, not just mask it.
+  const stamp = page.getByText(/xtracted \d+\/\d+\/\d+/);
+  await page.locator('span.desc', { hasText: /^extracted / }).evaluate(e => { e.textContent = e.textContent.replace(/\d+\/\d+\/\d+,? [\d:]+( [AP]M)?/, '01/01/2026, 00:00:00'); });
+  await look(session, 'code-map', [stamp]);
 });
 
 visual('look: Parity view', async () => {
