@@ -45,7 +45,7 @@ test('generated Playwright output is not linted', { skip: !R.eslintAvailable() &
   for (const f of ['playwright-report/trace/a.js', 'test-results/x/b.js']) assert.strictEqual(await eslint.isPathIgnored(require('path').join(__dirname, '..', f)), true, f);
 });
 
-test('a renderer file that does not parse does not abort loading the eslint config', () => {
+test('a renderer file that does not parse does not abort loading the eslint config', { skip: !R.eslintAvailable() && 'eslint is not installed' }, () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process');
   const root = path.join(__dirname, '..');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-cfg-'));

@@ -36,8 +36,7 @@ function attachedNames(node, out) {
     if (Array.isArray(v)) v.forEach(c => attachedNames(c, out)); else if (v && typeof v.type === 'string') attachedNames(v, out);
   }
 }
-function sharedNames(src) {
-  const espree = require('espree');
+function sharedNames(espree, src) {
   const ast = espree.parse(src, { ecmaVersion: 'latest', sourceType: 'script' });
   const names = topLevelNames(ast);
   attachedNames(ast, names);
@@ -45,15 +44,17 @@ function sharedNames(src) {
 }
 function rendererGlobals() {
   const out = {};
+  const espree = require('espree'); // a missing espree must throw
   const dirs = [path.join(__dirname, 'renderer'), path.join(__dirname, 'renderer', 'canvas')];
   for (const d of dirs) {
     if (!fs.existsSync(d)) continue;
     for (const f of fs.readdirSync(d)) {
       if (!f.endsWith('.js')) continue;
+      const src = fs.readFileSync(path.join(d, f), 'utf8'); // a read error must throw
       let names;
       // A renderer file that does not parse has no globals to discover; ESLint reports its parse error when it lints that file.
-      try { names = sharedNames(fs.readFileSync(path.join(d, f), 'utf8')); }
-      catch { continue; }
+      try { names = sharedNames(espree, src); }
+      catch (e) { if (e instanceof SyntaxError) continue; throw e; }
       for (const n of names) out[n] = 'writable';
     }
   }
