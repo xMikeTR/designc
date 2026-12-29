@@ -193,7 +193,7 @@ test('mvWrite reports a cancelled write explicitly', async () => {
 test('while Reload is pending the old frame is ignored', () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   assert.match(view, /a === 'reload'\) \{[^\n]*MV\.reloading = true;/);
-  assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading && e\.source === MV\.retired\) return;[\s\S]*?const live = MV\.preview;/);
+  assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading && \(e\.source === MV\.retired \|\| MV\.name === MV\.reloadingName\)\) return;[\s\S]*?const live = MV\.preview;/); // behaviour is driven in the test below
   assert.match(view, /mvReset\(\) \{[^\n]*MV\.reloading = false/);
   assert.match(view, /MV\.retired = \(\$\('#mkFrame'\) \|\| \{\}\)\.contentWindow/);
 });
@@ -204,4 +204,41 @@ test('a second Reload keeps the old frame ignored until the last one settles, an
   assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
   assert.match(line, /\.catch\(\(\) => \{\}\)\.finally/);
   assert.match(line, /if \(seq === MV\.reloadSeq\) \{ MV\.reloading = false/);
+});
+
+test('Reload: messages from a remount of the same mockup are ignored until the read settles; another mockup stays interactive', async () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const listener = view.slice(view.indexOf("window.addEventListener('message'"), view.indexOf('async function mvStep'));
+  const click = view.slice(view.indexOf("document.addEventListener('click'"), view.indexOf("document.addEventListener('change'"));
+  const handlers = {};
+  const frame = { contentWindow: { id: 'old' } };
+  let release; const gate = new Promise(r => { release = r; });
+  const renders = [];
+  const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: {}, renderMockups: () => renders.push('r'), mvPostSel() {}, mvRefresh() {},
+    mvReconcile: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
+    $: () => frame,
+    window: { addEventListener: (n, f) => { handlers[n] = f; } },
+    document: { addEventListener: (n, f) => { handlers[`doc-${n}`] = f; }, querySelectorAll: () => [] } };
+  ctx.MV = { name: 'a', state: 'ready', preview: null, mode: 'use' };
+  vm.createContext(ctx); vm.runInContext(listener + click, ctx);
+  const msg = (source, to) => ({ source, origin: 'null', data: { type: 'mockup-state', to } });
+  handlers.message(msg(frame.contentWindow, 'one'));
+  assert.equal(ctx.MV.state, 'one'); // before Reload everything is heard
+  handlers['doc-click']({ target: { closest: s => (s === '[data-mk]' ? { dataset: { mk: 'reload' } } : null) } });
+  assert.equal(ctx.MV.reloading, true);
+  handlers.message(msg(frame.contentWindow, 'two')); // the old frame
+  frame.contentWindow = { id: 'remount' };
+  handlers.message(msg(frame.contentWindow, 'three')); // same mockup remounted while the read is pending
+  assert.equal(ctx.MV.state, 'one');
+  ctx.MV.name = 'b'; // another mockup picked meanwhile
+  frame.contentWindow = { id: 'other' };
+  handlers.message(msg(frame.contentWindow, 'four'));
+  assert.equal(ctx.MV.state, 'four');
+  ctx.MV.name = 'a'; frame.contentWindow = { id: 'remount2' };
+  handlers.message(msg(frame.contentWindow, 'five')); // back on the reloading mockup, still pending
+  assert.equal(ctx.MV.state, 'four');
+  release(); await new Promise(r => setTimeout(r, 0));
+  assert.equal(ctx.MV.reloading, false);
+  handlers.message(msg(frame.contentWindow, 'six')); // settled: the freshly read draft's frame is heard
+  assert.equal(ctx.MV.state, 'six');
 });
