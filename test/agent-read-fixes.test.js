@@ -40,3 +40,19 @@ test('olderLayout: scenarios under parity/<module>/ and parity/<module>/scenario
   const out = Parity.olderLayout(files, t => yaml.load(t));
   assert.deepEqual(out.map(o => [o.id, o.module]), [['p1', 'billing'], ['p2', 'crm']]);
 });
+
+test('lookup: the same screen in two repos is ambiguous without repo; repo picks one', () => {
+  const graphs = { codebase: g('tags'), legacy: g('tags') };
+  const amb = UiGraph.lookup(graphs, 'tags');
+  assert.equal(amb.screen, undefined);
+  assert.match(amb.error, /codebase, legacy/);
+  assert.equal(UiGraph.lookup(graphs, 'tags', 'legacy').repo, 'legacy');
+  assert.match(UiGraph.lookup(graphs, 'tags', 'nope').error, /Repos it has: codebase, legacy/);
+});
+
+test('older layout: baseline and report are looked up at the id-based paths; scenarioProblems reports a bad older scenario', () => {
+  assert.deepEqual(Parity.olderPaths('tag-flow'), { baseline: 'parity/baselines/tag-flow/legacy.json', report: 'parity/reports/tag-flow.json' });
+  const [o] = Parity.olderLayout([{ path: 'parity/orders/tag-flow.yaml', text: 'id: tag-flow\nsteps:\n  - bogus: 1\n' }], t => yaml.load(t));
+  assert.ok(Parity.scenarioProblems(o).length > 0);
+  assert.deepEqual(Parity.scenarioProblems({ ...o, steps: [{ goto: { path: '/x' } }] }).filter(p => /step 1/.test(p)), []);
+});

@@ -659,8 +659,11 @@ const Parity = (() => {
     return out;
   }
 
+  // Where an older-layout scenario's baseline and report live: the standard id-based paths, same as the current layout.
+  const olderPaths = id => ({ baseline: `parity/baselines/${id}/legacy.json`, report: `parity/reports/${id}.json` });
+
   return {
-    olderLayout,
+    olderLayout, olderPaths,
     requirementStage, STAGES, ACTIONS, KINDS, TOLERANCE_PX, MAX_FAILURES, MASK_MODES,
     shape, sameShape, sortValue, direction, volatile, normalise, stepProblem, scenarioProblems, snapshot, requests, stepCalls,
     exceptions, removesProblems, callsProblems, diff, compare, failures, resultEvent, detect,

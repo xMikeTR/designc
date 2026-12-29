@@ -42,3 +42,27 @@ test('uiRepo: ui.repo, else the one repo ui.screens names, else a repo called Ui
   assert.equal(UiScreens.uiRepo({ repos: { A: '../a', B: '../b' }, ui: { screens: { A: { x: ['a/**'] }, B: { y: ['b/**'] } } } }), null);
   assert.equal(UiScreens.uiRepo({ codebase: '../c' }), null);
 });
+
+test('Core.repoOf: an element inherits the nearest d.repo of its container, so a UI component is not asked or defaulted', () => {
+  const Core = require('../renderer/core.js');
+  const m = Core.parse(`workspace "Shop" {
+  model {
+    s = softwareSystem "Shop" {
+      api = container "Orders API" { properties { d.repo "Api" } 
+        list = component "OrdersList" { properties { d.code "src/ui/**" } } }
+      web = container "Web"
+    }
+  }
+}`);
+  const list = [...m.elements.values()].find(e => e.name === 'OrdersList'), web = [...m.elements.values()].find(e => e.name === 'Web');
+  assert.equal(Core.repoOf(m, list), 'Api');
+  assert.equal(Core.repoOf(m, web), null);
+  const d = Work.fromRequirement({ req: REQ, elements: [{ name: 'OrdersList', code: ['src/ui/**'], repo: Core.repoOf(m, list) }], repos: REPOS, uiNames: ['OrdersList'], uiRepo: 'Ui' });
+  assert.equal(d.prefill.repo, '../api');
+});
+
+test('uiRepo reads ui.screens with the references keys too: Web -> legacy is a screen in a reference, not repo Web', () => {
+  const cfg = { repos: { Web: '../w', Api: '../a' }, references: { legacy: '../old' }, ui: { screens: { Web: { legacy: ['src/**'] } } } };
+  assert.equal(UiScreens.uiRepo(cfg), null);
+  assert.equal(UiScreens.uiRepo({ ...cfg, ui: { screens: { Web: { tags: ['src/**'] } } } }), 'Web');
+});

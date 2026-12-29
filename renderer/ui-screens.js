@@ -39,7 +39,9 @@ const UiScreens = (() => {
     if (!repos.length) return null;
     const ui = cfg.ui && plain(cfg.ui) ? cfg.ui : {};
     if (typeof ui.repo === 'string' && repos.includes(ui.repo)) return ui.repo;
-    const named = [...reposNamed(ui.screens, repos)].filter(r => repos.includes(r));
+    // Read ui.screens with the references keys too (as extraction does), then keep the writable `repos` keys.
+    const refs = cfg.references && plain(cfg.references) ? Object.keys(cfg.references) : [];
+    const named = [...reposNamed(ui.screens, [...new Set([...repos, ...refs])])].filter(r => repos.includes(r));
     if (named.length === 1) return named[0];
     if (named.length > 1) return null;
     const uis = repos.filter(r => r.toLowerCase() === 'ui');

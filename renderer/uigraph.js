@@ -33,12 +33,17 @@ const UiGraph = (() => {
   // The agent's get_ui_graph: `graphs` is {repoKey: ui graph} (the codebase's under `codebase`, then each extracted references
   // repo). No screen named: the screens there are, per repo, never an error. A screen no graph holds: the names that do exist.
   // Returns {screen, repo} | {screens: [{repo, name}]} | {error}.
-  function lookup(graphs, name) {
+  // `repo` (optional) limits the search to one repo key; with it omitted, a screen held by several graphs is an ambiguity, not a guess.
+  function lookup(graphs, name, repo) {
     const all = [];
-    for (const [repo, g] of Object.entries(graphs || {})) for (const s of ((g && g.screens) || [])) all.push({ repo, name: s.name });
+    for (const [k, g] of Object.entries(graphs || {})) for (const s of ((g && g.screens) || [])) all.push({ repo: k, name: s.name });
     if (!all.length) return { error: 'The code map has no UI graph. Ask the person to extract the code map, or read the code directly (search_codebase, read_code).' };
     if (name == null || name === '') return { screens: all };
-    const hit = all.find(x => x.name === name) || all.find(x => x.name.toLowerCase() === String(name).toLowerCase());
+    const pool = repo ? all.filter(x => x.repo === repo) : all;
+    if (repo && !pool.length) return { error: `The code map has no UI graph for repo ${repo}. Repos it has: ${[...new Set(all.map(x => x.repo))].join(', ')}.`, screens: all };
+    const exact = pool.filter(x => x.name === name), loose = pool.filter(x => x.name.toLowerCase() === String(name).toLowerCase());
+    const hits = exact.length ? exact : loose, hit = hits[0];
+    if (hits.length > 1) return { error: `Screen ${hits[0].name} is in several repos: ${hits.map(x => x.repo).join(', ')}. Call get_ui_graph again with repo set to one of them.`, screens: all };
     if (!hit) return { error: `The code map has no UI graph for ${name}. Screens it has: ${all.map(x => x.name).join(', ')}.`, screens: all };
     return { screen: screen(graphs[hit.repo], hit.name), repo: hit.repo };
   }
