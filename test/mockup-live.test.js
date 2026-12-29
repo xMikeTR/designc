@@ -116,5 +116,30 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   release(); await pending;
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   assert.equal(ctx.A.tree, 'old');
-  assert.match(view, /a === 'reload'\) \{[^\n]*mvLoad\(was\)[^\n]*\.finally\(\(\) => \{ MV\.rev\+\+; renderMockups\(\); \}\)/);
+  assert.match(view, /a === 'reload'\) \{[^\n]*mvReconcile\(was\)[^\n]*mvRefresh\(\)/);
+});
+
+test('mvWrite with no undo stack aborts when the registry changes during the first read', async () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const code = view.slice(view.indexOf('function mvRootKey'), view.indexOf('// The first-run checklist'));
+  let release; const gate = new Promise(r => { release = r; });
+  const writes = [];
+  const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
+    mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
+    host: { read: () => gate, write: async (p, t) => { writes.push(p); }, tree: async () => 't' } };
+  ctx.MV = { cache: {}, stacks: {}, agreed: {}, loading: new Set(), rev: 0 };
+  vm.createContext(ctx); vm.runInContext(code, ctx);
+  const pending = vm.runInContext("mvWrite('m', '{\"old\":1}')", ctx);
+  ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
+  release('{}'); await pending;
+  assert.deepEqual(writes, []);
+  assert.deepEqual(Object.keys(ctx.MV.stacks), []);
+  assert.deepEqual(Object.keys(ctx.MV.cache), []);
+});
+
+test('Reload reconciles through the watcher path and only redraws when still on the Mockups view', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  assert.match(view, /async function mockupChanged[\s\S]*?await mvReconcile\(name\)/);
+  assert.match(view, /function mvRefresh\(\) \{ if \(A\.active === 'special:mockups'\) renderMockups\(\)/);
+  assert.doesNotMatch(view, /a === 'reload'[^\n]*renderMockups\(\)/);
 });

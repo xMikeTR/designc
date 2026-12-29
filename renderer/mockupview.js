@@ -55,8 +55,8 @@ async function mvLoad(name) {
 }
 // Write text as the mockup's spec. push: a new undo step (an edit); false for undo and redo, which only move along the stack.
 async function mvWrite(name, text, push = true) {
-  if (push) { if (!MV.stacks[name]) await mvLoad(name); MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
-  const root = mvRootKey();
+  const root = mvRootKey(); // captured before the first await: a folder switch during the read must not let the old draft through
+  if (push) { if (!MV.stacks[name]) await mvLoad(name); if (root !== mvRootKey()) return; MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
   AG.approved.set(mvPath(name), Date.now()); // every mockup write is sanctioned (a person's, or edit_mockup's), so an agent turn never flags it unapproved
   await host.write(mvPath(name), text);
   if (root !== mvRootKey()) return; // the registry changed while writing; never cache the old one's draft under the new root
@@ -77,12 +77,15 @@ function mvRefresh() { if (A.active === 'special:mockups') renderMockups(); if (
 async function mockupChanged(paths) {
   const hit = paths.map(p => /^mockups\/([a-z][a-z0-9-]*)\/spec\.json$/.exec(p)).filter(Boolean).map(m => m[1]);
   if (!hit.length) return;
-  for (const name of hit) {
-    const was = MV.cache[name] && MV.cache[name].text, now = await mvLoad(name);
-    if (now && now.text !== was && MV.stacks[name] && Mockup.current(MV.stacks[name]) !== now.text) MV.stacks[name] = Mockup.push(MV.stacks[name], now.text);
-    MV.rev++;
-  }
+  const root = mvRootKey();
+  for (const name of hit) { await mvReconcile(name); if (root !== mvRootKey()) return; }
   mvRefresh();
+}
+// Re-read one mockup from disk; text that differs from the undo stack's current step becomes a new step.
+async function mvReconcile(name) {
+  const was = MV.cache[name] && MV.cache[name].text, now = await mvLoad(name);
+  if (now && now.text !== was && MV.stacks[name] && Mockup.current(MV.stacks[name]) !== now.text) MV.stacks[name] = Mockup.push(MV.stacks[name], now.text);
+  MV.rev++;
 }
 
 function mockupOpen(name) {
@@ -401,7 +404,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } const was = MV.name; (was ? mvLoad(was) : Promise.resolve()).finally(() => { MV.rev++; renderMockups(); }); } // re-read the draft from disk so the new frame never posts a stale snapshot
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } const was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).finally(() => { if (root === mvRootKey()) { MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;
