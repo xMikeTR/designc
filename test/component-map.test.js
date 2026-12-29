@@ -120,3 +120,150 @@ test('the library read is wired through main, preload, and the ledger knows the 
   const ok = L.validate('components_step', { step: 'compmap', seconds: 1.2, outcome: 'done' });
   assert.ok(!ok || ok.ok !== false, JSON.stringify(ok));
 });
+
+// ---- review fixes: library reads, registry parsing, honest report, the draft's write ----
+
+test('libraryExports: a symlink that leaves the codebase is refused for the entry, a manifest and a re-export', () => {
+  const d = tmp(), out = tmp();
+  put(out, { 'secret.d.ts': 'export declare const Leak: any;\n', 'pkg/package.json': JSON.stringify({ name: 'evil', types: 'index.d.ts' }), 'pkg/index.d.ts': 'export declare const Out: any;\n' });
+  put(d, {
+    'package.json': '{}',
+    'node_modules/linked/package.json': JSON.stringify({ name: 'linked', types: 'index.d.ts' }),
+    'node_modules/linked/index.d.ts': 'export declare const Ok: any;\nexport * from "./escape";\n',
+    'node_modules/viaentry/package.json': JSON.stringify({ name: 'viaentry', types: 'index.d.ts' }),
+  });
+  fs.symlinkSync(path.join(out, 'secret.d.ts'), path.join(d, 'node_modules/linked/escape.d.ts'));
+  fs.symlinkSync(path.join(out, 'secret.d.ts'), path.join(d, 'node_modules/viaentry/index.d.ts'));
+  fs.symlinkSync(path.join(out, 'pkg'), path.join(d, 'node_modules/wholepkg'));
+  const ent = [{ at: '.', dir: d }];
+  const re = Io.libraryExports(ent, '.', { name: 'linked' });
+  assert.deepEqual(re.names, ['Ok']); // the re-export outside the codebase adds nothing
+  assert.ok(Io.libraryExports(ent, '.', { name: 'viaentry' }).error); // the entry itself is outside
+  assert.ok(Io.libraryExports(ent, '.', { name: 'wholepkg' }).error); // so is a package folder that is a link out
+});
+
+test('libraryExports: ./forms.js re-exports resolve to forms.d.ts, forms.ts and forms.tsx', () => {
+  for (const ext of ['d.ts', 'ts', 'tsx']) {
+    const d = tmp();
+    put(d, { 'node_modules/lib/package.json': JSON.stringify({ name: 'lib', types: 'index.d.ts' }), 'node_modules/lib/index.d.ts': 'export * from "./forms.js";\n', [`node_modules/lib/forms.${ext}`]: 'export declare const TextField: any;\n' });
+    assert.deepEqual(Io.libraryExports([{ at: '.', dir: d }], '.', { name: 'lib' }).names, ['TextField'], ext);
+  }
+});
+
+test('libraryExports: a name that two export * sources both bring in is ambiguous and left out unless exported explicitly', () => {
+  const d = tmp();
+  put(d, {
+    'node_modules/lib/package.json': JSON.stringify({ name: 'lib', types: 'index.d.ts' }),
+    'node_modules/lib/index.d.ts': 'export * from "./a";\nexport * from "./b";\nexport declare const Own: any;\n',
+    'node_modules/lib/a.d.ts': 'export declare const Dup: any;\nexport declare const OnlyA: any;\nexport declare const Own: any;\n',
+    'node_modules/lib/b.d.ts': 'export declare const Dup: any;\nexport declare const OnlyB: any;\n',
+  });
+  assert.deepEqual(Io.libraryExports([{ at: '.', dir: d }], '.', { name: 'lib' }).names, ['OnlyA', 'OnlyB', 'Own']);
+  const e = tmp();
+  put(e, {
+    'node_modules/lib/package.json': JSON.stringify({ name: 'lib', types: 'index.d.ts' }),
+    'node_modules/lib/index.d.ts': 'export * from "./a";\nexport * from "./b";\nexport { Dup } from "./a";\n',
+    'node_modules/lib/a.d.ts': 'export declare const Dup: any;\n', 'node_modules/lib/b.d.ts': 'export declare const Dup: any;\n',
+  });
+  assert.deepEqual(Io.libraryExports([{ at: '.', dir: e }], '.', { name: 'lib' }).names, ['Dup']);
+});
+
+test('registryAdd: a multiline import does not split the new import; registryKeys skips comments before keys', () => {
+  const text = 'import {\n  A,\n  B,\n} from "./x";\nimport type { T } from "y";\n\nexport const components = {\n  A,\n};\n';
+  const r = MS.registryAdd(text, { pkg: '@acme/ui', matched: [{ pack: 'Button', lib: 'Button', how: 'exact' }] });
+  assert.ok(!r.error, r.error);
+  assert.ok(r.text.indexOf('import { Button }') > r.text.indexOf('import type { T } from "y";'), r.text);
+  assert.ok(r.text.startsWith('import {\n  A,\n  B,\n} from "./x";\n'), r.text);
+  const multi = 'import {\n  A,\n} from "./x";\nexport const components = {\n};\n';
+  const r2 = MS.registryAdd(multi, { pkg: '@acme/ui', matched: [{ pack: 'Button', lib: 'Button', how: 'exact' }] });
+  assert.ok(r2.text.startsWith('import {\n  A,\n} from "./x";\nimport'), r2.text);
+  const keys = MS.registryKeys('export const components = {\n  // Button: nope,\n  /* Card, */ Card,\n  Real: X, // Tail: y\n  /* a */ "Quoted": Q,\n};\n');
+  assert.deepEqual(keys, ['Card', 'Real', 'Quoted']);
+});
+
+test('report: unreadable registry keys are not verified, not green', () => {
+  const rep = MS.checkReport({ url: 'http://localhost:5173/x.html', hasMap: true, mapKeys: null, packNames: ['A'], probe: { name: 'm', used: ['A'] }, mounted: { state: 'ok', reported: true, failed: [] }, reach: { ok: true, status: 200 } });
+  assert.ok((rep.reasons || []).some(r => r.code === 'map-unverified' && r.fix === 'compmap'), JSON.stringify(rep));
+  assert.ok(!rep.ok);
+});
+
+test('checkReport: an unreadable first mockup is a failure with a reason, not "no mockup"; an ack without a failed list proves only the screen', () => {
+  const base = { url: 'http://localhost:5173/x.html', hasMap: true, mapKeys: ['A'], packNames: ['A'], reach: { ok: true, status: 200 } };
+  const bad = MS.checkReport({ ...base, probe: {}, probeError: 'The first mockup (m) could not be read: boom.', mounted: null });
+  assert.ok(!bad.ok);
+  assert.ok(bad.reasons.some(r => r.code === 'screen-unreadable' && r.fix === 'start' && /boom/.test(r.text)), JSON.stringify(bad));
+  assert.ok(!JSON.stringify(bad).includes('No mockup was drawn'));
+  const none = MS.checkReport({ ...base, probe: {}, mounted: null });
+  assert.ok(!none.reasons.some(r => r.code === 'screen-unreadable'));
+  const ack = MS.checkReport({ ...base, probe: { name: 'm', used: ['A'] }, mounted: { state: 'ok', failed: [] } });
+  assert.ok(!/drew with/.test(JSON.stringify(ack)), JSON.stringify(ack));
+  assert.match(JSON.stringify(ack), /acknowledged/);
+  const full = MS.checkReport({ ...base, probe: { name: 'm', used: ['A'] }, mounted: { state: 'ok', reported: true, failed: [] } });
+  assert.match(JSON.stringify(full), /drew with/);
+});
+
+function mapView(extra = {}) {
+  const vm = require('vm');
+  const log = { written: [], recorded: [] };
+  const ctx = vm.createContext({
+    FactoryCheck: require('../renderer/factorycheck.js'), A: { root: '/r', cfg: { codebase: '/code' } }, localStorage: { getItem() { return null; }, setItem() {} },
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, MockupSetup: MS, plural: (n, w) => `${n} ${w}`, fileDiffHtml: () => '',
+    mvPack: () => ({ components: [{ name: 'Button' }], templates: [] }), msDetect: async () => {},
+    host: { mockupSetupLibrary: async () => ({ names: ['Button'] }), readCode: async () => null, mockupSetupWrite: async (rel, t) => { log.written.push([rel, t]); }, mockupSetupDetect: async () => ({ apps: [] }), factoryKit: async () => ({ state: 'current' }) },
+    ...extra,
+  });
+  if (extra.host) ctx.host = { mockupSetupDetect: async () => ({ apps: [] }), factoryKit: async () => ({ state: 'current' }), ...extra.host };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
+  vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a', registry: true }, { id: 'b', at: 'b', registry: true }] }; MS.app = 'a'; MS.lib = { name: '@acme/ui' };`, ctx);
+  return { ctx, log, run: s => vm.runInContext(s, ctx) };
+}
+const approve = async (_k, card) => { try { return await card.apply(); } catch { return null; } };
+
+test('msMapDraft: the write is refused when the registry changed or appeared since the diff, and written when it did not', async () => {
+  const same = mapView({ proposeCard: approve });
+  assert.equal(await same.run('msMapDraft()'), 'done');
+  assert.equal(same.log.written.length, 1);
+  const appeared = mapView({ proposeCard: approve, host: { mockupSetupLibrary: async () => ({ names: ['Button'] }), readCode: async () => 'export const components = {};\n', mockupSetupWrite: async () => { throw new Error('should not write'); } } });
+  assert.equal(await appeared.run('msMapDraft()'), 'failed');
+  assert.match(appeared.run('MS.res.map.text'), /changed since the diff/);
+  const text = 'import { A } from "x";\nexport const components = {\n  A,\n};\n';
+  let now = text; const writes = [];
+  const changed = mapView({ proposeCard: approve, host: { mockupSetupLibrary: async () => ({ names: ['Button'] }), readCode: async () => now, mockupSetupWrite: async (...a) => { writes.push(a); } } });
+  changed.run(`MS.reg = { file: 'a/ui-contract/registry.ts', text: ${JSON.stringify(text)}, keys: ['A'] }`);
+  now = text + '// edited\n';
+  assert.equal(await changed.run('msMapDraft()'), 'failed');
+  assert.equal(writes.length, 0);
+  assert.match(changed.run('MS.res.map.text'), /fresh diff/);
+});
+
+test('msMapDraft and msAddCors: a declined card is cancelled, a write that throws is failed', async () => {
+  const declined = mapView({ proposeCard: async () => null });
+  assert.equal(await declined.run('msMapDraft()'), 'cancelled');
+  const broken = mapView({ proposeCard: approve, host: { mockupSetupLibrary: async () => ({ names: ['Button'] }), readCode: async () => null, mockupSetupWrite: async () => { throw new Error('disk full'); } } });
+  assert.equal(await broken.run('msMapDraft()'), 'failed');
+  assert.match(broken.run('MS.res.map.text'), /disk full/);
+  const cors = host => mapView({ proposeCard: approve, host });
+  const vite = 'export default {\n  plugins: [],\n  server: { port: 1 },\n};\n';
+  const c1 = cors({ readCode: async () => vite, mockupSetupWrite: async () => { throw new Error('ro'); } });
+  c1.run(`MS.detect.apps[0].viteConfig = 'vite.config.ts'`);
+  assert.equal(await c1.run('msAddCors()'), 'failed');
+  const c2 = mapView({ proposeCard: async () => null, host: { readCode: async () => vite } });
+  c2.run(`MS.detect.apps[0].viteConfig = 'vite.config.ts'`);
+  assert.equal(await c2.run('msAddCors()'), 'cancelled');
+});
+
+test('msPickApp: the old app\'s library, registry and unmatched names go at once; its late read is discarded', async () => {
+  const pending = {};
+  const t = mapView({ host: { readCode: req => new Promise(resolve => { pending[req] = resolve; }), factoryKit: async () => ({ state: 'current' }) } });
+  t.run(`MS.reg = { file: 'a/r.ts', text: 'x', keys: ['A'] }; MS.map = { pkg: 'p' }; MS.libs = {}; MS.lib = { name: 'old' }; MS.detect.libraries = []`);
+  t.run(`MS.detect.apps[1].registry = true; MS.detect.apps[1].dependencies = ['@new/ui']`);
+  const p = t.run(`msPickApp('b')`);
+  assert.equal(t.run('MS.reg'), null); assert.equal(t.run('MS.map'), null); assert.notEqual(t.run('MS.lib && MS.lib.name'), 'old');
+  await new Promise(resolve => setImmediate(resolve));
+  const first = Object.keys(pending)[0];
+  t.run(`msPickApp('a')`); // the person changes their mind before b's registry arrives
+  pending[first] && pending[first]('export const components = { Stale };\n');
+  await new Promise(resolve => setImmediate(resolve));
+  await p;
+  assert.ok(!t.run('MS.reg && MS.reg.keys.includes("Stale")'));
+});

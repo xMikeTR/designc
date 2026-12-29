@@ -241,7 +241,7 @@ async function msMapDraft() {
     preview: fileDiffHtml(rel, before, r.text), ok: 'Write the file',
     apply: async () => {
       // The file may have changed (or appeared) since the diff was drawn: write only over exactly what the person saw.
-      let now = null; try { now = await host.readCode(msCodebase(), rel); } catch { now = null; }
+      let now; try { now = await host.readCode(msCodebase(), rel); } catch { now = null; }
       if (typeof now !== 'string') now = null;
       if ((now !== null) !== existed || (existed && now !== before)) { refused = `${rel} changed since the diff was shown, so nothing was written. Draft the map again for a fresh diff.`; throw new Error(refused); }
       try { await host.mockupSetupWrite(rel, r.text); } catch (e) { refused = e.message; throw e; }

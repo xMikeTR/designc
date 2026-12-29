@@ -315,7 +315,7 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   const pending = {};
   const ctx = vm.createContext({
     FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {},
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, MockupSetup: require('../renderer/mockup-setup.js'),
     host: { factoryKit: req => new Promise(resolve => { pending[req.app] = resolve; }) },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
@@ -326,6 +326,7 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   assert.equal(vm.runInContext('MS.fkConfirm', ctx), false);
   pending.a({ state: 'edited', edited: ['x'] }); await first;
   assert.equal(vm.runInContext('MS.fk', ctx), null); // a's answer is not b's
+  await new Promise(resolve => setImmediate(resolve)); // the new app's library and map are loaded first
   pending.b({ state: 'current' }); await switched;
   assert.equal(vm.runInContext('MS.fk.state', ctx), 'current');
 });
@@ -334,7 +335,7 @@ function kitView(factoryKit, extra = {}) {
   const vm = require('vm');
   const ctx = vm.createContext({
     FactoryCheck: require('../renderer/factorycheck.js'), A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, MockupSetup: require('../renderer/mockup-setup.js'), host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
   return { ctx, run: s => vm.runInContext(s, ctx) };
