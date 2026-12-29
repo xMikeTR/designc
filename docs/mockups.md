@@ -31,7 +31,7 @@ Origin of the frame is the string `"null"` (sandbox). The view accepts a message
 
 The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that one child frame:
 
-`{type:'designc-mockup', spec, state, mode, selected}`
+`{type:'designc-mockup', spec, state, mode, selected, revision?}`
 
 `selected` is the list of placement ids the person has selected; the page outlines them (optional: an older page ignores it).
 
@@ -39,6 +39,8 @@ The Factory UI contract kit has the page that listens: `ui-contract/preview/mock
 
 - `{type:'mockup-select', id, slot, component, role, name}` (select mode: a click on a placement)
 - `{type:'mockup-state', to}` (use mode: a click on a placement that a transition names)
+
+**Live model revisions.** The desktop sends a validated draft/state snapshot to the relay as `{type:'mockup-update', spec, state, revision}`. Each distinct snapshot gets an increasing revision. The relay forwards it to the same child. A compatible kit replies `{type:'mockup-rendered', revision, state}` after a React commit and stamps select/state replies with that revision. Only the current revision/state is confirmed; stale interactions are ignored once the kit is known to support revisions. An acknowledged kit stays mounted across edits and state changes to the same screen and preview URL. Invalid drafts pause delivery; the existing acknowledged preview stays visible. Reload, a screen or URL change, or leaving the view can recreate the frame. Older kits still display snapshots, but the desktop reloads the frame on changed snapshots until a kit acknowledges the protocol. An unconfirmed label means no acknowledgement reached the desktop; it is not a build or test result. Upgrade the two kit sources using the setup wizard's Update preview page action. The dev server is still started separately; this is not a Factory-owned sandbox session.
 
 The nested frame inherits the sandbox (`allow-scripts` only), so the preview page has an opaque origin too: a message aimed at the app's origin would never arrive, and `e.origin` is `"null"`. So the relay targets the child window (`'*'`) and trusts `e.source === the child frame`; the page trusts `e.source === parent`. The draft spec holds no secrets. The page's module and asset requests carry `Origin: null`, so the dev server must allow that origin (Vite: `server.cors: { origin: true }`; the kit README has the section "Mockup preview page"). Cookies, storage and same-origin requests of the page do not work (the page needs none).
 

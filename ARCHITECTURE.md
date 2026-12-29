@@ -129,6 +129,8 @@ graph TD
     app[renderer/app.js] --> core[renderer/core.js]
     app --> ledger[renderer/ledger.js]
     app --> canvas[renderer/canvas/*]
+    app --> mockview[renderer/mockupview.js]
+    mockview --> mock[renderer/mockup.js]
     app --> sessionView[renderer/factory-session-view.js]
     agent[renderer/agent.js] --> app
     agent --> core
@@ -151,6 +153,10 @@ graph TD
   sessionView --> host
   agent --> host
   host --> main[main.js]
+  main --> serve[mockup-serve.js]
+  serve --> mock
+  mockview <-->|draft revision and acknowledgement| relay[Sandboxed mockup relay]
+  relay <-->|postMessage| kit[Factory React preview page]
   main --> session[factory-session.js]
   session -->|dev-session-status with optional revisioned checks| factoryCli[Approved Factory CLI]
   main --> store[ledger-store.js]
@@ -220,6 +226,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 
 | System | Protocol | Direction | Canonical Name | Notes |
 |--------|---------|-----------|---------------|-------|
+| Real components | Sandboxed iframe and postMessage | Both | Factory preview kit | The relay sends validated drafts and state. A matching React commit confirms the revision. Older kits redraw on change. See [Mockups](docs/mockups.md). |
 | Source session | Trusted CLI, JSON v1 | Read | Factory | [Build](docs/factory-source-session.md) shows runtime status and advisory checks of declared files separately. A user action opens a ready local loopback URL. Detach leaves the runtime running. |
 | Registry folder | File system | Read, write, watch | Registry | Scoped by `inside()`; watcher is recursive, debounced 200 ms, skips `.git`, `node_modules`, `bin`, `obj` |
 | Codebase | File system | Read | Codebase | `codebaseDir()` resolves against the registry root; no write handler |
