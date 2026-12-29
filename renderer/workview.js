@@ -672,7 +672,7 @@ function uiPackFacts() {
 function uiScreenFacts(req, tagged) {
   const { screens, legacy } = gapsScreens();
   return { ...uiPackFacts(), none: String(req.screen_spec || '').trim().toLowerCase() === 'none', required: Ui.requiredSetting(A.cfg).on,
-    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.component === name), legacy.find(x => x.component === name))) };
+    elements: tagged.map(name => Flow.screenFact(name, screens.find(x => x.element === name) || screens.find(x => x.component === name), legacy.find(x => x.element === name) || legacy.find(x => x.component === name))) };
 }
 // The requirement's flow state for Flow.of (renderer/flow.js): what exists for it in the registry and the ledger.
 function flowState(req) {
@@ -726,7 +726,7 @@ async function workFromRequirement(reqId) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return;
   if (!(req.elements || []).length) return toast(`Map ${reqId} to elements first: a work item changes design elements.`, 'warning');
   const elements = req.elements.map(n => { const e = A.model && Core.resolveElement(A.model, n); return e ? { name: n, code: Core.get(e, 'd.code'), repo: Core.get(e, 'd.repo') } : null; }).filter(Boolean);
-  const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component }; } catch { return null; } }).filter(Boolean);
+  const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component, element: s.element }; } catch { return null; } }).filter(Boolean);
   const d = Work.fromRequirement({ req, elements, screens, landing: Landing.forHandover(A.landings || [], [String(reqId)], A.ledger || []).items.length > 0, repos: A.cfg.repos || null, gate: (A.cfg.work || {}).gate || null });
   await workNew({ ...d.prefill, title: d.title });
   if (d.notes.length) toast(`Check the item: ${d.notes.join(' ')}`, 'warning');

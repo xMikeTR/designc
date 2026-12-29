@@ -1024,7 +1024,7 @@ const Core = (() => {
     const uiElements = [...new Set([...model.elements.values()].filter(e => e.tags.has('UI')).map(e => e.name))].sort();
     // An element UI through an ancestor whose spec exists is handed over (handoverUi uses the same rule), so its spec is judged here even when ui.required is off.
     const uiThroughAncestor = [...new Set(UI.uiElementNames([...model.elements.values()], e => (e.parent ? model.elements.get(e.parent) : null)))].filter(n => !uiElements.includes(n));
-    const hasSpec = n => ui.specs.some(f => { try { return JSON.parse(f.text).component === n; } catch { return false; } });
+    const hasSpec = n => ui.specs.some(f => { try { return UI.specOf(JSON.parse(f.text), n); } catch { return false; } });
     const uiScoped = required ? uiNames.filter(n => !uiElements.includes(n)) : uiThroughAncestor.filter(hasSpec).sort();
     const uc = UI.clauses({ tokens, acceptance: uiAcceptance, uiElements, ...(uiScoped.length ? { uiScoped } : {}), ...ui, decisions, ledger, hash: hash16 });
     clauses.push(...uc.clauses); notes.push(...uc.notes);

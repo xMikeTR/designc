@@ -100,7 +100,7 @@ const UiLayout = (() => {
       for (let c = up(model, e); c; c = up(model, c)) { if (c.props['d.code'] == null) continue; const ps = patterns(c); own = ps.length && ps.every(r => r.ok) ? c : null; break; }
     }
     if (!own) return null;
-    const repo = repoKey(model, name), file = (specs.find(x => x.component === name && !x.host) || {}).file || '';
+    const repo = repoKey(model, name), file = (specs.find(x => (x.element === name || x.component === name) && !x.host) || {}).file || '';
     const pre = repo && file.startsWith(repo + '/') ? repo + '/' : '';
     return patterns(own).filter(r => r.ok).map(r => pre + r.value);
   };

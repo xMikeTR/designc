@@ -671,17 +671,19 @@ const Ui = (() => {
   // Check 4 (docs/ui-contract.md): a UI element needs a bound spec and previews a person approved, for every state its criterion
   // lists (the spec's states when it has no criterion). One clause per element and spec, the first thing that is wrong, so the next
   // step is always clear; missing state pictures are listed together. Scoped to a work item through `about`.
+  // A spec realises a model element by `element` first, else by `component` (the name of the one component it is).
+  const specOf = (spec, name) => !!spec && (spec.element === name || spec.component === name);
   function previewRules({ parsed, acceptance, ledger, previews, specHashes, uiElements, push }) {
     const latest = (kind, screen) => (ledger || []).filter(e => e.kind === kind && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
     for (const name of uiElements) {
-      const pages = [...parsed.values()].filter(x => isMap(x.spec) && x.spec.component === name);
+      const pages = [...parsed.values()].filter(x => isMap(x.spec) && specOf(x.spec, name));
       // A new-style popup (host without state) has no element of its own: it is judged with the page that hosts it, as handoverUi takes it.
       const isPopup = sp => isMap(sp.host) && sp.host.state === undefined;
       const mine = [...new Set([...pages, ...[...parsed.values()].filter(x => isMap(x.spec) && isPopup(x.spec) && pages.some(h => h.spec.screen === x.spec.host.screen && !isPopup(h.spec)))])].sort(byPath2);
-      if (!mine.length) { push(`no screen spec for component ${name}. Add ui/specs/<screen>.json with component "${name}"`, { about: [name] }); continue; }
+      if (!mine.length) { push(`no screen spec for component ${name}. Add ui/specs/<screen>.json with "element": "${name}" (or component "<Name>" when the element is one component)`, { about: [name] }); continue; }
       for (const { path, spec } of mine) {
         const screen = spec.screen, extra = { about: [name], path, screen };
-        const popup = isPopup(spec) && spec.component !== name;
+        const popup = isPopup(spec) && !specOf(spec, name);
         const say = (msg, hint) => push(fmt(path, '', popup ? `popup of ${spec.host.screen}: ${msg}` : msg, hint), extra);
         if (spec.status !== 'bound') { say('spec not bound', 'Check the previews, then press Approve and bind'); continue; }
         const rend = latest('ui_preview_rendered', screen);
@@ -991,6 +993,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, specOf, previewRules, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;
