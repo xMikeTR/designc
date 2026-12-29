@@ -193,8 +193,9 @@ test('mvWrite reports a cancelled write explicitly', async () => {
 test('while Reload is pending the old frame is ignored', () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   assert.match(view, /a === 'reload'\) \{[^\n]*MV\.reloading = true;/);
-  assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading\) return;[\s\S]*?const live = MV\.preview;/);
+  assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading && e\.source === MV\.retired\) return;[\s\S]*?const live = MV\.preview;/);
   assert.match(view, /mvReset\(\) \{[^\n]*MV\.reloading = false/);
+  assert.match(view, /MV\.retired = \(\$\('#mkFrame'\) \|\| \{\}\)\.contentWindow/);
 });
 
 test('a second Reload keeps the old frame ignored until the last one settles, and a failed read cannot leave it stuck', () => {
@@ -202,5 +203,5 @@ test('a second Reload keeps the old frame ignored until the last one settles, an
   const line = view.split('\n').find(l => l.includes("a === 'reload'"));
   assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
   assert.match(line, /\.catch\(\(\) => \{\}\)\.finally/);
-  assert.match(line, /if \(seq === MV\.reloadSeq\) MV\.reloading = false/);
+  assert.match(line, /if \(seq === MV\.reloadSeq\) \{ MV\.reloading = false/);
 });
