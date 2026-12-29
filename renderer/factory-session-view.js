@@ -74,7 +74,7 @@ function updateFactorySessionView(view, result) {
   if (!result.unavailable) {
     view.result = result;
     view.attached = true;
-  }
+  } else if (result.attached) view.attached = true; // main holds the session; only this read failed, so Refresh and Detach stay
 }
 
 /* The open action's reply: the refreshed snapshot is always applied, then the browser-action error shows beside it. */
@@ -86,7 +86,8 @@ function applyFactorySessionOpen(view, response) {
 
 async function pollFactorySession(manual) {
   const view = factorySessionView;
-  if (!view.attached || view.polling || view.busy) return;
+  if (!view.attached || view.busy) return;
+  if (view.polling) { if (manual) view.queued = true; return; } // a Refresh during an automatic poll gets one fresh read after it
   view.polling = true;
   const previous = JSON.stringify([view.result, view.error]);
   if (manual) {
@@ -98,6 +99,7 @@ async function pollFactorySession(manual) {
   if (manual) view.busy = false; // only a manual poll set it; a background poll must not release an Open or Attach in flight
   view.polling = false;
   if (view === factorySessionView && (manual || JSON.stringify([view.result, view.error]) !== previous)) refreshFactorySessionBlock();
+  if (view === factorySessionView && view.queued) { view.queued = false; return pollFactorySession(true); }
 }
 
 async function attachFactorySession() {

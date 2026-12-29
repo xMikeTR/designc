@@ -238,3 +238,44 @@ test('a background poll does not release the busy state of an Open action in fli
   assert.equal(state.busy, true);
   assert.equal(state.polling, false);
 });
+
+async function loadView(host) {
+  const view = await fs.readFile(path.join(__dirname, '../renderer/factory-session-view.js'), 'utf8');
+  const app = await fs.readFile(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const context = vm.createContext({ document: { addEventListener() {} }, setInterval() {}, A: { active: 'other' }, host });
+  vm.runInContext(app.split('\n').find(line => line.startsWith('const esc =')) + '\n' + view, context);
+  return context;
+}
+
+test('a failed first read after attach keeps Refresh, Detach and polling available', async () => {
+  const context = await loadView({});
+  const state = vm.runInContext('factorySessionView', context);
+  context.updateFactorySessionView(state, { unavailable: 'Factory did not answer.', attached: true });
+  assert.equal(state.attached, true);
+  assert.match(context.factorySessionContents(), /data-factory-session="refresh"[\s\S]*data-factory-session="detach"/);
+  const failed = await loadView({});
+  const other = vm.runInContext('factorySessionView', failed);
+  failed.updateFactorySessionView(other, { unavailable: 'Open a folder first.' });
+  assert.equal(other.attached, undefined);
+});
+
+test('a manual Refresh during an automatic poll queues one fresh read', async () => {
+  const releases = [];
+  let calls = 0;
+  const context = await loadView({ factorySessionStatus: () => { calls++; return new Promise(resolve => releases.push(resolve)); } });
+  const state = vm.runInContext('factorySessionView', context);
+  Object.assign(state, { attached: true, result: { ...payload } });
+  const automatic = context.pollFactorySession(false);
+  context.pollFactorySession(true);
+  context.pollFactorySession(true);
+  assert.equal(calls, 1);
+  releases[0]({ ...payload });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  releases[1]({ ...payload });
+  await automatic;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(state.polling, false);
+  assert.equal(state.busy, false);
+});

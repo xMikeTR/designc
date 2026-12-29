@@ -1204,7 +1204,8 @@ handle('factorySession:attach', async id => {
     if (factorySession !== session) return { canceled: true };
     session.cmd = command;
     session.manualRefresh = /^dotnet(?:\.exe)?$/i.test(path.basename(command.exe)) && command.args[0] === 'run';
-    return await readFactorySession(session);
+    const first = await readFactorySession(session);
+    return first.reattach || !first.unavailable ? first : { ...first, attached: true }; // the session is held; only the first read failed
   } catch {
     return { unavailable: 'Could not attach to the Factory session. Choose the original source repository and try again.' };
   } finally {
