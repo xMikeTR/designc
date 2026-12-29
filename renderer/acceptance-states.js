@@ -44,7 +44,7 @@ const AcceptanceStates = (() => {
     const hits = [];
     for (const f of arr(specs)) {
       let s; try { s = JSON.parse(f.text); } catch { continue; }
-      if (!isMap(s) || s.component !== el.name) continue;
+      if (!isMap(s) || (s.element || s.component) !== el.name) continue;
       if (isMap(s.host) && s.host.state === undefined) continue; // a popup of another page
       hits.push({ spec: s, path: f.path });
     }

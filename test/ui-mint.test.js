@@ -77,3 +77,8 @@ test('mintCatalogue: minted components and templates, named after the file; boun
   assert.match(Ui.mintCatalogue({ kind: 'widget', doc: tpl }).error, /kind must be/);
   assert.match(Ui.mintCatalogue({ kind: 'component', doc: comp, existing: JSON.stringify({ status: 'bound' }) }).error, /bound/);
 });
+
+test('specList carries element only when the spec sets it', () => {
+  const rows = Ui.specList([{ path: 'ui/specs/m.json', text: JSON.stringify({ screen: 'm', component: 'MapsPage', element: 'workbench-maps-ui', status: 'minted', states: { ready: {} } }) }, { path: 'ui/specs/n.json', text: JSON.stringify({ screen: 'n', component: 'NPage', status: 'minted', states: {} }) }]);
+  assert.equal(rows[0].element, 'workbench-maps-ui'); assert.ok(!('element' in rows[1]));
+});

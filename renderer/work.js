@@ -587,7 +587,7 @@ const Work = (() => {
     const doneWhen = [];
     if (typeof gate === 'string' && gate.trim()) doneWhen.push({ gate: gate.trim() });
     else notes.push('done_when needs a gate: the command that passes at the finishing commit (set work.gate in designc.json to fill it for every new item).');
-    for (const s of screens) if (s && names.includes(s.component) && typeof s.screen === 'string') doneWhen.push({ ui: s.screen });
+    for (const s of screens) if (s && names.includes(s.element || s.component) && typeof s.screen === 'string') doneWhen.push({ ui: s.screen });
     doneWhen.push({ review: 'landing' });
     return { title: req && req.title ? String(req.title) : `Build ${names.join(', ')}`, prefill: { requirement: req.id, elements: names, writes, repo, doneWhen, dropTodoGate: doneWhen.some(d => d.gate) }, notes };
   }

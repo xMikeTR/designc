@@ -3025,7 +3025,7 @@ function buildSidebar() {
 // What Ledger.system3 needs to join rows to screens: each spec's screen and component, each parity scenario's screen.
 function system3Input() {
   const specs = [];
-  for (const f of ((A.ui && A.ui.specs) || [])) { try { const o = JSON.parse(f.text); if (o && typeof o.screen === 'string') specs.push({ screen: o.screen, component: o.component }); } catch { /* an unreadable spec joins nothing */ } }
+  for (const f of ((A.ui && A.ui.specs) || [])) { try { const o = JSON.parse(f.text); if (o && typeof o.screen === 'string') specs.push({ screen: o.screen, component: o.component, element: o.element }); } catch { /* an unreadable spec joins nothing */ } }
   return { specs, scenarios: (A.parity || []).map(s => ({ id: s.id, screen: s.screen })) };
 }
 function escapeMetricsHtml(L) {

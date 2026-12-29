@@ -35,7 +35,7 @@ const Flow = (() => {
   // THE rule for "is this a UI element": the names of the elements (`{name, tags, parent}`) whose own tags, or the tags of the nearest
   // ancestor that carries the UI tag, say UI. One place, for the screen-spec step, the gaps and (later) the gate and the handover.
   // One UI element's screen facts (the `screen.elements` row of Flow.of's input) from its screen (a gapsScreens row, or none) and a legacy spec for it.
-  // `screen.component` is compared with the element's name, the form the gate's previewRules compares it with.
+  // `screen.element || screen.component` is compared with the element's name, the form the gate's previewRules compares it with.
   const screenFact = (name, sp, lg) => ({ element: name, screen: sp ? sp.screen : null, spec: sp ? (sp.bound ? 'bound' : 'minted') : 'none', legacy: lg ? lg.screen : null,
     previews: sp ? (sp.approved ? 'approved' : sp.approvable ? 'rendered' : sp.blocked === 'fix' ? 'blocked' : 'none') : 'none',
     ...(sp && !sp.approved && sp.blocked === 'fix' ? { block: { text: sp.why, pin: !!sp.pin } } : {}) });
