@@ -97,3 +97,20 @@ test('simulate rejects a second outcome for one action and survives a malformed 
   const malformed = simulate(bundle.ir, bundle.scenarios, extra(() => null));
   assert.ok(malformed.some(r => !r.ok && r.correlated === false));
 });
+
+test('simulate rejects a step emitted after a rejection, so it cannot be borrowed by the next action', () => {
+  const { agents, behaviour } = inputs();
+  const bundle = compileBundle(agents, behaviour);
+  const { createGuard } = require('../agent-assurance/guard.cjs');
+  const faulty = () => {
+    const real = createGuard(bundle.ir, { policy: () => true }); let at = null;
+    const wrap = m => a => { const r = real[m](a); if (!r.ok && at === null) at = real.trace().length; return r; };
+    const trace = () => { const t = [...real.trace()]; if (at !== null) t.splice(at, 0, { type: 'step', count: 999 }); return t; };
+    return { dispatch: wrap('dispatch'), approval: wrap('approval'), trace };
+  };
+  const results = simulate(bundle.ir, bundle.scenarios, faulty);
+  const rejecting = bundle.scenarios.scenarios.filter(s => s.expect.includes(false)).map(s => s.id);
+  assert.ok(rejecting.length > 0);
+  assert.ok(results.filter(r => rejecting.includes(r.id)).every(r => r.correlated === false));
+  assert.ok(simulate(bundle.ir, bundle.scenarios).every(r => r.correlated));
+});

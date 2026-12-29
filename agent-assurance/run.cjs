@@ -13,6 +13,11 @@ function observed(action, result, added) {
   if (outcomes.length !== 1) return false;
   const e = outcomes[0];
   if (e === null || typeof e !== 'object') return false;
+  // Order matters: `step` bookkeeping precedes the outcome, `end` follows it, and a rejection is the final event of its call, so a step
+  // emitted after a rejection cannot be borrowed by the next action.
+  const at = added.indexOf(e), is = type => x => x !== null && typeof x === 'object' && x.type === type;
+  if (!added.slice(0, at).every(is('step')) || !added.slice(at + 1).every(is('end'))) return false;
+  if (e.type === 'rejected' && at !== added.length - 1) return false;
   const same = fields => fields.every(f => e[f] === action[f]);
   if (!result.ok) {
     const kind = ['grant', 'deny'].includes(action.type) ? 'approval' : ['transition', 'invoke'].includes(action.type) ? action.type : 'unknown';
