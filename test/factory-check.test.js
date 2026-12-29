@@ -113,7 +113,13 @@ test('kitRow: what the row says and offers in each state', () => {
   const un = FC.kitRow(ok, { unavailable: 'nope' }); assert.equal(un.state, 'unavailable'); assert.match(un.text, /nope/); assert.equal(un.button.action, 'retry');
   assert.equal(FC.kitRow(ok, st('missing', { appVersion: null })).button.label, 'Add the preview kit (Factory v4)');
   assert.equal(FC.kitRow(ok, st('missing')).button.update, undefined);
-  const beh = FC.kitRow(ok, st('behind')); assert.equal(beh.button.label, 'Update kit (v3 → v4)'); assert.equal(beh.button.update, true);
+  const beh = FC.kitRow(ok, st('behind')); assert.equal(beh.button.label, 'Update kit (v3 → v4)'); assert.equal(beh.button.action, 'add'); assert.equal(beh.button.update, undefined); // plain add first
+  // a behind kit with hand edits lists them and needs a second press before --update
+  const behEd = FC.kitRow(ok, st('behind', { edited: ['mockup-page.tsx'] }));
+  assert.deepEqual(behEd.files, ['mockup-page.tsx']); assert.equal(behEd.button.action, 'confirm'); assert.equal(behEd.button.update, undefined);
+  const behEd2 = FC.kitRow(ok, st('behind', { edited: ['mockup-page.tsx'] }), true); assert.equal(behEd2.button.action, 'add'); assert.equal(behEd2.button.update, true);
+  assert.equal(FC.kitRow(ok, st('behind'), true).button.update, true); // after Factory refused the plain add
+  const unt = FC.kitRow(ok, { untrusted: true }); assert.equal(unt.state, 'untrusted'); assert.equal(unt.button.action, 'check'); assert.equal(unt.button.label, 'Check the preview kit');
   const ed = FC.kitRow(ok, st('edited', { edited: ['mockup-page.tsx'] }));
   assert.deepEqual(ed.files, ['mockup-page.tsx']); assert.equal(ed.button.action, 'confirm'); assert.equal(ed.button.update, undefined);
   const ed2 = FC.kitRow(ok, st('edited', { edited: ['mockup-page.tsx'] }), true); assert.equal(ed2.button.action, 'add'); assert.equal(ed2.button.update, true);

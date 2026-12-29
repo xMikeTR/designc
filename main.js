@@ -1166,6 +1166,12 @@ handle('factory:check', async req => {
 // Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard
 // (never a renderer-supplied absolute path), execFile with fixed arguments, 60 s. `add` runs only from a button press; status only reads.
 // Anything but a clean answer is {unavailable: reason}.
+// The wizard's app path is repo/dir, or just the repo alias for an app at that repo's root (codeTarget only knows alias + '/').
+function kitTarget(p, rel) {
+  const repos = repoRoots();
+  if (repos && Object.prototype.hasOwnProperty.call(repos, rel)) return { base: repos[rel], rel: '' };
+  return codeTarget(p, rel);
+}
 handle('factory:kit', async req => {
   if (!root) return { unavailable: 'no folder is open' };
   const action = req && req.action;
@@ -1173,9 +1179,13 @@ handle('factory:kit', async req => {
   const d = FactoryCheck.derive(readSettings().dispatch, 'kit');
   if (d.error) return { unavailable: d.error };
   let app;
-  try { const t = codeTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
+  try { const t = kitTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
   if (!fs.existsSync(app)) return { unavailable: 'the app folder was not found' };
-  { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
+  if (action === 'status' && req.explicit !== true) {
+    // The automatic read when the wizard opens never asks: an untrusted folder or unapproved settings answer {untrusted}, and the row offers a button.
+    if (state.trustAllFolders !== true && !folderTrusted()) return { untrusted: true };
+    if (!(await gateCheck('factory', { quiet: true })).ok) return { untrusted: true };
+  } else { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
   const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
   const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update), inh = await inheritList(false, true);
   return new Promise(resolve => {

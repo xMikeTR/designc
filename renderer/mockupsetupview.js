@@ -39,32 +39,39 @@ async function msDetect() {
 }
 // The Preview kit row: `factory-s2 kit status` for the chosen app, through main (which derives the command from the Dispatch setting).
 // Reads only. fk is null while loading, else FactoryCheck.parseKitStatus's answer.
-async function msKitStatus() {
+// explicit: a button the person pressed (main may then ask to trust the folder); the automatic read never prompts and answers {untrusted}.
+async function msKitStatus(explicit) {
   const a = msApp(); MS.fkConfirm = false;
   if (!a || FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit').error) { MS.fk = null; return; }
-  MS.fk = null;
-  let r; try { r = await host.factoryKit({ action: 'status', app: a.at }); } catch (e) { r = { unavailable: String(e.message || e) }; }
+  MS.fk = null; renderMockups(); // the old app's buttons go before the new answer is awaited
+  let r; try { r = await host.factoryKit({ action: 'status', app: a.at, explicit: !!explicit }); } catch (e) { r = { unavailable: String(e.message || e) }; }
   if (msApp() !== a) return; // another app was chosen while this read ran: its answer is not this app's
   MS.fk = r && typeof r === 'object' ? r : { unavailable: 'no answer' };
 }
 // A button on the kit row. add/confirm/setup/retry; nothing is written until add, and add only runs from a press.
-async function msKitAct(act, update) {
+// appId and state are what the pressed button was drawn for; a press that no longer matches the chosen app and the row is dropped.
+async function msKitAct(act, update, appId, state) {
   const a = msApp();
-  if (act === 'setup') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-dispatch') || document.getElementById('suSec-sendoff'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+  if (appId != null && (!a || a.id !== appId)) return;
+  if (state && FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm).state !== state) return;
+  if (act === 'setup') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-dispatch'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (act === 'confirm') { MS.fkConfirm = true; return renderMockups(); }
-  if (act === 'retry') { MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(); return renderMockups(); }
+  if (act === 'retry' || act === 'check') { MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(true); return renderMockups(); }
   if (act !== 'add' || !a) return;
   MS.busy = 'kit-add'; MS.fkMsg = null; renderMockups();
   let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
   MS.busy = '';
   if (r && r.ok) { MS.fkMsg = { ok: true, text: update ? 'Updated the preview kit.' : 'Added the preview kit.' }; await msDetect(); return renderMockups(); }
   MS.fkMsg = { ok: false, text: r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
-  await msKitStatus(); renderMockups();
+  await msKitStatus();
+  // A plain add that Factory refused on a behind kit: the next press is the confirmed update, with the files it named.
+  if (r && r.refused && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
+  renderMockups();
 }
 function msKitRow() {
   const row = FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm);
   const b = row.button, busy = MS.busy === 'kit-add';
-  const btn = b ? `<button class="btn${b.action === 'add' || b.action === 'confirm' ? ' primary' : ''}" data-ms-kit-act="${b.action}" ${b.update ? 'data-update="1"' : ''} ${busy ? 'disabled' : ''}>${esc(busy ? 'Working…' : b.label)}</button>` : '';
+  const btn = b ? `<button class="btn${b.action === 'add' || b.action === 'confirm' ? ' primary' : ''}" data-ms-kit-act="${b.action}" data-app="${esc(MS.app)}" data-state="${row.state}" ${b.update ? 'data-update="1"' : ''} ${busy ? 'disabled' : ''}>${esc(busy ? 'Working…' : b.label)}</button>` : '';
   const files = row.files.length ? `<ul>${row.files.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : '';
   const col = row.state === 'current' ? 'var(--ok, #1a7f37)' : row.state === 'unavailable' ? 'var(--err)' : 'inherit';
   return `<div class="note" data-ms-fkit="${row.state}"><b>Preview kit</b>: <span style="color:${col}">${esc(row.text)}</span>${row.detail ? `<br>${esc(row.detail)}` : ''}${files}${btn ? `<div class="acts">${btn}</div>` : ''}${MS.fkMsg ? `<div data-ms-res style="color:${MS.fkMsg.ok ? 'var(--ok, #1a7f37)' : 'var(--err)'}" role="status">${esc(MS.fkMsg.text)}</div>` : ''}</div>`;
@@ -194,7 +201,7 @@ function renderMockupSetup() {
 
 document.addEventListener('click', e => {
   const k = e.target.closest('[data-ms-kit-act]');
-  if (k) { msKitAct(k.dataset.msKitAct, k.dataset.update === '1'); return; }
+  if (k) { msKitAct(k.dataset.msKitAct, k.dataset.update === '1', k.dataset.app, k.dataset.state); return; }
   const b = e.target.closest('[data-ms]'); if (!b) return;
   const a = b.dataset.ms;
   if (a === 'close') msClose();

@@ -112,12 +112,20 @@ const FactoryCheck = (() => {
   function kitRow(derived, status, confirm) {
     if (!derived || derived.error) return { state: 'nocommand', text: NEEDS, detail: derived && derived.error && !derived.unconfigured ? derived.error : '', files: [], button: { action: 'setup', label: 'Open the Dispatch setting' } };
     if (!status) return { state: 'loading', text: 'Checking the preview kit…', files: [], button: null };
+    if (status.untrusted) return { state: 'untrusted', text: 'The preview kit was not checked: this folder\'s programs are not trusted yet.', detail: 'Checking runs the Factory command from Set up, Dispatch. designc asks you first.', files: [], button: { action: 'check', label: 'Check the preview kit' } };
     if (status.unavailable) return { state: 'unavailable', text: `The preview kit could not be checked: ${status.unavailable}.`, files: [], button: { action: 'retry', label: 'Try again' } };
     const v = status.factoryVersion, vs = v == null ? '' : ` v${v}`;
     if (status.state === 'missing') return { state: 'missing', text: 'The app has no preview kit.', files: [], button: { action: 'add', label: `Add the preview kit (Factory${vs})` } };
     if (status.state === 'current') return { state: 'current', text: `Preview kit is current${vs ? ` (${vs.trim()})` : ''}.`, files: [], button: null };
     const from = status.appVersion == null ? '' : `v${status.appVersion}`;
-    if (status.state === 'behind') return { state: 'behind', text: `The app's preview kit is behind Factory's.`, files: [], button: { action: 'add', update: true, label: `Update kit${from && v != null ? ` (${from} → v${v})` : ''}` } };
+    if (status.state === 'behind') {
+      // A behind kit may still hold hand edits (Factory lists them): then it needs the same two presses as an edited one. With none listed
+      // the first press is the plain add (no --update); if Factory refuses it, the row moves to the confirm step with the files it named.
+      const lbl = `Update kit${from && v != null ? ` (${from} → v${v})` : ''}`, files = status.edited;
+      if (!files.length && !confirm) return { state: 'behind', text: `The app's preview kit is behind Factory's.`, files: [], button: { action: 'add', label: lbl } };
+      return { state: 'behind', text: confirm ? 'Updating replaces the kit files with Factory\'s copy. Any edits you made to them are lost.' : `The app's preview kit is behind Factory's, and these kit files were edited by hand:`, files, confirm: !!confirm,
+        button: confirm ? { action: 'add', update: true, label: 'Yes, replace them' } : { action: 'confirm', label: `${lbl}…` } };
+    }
     return { state: 'edited', text: confirm ? 'Updating replaces these files with Factory\'s copy. Your edits to them are lost.' : 'These kit files in the app were edited by hand:', files: status.edited, confirm: !!confirm,
       button: confirm ? { action: 'add', update: true, label: 'Yes, replace them' } : { action: 'confirm', label: 'Update kit…' } };
   }

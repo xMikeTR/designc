@@ -130,3 +130,26 @@ test('the preview kit row: missing, Add through a button press, then current (fa
   expect(fs.readFileSync(path.join(appDir, 'ui-contract', 'preview', 'mockup-page.tsx'), 'utf8')).toBe('page');
   await expect(sp.getByText('The app has all three files.')).toBeVisible(); // detection ran again
 });
+
+test('the preview kit status check never asks to trust the folder; Check the preview kit does, as a deliberate action', async () => {
+  const { dir, reg } = copyRegistry('fixtures/ui-registry');
+  const appDir = path.join(dir, 'designc-ui-app');
+  fs.mkdirSync(appDir, { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ name: 'shop', devDependencies: { vite: '5' } }));
+  const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-kit.js');
+  const cfgPath = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgPath, 'utf8')), dispatch: { check: `node "${fake}" check` } }));
+  const ud = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-ud-'));
+  fs.writeFileSync(path.join(ud, 'state.json'), '{}'); // trust is NOT given
+  session = await launch(reg, { userData: ud });
+  const { app, page } = session;
+  await app.evaluate(() => { global.__asked = []; global.designcE2eDialog = (kind, o) => { global.__asked.push(o.title); return { response: 0 }; }; });
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const sp = page.locator('#special');
+  await sp.getByRole('button', { name: 'Set up real components' }).click();
+  await expect(sp.locator('[data-ms-fkit="untrusted"]')).toBeVisible();
+  expect(await app.evaluate(() => global.__asked)).toEqual([]); // opening the wizard asked nothing
+  await sp.getByRole('button', { name: 'Check the preview kit' }).click();
+  await expect(sp.locator('[data-ms-fkit="missing"]')).toBeVisible();
+  expect((await app.evaluate(() => global.__asked)).length).toBe(1); // the press asked once
+});
