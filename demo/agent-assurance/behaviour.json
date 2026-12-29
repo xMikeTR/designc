@@ -1,0 +1,27 @@
+{
+  "schema": "designc.agent.behaviour/1",
+  "agentId": "Fares Platform/Booking Assistant",
+  "initial": "Gather",
+  "terminal": ["Done"],
+  "tools": [
+    {"id":"preview", "other":"Fares Platform/Surcharge Engine"},
+    {"id":"commit", "other":"Fares Platform/Fares API"}
+  ],
+  "states": [
+    {"id":"Gather", "tools":["preview"]},
+    {"id":"Execute", "tools":["commit","preview"]},
+    {"id":"Done", "tools":[]}
+  ],
+  "transitions": [
+    {"from":"Gather","event":"plan","to":"Execute"},
+    {"from":"Execute","event":"replan","to":"Gather"},
+    {"from":"Execute","event":"finish","to":"Done"}
+  ],
+  "properties": [
+    {"id":"LegalTransitions","kind":"legal_transitions"},
+    {"id":"AllowedTools","kind":"allowed_tools"},
+    {"id":"FreshApproval","kind":"human_approval"},
+    {"id":"StepBudget","kind":"step_budget"},
+    {"id":"NoAfterTerminal","kind":"no_after_terminal"}
+  ]
+}

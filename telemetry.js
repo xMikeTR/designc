@@ -23,7 +23,9 @@ const iso = d => d.toISOString();
 const num = v => (v == null || v === '' ? 0 : Number(v) || 0);
 
 async function getJson(url, auth) {
-  const res = await fetch(url, { headers: { authorization: 'Basic ' + auth, accept: 'application/json' } });
+  let res;
+  try { res = await fetch(url, { headers: { authorization: 'Basic ' + auth, accept: 'application/json' } }); }
+  catch (cause) { const e = new Error(`Couldn't reach ${new URL(url).origin}: ${(cause.cause && cause.cause.code) || cause.message}`); e.network = true; throw e; }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error((body && (body.message || body.error)) || res.statusText); e.status = res.status; throw e; }
   return body;
@@ -278,7 +280,60 @@ async function fetchTelemetry(root, settings) {
     return { runs: normalise(rows, scores, cfg), tasks, meta: { source: 'langfuse', baseUrl: cfg.baseUrl, fetchedAt: Date.now(), rows: rows.length, truncated, lookbackDays: cfg.lookbackDays } };
   } catch (e) {
     if (e.status === 401 || e.status === 403) return { error: 'auth', message: 'Langfuse rejected the keys (check the project and region).' };
-    if (e.status === 404) return { error: 'http', message: 'Observations API v2 not found. Self-hosted Langfuse v3 does not have it; upgrade to v4 or use Langfuse Cloud.' };
+    if (e.status === 404 || e.network) return diagnoseUnreachable(cfg, e);
+    return { error: 'http', message: e.message };
+  }
+}
+
+// The observations fetch got a 404 or no answer. Ask the server for its health (no auth) to tell "wrong version" from
+// "wrong address", and point at LANGFUSE_BASE_URL / LANGFUSE_HOST when the environment names a different server.
+// 'down': nothing listening (refused, DNS, unreachable host). 'error': any other transport failure, with its code
+// (TLS, timeout, ...). 'langfuse': a Langfuse health body (status OK or a version).
+// 'not-langfuse': 404 on health, or a 200 that is not JSON (HTML, plain text): a different app is on the port.
+// 'unverified': anything else (other status, body read failed, JSON null, an object with no status or version).
+const DOWN_CODES = ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH'];
+async function checkHealth(base) {
+  const r = await fetch(base + '/api/public/health', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) }).catch(err => err);
+  if (r instanceof Error) {
+    const code = (r.cause && r.cause.code) || (typeof r.code === 'string' && r.code) || r.name || r.message;
+    return DOWN_CODES.includes(code) ? { state: 'down' } : { state: 'error', code: String(code) };
+  }
+  if (r.status === 404) return { state: 'not-langfuse' };
+  if (!r.ok) return { state: 'unverified', reason: `HTTP ${r.status}` };
+  const text = await r.text().catch(() => null);
+  if (text === null) return { state: 'unverified', reason: 'body read failed' };
+  let body;
+  try { body = JSON.parse(text); } catch { return { state: 'not-langfuse' }; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { state: 'unverified', reason: body === null ? 'JSON null' : 'unexpected JSON body' };
+  if (body.status === 'OK' || body.version != null) return { state: 'langfuse', version: body.version != null ? String(body.version).replace(/^v/, '') : null };
+  return { state: 'unverified', reason: 'no status or version in body' };
+}
+
+// Never rejects: any failure in the diagnosis falls back to the original error message.
+async function diagnoseUnreachable(cfg, e) {
+  try {
+    const base = cfg.baseUrl.replace(/\/$/, '');
+    const health = await checkHealth(base);
+    let message;
+    if (health.state === 'down') message = `Nothing answers at ${base}. Check langfuse.baseUrl in designc.json.`;
+    else if (health.state === 'error') {
+      const tls = /^(UNABLE_TO_VERIFY|SELF_SIGNED|DEPTH_ZERO|CERT_|ERR_TLS_CERT|ERR_OSSL)/.test(health.code);
+      return { error: 'http', message: `Could not reach Langfuse at ${base}: ${health.code}.` + (tls ? ' This looks like a certificate problem (corporate proxy?), not a wrong address.' : '') };
+    }
+    else if (health.state === 'not-langfuse') message = `Something answers at ${base} but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.`;
+    else if (health.state === 'unverified') return { error: 'http', message: `Could not verify Langfuse at ${base} (health check: ${health.reason}). Original error: ${e.message}` };
+    else if (e.network) message = e.message;
+    else {
+      const version = health.version;
+      message = version
+        ? `Langfuse ${version} answers at ${base} but returned 404 for the observations API.` + (/^[23]([.-]|$)/.test(version) ? ' Self-hosted Langfuse v2/v3 does not have it; upgrade to v4 or use Langfuse Cloud.' : '')
+        : `Langfuse answers at ${base} but returned 404 for the observations API.`;
+    }
+    const envName = ['LANGFUSE_BASE_URL', 'LANGFUSE_HOST'].find(k => process.env[k] && process.env[k].replace(/\/$/, '') !== base);
+    const suggestBaseUrl = envName ? process.env[envName] : undefined;
+    if (envName) message += ` Your environment has ${envName}=${suggestBaseUrl}; try that.`;
+    return { error: 'http', message, ...(suggestBaseUrl ? { suggestBaseUrl } : {}) };
+  } catch {
     return { error: 'http', message: e.message };
   }
 }

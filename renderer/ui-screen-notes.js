@@ -74,7 +74,7 @@ const UiScreenNotes = (() => {
     if (pk) for (const o of r.overlays) { const g = UM.gap(o, pk.tpls.get(o.template), pk.ms); if (g) out.push(row('UG012', 'warning', g, o.screen, r.page.screen)); }
     const lay = layoutOf && all_ ? layoutOf(all_) : null;
     if (lay) for (const x of lay.outside) if (x.page === r.page.screen) {
-      const comp = r.page.component || r.page.screen;
+      const comp = r.page.element || r.page.component || r.page.screen;
       out.push(row('UG014', 'warning', { message: `The popup ${x.popup} would go in ${x.file}, which is outside the code area of ${comp}.`,
         fix: `Widen the code area (d.code) of ${comp} to include ${x.file}, or set "file" on the spec of ${x.popup}. Until then the handover names no popup files for ${r.page.screen}.` }, x.popup, r.page.screen));
     }
