@@ -129,6 +129,7 @@ graph TD
     app[renderer/app.js] --> core[renderer/core.js]
     app --> ledger[renderer/ledger.js]
     app --> canvas[renderer/canvas/*]
+    app --> sessionView[renderer/factory-session-view.js]
     agent[renderer/agent.js] --> app
     agent --> core
     agent --> policy[renderer/policy.js]
@@ -147,8 +148,11 @@ graph TD
     app -. registers props and AG rules .-> core
   end
   app --> host[preload.js window.host]
+  sessionView --> host
   agent --> host
   host --> main[main.js]
+  main --> session[factory-session.js]
+  session -->|dev-session-status with optional revisioned checks| factoryCli[Approved Factory CLI]
   main --> store[ledger-store.js]
   store --> ledger
   main --> extract[extract/]
@@ -186,6 +190,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 
 | System | Protocol | Direction | Canonical Name | Notes |
 |--------|---------|-----------|---------------|-------|
+| Source session | Trusted CLI, JSON v1 | Read | Factory | [Build](docs/factory-source-session.md) shows runtime status and advisory checks of declared files separately. A user action opens a ready local loopback URL. Detach leaves the runtime running. |
 | Registry folder | File system | Read, write, watch | Registry | Scoped by `inside()`; watcher is recursive, debounced 200 ms, skips `.git`, `node_modules`, `bin`, `obj` |
 | Codebase | File system | Read | Codebase | `codebaseDir()` resolves against the registry root; no write handler |
 | LLM gateway | HTTPS, OpenAI chat completions, SSE | Outbound | LLM gateway (LiteLLM) | Key from the env var named in `designc.json` |

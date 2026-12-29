@@ -34,6 +34,7 @@ const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
+const FactorySession = require('./factory-session');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
 const PeasyAI = require('./peasyai-client.js');
@@ -54,6 +55,7 @@ const { Terminals } = require('./terminal.js');
 
 let terminals = null;
 let win = null, root = null, watcher = null, watchTimer = null, changed = new Set();
+let factorySession = null;
 const running = new Map();
 const STATE_FILE = () => path.join(app.getPath('userData'), 'state.json');
 let state = { recent: [], trusted: [] };
@@ -104,6 +106,7 @@ const INDEX_URL = IpcGuard.ownIndexUrl(path.join(__dirname, 'renderer', 'index.h
 const fromOwnPage = e => IpcGuard.isOwnSender(e.senderFrame, INDEX_URL);
 
 function setRoot(dir) {
+  factorySession = null;
   stopLsp();
   peasyStop();
   if (typeof hub !== 'undefined') hub.disconnectAll();
@@ -1161,6 +1164,60 @@ handle('factory:check', async req => {
     });
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+// Build can attach to one Factory-owned source session. A native picker chooses the original repo, and only the
+// approved Factory command can be called. Background refresh never prompts for trust or starts the runtime.
+const sessionDetached = { unavailable: 'Attach to a Factory session first.', reattach: true };
+async function readFactorySession(session) {
+  if (!session?.cmd || session !== factorySession || session.registry !== root) return sessionDetached;
+  const command = FactorySession.command(readSettings().dispatch, session.repo, session.id);
+  if (JSON.stringify(command) !== JSON.stringify(session.cmd) || !(state.trustAllFolders || folderTrusted())) {
+    return { unavailable: 'Folder trust or the Factory command changed. Attach again to approve the current settings.', reattach: true };
+  }
+  if (session.pending) return session.pending;
+  session.pending = (async () => {
+    const approval = await gateCheck('factory', { quiet: true });
+    if (!approval.ok) return { unavailable: approval.message, reattach: true };
+    if (session !== factorySession || session.registry !== root) return sessionDetached;
+    if (JSON.stringify(FactorySession.command(readSettings().dispatch, session.repo, session.id)) !== JSON.stringify(command)) {
+      return { unavailable: 'The Factory command changed. Attach again.', reattach: true };
+    }
+    const result = await FactorySession.status(command, session);
+    if (session !== factorySession || session.registry !== root) return sessionDetached;
+    return { ...result, manualRefresh: session.manualRefresh };
+  })();
+  try { return await session.pending; } finally { session.pending = null; }
+}
+handle('factorySession:attach', async id => {
+  if (!root) return { unavailable: 'Open a folder first.' };
+  if (!FactorySession.validId(id)) return { unavailable: 'Use the 32-character session ID printed by Factory.' };
+  const session = { registry: root, id };
+  factorySession = session;
+  try {
+    const chosen = await dialog.showOpenDialog(win, { title: 'Choose the original source repository passed to Factory', properties: ['openDirectory'] });
+    if (chosen.canceled || !chosen.filePaths[0] || factorySession !== session) return { canceled: true };
+    session.repo = fs.realpathSync(chosen.filePaths[0]);
+    const command = FactorySession.command(readSettings().dispatch, session.repo, id);
+    if (command.error) return { unavailable: command.error };
+    const blocked = await gateProgram('factory', [command.exe, ...command.args].join(' '));
+    if (blocked) return { unavailable: blocked };
+    if (factorySession !== session) return { canceled: true };
+    session.cmd = command;
+    session.manualRefresh = /^dotnet(?:\.exe)?$/i.test(path.basename(command.exe)) && command.args[0] === 'run';
+    return await readFactorySession(session);
+  } catch {
+    return { unavailable: 'Could not attach to the Factory session. Choose the original source repository and try again.' };
+  } finally {
+    if (!session.cmd && factorySession === session) factorySession = null;
+  }
+});
+handle('factorySession:status', () => readFactorySession(factorySession));
+handle('factorySession:detach', () => { factorySession = null; });
+handle('factorySession:open', async () => {
+  const session = factorySession, result = await readFactorySession(session);
+  if (session !== factorySession || !result.url) return { ...result, unavailable: result.unavailable || 'Factory is not reporting a ready local preview.' };
+  try { await shell.openExternal(result.url); return { ok: true }; }
+  catch { return { unavailable: 'Could not open the preview in your browser.' }; }
 });
 // PeasyAI (P's own MCP server): AI generation of P with compile, model-check and fix loops. The server is started lazily, over stdio,
 // only for a trusted folder, from designc.json `p.ai` (default `peasyai-mcp` from PATH), and only by something the person did:
