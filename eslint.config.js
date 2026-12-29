@@ -51,8 +51,9 @@ function rendererGlobals() {
     for (const f of fs.readdirSync(d)) {
       if (!f.endsWith('.js')) continue;
       let names;
+      // A renderer file that does not parse has no globals to discover; ESLint reports its parse error when it lints that file.
       try { names = sharedNames(fs.readFileSync(path.join(d, f), 'utf8')); }
-      catch (e) { throw new Error(`eslint.config.js: cannot parse ${path.relative(__dirname, path.join(d, f))} for its globals: ${e.message}`, { cause: e }); }
+      catch { continue; }
       for (const n of names) out[n] = 'writable';
     }
   }

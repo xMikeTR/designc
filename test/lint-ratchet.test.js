@@ -44,3 +44,16 @@ test('generated Playwright output is not linted', { skip: !R.eslintAvailable() &
   const eslint = new ESLint({ cwd: require('path').join(__dirname, '..') });
   for (const f of ['playwright-report/trace/a.js', 'test-results/x/b.js']) assert.strictEqual(await eslint.isPathIgnored(require('path').join(__dirname, '..', f)), true, f);
 });
+
+test('a renderer file that does not parse does not abort loading the eslint config', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process');
+  const root = path.join(__dirname, '..');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-cfg-'));
+  try {
+    fs.copyFileSync(path.join(root, 'eslint.config.js'), path.join(tmp, 'eslint.config.js'));
+    fs.mkdirSync(path.join(tmp, 'renderer'));
+    fs.writeFileSync(path.join(tmp, 'renderer', 'broken.js'), 'function (\n');
+    const r = cp.spawnSync(process.execPath, ['-e', "require('./eslint.config.js')"], { cwd: tmp, encoding: 'utf8', env: { ...process.env, NODE_PATH: path.join(root, 'node_modules') } });
+    assert.strictEqual(r.status, 0, `loading the config threw: ${r.stderr}`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
