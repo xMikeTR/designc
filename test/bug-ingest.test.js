@@ -94,3 +94,21 @@ test('givenGuessed: true until the line has its own given', () => {
   assert.equal(Work.givenGuessed({ id: 'B1', given: 'On the demo screen' }), false);
   assert.equal(Work.bugLines({ id: 'W', evidence: [{ bug: 'x', given: 'g' }] })[0].given, 'g');
 });
+
+test('deeper headings map, a one-line fence does not swallow later headings, and a pasted first heading is kept', () => {
+  const p = BI.parse('#### Steps to reproduce\nopen it\n\nh5. Expected\nblue\n\n{code}x{code}\n\n```y```\n\n### Actual\ngrey\n');
+  assert.equal(p.fields.steps, 'open it');
+  assert.equal(p.fields.expected, 'blue {code}x{code} ```y```');
+  assert.equal(p.fields.actual, 'grey');
+  const pasted = BI.split('# Steps to reproduce\nopen it');
+  assert.equal(pasted.body, '# Steps to reproduce\nopen it');
+  assert.equal(BI.parse(pasted.body).fields.steps, 'open it');
+});
+
+test('jiraBase accepts only a plain https site root (http for localhost) and nothing option-shaped', () => {
+  assert.equal(BI.jiraBase(' https://demo.atlassian.net '), 'https://demo.atlassian.net');
+  assert.equal(BI.jiraBase('http://localhost:8080'), 'http://localhost:8080');
+  for (const bad of ['--discover', '-x', 'http://demo.example', 'https://u:p@demo.example', 'https://demo.example/?a=1', 'https://demo.example/#x', 'https://demo example', 'demo.example', '', null, ['https://a.b']]) {
+    assert.equal(BI.jiraBase(bad), null, String(bad));
+  }
+});

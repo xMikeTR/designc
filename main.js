@@ -34,6 +34,7 @@ const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
+const BugIngest = require('./renderer/bug-ingest.js');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
 const PeasyAI = require('./peasyai-client.js');
@@ -400,14 +401,15 @@ handle('bugs:pick', async () => {
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
 handle('bugs:jiraState', async () => ({ token: !!process.env.JIRA_TOKEN, user: !!process.env.JIRA_USER }));
 handle('bugs:jira', async (base, keys) => {
-  if (typeof base !== 'string' || !base.trim()) return { error: 'Give the Jira site address, like https://example.atlassian.net.' };
+  const site = BugIngest.jiraBase(base);
+  if (!site) return { error: 'Give the Jira site address as https://, like https://example.atlassian.net (no login, query or spaces in it).' };
   if (!Array.isArray(keys) || !keys.length || keys.length > 20 || !keys.every(k => typeof k === 'string' && JIRA_KEY.test(k))) return { error: 'Give 1 to 20 issue keys like ABC-123.' };
   if (!process.env.JIRA_TOKEN) return { error: 'JIRA_TOKEN is not set for designc. Set it (and JIRA_USER for Jira Cloud) where you start designc, then start it again.' };
   const script = path.join(__dirname, 'scripts', 'fetch-jira.py').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-jira-'));
   const env = { PATH: process.env.PATH || '', JIRA_TOKEN: process.env.JIRA_TOKEN, ...(process.env.JIRA_USER ? { JIRA_USER: process.env.JIRA_USER } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
   try {
-    const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, base.trim(), dir, '--no-images', ...keys],
+    const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, site, dir, '--no-images', ...keys],
       { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => resolve(err && err.code === 'ENOENT' ? null : `${stdout || ''}${stderr || ''}`.trim())));
     if (report == null) return { error: 'python3 was not found on this machine, so designc cannot fetch from Jira.' };
     const issues = [];

@@ -22,10 +22,10 @@ const BugIngest = (() => {
     const t = String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
     return t.length > cap ? `${t.slice(0, cap - 1)}…` : t;
   }
-  // The heading a line is, or null: `#`..`###`, Jira `h1.`..`h3.`, or a line that is only bold (`*x*`, `**x**`, `**x:**`). Text of the heading, unformatted.
+  // The heading a line is, or null: `#`..`######`, Jira `h1.`..`h6.`, or a line that is only bold (`*x*`, `**x**`, `**x:**`). Text of the heading, unformatted.
   function headingOf(line) {
     const l = line.trim();
-    let m = /^#{1,3}\s+(.+?)\s*#*$/.exec(l) || /^h[1-3]\.\s*(.+)$/i.exec(l) || /^\*\*([^*].*?)\*\*:?$/.exec(l) || /^\*([^*\s][^*]*?)\*:?$/.exec(l);
+    let m = /^#{1,6}\s+(.+?)\s*#*$/.exec(l) || /^h[1-6]\.\s*(.+)$/i.exec(l) || /^\*\*([^*].*?)\*\*:?$/.exec(l) || /^\*([^*\s][^*]*?)\*:?$/.exec(l);
     if (!m) return null;
     return m[1].replace(/\*+/g, '').trim().replace(/:\s*$/, '').trim();
   }
@@ -41,7 +41,8 @@ const BugIngest = (() => {
     const secs = [{ heading: '', field: null, body: [] }];
     let fence = false;
     for (const line of text.split('\n')) {
-      if (/^\s*(```|\{code)/.test(line)) fence = !fence;
+      // A fence marker toggles once per occurrence: a one-line ```x``` or {code}x{code} opens and closes on the same line.
+      if (/^\s*(```|\{code)/.test(line) && ((line.match(/```|\{code[:}]/g) || []).length % 2)) fence = !fence;
       const h = fence ? null : headingOf(line);
       if (h != null) secs.push({ heading: h, field: fieldOf(h), body: [] });
       else secs[secs.length - 1].body.push(line);
@@ -80,7 +81,7 @@ const BugIngest = (() => {
       title = ((/^title:\s*(.+)$/m.exec(m[1]) || [])[1] || '').trim();
       t = t.slice(m[0].length);
     }
-    t = t.replace(/^\s*# .*\n/, '');
+    if (m) t = t.replace(/^\s*# .*(\n|$)/, ''); // the saved file's own title line; pasted text with no front matter may start with a real heading
     return { key, title, body: t.trim() };
   }
 
@@ -102,6 +103,18 @@ const BugIngest = (() => {
     return { line };
   }
 
-  return { FIELDS, LABELS, CAPS, KEY, SYNONYMS, parse, assign, split, keysOf, toLine, clean, headingOf };
+  // The Jira site address that may receive the token (main passes it to the fetch script as an argument): a plain https site root, http only for
+  // localhost; never option-shaped, no credentials, query or fragment in it. The clean address, or null.
+  function jiraBase(v) {
+    if (typeof v !== 'string') return null;
+    const t = v.trim();
+    if (!t || t.startsWith('-') || /[\s\u0000-\u001f]/.test(t)) return null;
+    let u; try { u = new URL(t); } catch { return null; }
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local)) || u.username || u.password || u.search || u.hash) return null;
+    return t;
+  }
+
+  return { jiraBase, FIELDS, LABELS, CAPS, KEY, SYNONYMS, parse, assign, split, keysOf, toLine, clean, headingOf };
 })();
 if (typeof module !== 'undefined') module.exports = BugIngest;
