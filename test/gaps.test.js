@@ -251,7 +251,7 @@ test('item scope: a sibling requirement\'s clause keeps its own row; this requir
   const g = rows.filter(r => r.key.startsWith('gate:'));
   assert.equal(g.length, 1, 'only the sibling is a gate row');
   assert.match(g[0].detail, /ORD-2/);
-  assert.equal(g[0].action.clause, sib, 'with the clause\'s own button');
+  assert.deepEqual([g[0].action.attr, g[0].action.value], ['data-gapwrite', 'acceptance|ORD-2'], 'with a button that names the sibling');
   assert.equal(rows.filter(r => r.blocks).length, 2, 'both still count');
   const unmapped = Gaps.forRequirement(ctxOf({ scoped: { clauses: [{ kind: 'requirement', requirement: 'ORD-2', text: 'ORD-2 is not traced' }] } }, { elements: 0 }), 'ORD-1');
   assert.ok(unmapped.some(r => r.key.startsWith('gate:') && /ORD-2/.test(r.detail)));
@@ -264,4 +264,22 @@ test('a component with no code area is one blocker, not two (gate clause and dry
   const rows = Gaps.forRequirement(ctxOf({ scoped: { clauses: [clause] }, refused }), 'ORD-1').filter(r => /code/.test(r.key) || /no code area/.test(r.detail));
   assert.equal(rows.length, 1);
   assert.equal(rows[0].blocks, true);
+});
+
+test('overflow: a code clause beyond the first three is the dry-run row, not also "more blocking errors"', () => {
+  const mk = (i) => ({ kind: 'registry', severity: 'error', text: `problem ${i}` });
+  const code = { kind: 'code', severity: 'error', text: 'OrdersList has no code area, own or inherited', about: ['OrdersList'], el: 'OrdersList' };
+  const refused = "handover refused: element 'OrdersList' has no code area, own or inherited";
+  const rows = Gaps.forRequirement(ctxOf({ scoped: { clauses: [mk(1), mk(2), mk(3), code] }, refused }), 'ORD-1');
+  assert.equal(rows.filter(r => r.key === 'code:OrdersList').length, 1);
+  assert.ok(rows.find(r => r.key === 'code:OrdersList').blocks);
+  assert.ok(!rows.some(r => r.key === 'gate:more'), 'nothing is left over');
+  const two = Gaps.forRequirement(ctxOf({ scoped: { clauses: [mk(1), mk(2), mk(3), code, mk(4)] }, refused }), 'ORD-1').find(r => r.key === 'gate:more');
+  assert.match(two.label, /^1 more/);
+});
+
+test('item scope: the sibling\'s no-acceptance row opens the editor for the sibling', () => {
+  const sib = { kind: 'acceptance', requirement: 'ORD-2', text: 'ORD-2 has no acceptance criteria' };
+  const g = Gaps.forRequirement(ctxOf({ scoped: { clauses: [sib] } }), 'ORD-1').find(r => r.key.startsWith('gate:'));
+  assert.deepEqual([g.action.attr, g.action.value], ['data-gapwrite', 'acceptance|ORD-2']);
 });

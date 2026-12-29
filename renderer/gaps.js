@@ -79,7 +79,10 @@ const Gaps = (() => {
     mark('acceptance', spoken.some(c => c.kind === 'acceptance'));
     for (const c of spoken) if (c.kind === 'ui') { mark('uipack', true); (c.about || []).forEach(n => mark(`screen:${n}`, true)); }
     clauses.slice(0, MAX_GATE).forEach((c, i) => out.push({ ...row('po', c.kind === 'code' && c.el ? `code:${c.el}` : `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c }), blocks: true }));
-    if (clauses.length > MAX_GATE) out.push({ ...row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null), blocks: true });
+    // A sibling requirement's missing criteria: the generic clause button would open the editor with no requirement, so it gets the one that names it.
+    out.forEach(r => { const c = r.action && r.action.clause; if (c && c.kind === 'acceptance' && c.requirement != null && /^\S+ has no acceptance criteria$/.test(String(c.text))) r.action = { type: 'data', attr: 'data-gapwrite', value: `acceptance|${c.requirement}`, label: 'Write', title: 'Opens the acceptance editor for this requirement' }; });
+    // The overflow row is counted in forRequirement, once the builder lens has had its say (a code clause it also shows is one blocker, not two).
+    if (clauses.length > MAX_GATE) out.push({ ...row('po', 'gate:more', '', 'The gate in Design lists them all.', null), blocks: true, over: clauses.slice(MAX_GATE) });
     const landed = step('landed');
     if (landed && landed.state === 'open') out.push(row('po', 'landing', s.landing === 'proposed' ? 'Where it lands is not approved' : 'Not placed on the code map', s.landing === 'proposed' ? 'The change is drawn but nobody has approved it, so the handover carries no landing.' : 'Nothing says where the change goes in the code.', flowAct(by.landed)));
     return out;
@@ -163,6 +166,13 @@ const Gaps = (() => {
     // A requirement with nothing left to do has nothing for the builder to guess.
     const finished = ctx.flow && ctx.flow.next === null;
     for (const r of [...poRows(ctx, reqId), ...(finished ? [] : builderRows(ctx, reqId))]) { if (seen.has(r.key)) { if (r.blocks) { const k = out.find(x => x.key === r.key); if (k) k.blocks = true; } continue; } seen.add(r.key); out.push(r); }
+    // "N more": only the overflow blockers no other row already shows. A code clause the dry run lists by the same key is that row, which then blocks.
+    const more = out.find(r => r.key === 'gate:more');
+    if (more) {
+      const left = more.over.filter(c => { const k = c.kind === 'code' && c.el ? `code:${c.el}` : null, v = k && out.find(x => x.key === k); if (v) v.blocks = true; return !v; });
+      delete more.over;
+      if (left.length) more.label = `${left.length} more blocking errors in its scope`; else out.splice(out.indexOf(more), 1);
+    }
     return out;
   }
   return { forRequirement, LENSES };

@@ -278,6 +278,14 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   const tsFile = path.join(reg, 'test-scenarios/FARE-1-ts-01.yaml');
   fs.writeFileSync(tsFile, fs.readFileSync(tsFile, 'utf8').replace(/TODO/g, 'The fare is shown'));
   await expect(card.locator('[data-gap="scenarios"]')).toHaveCount(0, { timeout: 20000 });
+  // One work item bundling a sibling requirement that has no acceptance criteria: the sibling's blocker is its own row, and its button opens the editor with the sibling preselected.
+  fs.writeFileSync(path.join(reg, 'requirements/FARE-2.yaml'), 'id: FARE-2\ntitle: Show fare history\nversion: 1\nelements: ["Shop.Api"]\nrisk: medium\n');
+  fs.mkdirSync(path.join(reg, 'work'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'work/W-fares.yaml'), ['id: W-fares', 'title: Fares', 'requirement: [FARE-1, FARE-2]', 'elements: [Shop.Api]', 'done_when:', '  - gate: "true"', ''].join('\n'));
+  const sib = card.locator('[data-gap^="gate:"]', { hasText: 'FARE-2' });
+  await expect(sib).toBeVisible({ timeout: 30000 });
+  await sib.locator('[data-gapwrite="acceptance|FARE-2"]').click();
+  await expect(page.locator('select').filter({ has: page.locator('option[value="FARE-2"]') }).first()).toHaveValue('FARE-2');
 });
 
 test('the model covers these: ticks only what the model verifies; retire keeps the reason as d.why, once', async () => {
