@@ -77,6 +77,13 @@ function updateFactorySessionView(view, result) {
   }
 }
 
+/* The open action's reply: the refreshed snapshot is always applied, then the browser-action error shows beside it. */
+function applyFactorySessionOpen(view, response) {
+  if (!response.snapshot) { if (response.unavailable) updateFactorySessionView(view, response); return; }
+  updateFactorySessionView(view, response.snapshot);
+  if (!response.snapshot.unavailable && response.unavailable) view.error = response.unavailable;
+}
+
 async function pollFactorySession(manual) {
   const view = factorySessionView;
   if (!view.attached || view.polling || view.busy) return;
@@ -129,7 +136,7 @@ document.addEventListener('click', async event => {
     let response;
     try { response = await host.factorySessionOpen(); }
     catch { response = { unavailable: 'Could not open the Factory runtime.' }; }
-    if (response.unavailable) updateFactorySessionView(view, response);
+    applyFactorySessionOpen(view, response);
     view.busy = false;
     if (view === factorySessionView) refreshFactorySessionBlock();
   }

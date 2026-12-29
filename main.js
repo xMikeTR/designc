@@ -1213,11 +1213,9 @@ handle('factorySession:attach', async id => {
 });
 handle('factorySession:status', () => readFactorySession(factorySession));
 handle('factorySession:detach', () => { factorySession = null; });
-handle('factorySession:open', async () => {
-  const session = factorySession, result = await readFactorySession(session);
-  if (session !== factorySession || !result.url) return { ...result, unavailable: result.unavailable || 'Factory is not reporting a ready local preview.' };
-  try { await shell.openExternal(result.url); return { ok: true }; }
-  catch { return { unavailable: 'Could not open the preview in your browser.' }; }
+handle('factorySession:open', () => {
+  const session = factorySession;
+  return FactorySession.open({ session, current: () => session === factorySession, read: readFactorySession, openExternal: url => shell.openExternal(url) });
 });
 // PeasyAI (P's own MCP server): AI generation of P with compile, model-check and fix loops. The server is started lazily, over stdio,
 // only for a trusted folder, from designc.json `p.ai` (default `peasyai-mcp` from PATH), and only by something the person did:

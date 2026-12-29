@@ -171,3 +171,50 @@ test('renders advisory check details and clears a current pass when the reading 
   assert.match(render({ ...payload, validationUnavailable: 'Could not read the check.' }), /Could not read the check/);
   assert.equal(render(payload), '');
 });
+
+test('open waits for a poll already in flight and then reads fresh', async () => {
+  let release;
+  const session = { pending: new Promise(resolve => { release = resolve; }) };
+  const reads = [];
+  const read = async s => { reads.push(s.pending); return { ...payload, status: 'stopped', url: null }; };
+  const opening = FactorySession.open({ session, current: () => true, read, openExternal() { throw new Error('must not open'); } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length, 0);
+  session.pending = null;
+  release();
+  const reply = await opening;
+  assert.equal(reads.length, 1);
+  assert.equal(reply.snapshot.status, 'stopped');
+  assert.match(reply.unavailable, /not reporting a ready local preview/);
+});
+
+test('open returns the refreshed snapshot apart from a browser error and opens only the fresh URL', async () => {
+  const opened = [];
+  const ready = { ...payload, url: 'http://127.0.0.1:9/' };
+  const good = await FactorySession.open({ session: {}, current: () => true, read: async () => ready, openExternal: async url => { opened.push(url); } });
+  assert.deepEqual(good, { snapshot: ready, ok: true });
+  assert.deepEqual(opened, ['http://127.0.0.1:9/']);
+  const bad = await FactorySession.open({ session: {}, current: () => true, read: async () => ready, openExternal: async () => { throw new Error('x'); } });
+  assert.equal(bad.snapshot, ready);
+  assert.match(bad.unavailable, /Could not open/);
+  const detached = await FactorySession.open({ session: {}, current: () => false, read: async () => ready, openExternal() { throw new Error('no'); } });
+  assert.ok(detached.unavailable);
+});
+
+test('a refused open still applies the refreshed stopped snapshot to the panel', async () => {
+  const view = await fs.readFile(path.join(__dirname, '../renderer/factory-session-view.js'), 'utf8');
+  const app = await fs.readFile(path.join(__dirname, '../renderer/app.js'), 'utf8');
+  const context = vm.createContext({ document: { addEventListener() {} }, setInterval() {} });
+  vm.runInContext(app.split('\n').find(line => line.startsWith('const esc =')) + '\n' + view, context);
+  const state = { result: { ...payload, status: 'ready' }, attached: true };
+  context.applyFactorySessionOpen(state, { snapshot: { ...payload, status: 'stopped', url: null }, unavailable: 'Factory is not reporting a ready local preview.' });
+  assert.equal(state.result.status, 'stopped');
+  assert.equal(state.stale, false);
+  assert.match(state.error, /not reporting/);
+  context.applyFactorySessionOpen(state, { snapshot: { ...payload, url: 'http://127.0.0.1:9/' }, unavailable: 'Could not open the preview in your browser.' });
+  assert.equal(state.result.status, 'ready');
+  assert.match(state.error, /Could not open/);
+  context.applyFactorySessionOpen(state, { snapshot: { unavailable: 'gone', reattach: true }, unavailable: 'gone' });
+  assert.equal(state.attached, false);
+  assert.equal(state.stale, true);
+});

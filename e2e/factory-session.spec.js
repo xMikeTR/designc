@@ -86,7 +86,12 @@ test('attach to Factory, recover from a status read failure and detach', async (
   await expect(panel.locator(`code[title="${'d'.repeat(64)}"]`)).toBeVisible();
   await expect(panel).toContainText('Booking authorization scenarios passed.');
   await expect(panel).not.toContainText('Pinned model digest');
+  // The preview button is still shown from the last poll; Factory has since stopped. Opening must refresh the panel.
   save('stopped', null);
+  await open.click();
+  await expect(panel).toContainText('stopped');
+  await expect(panel).toContainText('Factory is not reporting a ready local preview.');
+  await expect(open).toHaveCount(0);
   await refresh.click();
   await expect(panel).toContainText('stopped');
   await expect(panel).toContainText('Last reported: passed');

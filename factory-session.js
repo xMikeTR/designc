@@ -89,4 +89,17 @@ async function status(cmd, { registry, repo, id }, run = execFile) {
   });
 }
 
-module.exports = { validId, command, status };
+/* The open action. A status poll already in flight may predate the click, so wait for it to finish and read again.
+   The reply always carries the refreshed snapshot, apart from the browser-action error, so the panel can show a
+   stopped session even when opening is refused. Reply: { snapshot, ok } or { snapshot, unavailable }. */
+async function open({ session, current, read, openExternal }) {
+  while (session?.pending) { try { await session.pending; } catch { /* the poll's own error is not this read's */ } }
+  const snapshot = await read(session);
+  if (!current() || !snapshot.url) {
+    return { snapshot, unavailable: snapshot.unavailable || 'Factory is not reporting a ready local preview.' };
+  }
+  try { await openExternal(snapshot.url); return { snapshot, ok: true }; }
+  catch { return { snapshot, unavailable: 'Could not open the preview in your browser.' }; }
+}
+
+module.exports = { validId, command, status, open };
