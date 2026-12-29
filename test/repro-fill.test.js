@@ -139,3 +139,17 @@ test('fill is refused when only part of the repro target set changed, or an item
   assert.match(Work.reproFillText(yaml.dump({ ...tn, _path: undefined, repro_of: 'W-other' }), tn, fn, io).error, /different targets/);
   assert.ok(Work.reproFillText(yaml.dump({ ...tn, _path: undefined }), tn, fn, io).text);
 });
+
+test('fill compares every line a shared legacy alias names, not only the first', () => {
+  const io = { load: yaml.load, dump: yaml.dump };
+  const ev = [{ id: 'B1', bug: 'One', key: 'JIRA-42', expected: 'e', actual: 'a', steps: 's' }, { id: 'B2', bug: 'Two', key: 'JIRA-42', expected: 'e', actual: 'a', steps: 's' }];
+  const it = { id: 'W-x', title: 'T', kind: 'bug', evidence: ev };
+  const t = withPath({ ...stubOf(it), repro_of: 'JIRA-42' });
+  const fill = Work.reproFillTarget({ path: t._path, ...good }, { testScenarios: [t], items: [it] });
+  assert.ok(!fill.error);
+  const dump = r => yaml.dump({ ...t, _path: undefined, repro_of: r });
+  assert.ok(Work.reproFillText(dump('JIRA-42'), t, fill, io).text);
+  assert.ok(Work.reproFillText(dump(['W-x#B1', 'W-x#B2']), t, fill, io).text);   // the same two lines by ref
+  assert.match(Work.reproFillText(dump('W-x#B1'), t, fill, io).error, /different targets/);   // only one of the two
+  assert.match(Work.reproFillText(dump(['W-x#B2']), t, fill, io).error, /different targets/);
+});

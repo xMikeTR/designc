@@ -782,8 +782,9 @@ const Work = (() => {
     // not take steps drafted for B1 into a file that now names something else. Names are compared as a set, each folded to its line ref.
     if (fill && fill.item) {
       const lines = bugLines(fill.item);
-      const canon = n => { const l = lines.find(x => reproMatches(fill.item, x, { repro_of: n }, lines)); return l ? lineRef(fill.item, l) : n; };
-      const set = r => [...new Set(reproOfs(r).map(canon))].sort();
+      // A legacy alias (a Jira key two lines share) folds to every line it matches, not just the first.
+      const canon = n => { const ls = lines.filter(x => reproMatches(fill.item, x, { repro_of: n }, lines)); return ls.length ? ls.map(l => lineRef(fill.item, l)) : [n]; };
+      const set = r => [...new Set(reproOfs(r).flatMap(canon))].sort();
       const was = set(cached), now = set(rec);
       if (was.length !== now.length || was.some((x, i) => x !== now[i])) return { error: `${cached._path} on disk now names different targets (repro_of: ${reproOfs(rec).join(', ')}, was ${reproOfs(cached).join(', ')}). Reload and ask again. Nothing was written.` };
     }
