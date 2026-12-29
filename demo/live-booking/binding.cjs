@@ -95,7 +95,7 @@ function evaluate(sample) {
 // Browser shortcuts edit only the single, recognizable declaration in this disposable sample.
 // Blank DSL comments (// # and /* */) outside strings, keeping every offset, so a commented-out rule is never the target.
 function stripComments(text) {
-  let out = '', i = 0, inString = false, lineStart = true;
+  let out = '', i = 0, inString = false;
   while (i < text.length) {
     const c = text[i], two = text.slice(i, i + 2);
     if (inString) { out += c; if (c === '\\') { out += text[i + 1] ?? ''; i += 2; continue; } if (c === '"' || c === '\n') inString = false; i++; continue; }

@@ -95,7 +95,7 @@ test('live preview snapshots are scoped to the open registry', () => {
   vm.runInContext('mvReset()', ctx);
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   // mvSendLive refuses a preview or snapshot from another root before posting.
-  assert.match(view, /function mvSendLive\(live, spec, state\) \{\n  if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
+  assert.match(view, /function mvSendLive\(live, spec, state\) \{\n {2}if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
   assert.match(view, /MV\.cache\[name\] = \{ text, spec: mvParse\(text\), root \}/);
 });
 
@@ -104,7 +104,7 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   const grabBlock = (start, end) => view.slice(view.indexOf(start), view.indexOf(end));
   const code = grabBlock('function mvRootKey', '// The first-run checklist');
   let release;
-  const gate = new Promise(r => { release = r; });
+  const gate = new Promise(resolve => { release = resolve; });
   const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
     mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
     host: { read: async () => '{"a":1}', write: () => gate, tree: async () => 'tree-a' } };
@@ -122,7 +122,7 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
 test('mvWrite with no undo stack aborts when the registry changes during the first read', async () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   const code = view.slice(view.indexOf('function mvRootKey'), view.indexOf('// The first-run checklist'));
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const writes = [];
   const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
     mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
@@ -158,7 +158,7 @@ function mvHarness(extra = {}) {
 }
 
 test('edit_mockup captures the registry before the agreement read and reports cancellation', async () => {
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const writes = [];
   const ctx = mvHarness({ host: { read: () => gate, write: async p => { writes.push(p); }, tree: async () => 't' } });
   const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
@@ -171,10 +171,10 @@ test('edit_mockup captures the registry before the agreement read and reports ca
 });
 
 test('edit_mockup stops when the registry changes during the write, and an agreed mockup stays read-only', async () => {
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const ctx = mvHarness({ host: { read: async p => (p.endsWith('agreed.json') ? null : '{}'), write: () => gate, tree: async () => 't' } });
   const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
-  await new Promise(r => setImmediate(r));
+  await new Promise(resolve => setImmediate(resolve));
   ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
   release();
   assert.equal((await pending).error, 'cancelled: registry changed');
@@ -212,7 +212,7 @@ test('Reload: messages from a remount of the same mockup are ignored until the r
   const click = view.slice(view.indexOf("document.addEventListener('click'"), view.indexOf("document.addEventListener('change'"));
   const handlers = {};
   const frame = { contentWindow: { id: 'old' } };
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const renders = [];
   const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: {}, renderMockups: () => renders.push('r'), mvPostSel() {}, mvRefresh() {},
     mvReconcile: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
@@ -237,7 +237,7 @@ test('Reload: messages from a remount of the same mockup are ignored until the r
   ctx.MV.name = 'a'; frame.contentWindow = { id: 'remount2' };
   handlers.message(msg(frame.contentWindow, 'five')); // back on the reloading mockup, still pending
   assert.equal(ctx.MV.state, 'four');
-  release(); await new Promise(r => setTimeout(r, 0));
+  release(); await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(ctx.MV.reloading, false);
   handlers.message(msg(frame.contentWindow, 'six')); // settled: the freshly read draft's frame is heard
   assert.equal(ctx.MV.state, 'six');

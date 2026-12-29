@@ -71,7 +71,8 @@ function createGuard(ir, { policy = () => false } = {}) {
     try {
       const verdict = policy(Object.freeze({ tool, operation, argsHash, state, effect: rule.effect }));
       // A promise is never true, but a rejected one must not become an unhandled rejection.
-      if (typeof verdict?.then === 'function') { try { Promise.resolve(verdict).then(() => {}, () => {}); } catch { /* fail closed */ } }
+      // A rejected verdict is not true, so it fails closed; there is nothing to report.
+      if (typeof verdict?.then === 'function') { try { Promise.resolve(verdict).catch(() => {}); } catch { /* fail closed */ } }
       allowed = verdict === true;
     } catch {
       // A broken policy fails closed.

@@ -397,9 +397,6 @@
   "test/fetch-confluence.test.js": {
     "promise/param-names": 1
   },
-  "test/fetch-jira.test.js": {
-    "promise/param-names": 1
-  },
   "test/handover-elements-3.test.js": {
     "no-unused-vars": 2
   },
@@ -465,10 +462,6 @@
   },
   "test/mint-decision-options.test.js": {
     "no-useless-escape": 1
-  },
-  "test/mockup-setup.test.js": {
-    "no-regex-spaces": 2,
-    "promise/param-names": 4
   },
   "test/mockup.test.js": {
     "no-regex-spaces": 7

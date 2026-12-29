@@ -18,7 +18,7 @@ async function workImportJira(targetId) {
     return [...(v.base.trim() ? [] : ['Give the Jira site address.']), ...(k.keys.length ? [] : ['Give at least one issue key like ABC-123.']), ...(k.bad.length ? [`Not a key: ${k.bad.join(', ')}`] : [])];
   } });
   if (!src) return;
-  let tickets = [], base = '';
+  let tickets, base = '';
   if (src.mode === 'paste') {
     const s = BugIngest.split(src.text);
     tickets = [BugIngest.parse(s.body, { key: BugIngest.keysOf(src.key).keys[0] || s.key, summary: src.summary.trim() || s.title, format: 'auto' })];

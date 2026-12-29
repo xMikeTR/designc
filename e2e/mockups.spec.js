@@ -7,7 +7,7 @@ const { test, expect } = require('@playwright/test');
 const { APP, copyRegistry, launch, cleanup } = require('./helpers');
 
 let session, srv;
-test.afterEach(async () => { if (session) await session.app.close(); session = null; if (srv) await new Promise(r => srv.close(r)); srv = null; cleanup(); });
+test.afterEach(async () => { if (session) await session.app.close(); session = null; if (srv) await new Promise(resolve => srv.close(resolve)); srv = null; cleanup(); });
 
 test('user can open a mockup, see it drawn, and switch its state', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry');
@@ -237,7 +237,7 @@ test('revision-aware real preview keeps its child alive across model edits, paus
       });
     </script>`);
   });
-  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
   const { reg } = copyRegistry('fixtures/ui-registry');
   const config = path.join(reg, 'designc.json');
   const cfg = JSON.parse(fs.readFileSync(config, 'utf8'));
