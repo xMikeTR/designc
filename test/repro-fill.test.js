@@ -1,0 +1,55 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert');
+const fs = require('fs'), path = require('path'), yaml = require('js-yaml');
+const Work = require('../renderer/work.js');
+
+const bug = (ev = {}) => ({ id: 'W-x', title: 'T', kind: 'bug', evidence: [{ id: 'B1', bug: 'Totals wrong', expected: 'total is 10', actual: 'total is 9', steps: 'add two items', ...ev }] });
+const stubOf = it => yaml.load(Work.reproStub(it, Work.bugLines(it)[0], []).text);
+const withPath = (rec, p = 'test-scenarios/W-x-repro-B1.yaml') => ({ ...rec, _path: p });
+const good = { given: ['a basket with one item'], when: ['add two items'], then: ['total is 10'], why: 'from the bug line' };
+
+test('prefill: steps and expected go in as written, only the unknown given stays TODO', () => {
+  const y = stubOf(bug());
+  assert.deepEqual(y.when, ['add two items']); assert.deepEqual(y.then, ['total is 10']);
+  assert.match(y.given[0], /^TODO/); assert.match(y.given[0], /total is 9/);
+  const bare = stubOf(bug({ steps: '', expected: '', actual: '' }));
+  assert.match(bare.when[0], /^TODO/); assert.match(bare.then[0], /^TODO/);
+});
+
+test('clause: a repro file that still has TODO says so and offers Write the repro steps, with an optional agent draft', () => {
+  const it = bug(), t = withPath(stubOf(it));
+  const c = Work.kindGate(it, { testScenarios: [t] }).clauses;
+  assert.equal(c.length, 1); assert.match(c[0].text, /still has TODO/);
+  assert.equal(c[0].next.action, 'repro'); assert.match(c[0].next.label, /^Write the repro steps/);
+  assert.equal(c[0].next.alts[0].action, 'reprodraft'); assert.equal(c[0].next.alts[0].secondary, true);
+  assert.deepEqual(Work.kindGate(it, { testScenarios: [{ ...t, given: ['x'] }] }).clauses, []);
+  // no file at all keeps the old clause
+  assert.match(Work.kindGate(it, { testScenarios: [] }).clauses[0].next.label, /^Write a repro test/);
+});
+
+test('fill_repro_scenario target: only an existing repro file of a bug item, never TODO', () => {
+  const it = bug(), t = withPath(stubOf(it)), ctx = { testScenarios: [t], items: [it] };
+  const ok = Work.reproFillTarget({ path: t._path, ...good }, ctx);
+  assert.ok(!ok.error); assert.equal(ok.item.id, 'W-x');
+  assert.ok(!Work.reproFillTarget({ item: 'W-x', line: 'B1', ...good }, ctx).error);
+  assert.match(Work.reproFillTarget({ path: 'test-scenarios/other.yaml', ...good }, ctx).error, /not a test scenario/);
+  const plain = withPath({ id: 'ts', requirement: 'R-1', given: ['a'], when: ['b'], then: ['c'] }, 'test-scenarios/ts.yaml');
+  assert.match(Work.reproFillTarget({ path: plain._path, ...good }, { testScenarios: [plain], items: [it] }).error, /not a repro test scenario/);
+  const feat = { id: 'W-y', title: 'F', requirement: 'R-1' };
+  const rp = withPath({ id: 'r', repro_of: 'W-y', given: ['a'], when: ['b'], then: ['c'] }, 'test-scenarios/r.yaml');
+  assert.match(Work.reproFillTarget({ path: rp._path, ...good }, { testScenarios: [rp], items: [feat] }).error, /not a repro/);
+  assert.match(Work.reproFillTarget({ path: t._path, ...good, when: ['TODO x'] }, ctx).error, /TODO/);
+  assert.match(Work.reproFillTarget({ path: t._path, ...good, then: [] }, ctx).error, /empty/);
+  assert.match(Work.reproFillTarget({ path: t._path, ...good, why: '' }, ctx).error, /why/);
+});
+
+test('wiring: the tool is a write tool (approval card), an ask tool, applies on approval, and mint_test_scenarios points to it', () => {
+  const Policy = require('../renderer/policy.js'), Agents = require('../renderer/agents.js');
+  assert.ok(Policy.WRITE_TOOLS.includes('fill_repro_scenario'));
+  assert.ok(Agents.ROLE_BASE ? Agents.ROLE_BASE.grill.ask.includes('fill_repro_scenario') : fs.readFileSync(path.join(__dirname, '../renderer/agents.js'), 'utf8').includes("'fill_repro_scenario'"));
+  const src = fs.readFileSync(path.join(__dirname, '../renderer/agent.js'), 'utf8');
+  const h = src.slice(src.indexOf('  fill_repro_scenario: async a'), src.indexOf('  mint_test_scenarios: async'));
+  assert.match(h, /return \{ error: r\.error \}/);
+  assert.ok(h.indexOf('host.write') > h.indexOf('apply: async'), 'the write happens only inside apply');
+  assert.match(src, /call fill_repro_scenario/);
+});

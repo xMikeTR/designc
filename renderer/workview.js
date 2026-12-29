@@ -521,6 +521,12 @@ async function workKindNext(id, alt) {
     if (!grillInPanel(text)) toast('Record the finding needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
     return;
   }
+  if (n.action === 'reprodraft') {
+    const have = (A.testScenarios || []).find(t => Work.reproMatches(it, n.line, t.rec));
+    const text = `Draft the repro steps of bug line ${n.line.id} of work item ${it.id}${have ? ` (${have.path})` : ''}: ${Untrusted.wrap(`bug line ${n.line.id}`, [n.line.text, n.line.expected && `expected: ${n.line.expected}`, n.line.actual && `actual: ${n.line.actual}`, n.line.steps && `steps: ${n.line.steps}`].filter(Boolean).join('; '))}. Ask me what you cannot tell from that, then call fill_repro_scenario once with item "${it.id}", line "${n.line.id}", real given, when and then sentences (no TODO) and why. Never invent a step.`;
+    if (!grillInPanel(text)) toast('Draft with the agent needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    return;
+  }
   if (n.action === 'repro') {
     const have = (A.testScenarios || []).find(t => n.line.id ? Work.reproMatches(it, n.line, t.rec) : [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
     if (have) return openFile(have.path);

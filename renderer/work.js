@@ -728,8 +728,29 @@ const Work = (() => {
     const ref = line.id ? lineRef(item, line) : line.key;
     const text = [`id: ${id}`, `title: ${q(`Repro: ${trunc(line.text, 70)}`)}`, ...(r ? [`requirement: ${q(r)}`] : []), `repro_of: ${q(ref)}`, 'by: person',
       `given: [${q(line.actual ? `TODO the state in which this happens (seen: ${line.actual})` : 'TODO the state in which the bug happens')}]`,
-      `when: [${q(line.steps ? `TODO what the person does (reported steps: ${line.steps})` : 'TODO what the person does')}]`, `then: [${q(line.expected || 'TODO what should happen')}]`, ''].join('\n');
+      // Reported steps are the person's own words for what they do, so they go in as they are; only an unknown step stays a TODO.
+      `when: [${q(line.steps || 'TODO what the person does')}]`, `then: [${q(line.expected || 'TODO what should happen')}]`, ''].join('\n');
     return { id, path: `test-scenarios/${id}.yaml`, text };
+  }
+  // fill_repro_scenario: which existing repro file a call names, and the sentences it may write. Pure; {error} or {t, item, given, when, then}.
+  // Only a test scenario that names a bug item's line (repro_of) is ever edited; nothing is created here.
+  function reproFillTarget(a, { testScenarios = [], items = [] } = {}) {
+    const sents = f => (Array.isArray(a[f]) ? a[f] : [a[f]]).map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+    const out = { given: sents('given'), when: sents('when'), then: sents('then') };
+    for (const f of ['given', 'when', 'then']) {
+      if (!out[f].length) return { error: `${f} is empty. Give at least one plain sentence.` };
+      if (out[f].some(x => /^TODO\b/.test(x))) return { error: `${f} still says TODO. Write the real sentence, or ask the person what it is.` };
+    }
+    if (!String(a.why || '').trim()) return { error: 'why is required: say where each sentence comes from (the bug line, the report, the person).' };
+    const bugs = list(items).filter(i => i && kindOf(i) === 'bug');
+    const t = a.path ? list(testScenarios).find(x => x && x._path === a.path) : (() => {
+      const it = bugs.find(i => i.id === a.item), l = it && bugLines(it).find(x => x.id === a.line);
+      return l && list(testScenarios).find(x => x && reproMatches(it, l, x, bugLines(it)));
+    })();
+    if (!t) return { error: a.path ? `${a.path} is not a test scenario in the registry.` : `Item ${a.item} line ${a.line} has no repro test scenario file. Press Write the repro steps in Work first.` };
+    const item = reproOfs(t).length && bugs.find(i => bugLines(i).some(l => reproMatches(i, l, t, bugLines(i))) || reproOfs(t).includes(i.id));
+    if (!item) return { error: `${t._path} is not a repro test scenario of a bug work item (it has no repro_of that names one). This tool only fills those in; use mint_test_scenarios for a requirement.` };
+    return { t, item, ...out };
   }
   // The last recorded result of a test scenario: the Factory's `stage_verdict` of stage `scenario` naming it. {outcome, ts} or null when
   // none exists. designc has no runner of its own for test scenarios; no result is "not run yet", never a pass.
@@ -754,6 +775,8 @@ const Work = (() => {
       } else for (const l of lines) {
         const own = mine.filter(t => reproMatches(item, l, t, lines));
         const what = `${l.id} "${trunc(l.text, 60)}"`;
+        const stub = !own.length && list(testScenarios).find(t => t && reproOfs(t).length && isStub(t) && reproMatches(item, l, t, lines));
+        if (stub) { add(`Bug line ${what} has a repro file (${stub.id}) that still has TODO in its given, when or then. Write the repro steps.`, { action: 'repro', label: `Write the repro steps for ${l.id}`, line: l, alts: [{ action: 'reprodraft', label: 'Draft with the agent', line: l, secondary: true }] }); continue; }
         if (!own.length) { add(`Bug line ${what} has no repro test scenario (a test scenario with repro_of: ${JSON.stringify(lineRef(item, l))}).`, { action: 'repro', label: `Write a repro test for ${l.id}: ${trunc(l.text, 40)}`, line: l }); continue; }
         // Done needs the repro to pass where a result exists; with none recorded it is only "not run yet".
         const res = own.map(t => ({ t, r: scenarioResult(ledger, t.id) }));
@@ -961,6 +984,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, reproFillTarget, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;
