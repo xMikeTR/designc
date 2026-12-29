@@ -15,18 +15,21 @@ let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
 
 const SIZE = { width: 1280, height: 800 };
-const DYNAMIC = ['#status', '#toasts', '.tab-time', 'time', '[data-when]', '[data-sha]'];
+// Toasts come and go (and a mask would follow their changing bounds), so they are hidden from the screenshot, not masked.
+const HIDE_TOASTS = path.join(__dirname, 'visual-hide-toasts.css');
+const DYNAMIC = ['#status', '.tab-time', 'time', '[data-when]', '[data-sha]'];
 
 // Fixes the window, then compares the page with the named baseline. `mask` adds locators to the dynamic ones.
 async function look(session, name, mask = [], scrollTo = null) {
   const { app, page } = session;
   await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height), SIZE);
   await page.setViewportSize(SIZE).catch(() => {});
+  await page.emulateMedia({ colorScheme: 'light' }); // the baselines are light; a dark desktop must not change them
   await page.evaluate(() => document.querySelectorAll('*').forEach(e => { if (e.scrollTop) e.scrollTop = 0; }));
   if (scrollTo) await scrollTo.scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   const masks = [...DYNAMIC, ...mask].map(sel => (typeof sel === 'string' ? page.locator(sel) : sel));
-  await expect(page).toHaveScreenshot(name + '.png', { animations: 'disabled', caret: 'hide', mask: masks, maxDiffPixelRatio: 0.001 });
+  await expect(page).toHaveScreenshot(name + '.png', { animations: 'disabled', caret: 'hide', stylePath: HIDE_TOASTS, mask: masks, maxDiffPixelRatio: 0.001 });
 }
 
 visual('look: Design view with findings', async () => {

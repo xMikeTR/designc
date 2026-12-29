@@ -17,5 +17,6 @@ module.exports = defineConfig({
   fullyParallel: true,
   workers,
   retries: 0,
+  updateSnapshots: 'none', // a missing baseline fails and writes nothing; only `--update-snapshots` writes one
   reporter: [['list']],
 });
