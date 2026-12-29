@@ -236,7 +236,8 @@ handle('folder:openPath', p => { const i = setRoot(p); return i; });
 handle('folder:sample', () => openSample());
 handle('app:guide', () => openGuide());
 handle('fs:tree', async () => (root ? tree(root) : []));
-handle('fs:read', async rel => fsp.readFile(inside(rel), 'utf8'));
+// e2e only: a test sets global.designcE2eReadError = rel => message | null to stage a read failure on any platform (chmod does nothing on Windows or for root).
+handle('fs:read', async rel => { const why = E2E && typeof global.designcE2eReadError === 'function' ? global.designcE2eReadError(rel) : null; if (why) throw new Error(why); return fsp.readFile(inside(rel), 'utf8'); });
 handle('fs:exists', async rel => { try { await fsp.access(inside(rel)); return true; } catch { return false; } });
 // Parity gallery: one screenshot by its sha256, read-only. Only a 64-hex name under parity/shots/ is accepted, so the
 // renderer cannot name any other file; a missing shot (not recorded on this machine) is null.
