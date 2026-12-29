@@ -159,7 +159,15 @@ function createSession(root, readCheck) {
   return { status: () => candidate().view, guard: () => active.guard, appliedRevision: () => active.revision, apply };
 }
 
-module.exports = { modelInput, inputs, messages, snapshot, evaluate, createSession, approvalOf };
+// Variables that choose which repository git works on. The sample repo must never inherit them (AGENTS.md).
+const GIT_REPO_VARS = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG(_.*)?|SHALLOW_FILE|REPLACE_REF_BASE|NO_REPLACE_OBJECTS)$/i;
+function withoutGitRepoVars(env) {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !GIT_REPO_VARS.test(k)));
+}
+// Checkout must never rewrite line endings of the byte-compared harness modules.
+const gitAttributes = 'agent-assurance/* -text\n';
+
+module.exports = { withoutGitRepoVars, gitAttributes, modelInput, inputs, messages, snapshot, evaluate, createSession, approvalOf };
 if (require.main === module) {
   try { process.exitCode = evaluate(snapshot(process.cwd())).code; }
   catch { process.exitCode = 15; }

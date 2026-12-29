@@ -207,3 +207,19 @@ test('the booking page renders the relay message shape with and without a revisi
   assert.deepEqual(next.posted.map(m => m.revision), [3]);
   assert.equal(run({ type: 'designc-mockup', spec, state: 'approved', revision: 'x' }).headline, '');
 });
+
+test('the sample repo env drops repository-selection variables and its attributes keep modules byte-exact', t => {
+  const { withoutGitRepoVars, gitAttributes } = require('../demo/live-booking/binding.cjs');
+  const { execFileSync } = require('node:child_process');
+  const env = withoutGitRepoVars({ PATH: '/bin', GIT_DIR: '/x', GIT_WORK_TREE: '/x', GIT_INDEX_FILE: '/x', GIT_COMMON_DIR: '/x',
+    GIT_OBJECT_DIRECTORY: '/x', GIT_ALTERNATE_OBJECT_DIRECTORIES: '/x', GIT_CONFIG_COUNT: '1', HOME: '/h' });
+  assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH']);
+  const { root } = fixture(t);
+  fs.writeFileSync(path.join(root, '.gitattributes'), gitAttributes);
+  const clean = { ...env, PATH: process.env.PATH, HOME: process.env.HOME };
+  const git = (...a) => execFileSync('git', ['-c', 'core.autocrlf=true', '-c', 'user.name=t', '-c', 'user.email=t@e.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: root, env: clean });
+  git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'x');
+  fs.rmSync(path.join(root, 'agent-assurance/guard.cjs'));
+  git('checkout', '--', '.');
+  assert.equal(evaluate(snapshot(root)).code, 0);
+});

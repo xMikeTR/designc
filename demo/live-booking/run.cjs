@@ -7,7 +7,7 @@ const net = require('node:net');
 const { spawn, execFileSync } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { childEnv } = require('../../paths');
-const { modelInput, inputs, messages } = require('./binding.cjs');
+const { modelInput, inputs, messages, withoutGitRepoVars, gitAttributes } = require('./binding.cjs');
 
 const designc = path.resolve(__dirname, '../..');
 const electron = process.argv.includes('--designc') ? require('electron') : null;
@@ -19,7 +19,7 @@ const repo = path.join(root, 'booking');
 const report = path.join(root, 'check-result.json');
 const binding = require.resolve('./binding.cjs');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-const env = { ...childEnv(process.env), FACTORY_STATE_DIR: path.join(root, 'state') };
+const env = { ...withoutGitRepoVars(childEnv(process.env)), FACTORY_STATE_DIR: path.join(root, 'state') };
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 const demo = path.join(__dirname, '../agent-assurance');
 fs.cpSync(path.join(__dirname, 'app'), repo, { recursive: true });
@@ -29,7 +29,8 @@ for (const name of inputs) {
   fs.copyFileSync(from, path.join(repo, name));
 }
 fs.writeFileSync(path.join(repo, '.gitignore'), '/registry/designc.json\n/registry/mockups/\n');
-const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, env });
+fs.writeFileSync(path.join(repo, '.gitattributes'), gitAttributes);
+const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=false', ...args], { cwd: repo, env });
 git('init', '-q', '--template=', '-b', 'main');
 git('add', '-A');
 git('-c', 'user.name=Booking demo', '-c', 'user.email=demo@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Sample booking');

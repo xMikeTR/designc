@@ -5,18 +5,36 @@ const { compileIR } = require('./ir.cjs');
 const { generateScenarios } = require('./paths.cjs');
 const { createGuard } = require('./guard.cjs');
 const { checkTrace } = require('./monitor.cjs');
+// What the trace must show for one dispatched action and the guard's answer to it (the events appended by that call).
+function observed(action, result, added) {
+  if (!result || typeof result.ok !== 'boolean') return false;
+  const same = (e, fields) => fields.every(f => e[f] === action[f]);
+  if (!result.ok) {
+    const kind = ['grant', 'deny'].includes(action.type) ? 'approval' : ['transition', 'invoke'].includes(action.type) ? action.type : 'unknown';
+    const last = added[added.length - 1];
+    return last?.type === 'rejected' && last.action === kind && last.reason === result.reason;
+  }
+  if (action.type === 'transition') return added.some(e => e.type === 'transition' && e.event === action.event);
+  if (action.type === 'invoke') return added.some(e => e.type === 'authorized' && same(e, ['tool', 'operation', 'argsHash']));
+  const decision = action.type === 'grant' ? 'granted' : 'denied';
+  return added.some(e => e.type === 'approval' && e.decision === decision && same(e, ['tool', 'operation', 'argsHash']));
+}
 function simulate(ir, dataset, guardFactory = () => createGuard(ir, { policy: () => true })) {
   return dataset.scenarios.map(scenario => {
     const guard = guardFactory();
+    let correlated = true;
     const actual = scenario.actions.map(action => {
       const method = ['grant','deny'].includes(action.type) ? 'approval' : 'dispatch';
-      return guard[method](action).ok;
+      const before = guard.trace().length;
+      const result = guard[method](action);
+      if (!observed(action, result, guard.trace().slice(before))) correlated = false;
+      return result.ok;
     });
     const trace = guard.trace();
     const check = checkTrace(ir, trace);
     return { id: scenario.id, ok: actual.length === scenario.expect.length &&
-      actual.every((v, i) => v === scenario.expect[i]) && check.ok,
-      actual, expected: scenario.expect, check, trace };
+      actual.every((v, i) => v === scenario.expect[i]) && check.ok && correlated,
+      actual, expected: scenario.expect, check, correlated, trace };
   });
 }
 function counterexample(ir, results) {
@@ -41,6 +59,7 @@ if (require.main === module) {
     const mutation = counterexample(ir, results);
     console.log(JSON.stringify({ designHash: ir.designHash, advisory: true,
       scenarios: results.length, passed: results.length - failed.length, failed, mutation }, null, 2));
-    if (failed.length || (mutation && !mutation.detected)) process.exitCode = 1;
+    const expectsMutation = ir.tools.some(t => t.approval === 'human');
+    if (failed.length || (expectsMutation && !mutation?.detected) || (mutation && !mutation.detected)) process.exitCode = 1;
   } catch (err) { console.error(err.message); process.exitCode = 1; }
 }

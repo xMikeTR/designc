@@ -58,3 +58,25 @@ test('model change invalidates every artifact identity and rejects an irreversib
   modified.agents[0].tools.find(t => t.other.endsWith('Fares API')).approval = 'none';
   assert.throws(() => compileBundle(modified, behaviour), /human|irreversible|approval/i);
 });
+
+test('simulate requires each action to leave its matching trace event, so a silent guard fails', () => {
+  const { agents, behaviour } = inputs();
+  const bundle = compileBundle(agents, behaviour);
+  const { createGuard } = require('../agent-assurance/guard.cjs');
+  assert.ok(simulate(bundle.ir, bundle.scenarios).every(r => r.ok && r.correlated));
+  // Right answers, but only the start event is ever recorded.
+  const silent = () => {
+    const real = createGuard(bundle.ir, { policy: () => true });
+    return { dispatch: a => real.dispatch(a), approval: a => real.approval(a), trace: () => [real.trace()[0]] };
+  };
+  const results = simulate(bundle.ir, bundle.scenarios, silent);
+  assert.ok(results.some(r => !r.ok && r.correlated === false));
+  // Authorization telemetry dropped: the answer says ok but no authorized event exists.
+  const dropAuthorized = () => {
+    const real = createGuard(bundle.ir, { policy: () => true });
+    return { dispatch: a => real.dispatch(a), approval: a => real.approval(a), trace: () => real.trace().filter(e => e.type !== 'authorized') };
+  };
+  assert.ok(simulate(bundle.ir, bundle.scenarios, dropAuthorized).some(r => !r.ok));
+  // No counterexample from a run with no authorized human tool is not a pass.
+  assert.equal(counterexample(bundle.ir, simulate(bundle.ir, bundle.scenarios, silent)), null);
+});
