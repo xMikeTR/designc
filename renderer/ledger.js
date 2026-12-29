@@ -1072,8 +1072,18 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
   function system3(events, { specs = [], scenarios = [] } = {}) {
     const at = e => (typeof e._ts === 'number' ? e._ts : typeof e.ts === 'number' ? e.ts : 0);
     const ev = derive(events || []).slice().sort((a, b) => at(a) - at(b));
-    const tail = el => String(el == null ? '' : el).split('/').pop();
-    const specOf = el => (el ? (specs || []).find(sp => sp && (sp.element || sp.component) && ((sp.element || sp.component) === el || (sp.element || sp.component) === tail(el))) : null);
+    // An event's element is a leaf or a '/' path; a spec matches it exactly or as a whole-segment suffix, and the longest name wins,
+    // so a 'Refunds' spec never takes a 'Payments/Refunds' event when both exist.
+    const specOf = el => {
+      if (!el) return null;
+      let best = null, bestLen = -1;
+      for (const sp of specs || []) {
+        const n = sp && (sp.element || sp.component);
+        if (!n || !(el === n || String(el).endsWith('/' + n))) continue;
+        if (n.length > bestLen) { best = sp; bestLen = n.length; }
+      }
+      return best;
+    };
     const taskEl = new Map();
     for (const e of ev) if (e.kind === 'task' && e.task != null && e.element) taskEl.set(e.task, e.element);
     const screenOfRow = e => {

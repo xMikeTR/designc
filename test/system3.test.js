@@ -194,3 +194,15 @@ test('screen attribution: a row for an element joins the spec by its element, wh
   const off = Ledger.system3(ev, { specs: [{ screen: 'maps', component: 'workbench-maps-ui', element: 'other-ui' }], scenarios: [] });
   assert.ok(!('maps' in off.screens), 'the component name no longer joins once element is set');
 });
+
+test('screen attribution: a path element joins by whole-segment suffix, and the longest spec name wins', () => {
+  const ev = Ledger.order([{ kind: 'stage_verdict', run: 'r', stage: 'ui-code', outcome: 'pass', event_id: 'e1', element: 'Bank/Payments/Refunds', change_ts: 1, ts: 9, _ts: 9 }]);
+  const slash = { screen: 'pay-refunds', component: 'RefundsPage', element: 'Payments/Refunds' };
+  const leaf = { screen: 'refunds', component: 'Refunds' };
+  assert.deepEqual(Object.keys(Ledger.system3(ev, { specs: [slash], scenarios: [] }).screens), ['pay-refunds'], 'only the slash spec');
+  assert.deepEqual(Object.keys(Ledger.system3(ev, { specs: [leaf, slash], scenarios: [] }).screens), ['pay-refunds'], 'a Refunds spec does not steal it');
+  assert.deepEqual(Object.keys(Ledger.system3(ev, { specs: [slash, leaf], scenarios: [] }).screens), ['pay-refunds'], 'order does not matter');
+  const other = Ledger.order([{ ...ev[0], element: 'Bank/Other/Refunds' }]);
+  assert.deepEqual(Object.keys(Ledger.system3(other, { specs: [slash, leaf], scenarios: [] }).screens), ['refunds'], 'a different path falls to the leaf spec');
+  assert.ok(!('pay-refunds' in Ledger.system3(other, { specs: [slash], scenarios: [] }).screens));
+});
