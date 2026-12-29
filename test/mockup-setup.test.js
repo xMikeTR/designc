@@ -315,11 +315,11 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   const pending = {};
   const ctx = vm.createContext({
     FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} },
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {},
     host: { factoryKit: req => new Promise(resolve => { pending[req.app] = resolve; }) },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
-  vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'a'; MS.fkMsg = { ok: false, text: 'old' }; MS.fkConfirm = true;`, ctx);
+  vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'a'; MS.fkAsked = true; MS.fkMsg = { ok: false, text: 'old' }; MS.fkConfirm = true;`, ctx);
   const first = vm.runInContext('msKitStatus()', ctx);
   const switched = vm.runInContext(`msPickApp('b')`, ctx);
   assert.equal(vm.runInContext('MS.fkMsg', ctx), null);
@@ -334,7 +334,7 @@ function kitView(factoryKit, extra = {}) {
   const vm = require('vm');
   const ctx = vm.createContext({
     FactoryCheck: require('../renderer/factorycheck.js'), A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
   return { ctx, run: s => vm.runInContext(s, ctx) };
@@ -423,4 +423,63 @@ test('a path conflict shows the Try again button its message names, on a behind 
     assert.equal(run('MS.fkMsg'), null);
     assert.doesNotMatch(run('(() => { const m = msKitModel(); return msRowBtn(m.button && { act: "kit:" + m.button.action, label: m.button.label }, { kitState: m.state }); })()'), /Try again/);
   }
+});
+
+test('checklist: a saved address keeps its input and offers Save whenever the draft differs from it', () => {
+  const base = { kit: KITROW.current, pageComplete: true, url: 'http://localhost:5173/ui-contract/preview/mockup.html' };
+  assert.equal(list({ ...base, urlDraft: base.url }).by.address.button, null);
+  assert.deepEqual(list({ ...base, urlDraft: 'http://localhost:3000/ui-contract/preview/mockup.html' }).by.address.button, { act: 'ms:url', label: 'Save address' });
+  assert.equal(list({ ...base, urlDraft: '   ' }).by.address.button, null);
+});
+
+test('checklist: an edited kit keeps Factory\'s warning that local edits are lost, also when the three page files are there', () => {
+  const edited = { state: 'edited', text: 'Updating replaces these files with Factory\'s copy. Your edits to them are lost.', files: ['mockup-page.tsx'], button: { action: 'add', update: true, label: 'Yes, replace them' } };
+  const c = list({ kit: edited, pageComplete: true });
+  assert.equal(c.by.kit.state, 'done'); assert.match(c.by.kit.text, /edits to them are lost/);
+  assert.equal(c.by.kit.button.act, 'kit:add');
+});
+
+test('checklist: Set up anyway with no detected app opens the manual address path', () => {
+  const c = list({ hasApp: true, manual: true, kit: null, urlDraft: 'http://localhost:5173/ui-contract/preview/mockup.html' });
+  assert.equal(c.by.kit.state, 'done');
+  assert.equal(c.by.address.state, 'todo'); assert.equal(c.by.address.button.act, 'ms:url');
+  assert.equal(c.by.cors.state, 'blocked'); // waits for the address, not for a kit
+  assert.equal(list({ hasApp: true, kit: null }).by.address.state, 'blocked'); // without Set up anyway it still waits for the kit
+});
+
+test('opening the setup page runs no Factory command until Check kit is pressed', async () => {
+  const calls = [];
+  const { run } = kitView(async req => { calls.push(req); return { state: 'current', factoryVersion: 4 }; }, { host: { factoryKit: async req => { calls.push(req); return { state: 'current', factoryVersion: 4 }; }, mockupSetupDetect: async () => ({ apps: [{ id: 'a', at: 'a', url: 'u' }] }) } });
+  await run('msDetect()');
+  assert.deepEqual(calls, []);
+  const m = run('msKitModel()');
+  assert.equal(m.state, 'idle'); assert.equal(m.button.label, 'Check kit');
+  await run(`msKitAct('check', false, 'a', 'idle')`);
+  assert.equal(calls.length, 1); assert.equal(calls[0].explicit, true);
+  assert.equal(run('msKitModel().state'), 'current');
+  await run('msDetect()'); assert.equal(calls.length, 2); // once asked, later detections refresh the status
+});
+
+test('the setup page opening drops its reads when the registry or the tab changed meanwhile', async () => {
+  for (const change of ['root', 'tab']) {
+    let renders = 0, release;
+    const st = { root: '/r', active: 'special:mockups' };
+    const { run, ctx } = (() => { const k = kitView(async () => ({ state: 'current' }), { renderMockups() { renders++; }, openSpecial() {}, mvRootKey: () => st.root, host: { mockupSetupDetect: () => new Promise(resolve => { release = resolve; }), mockupSetupReadKit: async () => null, factoryKit: async () => ({}) } }); return k; })();
+    ctx.A.active = 'special:mockups';
+    const p = run('mockupSetupOpen()');
+    const before = renders;
+    if (change === 'root') st.root = '/other'; else ctx.A.active = 'special:work';
+    release({ apps: [{ id: 'a', at: 'a', url: 'u' }] }); await p;
+    assert.equal(renders, before, change);
+    if (change === 'root') assert.equal(run('MS.detect'), null);
+  }
+});
+
+test('a folder switch clears the setup page state (mvReset calls msReset)', () => {
+  const { run } = kitView(async () => ({}));
+  run(`MS.detect = { apps: [{ id: 'a' }] }; MS.app = 'a'; MS.url = 'u'; MS.kit = { dir: 'k' }; MS.fk = { state: 'current' }; MS.fkAsked = true; MS.force = true; MS.res = { x: 1 }; MV.setup = true;`);
+  const g = run('MS.gen'); run('msReset()');
+  assert.equal(run('MS.detect'), null); assert.equal(run('MS.app'), ''); assert.equal(run('MS.url'), null); assert.equal(run('MS.kit'), null);
+  assert.equal(run('MS.fk'), null); assert.equal(run('MS.fkAsked'), false); assert.equal(run('MS.force'), false); assert.equal(run('MV.setup'), false); assert.equal(run('MS.gen'), g + 1);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8'), /function mvReset\(\)[^\n]*msReset\(\)/);
 });

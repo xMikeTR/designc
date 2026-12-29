@@ -127,8 +127,10 @@ test('user can walk the Real components checklist in order: kit, address, cross-
   expect(await sp.locator('[data-ms-row]').evaluateAll(els => els.map(e => e.dataset.msRow))).toEqual(['pack', 'kit', 'address', 'cors', 'compmap', 'tokens', 'check', 'codemap', 'start']);
 
   // The preview kit is suggested first, with the one Add button; every row that depends on it says so and has no button. Nothing is written yet.
-  await expect(row('kit')).toHaveAttribute('data-state', 'todo');
+  await expect(row('kit')).toContainText('has not been checked'); // opening the page runs no Factory command
+  await row('kit').getByRole('button', { name: 'Check kit' }).click();
   await expect(row('kit')).toContainText('no preview kit');
+  await expect(row('kit')).toHaveAttribute('data-state', 'todo');
   await expect(row('kit')).toContainText('next');
   for (const k of ['address', 'cors', 'compmap', 'check']) await expect(row(k)).toHaveAttribute('data-state', 'blocked');
   await expect(row('address')).toContainText('Needs the preview kit first.');
@@ -182,6 +184,8 @@ test('the preview kit row: missing, Add through a button press, then current (fa
   session = await launch(reg);
   const p2 = session.page, sp = p2.locator('#special');
   await p2.getByRole('button', { name: 'Mockups' }).click();
+  await expect(sp.locator('[data-ms-fkit="idle"]')).toContainText('has not been checked');
+  await sp.getByRole('button', { name: 'Check kit' }).click();
   await expect(sp.locator('[data-ms-fkit="missing"]')).toContainText('The app has no preview kit.');
   expect(fs.existsSync(path.join(appDir, 'ui-contract'))).toBe(false); // nothing is written until the card is pressed
   await sp.getByRole('button', { name: 'Add the preview kit (Factory v4)' }).click();
@@ -205,9 +209,9 @@ test('the preview kit status check never asks to trust the folder; Check the pre
   await app.evaluate(() => { global.__asked = []; global.designcE2eDialog = (kind, o) => { global.__asked.push(o.title); return { response: 0 }; }; });
   await page.getByRole('button', { name: 'Mockups' }).click();
   const sp = page.locator('#special');
-  await expect(sp.locator('[data-ms-fkit="untrusted"]')).toBeVisible();
-  expect(await app.evaluate(() => global.__asked)).toEqual([]); // opening the wizard asked nothing
-  await sp.getByRole('button', { name: 'Check the preview kit' }).click();
+  await expect(sp.locator('[data-ms-fkit="idle"]')).toBeVisible();
+  expect(await app.evaluate(() => global.__asked)).toEqual([]); // opening the wizard asked nothing and ran nothing
+  await sp.getByRole('button', { name: 'Check kit' }).click();
   await expect(sp.locator('[data-ms-fkit="missing"]')).toBeVisible();
   expect((await app.evaluate(() => global.__asked)).length).toBe(1); // the press asked once
 });

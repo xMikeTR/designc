@@ -223,10 +223,10 @@ const MockupSetup = (() => {
   // The one checklist of "Real components" (U2/U3 of plans/real-components-ux.md): every step in order, each with its state, the one button that
   // fixes it and, when it cannot be fixed yet, why. Pure: the view gathers the facts and draws the rows. Nothing here runs anything.
   // f: {error, hasApp, pack, registry, asbuilt, hasUi, kit (FactoryCheck.kitRow's answer, or null), pageComplete, url (saved), urlDraft, viteConfig (path or ''),
-  //     corsOk, compMap, tokens, check ({ok, reason} or null), checking}.
+  //     corsOk, manual (Set up anyway with no detected app), compMap, tokens, check ({ok, reason} or null), checking}.
   // Row {key, label, state: done | todo | blocked | error | checking, optional, text, why, button, button2}. A button is {act, label, update?} with act
   // 'mg:<name>' (existing app actions), 'ms:<name>' (this page's own) or 'kit:<action>' (the preview kit row). Only a todo or error row has one,
-  // a done row keeps one only for an optional update (the kit). A blocked row names the row it waits on in `why`. Returns {rows, next}: next is the
+  // a done row keeps one only for an optional update (the kit) or a changed address (Save). A blocked row names the row it waits on in `why`. Returns {rows, next}: next is the
   // key of the first required row still to do (the order of the rows is the order to work in).
   function checklist(f) {
     const flow = typeof Flow !== 'undefined' ? Flow : require('./flow.js');
@@ -240,15 +240,19 @@ const MockupSetup = (() => {
     let kitRow;
     if (f.error) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: f.error });
     else if (!f.hasApp) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: 'No web app was found in the codebase. Set codebase in Set up, or press Set up anyway.', force: true, button: { act: 'ms:force', label: 'Set up anyway' } });
-    else if (kitDone) kitRow = row('kit', 'Preview kit', 'done', kit && kit.state === 'current' ? kit.text : 'The app has the preview page.', { button: kb });
+    else if (f.manual) kitRow = row('kit', 'Preview kit', 'done', 'No web app was found, so there is no kit to check. You set the dev server address by hand.');
+    // current, behind and edited carry Factory's own sentence (an edited kit says local edits are lost on replace); idle has none yet.
+    else if (kitDone) kitRow = row('kit', 'Preview kit', 'done', kit && ['current', 'behind', 'edited'].includes(kit.state) ? kit.text : 'The app has the preview page.', { button: kb });
     else if (kit && kit.state === 'loading') kitRow = row('kit', 'Preview kit', 'checking', kit.text);
     else kitRow = row('kit', 'Preview kit', kit && kit.state === 'unavailable' ? 'error' : 'todo', kit ? (kit.state === 'missing' ? 'The app has no preview kit. Factory has one: adding it copies the preview page into the app.' : kit.text) : 'The app has no preview page.', { button: kb });
     rows.push(kitRow);
-    const kitWhy = kitDone ? null : 'Needs the preview kit first.';
+    const kitWhy = kitDone || f.manual ? null : 'Needs the preview kit first.';
     const url = String(f.url || '').trim();
-    rows.push(url ? row('address', 'Dev server address', 'done', `Saved: ${url}`)
+    // A saved address keeps its input: Save is offered whenever the draft differs from the saved one (Check it always uses the saved one).
+    const draft = String(f.urlDraft || '').trim();
+    rows.push(url ? row('address', 'Dev server address', 'done', `Saved: ${url}`, { button: draft && draft !== url ? { act: 'ms:url', label: 'Save address' } : null })
       : kitWhy ? row('address', 'Dev server address', 'blocked', '', { why: kitWhy })
-      : row('address', 'Dev server address', 'todo', 'Not saved yet. Start the dev server (usually npm run dev), then save the address it serves the page at.', { button: f.urlDraft ? { act: 'ms:url', label: 'Save address' } : null }));
+      : row('address', 'Dev server address', 'todo', 'Not saved yet. Start the dev server (usually npm run dev), then save the address it serves the page at.', { button: draft ? { act: 'ms:url', label: 'Save address' } : null }));
     rows.push(f.corsOk ? row('cors', 'Cross-origin access', 'done', 'The vite config lets designc frame the page.')
       : !url ? row('cors', 'Cross-origin access', 'blocked', '', { why: 'Needs the dev server address first.' })
       : row('cors', 'Cross-origin access', 'todo', f.viteConfig ? 'designc draws the page from a sandbox, which Vite refuses by default. One line in the vite config allows it; restart the dev server after.' : 'No vite config was found. Add `server: { cors: { origin: true } }` to the dev server config by hand.', { button: f.viteConfig ? { act: 'ms:cors', label: `Add it to ${f.viteConfig}` } : null }));

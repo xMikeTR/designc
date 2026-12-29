@@ -42,7 +42,7 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; if (typeof msReset === 'function') msReset(); }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name, out) { // out: the caller's own { error } slot, so a read failure flows back to the call that started it
   const root = mvRootKey();
