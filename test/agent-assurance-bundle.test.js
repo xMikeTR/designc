@@ -80,3 +80,20 @@ test('simulate requires each action to leave its matching trace event, so a sile
   // No counterexample from a run with no authorized human tool is not a pass.
   assert.equal(counterexample(bundle.ir, simulate(bundle.ir, bundle.scenarios, silent)), null);
 });
+
+test('simulate rejects a second outcome for one action and survives a malformed trace entry', () => {
+  const { agents, behaviour } = inputs();
+  const bundle = compileBundle(agents, behaviour);
+  const { createGuard } = require('../agent-assurance/guard.cjs');
+  const extra = make => () => {
+    const real = createGuard(bundle.ir, { policy: () => true }), added = [];
+    const wrap = m => a => { const r = real[m](a); if (r.ok) { const e = make(real.trace()); if (e !== undefined) added.push(e); } return r; };
+    return { dispatch: wrap('dispatch'), approval: wrap('approval'), trace: () => [...real.trace(), ...added] };
+  };
+  // A second authorization with a distinct operation sits beside the requested outcome.
+  const doubled = simulate(bundle.ir, bundle.scenarios, extra(t => { const e = [...t].reverse().find(x => x.type === 'authorized'); return e && { ...e, operation: 'other-op' }; }));
+  assert.ok(doubled.some(r => !r.ok && r.correlated === false));
+  // A null entry must fail the scenario, not throw.
+  const malformed = simulate(bundle.ir, bundle.scenarios, extra(() => null));
+  assert.ok(malformed.some(r => !r.ok && r.correlated === false));
+});

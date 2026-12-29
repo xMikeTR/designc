@@ -7,17 +7,21 @@ const { createGuard } = require('./guard.cjs');
 const { checkTrace } = require('./monitor.cjs');
 // What the trace must show for one dispatched action and the guard's answer to it (the events appended by that call).
 function observed(action, result, added) {
-  if (!result || typeof result.ok !== 'boolean') return false;
-  const same = (e, fields) => fields.every(f => e[f] === action[f]);
+  if (!result || typeof result.ok !== 'boolean' || !Array.isArray(added)) return false;
+  // Exactly one outcome per action: only the guard's own `step` and `end` bookkeeping may sit beside it. Malformed entries count as outcomes.
+  const outcomes = added.filter(e => !(e !== null && typeof e === 'object' && ['step', 'end'].includes(e.type)));
+  if (outcomes.length !== 1) return false;
+  const e = outcomes[0];
+  if (e === null || typeof e !== 'object') return false;
+  const same = fields => fields.every(f => e[f] === action[f]);
   if (!result.ok) {
     const kind = ['grant', 'deny'].includes(action.type) ? 'approval' : ['transition', 'invoke'].includes(action.type) ? action.type : 'unknown';
-    const last = added[added.length - 1];
-    return last?.type === 'rejected' && last.action === kind && last.reason === result.reason;
+    return e.type === 'rejected' && e.action === kind && e.reason === result.reason;
   }
-  if (action.type === 'transition') return added.some(e => e.type === 'transition' && e.event === action.event);
-  if (action.type === 'invoke') return added.some(e => e.type === 'authorized' && same(e, ['tool', 'operation', 'argsHash']));
+  if (action.type === 'transition') return e.type === 'transition' && e.event === action.event;
+  if (action.type === 'invoke') return e.type === 'authorized' && same(['tool', 'operation', 'argsHash']);
   const decision = action.type === 'grant' ? 'granted' : 'denied';
-  return added.some(e => e.type === 'approval' && e.decision === decision && same(e, ['tool', 'operation', 'argsHash']));
+  return e.type === 'approval' && e.decision === decision && same(['tool', 'operation', 'argsHash']);
 }
 function simulate(ir, dataset, guardFactory = () => createGuard(ir, { policy: () => true })) {
   return dataset.scenarios.map(scenario => {

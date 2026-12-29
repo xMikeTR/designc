@@ -216,9 +216,9 @@ test('the sample repo env drops repository-selection variables and its attribute
   assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH']);
   const { root } = fixture(t);
   fs.writeFileSync(path.join(root, '.gitattributes'), gitAttributes);
-  const clean = { ...env, PATH: process.env.PATH, HOME: process.env.HOME };
-  const git = (...a) => execFileSync('git', ['-c', 'core.autocrlf=true', '-c', 'user.name=t', '-c', 'user.email=t@e.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: root, env: clean });
-  git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'x');
+  const clean = { ...env, PATH: process.env.PATH, HOME: process.env.HOME, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...a) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.autocrlf=true', '-c', 'user.name=t', '-c', 'user.email=t@e.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: root, env: clean });
+  git('init', '-q', '--template=', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'x');
   fs.rmSync(path.join(root, 'agent-assurance/guard.cjs'));
   git('checkout', '--', '.');
   assert.equal(evaluate(snapshot(root)).code, 0);
