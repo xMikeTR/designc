@@ -269,8 +269,12 @@ if(e.source===f.contentWindow&&(d.type==='mockup-select'||d.type==='mockup-state
   }
   const statusOf = rec => (!rec ? 'draft' : rec.change ? 'in change' : 'agreed');
   // The spec that goes to ui/specs/<screen>.json: the mockup with the person's screen, element (component) and requirement (ticket) filled in.
-  function specFor(spec, { screen, element, requirement }) {
-    const out = { ...spec, screen, component: element, status: 'minted' };
+  // element: the model element the screen realises (any name); component: its React component (PascalCase), defaulting to element.
+  // The draft's own element never survives: it is written only when it differs from the component.
+  function specFor(spec, { screen, element, component, requirement }) {
+    const out = { ...spec, screen, component: component || element, status: 'minted' };
+    delete out.element;
+    if (element && element !== out.component) out.element = element;
     if (requirement) out.ticket = requirement; else delete out.ticket;
     return out;
   }

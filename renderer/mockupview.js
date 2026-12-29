@@ -385,7 +385,8 @@ async function mockupNewDraft() {
 function mvPlanSpec(name, f) {
   const c = MV.cache[name]; if (!c || !c.spec) return { error: 'The mockup has no spec.' };
   if (!/^[a-z][a-z0-9-]*$/.test(f.screen)) return { error: 'The screen name starts with a letter and uses lower case letters, digits and hyphens.' };
-  if (!/^[A-Z][A-Za-z0-9]*$/.test(f.element)) return { error: 'The element is a component name, like OrdersPage (letters and digits, starting with a capital).' };
+  if (!String(f.element || '').trim()) return { error: 'Name the model element the screen realises.' };
+  if (!/^[A-Z][A-Za-z0-9]*$/.test(f.component || f.element)) return { error: 'The component is a React component name, like OrdersPage (letters and digits, starting with a capital).' };
   const spec = Mockup.specFor(c.spec, f);
   const old = ((A.ui && A.ui.specs) || []).find(x => x.path === `ui/specs/${f.screen}.json`);
   const groups = Ui.tokenGroups(A.tokens), base = A.ui && A.ui.pack ? A.ui.pack : null;
@@ -419,7 +420,8 @@ async function mockupStartChange() {
     const reqs = [...(stub ? [{ id: stub.id }] : []), ...A.requirements.filter(r => !stub || String(r.id) !== stub.id)];
     f = await askForm(`${resume ? 'Finish the change' : 'Start change'} from mockup ${name}`, [
       { key: 'requirement', label: 'Requirement', type: 'select', value: reqId, hint: 'The change carries this requirement; the spec names it as its ticket.', options: [...reqs.map(r => ({ value: String(r.id), label: `${r.id}${r.title ? ` · ${r.title}` : ''}` })), ...(resume ? [] : [{ value: '__new', label: 'New requirement…' }])] },
-      { key: 'element', label: 'Element', value: c.spec.component || '', hint: 'The component that owns the screen.' },
+      { key: 'element', label: 'Model element', value: c.spec.element || c.spec.component || '', hint: 'The element in the design that this screen realises. Any name, e.g. workbench-maps-ui.' },
+      { key: 'component', label: 'React component', value: c.spec.component || '', hint: 'The page component, a capitalised name like OrdersPage. Leave as is when it is the same as the element.' },
       { key: 'screen', label: 'Screen name', value: resume ? ag.screen : c.spec.screen || name },
     ], { ok: 'Review', validate: v => { if (v.requirement === '__new') return []; const p = mvPlanSpec(name, v); return p.error ? p.error.split('\n') : []; } });
     if (!f) return;
