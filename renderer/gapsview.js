@@ -46,12 +46,20 @@ function gapsScreensBuild() {
   const legacy = (ui.legacy || []).filter(f => !have.has(f.path.split('/').pop())).map(f => { const sp = read(f); return sp ? { screen: f.path.split('/').pop().replace(/\.json$/, ''), component: sp.component, element: sp.element } : null; }).filter(Boolean);
   return { screens, legacy };
 }
+// The blockers a freeze judges. A requirement in an open work item is judged as that item is (itemGate: its scope, its kind, plus the project-wide errors a
+// handover ships, the same Work.startState inputs freezePrepare refuses on), so the card never says 0 blocking where Start work says N. A requirement in no item is judged alone.
+function gapsScoped(req, state) {
+  if (!A.gate || !A.model) return null;
+  const it = (A.work || []).length ? gapsScopeItem(req) : null, sg = it && A.work.includes(it) ? itemGate(it) : null;
+  if (sg) { const st = Work.startState(sg); return { clauses: [...st.own, ...st.wide] }; }
+  return Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [String(req.id)], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') });
+}
 function gapsCtx(req, dry) {
   const id = String(req.id), state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
   return {
     requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
     scenarioRecs: (A.testScenarios || []).filter(t => !Flow.unfinished('scenario', t.rec)).map(t => ({ ...t.rec, _path: t.path })), // a template nobody filled in is not a scenario
-    scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') }) : null,
+    scoped: gapsScoped(req, state),
     screens, legacy, model: A.model, resolve: n => { const idx = gapsLandingIndex(); return idx ? Landing.resolve(idx, n) : null; },
     ...(dry || {}),
   };

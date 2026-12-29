@@ -272,3 +272,17 @@ test('gapsview: the requirement scope is settled when every item is frozen or do
   items = [{ id: 'W-1', frozen: false, state: 'active' }];
   assert.equal(vm.runInContext('gapsCtx(' + JSON.stringify(req) + ')', ctx).scoped.clauses.filter(c => c.required).length, 1);
 });
+
+test('gapsview: a requirement in an open work item is judged as the item is (item scope plus project-wide), never 0 where Start work says N', () => {
+  const vm = require('vm');
+  const item = { id: 'W-1', requirement: ['R-1', 'R-2'], elements: ['Widget'], repo: 'x' };
+  const other = { kind: 'acceptance', severity: 'error', text: 'R-2 has no acceptance criteria', about: [] }, wide = { kind: 'token', severity: 'error', text: 'token drift' };
+  const sg = { clauses: [other], projectWide: [wide], warnings: [], itemId: 'W-1' };
+  const A = { gate: gateOf(null, ON), model, decisions: [], ledger: [], work: [item], ui: null, buffers: new Map() };
+  const ctx = vm.createContext({ A, Core, Flow, Work: { ...Work, isRepo: () => true, reqs: i => i.requirement, frozenBy: () => ({}) }, Ui, Gaps: require('../renderer/gaps.js'), flowState: () => ({ ...fbase, items: [{ id: 'W-1', frozen: false, state: 'active' }] }), workStates: () => ({ 'W-1': 'active' }), itemGate: () => sg, textOf: () => null, esc: s => s, JSON, Map, Set, console });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'renderer/gapsview.js'), 'utf8'), ctx);
+  const c = vm.runInContext('gapsCtx({ id: "R-1", elements: ["Widget"] })', ctx);
+  assert.equal(c.scoped.clauses.length, Work.startState(sg).count, 'the card counts what Start work counts');
+  const rows = require('../renderer/gaps.js').forRequirement({ ...c, flow: { ...c.flow, next: 'x' } }, 'R-1');
+  assert.ok(rows.filter(r => r.blocks && r.key.startsWith('gate:')).length >= 2, 'the sibling requirement and the project-wide error both block');
+});

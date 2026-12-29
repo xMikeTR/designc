@@ -233,3 +233,11 @@ test('blocks: a required UI clause makes the screen row block; a refused handove
   const refused = Gaps.forRequirement(ctxOf({ plan: null, refused: 'handover refused: something odd' }), 'ORD-1').filter(r => r.lens === 'builder');
   assert.ok(refused.length && refused.every(r => r.blocks));
 });
+
+test('forRequirement: a duplicate screen row keeps blocks when any copy blocks', () => {
+  const ctx = ctxOf({ screens: [{ ...SCREEN, approved: false, rendered: false, bound: false }], refused: 'handover refused: screen orders is not bound' });
+  const rows = Gaps.forRequirement(ctx, 'ORD-1').filter(r => r.key === 'screen:OrdersList');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].lens, 'po', 'the PO row survives');
+  assert.equal(rows[0].blocks, true, 'but it blocks, because the builder copy did');
+});

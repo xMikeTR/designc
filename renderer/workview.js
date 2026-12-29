@@ -201,11 +201,14 @@ async function refreshRecheck() {
         model: A.model, decisions: A.decisions, requirements: A.requirements });
       WK.recheck[it.id] = { ...r, handover: h.id, key };
       const text = JSON.stringify(r.reasons.map(x => x.text));
-      // What this window wrote last wins over the ledger as loaded: the ledger reloads a moment after a write, and two model reloads in that gap would log the same recheck twice.
-      const last = WK.rechecked[it.id] || (A.ledger || []).filter(e => e.kind === 'item_recheck' && e.item === it.id).pop();
+      // What this window appended wins only until the loaded ledger has caught up (it reloads a moment after a write, and two model reloads in that gap would log the same recheck twice).
+      // Entries are kept per registry and only for appends that succeeded; once the ledger holds at least as many rechecks of the item as at the write, the ledger is the truth.
+      const rows = (A.ledger || []).filter(e => e.kind === 'item_recheck' && e.item === it.id), n = rows.length, rk = `${A.root ? (A.root.root || A.root.name) : ''}\0${it.id}`, c = WK.rechecked[rk];
+      const pending = c && n < c.count, last = pending ? c : rows[n - 1];
       if (!last || last.handover !== h.id || last.stale !== r.stale || JSON.stringify(last.reasons) !== text) {
-        WK.rechecked[it.id] = { handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) };
-        await recordEvent('item_recheck', { item: it.id, handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) });
+        const ev = { handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) };
+        const res = await recordEvent('item_recheck', { item: it.id, ...ev });
+        if (res && res.ok) WK.rechecked[rk] = { ...ev, count: (pending ? c.count : n) + 1 };
       }
     }
   } finally { WK.rechecking = false; }
@@ -622,7 +625,7 @@ function workItemHtml(it, st, active) {
 // The explanation under Work is one line until More is pressed; the choice is kept in this machine's storage.
 const workIntroKey = () => `designc.workIntro:${A.root ? (A.root.root || A.root.name) : ''}`;
 function workIntroOpen() { try { return localStorage.getItem(workIntroKey()) === '1'; } catch { return false; } }
-function workIntroToggle() { try { localStorage.setItem(workIntroKey(), workIntroOpen() ? '0' : '1'); } catch { /* no storage: it stays folded */ } renderAll({ keepEditor: true }); }
+function workIntroToggle() { try { localStorage.setItem(workIntroKey(), workIntroOpen() ? '0' : '1'); } catch { /* no storage: it stays folded */ } renderAll({ keepEditor: true }); const b = document.querySelector('[data-work="intro"]'); if (b) b.focus(); }
 function renderWork() {
   const el = $('#special');
   if (!A.work) { el.innerHTML = '<div class="note">Loading work items…</div>'; return; }

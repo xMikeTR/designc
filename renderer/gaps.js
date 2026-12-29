@@ -160,7 +160,7 @@ const Gaps = (() => {
     const seen = new Set(), out = [];
     // A requirement with nothing left to do has nothing for the builder to guess.
     const finished = ctx.flow && ctx.flow.next === null;
-    for (const r of [...poRows(ctx, reqId), ...(finished ? [] : builderRows(ctx, reqId))]) { if (seen.has(r.key)) continue; seen.add(r.key); out.push(r); }
+    for (const r of [...poRows(ctx, reqId), ...(finished ? [] : builderRows(ctx, reqId))]) { if (seen.has(r.key)) { if (r.blocks) { const k = out.find(x => x.key === r.key); if (k) k.blocks = true; } continue; } seen.add(r.key); out.push(r); }
     return out;
   }
   return { forRequirement, LENSES };
