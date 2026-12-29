@@ -414,6 +414,11 @@ const Work = (() => {
   }
 
   // The handover each item was last frozen into: handover events that name an item .
+  // The last recheck recorded for an item. What this window appended (`own`, with its event_id) stands in until the loaded ledger holds that very event; another writer's entry never retires it.
+  function lastRecheck(ledger, item, own) {
+    const rows = (ledger || []).filter(e => e.kind === 'item_recheck' && e.item === item);
+    return own && !rows.some(e => e.event_id === own.event_id) ? own : rows[rows.length - 1];
+  }
   function frozenBy(events) {
     const out = {};
     for (const e of list(events).filter(x => x.kind === 'handover' && x.item != null).sort((a, b) => (a._ts || 0) - (b._ts || 0)))
@@ -1024,6 +1029,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, givenGuessed, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { lastRecheck, ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, givenGuessed, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

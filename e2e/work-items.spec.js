@@ -150,9 +150,9 @@ test('the work digest names what needs a person and what failed', async () => {
   await page.getByRole('button', { name: 'Work', exact: true }).click();
   await expect(page.getByText('Needs a decision (1)')).toBeVisible();
   await expect(page.getByText('W-api is waiting for a person: Review the schema change')).toBeVisible();
-  await expect(page.getByText('Failed a gate (0)')).toBeVisible();
+  await expect(page.locator('[data-digestempty]').filter({ hasText: 'Failed a gate' })).toBeVisible(); // empty sections fold into one line
   await page.locator('[data-workitem="W-api"]').getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByText('Needs a decision (0)')).toBeVisible();
+  await expect(page.getByText('Needs a decision (1)')).toHaveCount(0);
   await expect(page.getByText('Failed a gate (1)')).toBeVisible();
   await expect(page.getByText('W-api: gate "true" failed at aaaaaaa')).toBeVisible();
 });

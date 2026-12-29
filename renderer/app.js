@@ -2832,7 +2832,7 @@ function scopedOnlyHtml(g) {
 }
 // Under the whole-design freeze: it is for a greenfield build; part of the work is handed over by freezing a work item.
 function wholeFreezeHint() {
-  return `<div class="hint" data-wholefreeze>For a greenfield build. To hand over part of the work, freeze a work item in Work.</div>${(A.work || []).length ? '<button class="lnk" data-a="work">Open Work</button>' : ''}`;
+  return `<div class="hint" data-wholefreeze style="margin:8px 0 2px">For a greenfield build. To hand over part of the work, freeze a work item in Work.</div>${(A.work || []).length ? '<button class="lnk" data-a="work">Open Work</button>' : ''}<div class="hint" data-gapsadvice style="margin:8px 0 2px">On a requirement, only gaps marked as blocking stop a freeze; the rest are advice.</div>`;
 }
 // ---------------------------------------------------------------- artifact sections (A3)
 // One shared body for the artifact lists: Needs you first, Settled folded, Archived behind a toggle, grouped by a per-kind default

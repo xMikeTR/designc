@@ -162,7 +162,7 @@ const Flow = (() => {
     return { steps, stage, index, total: steps.length, next: first ? NEXT[first.key] : null, nextBy: NEXT };
   }
   // Is this record still the template the "Write ..." button left? One rule (Ui.unfinished, shared with the gate) for every place that counts a record as written (flowState,
-  // the Critical gaps card, Work.nextFor). kind: 'acceptance' | 'scenario' (a test scenario) | 'quality'. A value is the placeholder when it
+  // the Gaps card, Work.nextFor). kind: 'acceptance' | 'scenario' (a test scenario) | 'quality'. A value is the placeholder when it
   // IS or STARTS WITH TODO (as the TODO checks elsewhere); the word inside real prose is not. Any placeholder left means unfinished, so a partly
   // filled file still asks to be finished. A quality scenario inserted from the snippet also leaves its own words (attribute, stimulus, response, metric).
   // Records Grill-me drafted (questions, open points, a proposed measure) hold no placeholder, so they count as before.

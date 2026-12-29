@@ -1,4 +1,4 @@
-/* designc desktop: the "Critical gaps" card of a requirement (renderer/gaps.js decides, this draws). Classic script, shares the renderer's
+/* designc desktop: the "Gaps" card of a requirement (renderer/gaps.js decides, this draws). Classic script, shares the renderer's
    global scope with app.js and workview.js. Every button is one that already exists (a flow.js next action, a gate clause's button, an
    Approve or Bind button): the card shows the gap and opens the editor, and the person fills it. Nothing here writes or drafts.
    The builder lens needs a dry run of the real handover build (freezePrepare with dry: true: the same plan a freeze writes, nothing written).
@@ -46,12 +46,20 @@ function gapsScreensBuild() {
   const legacy = (ui.legacy || []).filter(f => !have.has(f.path.split('/').pop())).map(f => { const sp = read(f); return sp ? { screen: f.path.split('/').pop().replace(/\.json$/, ''), component: sp.component, element: sp.element } : null; }).filter(Boolean);
   return { screens, legacy };
 }
+// The blockers a freeze judges. A requirement in an open work item is judged as that item is (itemGate: its scope, its kind, plus the project-wide errors a
+// handover ships, the same Work.startState inputs freezePrepare refuses on), so the card never says 0 blocking where Start work says N. A requirement in no item is judged alone.
+function gapsScoped(req, state) {
+  if (!A.gate || !A.model) return null;
+  const it = (A.work || []).length ? gapsScopeItem(req) : null, sg = it && A.work.includes(it) ? itemGate(it) : null;
+  if (sg) { const st = Work.startState(sg); return { clauses: [...st.own, ...st.wide] }; }
+  return Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [String(req.id)], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') });
+}
 function gapsCtx(req, dry) {
-  const id = String(req.id), state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
+  const state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
   return {
     requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
     scenarioRecs: (A.testScenarios || []).filter(t => !Flow.unfinished('scenario', t.rec)).map(t => ({ ...t.rec, _path: t.path })), // a template nobody filled in is not a scenario
-    scoped: A.gate && A.model ? Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [id], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') }) : null,
+    scoped: gapsScoped(req, state),
     screens, legacy, model: A.model, resolve: n => { const idx = gapsLandingIndex(); return idx ? Landing.resolve(idx, n) : null; },
     ...(dry || {}),
   };
@@ -93,11 +101,16 @@ function gapsHtml(reqId) {
   const wants = (req.elements || []).length > 0 && A.model && !done;
   if (wants && !GV.queue.includes(id)) { GV.queue.push(id); setTimeout(gapsPump, 0); }
   const rows = Gaps.forRequirement(gapsCtx(req, done), id), pending = !!wants;
-  const lens = l => {
-    const rs = rows.filter(r => r.lens === l.key);
+  const lens = (l, list) => {
+    const rs = list.filter(r => r.lens === l.key);
     if (!rs.length) return '';
     return `<div class="gapslens desc">${esc(l.title)}</div>` + rs.map(r => `<div class="gaprow" data-gap="${esc(r.key)}"><b>${esc(r.label)}</b> <span class="desc">${esc(r.detail)}</span> ${gapActionHtml(r.action, id)}${(r.alts || (r.alt ? [r.alt] : [])).map(a => ` ${gapActionHtml(a, id)}`).join('')}</div>`).join('');
   };
-  const body = Gaps.LENSES.map(lens).join('') + (pending ? '<div class="desc" data-gaps-pending>Checking what the builder would guess…</div>' : '') + (!rows.length && !pending ? '<div class="gapsnone">Nothing critical missing</div>' : '');
-  return `<div class="gapscard" data-gaps="${esc(id)}"><div class="gapshead"><b>Critical gaps</b>${rows.length ? ` (${rows.length})` : ''}</div>${body}</div>`;
+  // Only what the gate or the real handover build refuses blocks a freeze (row.blocks). Everything else is advice the gate does not enforce, so it is not called critical.
+  const blocking = rows.filter(r => r.blocks), advice = rows.filter(r => !r.blocks);
+  const group = (title, hint, list, extra) => (list.length || extra) ? `<div class="gapsgroup" data-gapsgroup="${esc(title)}"><div class="gapsgt"><b>${esc(title)}</b> (${list.length})</div><div class="desc">${esc(hint)}</div>${Gaps.LENSES.map(l => lens(l, list)).join('')}${extra || ''}</div>` : '';
+  const body = group('Blocks the freeze', 'The gate refuses a freeze until these are fixed.', blocking)
+    + group('Worth settling first', 'Advice. The gate does not require these, but a builder would have to guess.', advice, pending ? '<div class="desc" data-gaps-pending>Checking what the builder would guess…</div>' : '')
+    + (!rows.length && !pending ? '<div class="gapsnone">No gaps</div>' : '');
+  return `<div class="gapscard" data-gaps="${esc(id)}"><div class="gapshead"><b>Gaps</b>${rows.length ? ` (${blocking.length} blocking, ${advice.length} advice)` : ''}</div>${body}</div>`;
 }
