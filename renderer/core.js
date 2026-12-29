@@ -1168,7 +1168,7 @@ const Core = (() => {
   const UI_STATES = ['ready', 'loading', 'empty', 'error', 'forbidden'];
   // Locator contract (slice 29): a case names the locators it uses (`uses`), each declared in `locators`
   // {name: {role, name}} with a role from this closed list; `label` is Playwright's getByLabel.
-  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
+  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'grid', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
   // How a criterion is verified: a list drawn from VERIFIED_BY; absent means ['ui'], so every file written before the field means what it did.
   // null when the field is there but is not a non-empty list of known values (acceptanceClauses says so).
   const VERIFIED_BY = ['ui', 'api', 'event', 'p'];

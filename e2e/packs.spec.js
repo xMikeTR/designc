@@ -159,6 +159,9 @@ test('the Compose stage mints a spec behind a card, and a spec that fails its ch
   // The spec that fails its checks is refused with its clauses: no card, nothing written.
   await expect(page.locator('#agent')).toContainText('fails its checks');
   await expect(page.locator('#agent')).toContainText("Unknown template 'no-such-template'");
+  // The refusal points at the schema tool the agent just read, and the tool returned the shipped example.
+  await expect(page.locator('#agent')).toContainText('read_ui_spec_schema');
+  await expect(page.locator('#agent')).toContainText('example claims-list');
   // The good one shows the placements as a table, and writes nothing until Approve.
   const card = page.locator('#agent .agcard');
   await expect(card.locator('table.uispec th')).toHaveText(['Slot', 'Component', 'Data', 'Why']);

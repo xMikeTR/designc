@@ -119,7 +119,7 @@ test('backward compatible: files with an element and no verified_by give exactly
   "AC-2: unknown state \"sleepy\" (use ready, loading, empty, error, forbidden)",
   "AC-2: case for ready needs given and then",
   "AC-2: a case names an unknown state \"nap\"",
-  "AC-2: locator \"x\" has role \"widget\" (use alert, button, cell, checkbox, combobox, dialog, form, heading, img, label, link, list, listitem, main, navigation, option, radio, region, row, searchbox, status, switch, tab, table, tabpanel, textbox)",
+  "AC-2: locator \"x\" has role \"widget\" (use alert, button, cell, checkbox, combobox, dialog, form, grid, heading, img, label, link, list, listitem, main, navigation, option, radio, region, row, searchbox, status, switch, tab, table, tabpanel, textbox)",
   "AC-2: locator \"y\" needs a role and an accessible name",
   "AC-2: ux keyboard must be true or false",
   "AC-2: ux focus_order names locator \"q\" that is not declared",

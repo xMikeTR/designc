@@ -786,6 +786,233 @@ const UiSchemas = {
   "description": "ui/holdout/<screen>.json: one value per data key of the screen's spec. Written by a person; never read by a stage; in the handover by hash only. Every key must exist in the spec's data and no value may equal the visible sample.",
   "type": "object",
   "minProperties": 1
+ },
+ "ui-screen-spec.example.json": {
+  "$schema": "ui-screen-spec.schema.json",
+  "screen": "claims-list",
+  "component": "ClaimsList",
+  "intent": "Claims handlers browse open claims, filter by insurer and period, see the total reserve, and open one to read its details.",
+  "ticket": "ABC-123",
+  "template": "list-detail",
+  "data": {
+   "claims": {
+    "shape": "table",
+    "source": "GET /api/claims",
+    "description": "One row per open claim.",
+    "sample": [
+     {
+      "Insurer": "Harbour Mutual",
+      "Period": "2026-Q3",
+      "Reserve": "$120,000",
+      "Status": "Open"
+     },
+     {
+      "Insurer": "Northgate Re",
+      "Period": "2026-Q3",
+      "Reserve": "$45,500",
+      "Status": "Review"
+     },
+     {
+      "Insurer": "Summit Casualty",
+      "Period": "2026-Q2",
+      "Reserve": "$310,250",
+      "Status": "Open"
+     }
+    ]
+   },
+   "totalReserve": {
+    "shape": "money",
+    "source": "GET /api/claims/summary",
+    "sample": {
+     "amount": 475750,
+     "currency": "USD"
+    }
+   },
+   "selected": {
+    "shape": "record",
+    "source": "GET /api/claims/:id",
+    "sample": {
+     "Insurer": "Northgate Re",
+     "Period": "2026-Q3",
+     "Reserve": "$45,500",
+     "Status": "Review"
+    }
+   }
+  },
+  "slots": {
+   "header": [
+    {
+     "id": "hdr",
+     "component": "PageHeader",
+     "props": {
+      "title": "Claims"
+     }
+    }
+   ],
+   "header.actions": [
+    {
+     "id": "export",
+     "component": "Button",
+     "props": {
+      "label": "Export",
+      "variant": "secondary",
+      "onClick": "exportClaims"
+     },
+     "locator": {
+      "role": "button",
+      "name": "Export"
+     }
+    }
+   ],
+   "summary": [
+    {
+     "id": "premium",
+     "component": "MetricCard",
+     "props": {
+      "label": "Total reserve",
+      "tone": "neutral"
+     },
+     "bind": {
+      "value": "totalReserve"
+     },
+     "why": "Single headline figure for the filtered set"
+    }
+   ],
+   "filters": [
+    {
+     "id": "filters",
+     "component": "FilterBar",
+     "props": {
+      "fields": "insurer,period"
+     },
+     "locator": {
+      "role": "combobox",
+      "name": "Insurer"
+     }
+    }
+   ],
+   "main": [
+    {
+     "id": "table",
+     "component": "DataTable",
+     "props": {
+      "density": "compact",
+      "rowAction": "selectClaim"
+     },
+     "bind": {
+      "rows": "claims"
+     },
+     "why": "Many records, compared by cedant, period, premium",
+     "locator": {
+      "role": "grid",
+      "name": "Claims"
+     }
+    }
+   ],
+   "aside": [
+    {
+     "id": "detail",
+     "component": "DetailPanel",
+     "props": {
+      "title": "Claim"
+     },
+     "bind": {
+      "record": "selected"
+     }
+    }
+   ]
+  },
+  "states": {
+   "ready": {
+    "initial": true,
+    "description": "List loaded, a claim selected"
+   },
+   "loading": {
+    "description": "Reached from ready when the page asks for data again",
+    "pending": [
+     "claims",
+     "totalReserve",
+     "selected"
+    ]
+   },
+   "empty": {
+    "description": "Filter matches nothing",
+    "data": {
+     "claims": [],
+     "totalReserve": {
+      "amount": 0,
+      "currency": "USD"
+     },
+     "selected": null
+    }
+   },
+   "error": {
+    "description": "A request failed",
+    "failed": [
+     "claims",
+     "totalReserve"
+    ],
+    "error": "Claims could not be loaded",
+    "data": {
+     "selected": null
+    }
+   }
+  },
+  "transitions": [
+   {
+    "from": "ready",
+    "to": "loading",
+    "on": {
+     "event": "data requested"
+    }
+   },
+   {
+    "from": "loading",
+    "to": "ready",
+    "on": {
+     "event": "data arrives"
+    }
+   },
+   {
+    "from": "loading",
+    "to": "error",
+    "on": {
+     "event": "request fails"
+    }
+   },
+   {
+    "from": "error",
+    "to": "loading",
+    "on": {
+     "click": {
+      "role": "button",
+      "name": "Retry"
+     }
+    }
+   },
+   {
+    "from": "ready",
+    "to": "empty",
+    "on": {
+     "fill": {
+      "role": "combobox",
+      "name": "Insurer"
+     }
+    }
+   },
+   {
+    "from": "empty",
+    "to": "ready",
+    "on": {
+     "click": {
+      "role": "button",
+      "name": "Clear all"
+     }
+    }
+   }
+  ],
+  "status": "minted",
+  "element": "claims-ui"
  }
 };
 if (typeof module !== 'undefined') module.exports = UiSchemas;

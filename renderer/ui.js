@@ -10,6 +10,8 @@ const Ui = (() => {
   // Token groups a spec may use. The groups are read from the project's W3C design-tokens/tokens.json.
   const CLOSED_TOKEN_GROUPS = ['space', 'color', 'density', 'tone'];
   const REQUIRED_STATES = ['ready', 'loading', 'empty', 'error'];
+  // A loading or error state is reached by a data event, not a click: these are the event names the example spec uses.
+  const DATA_EVENT = { loading: 'data requested', error: 'request fails', empty: 'no match' };
   // THE rule for "is this a UI element": the element itself, or the nearest ancestor that carries it, is tagged UI. `e` is `{tags (a Set or an
   // array), ...}`; parentOf(e) gives the parent element or null. One place for the screen-spec step (Flow), the gaps and the gate (U2).
   const isUiTagged = (e, parentOf = x => x.parent) => { for (let c = e, n = 0; c && n < 50; c = parentOf(c), n++) if (c.tags && (c.tags.has ? c.tags.has('UI') : c.tags.includes('UI'))) return true; return false; };
@@ -48,7 +50,7 @@ const Ui = (() => {
   // The same, as the extra inputs of Core.gate: nothing at all when off, so a registry without the setting gets the inputs it always had.
   function requiredInput(cfg) { const r = requiredSetting(cfg); return { ...(r.on ? { uiRequired: true } : {}), ...(r.problem ? { uiRequiredProblem: r.problem } : {}) }; }
   // Same list as Core.LOCATOR_ROLES (test/ui.test.js holds them together): spec locators join acceptance and parity.
-  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
+  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'grid', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
   const isMap = v => v != null && typeof v === 'object' && !Array.isArray(v);
   const normal = t => String(t).replace(/\r\n/g, '\n');
   // A value in a sentence: primitives as JS prints them, anything else as compact JSON.
@@ -96,8 +98,9 @@ const Ui = (() => {
     return { schema: node, root: doc };
   }
   function check(schema, v, root, at, out) {
-    if (schema.$ref) { const r = resolve(schema.$ref, root); return check(r.schema, v, r.root, at, out); }
-    const bad = msg => out.push({ at: at || '/', msg });
+    if (schema.$ref) { const r = resolve(schema.$ref, root); return check(schema.description ? { ...r.schema, description: schema.description } : r.schema, v, r.root, at, out); }
+    // rule: what the schema says this value is, so a refusal teaches the shape (not for the whole document, whose description is long).
+    const bad = msg => out.push({ at: at || '/', msg, ...(at && schema.description ? { rule: schema.description.length > 240 ? `${schema.description.slice(0, 237)}...` : schema.description } : {}) });
     if (schema.type && !typeOk(schema.type, v)) return bad(`must be ${schema.type}`);
     if (schema.enum && !schema.enum.some(x => canon(x) === canon(v))) bad(`must be equal to one of the allowed values (${schema.enum.join(', ')})`);
     if (schema.const !== undefined && canon(schema.const) !== canon(v)) bad(`must be equal to constant`);
@@ -271,11 +274,17 @@ const Ui = (() => {
     const note = (at, msg, fix) => notes.push(fmt(file, at, msg, fix));
     const BIND = reach ? BIND_HERE : BIND_FIRST;
     let spec; try { spec = JSON.parse(text); } catch { return { problems: [`${file} does not parse as JSON`], notes, spec: null }; }
-    for (const e of validate('ui-screen-spec', spec)) err(e.at, `schema: ${e.msg}`);
+    for (const e of validate('ui-screen-spec', spec)) err(e.at, `schema: ${e.msg}`, e.rule && `Rule: ${e.rule}`);
     if (!isMap(spec)) return { problems, notes, spec: null };
-    if (!pack) { err('/template', 'No UI pack is pinned, so the template and components cannot be checked', 'Pin the pack from its kind: ui registry'); return { problems, notes, spec }; }
+    // Without the pack or its template the slots cannot be checked, but the state graph and the catalogue names still can: every clause is listed at once.
+    if (!pack) { err('/template', 'No UI pack is pinned, so the template and components cannot be checked', 'Pin the pack from its kind: ui registry'); checkStates(spec, err, note); return { problems, notes, spec }; }
     const tpl = pack.templates.get(spec.template);
-    if (!tpl) { err('/template', `Unknown template '${show(spec.template)}'`, `Use one of: ${[...pack.templates.keys()].join(', ')}`); return { problems, notes, spec }; }
+    if (!tpl) {
+      err('/template', `Unknown template '${show(spec.template)}'`, `Use one of: ${[...pack.templates.keys()].join(', ')}`);
+      for (const [path, placements] of Object.entries(isMap(spec.slots) ? spec.slots : {})) if (Array.isArray(placements)) placements.forEach((pl, i) => { if (isMap(pl) && !pack.components.get(pl.component)) err(`/slots/${path}/${i}/component`, `'${show(pl.component)}' is not in the catalogue`, reach ? NOT_IN_PACK_HERE : NOT_IN_PACK); });
+      checkStates(spec, err, note);
+      return { problems, notes, spec };
+    }
     if (tpl.t.status !== 'bound') err('/template', `Template '${spec.template}' is ${show(tpl.t.status)}, not bound`, BIND);
     const slots = flattenSlots(tpl.t.slots);
     const data = isMap(spec.data) ? spec.data : {};
@@ -355,14 +364,14 @@ const Ui = (() => {
     const edges = new Map();
     (Array.isArray(spec.transitions) ? spec.transitions : []).forEach((t, i) => {
       if (!isMap(t)) return;
-      for (const a of ['click', 'fill', 'select']) if (isMap(t.on) && isMap(t.on[a]) && !LOCATOR_ROLES.includes(t.on[a].role)) err(`/transitions/${i}/on/${a}`, `Locator role '${show(t.on[a].role)}' is not an acceptance role`);
+      for (const a of ['click', 'fill', 'select']) if (isMap(t.on) && isMap(t.on[a]) && !LOCATOR_ROLES.includes(t.on[a].role)) err(`/transitions/${i}/on/${a}`, `Locator role '${show(t.on[a].role)}' is not an acceptance role`, `Use one of: ${LOCATOR_ROLES.join(', ')}`);
       for (const end of ['from', 'to']) if (!(t[end] in states)) err(`/transitions/${i}/${end}`, `No state '${show(t[end])}'`, `States are: ${names.join(', ')}`);
       edges.set(t.from, [...(edges.get(t.from) || []), t.to]);
     });
     if (initial.length === 1) {
       const seen = new Set([initial[0]]), todo = [initial[0]];
       while (todo.length) for (const n of edges.get(todo.pop()) || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
-      for (const n of names) if (!seen.has(n)) err(`/states/${n}`, `State '${n}' cannot be reached from '${initial[0]}'`, 'No scenario can record it. Add a transition');
+      for (const n of names) if (!seen.has(n)) err(`/states/${n}`, `State '${n}' cannot be reached from '${initial[0]}'`, `No scenario can record it. Add a transition into it, for example ${JSON.stringify({ from: initial[0], to: n, on: { event: DATA_EVENT[n] || 'data arrives' } })}`);
     }
     const locs = new Map();
     for (const [path, pls] of Object.entries(isMap(spec.slots) ? spec.slots : {})) {
@@ -749,6 +758,28 @@ const Ui = (() => {
       return isMap(s) ? { screen: s.screen, path: f.path, status: s.status, component: s.component, ...(s.element ? { element: s.element } : {}), states: Object.keys(isMap(s.states) ? s.states : {}) } : { path: f.path, unreadable: true };
     });
   }
+  // What read_ui_spec_schema returns: the schema a screen spec must fit, one full valid example, and the rules the checker adds on top of
+  // the schema (the ones five rejected mints taught a stage by trial). The example is checked in test/ui-spec-example.test.js.
+  function specSchemaView() {
+    const manifest = S['ui-component-manifest.schema.json'];
+    return {
+      schema: S['ui-screen-spec.schema.json'],
+      example: S['ui-screen-spec.example.json'],
+      locatorRoles: LOCATOR_ROLES,
+      dataShapes: manifest && manifest.$defs && manifest.$defs.shape ? manifest.$defs.shape.enum : null,
+      rules: [
+        'status is "minted" for an agent; a person binds.',
+        'screen equals the mint_ui_spec screen argument and the file name; component is PascalCase; element (optional) is the model element name when that is not a component name.',
+        'A slot key is a template slot path; a sub-slot is written parent.subslot (for example header.actions). Read the template slots with read_ui_pack.',
+        'A placement has id, component (in the pack), props (static values) and bind (data prop name -> key under data). A data prop goes under bind, never props. A bound key has the same shape as the component data prop.',
+        'Every data key has a shape and a source "METHOD /path"; the page test mocks the source with the sample.',
+        'locator {role, name} is the accessible role and name; role is one of locatorRoles. Two placements should not share a role and name.',
+        'states: exactly one has initial: true. Name them ready, loading, empty, error where they apply. A loading state lists the keys still loading under pending; an error state lists failed keys and an error message.',
+        'transitions: {from, to, on}. on is one action: goto, click, fill, select (each {role, name}) or event ("data requested", "data arrives", "request fails"). Every state must be reachable from the initial state, and a loading or error state is reached by a data event from it, as the example does.',
+        'commits: true marks a transition that writes (Save, Delete); it cannot be recorded read-only.'
+      ]
+    };
+  }
   // What read_ui_pack returns: the pinned pack's manifests and templates as the stage must use them.
   function packView(pack, groups) {
     const r = readPack({ components: [...pack.components].sort(byPath), templates: [...pack.templates].sort(byPath) }, groups);
@@ -773,11 +804,13 @@ const Ui = (() => {
     if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return { error: 'spec does not parse as JSON.' }; } }
     if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
     if (typeof screen !== 'string' || !SCREEN_RE.test(screen)) return { error: 'screen must be lower case letters, digits and hyphens, starting with a letter.' };
-    if (doc.screen !== screen) return { error: `spec.screen is ${show(doc.screen)} but screen is ${screen}; the file is ui/${legacy ? 'legacy' : 'specs'}/${screen}.json.` };
-    if (doc.status !== 'minted') return { error: `status must be "minted" (it is ${show(doc.status)}). A person binds a spec with Approve and bind; an agent never does.` };
+    const pre = [];
+    if (doc.screen !== screen) pre.push(`spec.screen is ${show(doc.screen)} but screen is ${screen}; the file is ui/${legacy ? 'legacy' : 'specs'}/${screen}.json.`);
+    if (doc.status !== 'minted') pre.push(`status must be "minted" (it is ${show(doc.status)}). A person binds a spec with Approve and bind; an agent never does.`);
     const path = `ui/${legacy ? 'legacy' : 'specs'}/${screen}.json`, text = JSON.stringify(doc, null, 2) + '\n';
     const r = checkSpec(path, text, { pack, groups, reach });
-    if (r.problems.length) return { error: `The spec fails its checks, so no card was shown. Fix these and mint again:\n${r.problems.map(p => `- ${p}`).join('\n')}` };
+    const all = [...pre, ...r.problems];
+    if (all.length) return { error: `The spec fails its checks, so no card was shown. ${all.length} to fix; fix them all and mint again (read_ui_spec_schema shows the schema and a full valid example):\n${all.map(p => `- ${p}`).join('\n')}` };
     // A legacy draft is never bound and is replaced freely: it is the record of what the old screen was, redrafted until right.
     if (legacy) return supersedes != null ? { error: 'supersedes does not apply to a legacy draft; mint it again to replace it.' } : { path, text, spec: doc, notes: r.notes, supersedes: false };
     let old = null; if (existing != null) { try { old = JSON.parse(existing); } catch { old = {}; } }
@@ -995,6 +1028,6 @@ const Ui = (() => {
     }
     return { skeleton: { screen, placements, states: states.length > 1 ? states.filter(x => x !== 'initial') : states, notes } };
   }
-  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, specOf, elementOf, previewRules, unfinished, requiredSetting, requiredInput };
+  return { legacySkeleton, legacyDraft, specDiff, isPlanned, withoutPlanned, CLOSED_TOKEN_GROUPS, LOCATOR_ROLES, canon, sha256, specList, specSchemaView, packView, specRows, mintSpec, mintCatalogue, planPackEdit, libraryRows, planBind, bindConfirmText, bindResultText, tokenNeeds, libraryClauses, catalogueTokens, pinTokens, validate, tokenGroups, readPack, checkSpec, checkHoldout, pins, latestPin, catalogueGapProposal, packFiles, packHash, packDiff, clauses, approveState, previewStates, approvalCurrent, sameText, sameWarning, isUiTagged, uiElementNames, specOf, elementOf, previewRules, unfinished, requiredSetting, requiredInput };
 })();
 if (typeof module !== 'undefined') module.exports = Ui;
