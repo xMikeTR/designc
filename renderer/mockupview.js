@@ -56,10 +56,13 @@ async function mvLoad(name) {
 // Write text as the mockup's spec. push: a new undo step (an edit); false for undo and redo, which only move along the stack.
 async function mvWrite(name, text, push = true) {
   if (push) { if (!MV.stacks[name]) await mvLoad(name); MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
+  const root = mvRootKey();
   AG.approved.set(mvPath(name), Date.now()); // every mockup write is sanctioned (a person's, or edit_mockup's), so an agent turn never flags it unapproved
   await host.write(mvPath(name), text);
-  MV.cache[name] = { text, spec: mvParse(text), root: mvRootKey() }; MV.rev++;
-  A.tree = await host.tree();
+  if (root !== mvRootKey()) return; // the registry changed while writing; never cache the old one's draft under the new root
+  MV.cache[name] = { text, spec: mvParse(text), root }; MV.rev++;
+  const tree = await host.tree();
+  if (root === mvRootKey()) A.tree = tree;
 }
 // The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
 function mvGuideHtml(count) {
@@ -398,7 +401,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.rev++; renderMockups(); }
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } const was = MV.name; (was ? mvLoad(was) : Promise.resolve()).finally(() => { MV.rev++; renderMockups(); }); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;

@@ -98,3 +98,23 @@ test('live preview snapshots are scoped to the open registry', () => {
   assert.match(view, /function mvSendLive\(live, spec, state\) \{\n  if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
   assert.match(view, /MV\.cache\[name\] = \{ text, spec: mvParse\(text\), root \}/);
 });
+
+test('a write that finishes after a registry switch is discarded, and Reload re-reads the draft first', async () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const grabBlock = (start, end) => view.slice(view.indexOf(start), view.indexOf(end));
+  const code = grabBlock('function mvRootKey', '// The first-run checklist');
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
+    mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
+    host: { read: async () => '{"a":1}', write: () => gate, tree: async () => 'tree-a' } };
+  ctx.MV = { cache: {}, stacks: { m: 's' }, agreed: {}, loading: new Set(), rev: 0 };
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  const pending = vm.runInContext("mvWrite('m', '{\"old\":true}')", ctx);
+  ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
+  release(); await pending;
+  assert.deepEqual(Object.keys(ctx.MV.cache), []);
+  assert.equal(ctx.A.tree, 'old');
+  assert.match(view, /a === 'reload'\) \{[^\n]*mvLoad\(was\)[^\n]*\.finally\(\(\) => \{ MV\.rev\+\+; renderMockups\(\); \}\)/);
+});
