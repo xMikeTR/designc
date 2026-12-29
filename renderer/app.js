@@ -31,7 +31,7 @@ const A = {
   tabs: [], active: null,    // tab ids: file paths or 'special:build' / 'special:improve'
   activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: true,
   modelText: '', model: null, diags: [], gate: null,
-  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
+  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], invariants: [], invariantProblems: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
   ledgerRaw: [], ledger: [], ledgerErrors: [], ledgerFiles: [],
   output: '', running: false, collapsed: new Set(['gaps']), fold: new Map(), suiteOpen: new Set(), index: null,
@@ -257,6 +257,12 @@ async function loadYamlDir(dir, keepText = false) {
 async function loadRegistry() {
   A.yamlErrors = [];
   [A.decisions, A.requirements, A.proposals, A.handovers, A.scenarios, A.evals, A.acceptance, A.gaps] = await Promise.all(REG_DIRS.map(d => loadYamlDir(d, d === 'evals' || d === 'acceptance')));
+  // IC3: invariants.yaml, one list at the registry root. A file that does not parse is a registry error like any other; the list is judged against the model in compileState.
+  {
+    const inv = Invariants.parse(await readText(Invariants.FILE), jsyaml.load);
+    A.invariants = inv.list;
+    if (inv.error) A.yamlErrors.push({ path: Invariants.FILE, line: inv.error.line, msg: inv.error.msg });
+  }
   A.apiContractFiles = (await host.list('contracts/openapi', ['.yaml', '.yml'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   A.apiContractPaths = A.apiContractFiles.map(f => f.path);
   A.tokens = await host.exists(TOKENS) ? await host.read(TOKENS) : null;
@@ -842,11 +848,11 @@ function cmQualityBadge(e) {
 function compileState(text, ov = {}) {
   const model = Core.parse(text, { path: A.cfg.model, resolve: p => (p === A.cfg.model ? text : (A.modelFiles || {})[p] ?? null) });
   const diags = model.elements.size || model.errors.length ? Core.check(model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), features: (A.features || []).map(f => ({ ...f.record, _path: f.path })), proposals: A.proposals, parityScenarios: A.parity || [], workStates: Work.states(A.work || [], A.ledger || []), work: A.work || [], spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: [...A.yamlErrors, ...invariantProblems(model)].map(e => ({ path: e.path, message: e.msg, ...(e.text ? { text: e.text } : {}) })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), features: (A.features || []).map(f => ({ ...f.record, _path: f.path })), proposals: A.proposals, parityScenarios: A.parity || [], workStates: Work.states(A.work || [], A.ledger || []), work: A.work || [], spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   return { model, diags, gate };
 }
 function recompile() {
-  const s = compileState(A.modelText); A.model = s.model; A.diags = s.diags; A.gate = s.gate;
+  const s = compileState(A.modelText); A.model = s.model; A.diags = s.diags; A.gate = s.gate; A.invariantProblems = invariantProblems(s.model);
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1105,7 +1111,7 @@ async function onDiskChanged(paths) {
   if (paths.includes('designc.json')) { await loadSettings(); loadTelemetry(); }
   if (any('telemetry')) loadTelemetry();
   if (paths.some(p => (p === A.cfg.model || Core.modelFiles([p], A.cfg.model).length) && !(A.buffers.get(p) || {}).dirty)) await loadModel();
-  if (REG_DIRS.some(any) || any('factory') || any('work') || any('inbox') || any('verdicts') || any('procedures') || any('study') || any('parity') || any('test-scenarios') || any('domain') || any('behaviour') || any('ui') || any('features')) await loadRegistry();
+  if (REG_DIRS.some(any) || any('factory') || any('work') || any('inbox') || any('verdicts') || any('procedures') || any('study') || any('parity') || any('test-scenarios') || any('domain') || any('behaviour') || any('ui') || any('features') || any(Invariants.FILE)) await loadRegistry();
   if (any('landings')) await loadLandings();
   if (any('changes') && typeof gitRefresh === 'function') gitRefresh();
   if (any('ledger')) { await loadLedger(); await loadDomains(); await loadUi(); }
@@ -2090,7 +2096,7 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
     plan = Core.handoverPlan({
       reuseId: change && change.reuse ? change.reuse : null,
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
-      features: await read('features', ['.yaml', '.yml']),
+      features: await read('features', ['.yaml', '.yml']), invariants: A.invariants,
       landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: ACC, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
@@ -2415,7 +2421,7 @@ function renderStatus() {
   if (!A.root) { st.className = 'statusbar nofolder'; st.innerHTML = `<button data-s="open">No folder open</button>`; return; }
   st.className = 'statusbar';
   const live = A.diags.filter(d => !d.suppressed);
-  const e = live.filter(d => d.sev === 'error').length + A.model.errors.length + A.yamlErrors.length + A.ledgerErrors.length, w = live.filter(d => d.sev === 'warning').length;
+  const e = live.filter(d => d.sev === 'error').length + A.model.errors.length + A.yamlErrors.length + A.invariantProblems.length + A.ledgerErrors.length, w = live.filter(d => d.sev === 'warning').length;
   const g = viewGate(); const hasModel = A.model && A.model.elements.size;
   const pos = A.cursor && A.active && !A.active.startsWith('special:') ? `Ln ${A.cursor.lineNumber}, Col ${A.cursor.column}` : '';
   const lang = A.active && !A.active.startsWith('special:') ? ({ structurizr: 'Structurizr DSL', yaml: 'YAML', p: 'P', json: 'JSON', markdown: 'Markdown', csharp: 'C#', fsharp: 'F#', xml: 'XML', python: 'Python', typescript: 'TypeScript', javascript: 'JavaScript', sql: 'SQL' }[langFor(A.active)] || 'Plain Text') : '';
@@ -2967,6 +2973,7 @@ function designSidebar() {
     + section('scenarios', ArtifactIndex.headerText('Scenarios', rowsOf('scenario')), scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
     + section('acceptance', ArtifactIndex.headerText('Acceptance', rowsOf('acceptance')), acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
     + gapsSection()
+    + invariantsSection()
     + propertiesHtml()
     + loggingHtml()
     + (typeof peasySection === 'function' ? peasySection() : '')
@@ -3054,7 +3061,7 @@ function improveSidebar() {
 function renderPanel() {
   const live = A.diags.filter(d => !d.suppressed);
   const qual = A.root ? qualityNow() : { findings: [], problems: [] };
-  const total = live.length + A.model.errors.length + A.yamlErrors.length + A.ledgerErrors.length + A.workErrors.length + A.workWarnings.length + (A.featureProblems || []).length + qual.findings.length + qual.problems.length + gapProblemRows().reduce((n, [, rs]) => n + rs.length, 0);
+  const total = live.length + A.model.errors.length + A.yamlErrors.length + A.invariantProblems.length + A.ledgerErrors.length + A.workErrors.length + A.workWarnings.length + (A.featureProblems || []).length + qual.findings.length + qual.problems.length + gapProblemRows().reduce((n, [, rs]) => n + rs.length, 0);
   $('#probCount').textContent = A.root ? total : '';
   document.querySelectorAll('[data-panel]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.panel === A.panel)));
   $('#panelClear').style.display = A.panel === 'output' ? '' : 'none';
@@ -3065,7 +3072,7 @@ function renderPanel() {
   if (!A.root) { body.innerHTML = '<div class="pempty">No problems have been detected in the workspace.</div>'; return; }
   const groups = [];
   const spans = modelSpans();
-  groups.push(...Problems.rows({ model: A.model, diags: A.diags, cfgModel: A.cfg.model, decisions: A.decisions, yamlErrors: A.yamlErrors, ledgerErrors: A.ledgerErrors, workErrors: A.workErrors, workWarnings: A.workWarnings, featureProblems: A.featureProblems, proposals: A.proposals }));
+  groups.push(...Problems.rows({ model: A.model, diags: A.diags, cfgModel: A.cfg.model, decisions: A.decisions, yamlErrors: [...A.yamlErrors, ...A.invariantProblems], ledgerErrors: A.ledgerErrors, workErrors: A.workErrors, workWarnings: A.workWarnings, featureProblems: A.featureProblems, proposals: A.proposals }));
   groups.push(...gapProblemRows());
   const qrows = new Map();
   for (const f of qual.findings) { if (!qrows.has(f.file)) qrows.set(f.file, []); qrows.get(f.file).push({ sev: 'warning', msg: f.msg, code: f.code, line: f.line, codeFile: true }); }
@@ -3659,6 +3666,8 @@ document.addEventListener('click', async e => {
   if (d.toggle && !e.target.closest('.acts')) { A.collapsed.has(d.toggle) ? A.collapsed.delete(d.toggle) : A.collapsed.add(d.toggle); renderSidebar(); return; }
   if (d.dir) { A.expanded.has(d.dir) ? A.expanded.delete(d.dir) : A.expanded.add(d.dir); renderSidebar(); return; }
   if (d.delfile) { e.stopPropagation(); return deleteFile(d.delfile); }
+  if (d.invedit) { e.stopPropagation(); return editInvariant(d.invedit); }
+  if (d.invdel) { e.stopPropagation(); return deleteInvariant(d.invdel); }
   if (d.gapmodelled) { e.stopPropagation(); return markGapModelled(d.gapmodelled); }
   if (d.rmrec) { e.stopPropagation(); const [k, ...id] = d.rmrec.split(':'); return removeRecord(k, id.join(':')); }
   if (d.delreq) { e.stopPropagation(); return deleteRequirement(A.requirements.find(r => r.id === d.delreq)); }
@@ -3800,6 +3809,7 @@ document.addEventListener('click', async e => {
   if (a === 'newacc') return newAcceptance();
   if (a === 'depscheck') return checkTestDeps();
   if (a === 'depsinstall') return installTestDeps();
+  if (a === 'newinv') return editInvariant(null);
   if (a === 'newtokens') return createAndOpen(TOKENS, TOKENS_STARTER, 1);
   if (a === 'runfit') return runFitness();
   if (a === 'neweval') return newEval();
