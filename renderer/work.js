@@ -16,7 +16,7 @@ const Work = (() => {
   // A bug entry is what QA (or anyone) saw, in their own words, when there is no Jira issue: one line, plus expected and actual.
   // F3: it may also carry `id` (the line's id in its item, B1, B2: stable, never reused), `key` (the tracker's own id: a Jira or ADO key)
   // and `steps` (the reported repro steps, one line). A jira entry may carry `id` too.
-  const BUG_KEYS = ['expected', 'actual', 'id', 'key', 'steps'];
+  const BUG_KEYS = ['expected', 'actual', 'id', 'key', 'steps', 'given'];
   const LINE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
   const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
 
@@ -664,8 +664,8 @@ const Work = (() => {
     const str = v => (typeof v === 'string' ? v.trim() : '');
     const raw = [];
     list(item && item.evidence).forEach((e, index) => {
-      if (e && typeof e.bug === 'string' && e.bug.trim()) raw.push({ id: str(e.id), key: e.bug.trim(), source: str(e.key), text: e.bug.trim(), expected: str(e.expected), actual: str(e.actual), steps: str(e.steps), index });
-      else if (e && typeof e.jira === 'string' && e.jira.trim()) raw.push({ id: str(e.id), key: e.jira.trim(), source: e.jira.trim(), text: e.jira.trim(), expected: '', actual: '', steps: '', index });
+      if (e && typeof e.bug === 'string' && e.bug.trim()) raw.push({ id: str(e.id), key: e.bug.trim(), source: str(e.key), text: e.bug.trim(), expected: str(e.expected), actual: str(e.actual), steps: str(e.steps), given: str(e.given), index });
+      else if (e && typeof e.jira === 'string' && e.jira.trim()) raw.push({ id: str(e.id), key: e.jira.trim(), source: e.jira.trim(), text: e.jira.trim(), expected: '', actual: '', steps: '', given: '', index });
     });
     const used = new Set(raw.map(r => r.id).filter(Boolean).concat(movedIds(item)));
     let n = 0;
@@ -716,8 +716,19 @@ const Work = (() => {
     const names = reproOfs(rec);
     return names.includes(lineRef(item, line)) || names.includes(line.key) || (!!line.source && names.includes(line.source)) || (lines.length === 1 && names.includes(String(item.id)));
   }
+  // J3: a line with no `given` of its own starts its repro from a guess; the line and the repro card say so until a given is written.
+  const givenGuessed = line => !!line && !String(line.given || '').trim();
   // A repro test scenario file for one bug line: the ids and sentences designc can derive, TODOs for the rest. {path, text}. Named by the
   // line id (<item>-repro-B2); a line with no id (an item with no bug line) takes the next number.
+  // The starting state of a repro: the line's own `given` as written; else a guess from what the line and item name (the screen or element,
+  // what was seen); a TODO only when there is nothing to go on.
+  function startOf(item, line) {
+    if (line.given) return line.given;
+    const el = list(item && item.elements)[0];
+    if (el) return `Given the user is on ${el}${line.actual ? ` (seen: ${line.actual})` : ''}`;
+    if (line.actual) return `Given the bug is present (seen: ${line.actual})`;
+    return 'TODO the state in which the bug happens';
+  }
   function reproStub(item, line, taken = []) {
     const q = v => JSON.stringify(String(v));
     const has = x => list(taken).map(String).includes(x);
@@ -727,9 +738,59 @@ const Work = (() => {
     const r = reqs(item)[0];
     const ref = line.id ? lineRef(item, line) : line.key;
     const text = [`id: ${id}`, `title: ${q(`Repro: ${trunc(line.text, 70)}`)}`, ...(r ? [`requirement: ${q(r)}`] : []), `repro_of: ${q(ref)}`, 'by: person',
-      `given: [${q(line.actual ? `TODO the state in which this happens (seen: ${line.actual})` : 'TODO the state in which the bug happens')}]`,
-      `when: [${q(line.steps ? `TODO what the person does (reported steps: ${line.steps})` : 'TODO what the person does')}]`, `then: [${q(line.expected || 'TODO what should happen')}]`, ''].join('\n');
+      `given: [${q(startOf(item, line))}]`,
+      // Reported steps are the person's own words for what they do, so they go in as they are; only an unknown step stays a TODO.
+      `when: [${q(line.steps || 'TODO what the person does')}]`, `then: [${q(line.expected || 'TODO what should happen')}]`, ''].join('\n');
     return { id, path: `test-scenarios/${id}.yaml`, text };
+  }
+  // fill_repro_scenario: which existing repro file a call names, and the sentences it may write. Pure; {error} or {t, item, given, when, then}.
+  // Only a test scenario that names a bug item's line (repro_of) is ever edited; nothing is created here.
+  function reproFillTarget(a, { testScenarios = [], items = [] } = {}) {
+    for (const f of ['given', 'when', 'then']) {
+      const v = a[f];
+      if (!(typeof v === 'string' || (Array.isArray(v) && v.every(x => typeof x === 'string')))) return { error: `${f} must be a string or a list of strings, not ${Array.isArray(v) ? 'a list with non-string entries' : typeof v}.` };
+    }
+    const sents = f => (Array.isArray(a[f]) ? a[f] : [a[f]]).map(x => x.trim()).filter(Boolean);
+    const out = { given: sents('given'), when: sents('when'), then: sents('then') };
+    for (const f of ['given', 'when', 'then']) {
+      if (!out[f].length) return { error: `${f} is empty. Give at least one plain sentence.` };
+      if (out[f].some(x => /^TODO\b/.test(x))) return { error: `${f} still says TODO. Write the real sentence, or ask the person what it is.` };
+    }
+    if (!String(a.why || '').trim()) return { error: 'why is required: say where each sentence comes from (the bug line, the report, the person).' };
+    const bugs = list(items).filter(i => i && kindOf(i) === 'bug');
+    const t = a.path ? list(testScenarios).find(x => x && x._path === a.path) : (() => {
+      const it = bugs.find(i => i.id === a.item), l = it && bugLines(it).find(x => x.id === a.line);
+      if (!l) return null;
+      const all = list(testScenarios).filter(x => x && reproMatches(it, l, x, bugLines(it)));
+      const open = all.filter(isStub);
+      const pool = open.length ? open : all;
+      if (pool.length > 1) return { ambiguous: pool.map(x => x._path) };
+      return pool[0];
+    })();
+    if (t && t.ambiguous) return { error: `Item ${a.item} line ${a.line} has ${t.ambiguous.length} repro files that match: ${t.ambiguous.join(', ')}. Call again with path set to the one to fill.` };
+    if (!t) return { error: a.path ? `${a.path} is not a test scenario in the registry.` : `Item ${a.item} line ${a.line} has no repro test scenario file. Press Write the repro steps in Work first.` };
+    const item = reproOfs(t).length && bugs.find(i => bugLines(i).some(l => reproMatches(i, l, t, bugLines(i))) || reproOfs(t).includes(i.id));
+    if (!item) return { error: `${t._path} is not a repro test scenario of a bug work item (it has no repro_of that names one). This tool only fills those in; use mint_test_scenarios for a requirement.` };
+    return { t, item, ...out };
+  }
+  // The file text to write for fill_repro_scenario, built from the file as it is on disk (`before`), never from a cached copy: a stale
+  // cache would write old metadata back. {error} when the disk file is not the record the cache named (or is not a mapping).
+  function reproFillText(before, cached, fill, { load, dump }) {
+    let rec; try { rec = load(before); } catch (e) { return { error: `${cached._path} is not valid YAML now (${e.message}). Nothing was written.` }; }
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { error: `${cached._path} is not a mapping now. Nothing was written.` };
+    if (String(rec.id) !== String(cached.id)) return { error: `${cached._path} on disk is test scenario ${rec.id}, not ${cached.id}. Reload and ask again. Nothing was written.` };
+    if (!reproOfs(rec).length) return { error: `${cached._path} on disk no longer has repro_of. Nothing was written.` };
+    // The disk record must still target exactly what the cache named: a relink on disk (even a partial one, or on an item-level repro) must
+    // not take steps drafted for B1 into a file that now names something else. Names are compared as a set, each folded to its line ref.
+    if (fill && fill.item) {
+      const lines = bugLines(fill.item);
+      // A legacy alias (a Jira key two lines share) folds to every line it matches, not just the first.
+      const canon = n => { const ls = lines.filter(x => reproMatches(fill.item, x, { repro_of: n }, lines)); return ls.length ? ls.map(l => lineRef(fill.item, l)) : [n]; };
+      const set = r => [...new Set(reproOfs(r).flatMap(canon))].sort();
+      const was = set(cached), now = set(rec);
+      if (was.length !== now.length || was.some((x, i) => x !== now[i])) return { error: `${cached._path} on disk now names different targets (repro_of: ${reproOfs(rec).join(', ')}, was ${reproOfs(cached).join(', ')}). Reload and ask again. Nothing was written.` };
+    }
+    return { text: dump({ ...rec, given: fill.given, when: fill.when, then: fill.then }) };
   }
   // The last recorded result of a test scenario: the Factory's `stage_verdict` of stage `scenario` naming it. {outcome, ts} or null when
   // none exists. designc has no runner of its own for test scenarios; no result is "not run yet", never a pass.
@@ -754,6 +815,8 @@ const Work = (() => {
       } else for (const l of lines) {
         const own = mine.filter(t => reproMatches(item, l, t, lines));
         const what = `${l.id} "${trunc(l.text, 60)}"`;
+        const stub = !own.length && list(testScenarios).find(t => t && reproOfs(t).length && isStub(t) && reproMatches(item, l, t, lines));
+        if (stub) { add(`Bug line ${what} has a repro file (${stub.id}) that still has TODO in its given, when or then. Write the repro steps.`, { action: 'repro', label: `Write the repro steps for ${l.id}`, line: l, alts: [{ action: 'reprodraft', label: 'Draft with the agent', line: l, secondary: true }] }); continue; }
         if (!own.length) { add(`Bug line ${what} has no repro test scenario (a test scenario with repro_of: ${JSON.stringify(lineRef(item, l))}).`, { action: 'repro', label: `Write a repro test for ${l.id}: ${trunc(l.text, 40)}`, line: l }); continue; }
         // Done needs the repro to pass where a result exists; with none recorded it is only "not run yet".
         const res = own.map(t => ({ t, r: scenarioResult(ledger, t.id) }));
@@ -850,7 +913,7 @@ const Work = (() => {
   }
   // One new bug entry as the flow line prefill() writes. line: {summary, expected, actual, id, key, steps}.
   function lineEntry(l) {
-    const parts = [`bug: ${jq(l.summary)}`, ...['expected', 'actual', 'id', 'key', 'steps'].filter(k => typeof l[k] === 'string' && l[k].trim()).map(k => `${k}: ${jq(l[k].trim())}`)];
+    const parts = [`bug: ${jq(l.summary)}`, ...['expected', 'actual', 'id', 'key', 'steps', 'given'].filter(k => typeof l[k] === 'string' && l[k].trim()).map(k => `${k}: ${jq(l[k].trim())}`)];
     return `  - { ${parts.join(', ')} }`;
   }
   // The next free line id of an item: one past every B<n> it uses (explicit, derived or moved away: a tombstone keeps its id).
@@ -961,6 +1024,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, givenGuessed, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

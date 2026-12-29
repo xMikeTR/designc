@@ -238,3 +238,34 @@ test('main.js wiring: automatic paths are quiet, the approval has its own handle
   assert.match(main, /handle\('settings:approve'/);
   assert.match(main, /TS\.createGate\(/);
 });
+
+test('Jira host trust: an origin is asked once, remembered per origin, and nothing is remembered for a bad address', () => {
+  assert.equal(TS.jiraHostKey('https://Demo.Example.net/'), 'https://demo.example.net');
+  assert.equal(TS.jiraHostKey('https://demo.example.net:443/x'), 'https://demo.example.net');
+  assert.equal(TS.jiraHostKey('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
+  assert.equal(TS.jiraHostKey('nonsense'), null);
+  assert.equal(TS.jiraHostKnown(undefined, 'https://a.example.net'), false);
+  let list = TS.jiraHostRemember(undefined, 'https://a.example.net');
+  assert.deepEqual(list, ['https://a.example.net']);
+  assert.equal(TS.jiraHostKnown(list, 'https://a.example.net'), true);
+  assert.equal(TS.jiraHostKnown(list, 'https://b.example.net'), false);       // per host
+  assert.equal(TS.jiraHostKnown(list, 'https://a.example.net:8080'), false);  // the port is part of it
+  assert.equal(TS.jiraHostKnown(list, TS.jiraHostKey('http://a.example.net')), false);  // and so is the scheme
+  assert.equal(TS.jiraHostKnown(['a.example.net'], TS.jiraHostKey('https://a.example.net')), false);  // an old bare-host entry is not trusted
+  assert.deepEqual(TS.jiraHostRemember(list, 'https://a.example.net'), ['https://a.example.net']);
+  assert.deepEqual(TS.jiraHostRemember(list, null), ['https://a.example.net']);
+  const ask = TS.jiraHostAsk('https://a.example.net');
+  assert.equal(ask.message, 'Send your Jira token to https://a.example.net?');
+  assert.match(ask.detail, /If you say no, nothing is sent/);
+});
+
+test('Jira host trust lives in the user\'s state file, never in the registry settings', () => {
+  const fs = require('fs'), path = require('path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const h = /handle\('bugs:jira'[\s\S]*?\n\}\);/.exec(main)[0];
+  assert.match(h, /state\.jiraHosts/);
+  assert.doesNotMatch(h, /readSettings\(\)\.jiraHosts|bugImport\.trusted/);
+  // the confirm comes after the address, keys and token are validated and before the script runs
+  assert.ok(h.indexOf('JIRA_TOKEN is not set') < h.indexOf('jiraHostAsk') && h.indexOf('jiraHostAsk') < h.indexOf('execFile'));
+  assert.match(h, /return \{ declined: true/);
+});

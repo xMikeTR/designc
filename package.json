@@ -69,6 +69,7 @@
       "llm-net.js",
       "sample-codebase/**",
       "renderer/**",
+      "scripts/fetch-jira.py",
       "metamodel/**",
       "docs/guide.html",
       "docs/guide/**",
@@ -101,6 +102,7 @@
       "sample-registry/**",
       "sample-codebase/**",
       "designc-mcp.js",
+      "scripts/fetch-jira.py",
       "node_modules/node-pty/**",
       "audit/semgrep/**"
     ],

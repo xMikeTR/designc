@@ -41,9 +41,29 @@ def safe_image_name(name):
     return base if base and IMAGE_EXT.search(base) else None
 
 
+def _origin(url):
+    u = urllib.parse.urlparse(url)
+    return (u.scheme, u.hostname, u.port or {'http': 80, 'https': 443}.get(u.scheme))
+
+
 def same_origin(url, base):
-    a, b = urllib.parse.urlparse(url), urllib.parse.urlparse(base)
-    return (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port)
+    return _origin(url) == _origin(base)
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Follows redirects, but the credentials only ever travel to the base url's origin: a redirect to any other scheme, host
+    or port is followed without the Authorization header (and any cookie), never with it."""
+    def __init__(self, base):
+        self.base = base
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not same_origin(newurl, self.base):
+            for h in ('Authorization', 'Cookie', 'Proxy-authorization'):
+                for d in (new.headers, new.unredirected_hdrs):
+                    for k in [k for k in d if k.lower() == h.lower()]:
+                        del d[k]
+        return new
 
 
 def save_image(fetcher, url, folder, name, taken):
@@ -74,12 +94,13 @@ class Fetcher:
     def __init__(self, base, headers):
         self.base = base.rstrip('/')
         self.headers = headers
+        self.opener = urllib.request.build_opener(_Redirects(self.base))
 
     def get(self, path, params):
         url = self.base + path + '?' + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers=self.headers, method='GET')
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with self.opener.open(req, timeout=60) as r:
                 return json.loads(r.read().decode('utf-8'))
         except urllib.error.HTTPError as e:
             raise HttpError(e.code)
@@ -92,7 +113,7 @@ class Fetcher:
         headers = {k: v for k, v in self.headers.items() if k != 'Accept'}
         req = urllib.request.Request(url, headers=headers, method='GET')
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with self.opener.open(req, timeout=60) as r:
                 data = r.read(IMAGE_MAX + 1)
         except urllib.error.HTTPError as e:
             raise RuntimeError(f'HTTP {e.code}')
@@ -220,6 +241,7 @@ def render(issue, base, images=()):
     head = ['---', f'id: {key}', f'title: {title}', f'source: {base.rstrip("/")}/browse/{key}']
     if fields.get('updated'):
         head.append(f'version: {one_line(fields["updated"])}')
+    head.append('description-format: ' + ('markdown' if isinstance(fields.get('description'), dict) else 'auto'))
     head.append('jira: ' + json.dumps(jira_block(fields), ensure_ascii=False, separators=(', ', ': ')))
     head.append('---')
     d = fields.get('description')
