@@ -34,6 +34,8 @@ test('user can open a mockup, see it drawn, and switch its state', async () => {
 });
 
 test('an unreadable spec.json shows why with a Reload button, does not retry in a loop, and Reload draws it once it is readable', async () => {
+  // chmod 000 does not block reads on Windows or for root, so the failure cannot be staged there.
+  test.skip(process.platform === 'win32' || (process.getuid && process.getuid() === 0), 'chmod cannot make the file unreadable here');
   const { reg } = copyRegistry('fixtures/ui-registry');
   const dir = path.join(reg, 'mockups/bordereaux');
   fs.mkdirSync(dir, { recursive: true });
