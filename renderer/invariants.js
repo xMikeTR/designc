@@ -25,6 +25,8 @@ const Invariants = (() => {
 
   // The registry file text -> { list, error }. An absent or empty file is an empty list; a file that is not a mapping with a list is an error.
   function parse(fileText, load) {
+    // A file that exists but could not be read (refused symlink, permissions) is an error, never "no invariants".
+    if (fileText && typeof fileText === 'object' && fileText.unreadable) return { list: [], error: { line: 1, msg: `could not be read (${fileText.unreadable})`, unreadable: true } };
     if (fileText == null || !String(fileText).trim()) return { list: [], error: null };
     let o;
     try { o = load(fileText); } catch (e) { return { list: [], error: { line: (e.mark && e.mark.line + 1) || 1, msg: e.reason || e.message } }; }
@@ -89,6 +91,7 @@ const Invariants = (() => {
 
   // The registry errors of a parsed file against the model, as {path, line, msg}: the parse error, else each validation sentence.
   function registryErrors(parsed, model) {
+    if (parsed.error && parsed.error.unreadable) return [{ path: FILE, line: 1, msg: parsed.error.msg, text: `${FILE}: ${parsed.error.msg}` }];
     if (parsed.error) return [{ path: FILE, line: parsed.error.line, msg: parsed.error.msg }];
     return validate(parsed.list, { elements: elementsOf(model) }).map(msg => ({ path: FILE, line: 1, msg, text: `${FILE}: ${msg}` }));
   }

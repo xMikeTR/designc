@@ -163,7 +163,7 @@ test('sidebar: an unreadable invariants.yaml (parse error or a blank `-` row) re
   assert.equal(calls.toast.length, 6);
 });
 
-test('headless: a cyclic YAML alias in rule or severity is reported by type, and a symlinked invariants.yaml outside the registry is ignored', () => {
+test('headless: a cyclic YAML alias in rule or severity is reported by type, and a symlinked invariants.yaml outside the registry is a registry error, not read', () => {
   const os = require('node:os'), H = require('../headless/index.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-'));
   try {
@@ -174,9 +174,18 @@ test('headless: a cyclic YAML alias in rule or severity is reported by type, and
     const text = registry();
     assert.match(text, /rule must be a string, got an array/);
     assert.match(text, /severity must be hard or soft, got an array/);
-    // a symlink leaving the registry is not read (so its bad content raises nothing)
+    // a symlink leaving the registry is not read (its content is never judged) but is refused, never treated as "no invariants"
     const outside = path.join(tmp, 'outside.yaml'); fs.writeFileSync(outside, 'nonsense: 1\n');
     fs.rmSync(path.join(reg, 'invariants.yaml')); fs.symlinkSync(outside, path.join(reg, 'invariants.yaml'));
+    assert.match(registry(), /invariants\.yaml.*could not be read \(Path is outside the open folder\)/);
+    assert.doesNotMatch(registry(), /expected an invariants/);
+    // a missing file is still optional
+    fs.rmSync(path.join(reg, 'invariants.yaml'));
     assert.equal(registry(), '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('parse: an unreadable file is an error, a missing one is none', () => {
+  assert.match(Inv.parse({ unreadable: 'EACCES' }, () => null).error.msg, /could not be read \(EACCES\)/);
+  assert.deepEqual(Inv.parse(null, () => null), { list: [], error: null });
 });
