@@ -171,12 +171,13 @@ function digestHtml() {
   const failed = d.failed.map(f => row(`${esc(f.text)}${open(f.item)}`)).join('');
   const done = d.done.map(x => row(`${esc(x.item)}${x.commit ? ` <span class="desc">at ${esc(String(x.commit).slice(0, 7))}</span>` : ''}${open(x.item)}`)).join('');
   const waiting = d.waiting.map(w => row(`${esc(w.text)}${open(w.item)}`)).join('');
-  const sec = (title, body, hint) => `<div class="note"><b>${esc(title)}</b>${body ? `<ul>${body}</ul>` : `<div class="desc">${esc(hint)}</div>`}</div>`;
+  // Only sections with something in them are drawn; the empty ones fold into one line, so the work items stay near the top.
+  const sec = (title, body) => `<div class="note"><b>${esc(title)}</b><ul>${body}</ul></div>`;
+  const parts = [['Needs a decision', d.needs, needs], ['Failed a gate', d.failed, failed], ['Built since last look', d.done, done], ['Waiting', d.waiting, waiting]];
+  const full = parts.filter(p => p[1].length), empty = parts.filter(p => !p[1].length);
+  const line = full.length ? '' : `<div class="note" data-digestempty>Nothing new. ${d.wip.active} active, WIP limit ${d.wip.limit}.</div>`;
   return `<div class="block"><h3>Digest<span class="spacer"></span><button class="btn" data-work="seen" title="Clears Built since last look. What needs you stays until it is answered or closed">Mark as seen</button></h3>
-    ${sec(`Needs a decision (${d.needs.length})`, needs, 'Nothing waits for you.')}
-    ${sec(`Failed a gate (${d.failed.length})`, failed, 'No gate is failing and no claimed built is unproven.')}
-    ${sec(`Built since last look (${d.done.length})`, done, 'Nothing finished since you last looked.')}
-    ${sec(`Waiting (${d.waiting.length})`, waiting, `Nothing is held back. ${d.wip.active} active, WIP limit ${d.wip.limit}.`)}</div>`;
+    ${full.map(p => sec(`${p[0]} (${p[1].length})`, p[2])).join('')}${line}${full.length && empty.length ? `<div class="desc" data-digestempty>Nothing in: ${esc(empty.map(p => p[0]).join(', '))}.</div>` : ''}</div>`;
 }
 
 // Has the design moved under each frozen item ? Runs after render, re-renders once when a
@@ -616,6 +617,10 @@ function workItemHtml(it, st, active) {
     <div class="ta">${btn.join('')}</div></div>`;
 }
 
+// The explanation under Work is one line until More is pressed; the choice is kept in this machine's storage.
+const workIntroKey = () => `designc.workIntro:${A.root ? (A.root.root || A.root.name) : ''}`;
+function workIntroOpen() { try { return localStorage.getItem(workIntroKey()) === '1'; } catch { return false; } }
+function workIntroToggle() { try { localStorage.setItem(workIntroKey(), workIntroOpen() ? '0' : '1'); } catch { /* no storage: it stays folded */ } renderAll({ keepEditor: true }); }
 function renderWork() {
   const el = $('#special');
   if (!A.work) { el.innerHTML = '<div class="note">Loading work items…</div>'; return; }
@@ -626,10 +631,11 @@ function renderWork() {
     const active = A.work.filter(i => st[i.id] === 'active');
     return `<h2>${esc(title)} (${items.length})</h2>${items.map(i => workItemHtml(i, st, active)).join('') || '<div class="note">None.</div>'}`;
   };
+  const more = workIntroOpen();
   el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn primary" data-work="new">New item</button></h3>
-    <div class="note" data-workhint><b>One work item = one handover.</b> List every requirement you want built together; Factory breaks it into tasks.</div>
-    <div class="note">One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Three gates, three questions: <b>Start work</b> (Ready to start / N things first) asks whether the design is ready for this item; <b>Send off</b> (on the change) pushes the design as a registry PR, no code needed; <b>Built</b> asks whether the code is done: it is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div></div>
-    ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Built')}</div>`;
+    <div class="note" data-workhint><b>One work item = one handover.</b> List every requirement you want built together; Factory breaks it into tasks. <button class="lnk" data-work="intro" aria-expanded="${more}">${more ? 'Less' : 'More'}</button></div>
+    ${more ? `<div class="note" data-workmore>One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Three gates, three questions: <b>Start work</b> (Ready to start / N things first) asks whether the design is ready for this item; <b>Send off</b> (on the change) pushes the design as a registry PR, no code needed; <b>Built</b> asks whether the code is done: it is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div>` : ''}</div>
+    ${digestHtml()}${inboxHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Built')}${scopeBlockHtml()}${featuresHtml()}</div>`;
   refreshRecheck();
   refreshDigest();
 }
@@ -706,7 +712,7 @@ function depthHtml(req, { reqId }) {
   const btn = a => `<button class="lnk${a.secondary ? ' gapalt' : ''}" data-flow="${esc(a.action)}" data-req="${esc(reqId)}"${a.id ? ` data-el="${esc(a.id)}"` : ''}>${esc(a.label)}</button>`;
   return `<div class="l2 depthline" data-depth="${esc(dp.risk || 'none')}" data-depth-enough="${dp.enough === true}">${l.text ? `${esc(l.text)} ` : '<span class="hint">No risk set.</span> '}${l.actions.map(btn).join(' ')}</div>`;
 }
-// gaps: the Critical gaps card (renderer/gapsview.js) goes above the flow line. Off by default, so another view that draws the flow line stays as it is.
+// gaps: the Gaps card (renderer/gapsview.js) goes above the flow line. Off by default, so another view that draws the flow line stays as it is.
 function flowHtml(reqId, { gaps = false } = {}) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return '';
   const f = Flow.of(flowState(req));
@@ -1088,6 +1094,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.work === 'freeze') { const it = (A.work || []).find(i => i.id === id); if (it) freezeHandover(it); }
   else if (t.dataset.work === 'dispatch') { const it = (A.work || []).find(i => i.id === id), f = workFrozen()[id]; if (it && f) dispatchHandover(f.handover, it); }
   else if (t.dataset.work === 'gate') showActivity('design');
+  else if (t.dataset.work === 'intro') workIntroToggle();
   else if (t.dataset.work === 'seen') { markLooked(); WK.digest = null; refreshDigest(); }
   else if (t.dataset.work === 'addreq') workAddToRequirement(id, t.dataset.el);
   else if (t.dataset.work === 'additem') workAddToItem(t.dataset.req, t.dataset.el);

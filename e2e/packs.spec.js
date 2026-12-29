@@ -384,7 +384,7 @@ test('no UI pack: the screen spec step shows, Not for this one records screen_sp
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveText('Not for this one');
   await expect(flow.locator('[data-flow="noscreen"]')).toHaveClass(/gapalt/);
   await expect(flow.locator('.flowdot[title^="screen spec"]')).toHaveText('○');
-  // The Critical gaps card shows one row for the missing pack, and no row per screen.
+  // The Gaps card shows one row for the missing pack, and no row per screen.
   const gaps = page.locator('#sbBody [data-gaps="QT-1"]');
   await expect(gaps.locator('[data-gap="uipack"]')).toContainText('No UI pack pinned');
   await expect(gaps.locator('[data-gap^="screen:"]')).toHaveCount(0);

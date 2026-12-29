@@ -14,7 +14,7 @@
      screens: [{screen, component, path, bound: bool, approved: bool, rendered: bool, approvable: bool, blocked: 'fix'|'render'|null (Ui.approveState), why, clause, pin: bool}], legacy: [{screen, component}]
      model: the parsed model (Core.parse); resolve: node => Landing.resolve(index, node) (to find an ambiguous landing node)
      plan: the dry run's Core.handoverPlan result, or refused: its refusal text; neither: the dry run has not finished (builder rows wait)
-   Returns [{lens: 'po'|'builder', key, label, detail, action, alt?}] where action is null (no editor exists for it) or
+   Returns [{lens: 'po'|'builder', key, label, detail, action, alt?, blocks?}] (blocks: true only for what the gate or the real build refuses; every other row is advice and never stops a freeze) where action is null (no editor exists for it) or
      {type: 'flow', action, label, item?, element?}   a flow.js `next` action (flowNext in app.js runs it),
      {type: 'data', attr, value, label, title?}       a button the document click handler already runs (data-file, data-tsbind, ...),
      {type: 'clause', clause}                         a gate clause: the view draws the buttons clauseActions() gives it. */
@@ -69,8 +69,8 @@ const Gaps = (() => {
     if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
     const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n)))).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) && !(c.kind === 'acceptance' && c.todo && !(s.acceptance > 0)));
-    clauses.slice(0, MAX_GATE).forEach((c, i) => out.push(row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c })));
-    if (clauses.length > MAX_GATE) out.push(row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null));
+    clauses.slice(0, MAX_GATE).forEach((c, i) => out.push({ ...row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c }), blocks: true }));
+    if (clauses.length > MAX_GATE) out.push({ ...row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null), blocks: true });
     const landed = step('landed');
     if (landed && landed.state === 'open') out.push(row('po', 'landing', s.landing === 'proposed' ? 'Where it lands is not approved' : 'Not placed on the code map', s.landing === 'proposed' ? 'The change is drawn but nobody has approved it, so the handover carries no landing.' : 'Nothing says where the change goes in the code.', flowAct(by.landed)));
     return out;
@@ -95,6 +95,7 @@ const Gaps = (() => {
       } else if (/no code area, own or inherited/.test(msg)) {
         for (const [, id] of msg.matchAll(/'([^']+)'/g)) out.push(row('builder', `code:${id}`, `${id} has no code area`, 'Neither the element nor its container declares d.code, so the handover is refused: the build cannot succeed without somewhere to write.', { type: 'data', attr: 'data-a', value: 'suggestcode', el: id, label: 'Suggest code areas', title: 'Matches designed elements to the code map by name; you see every area before anything is written' }));
       } else out.push(row('builder', 'refused', 'The handover cannot be built', msg, null));
+      out.forEach(r => { r.blocks = true; }); // the real build refused: these stop a freeze
       return out;
     }
     if (!plan) return out;

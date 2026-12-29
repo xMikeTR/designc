@@ -251,7 +251,7 @@ test('a requirement shows its critical gaps; one button opens the existing edito
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const card = page.locator('#sbBody [data-gaps="FARE-1"]');
   // The PO / tester lens: what is missing from the requirement, each with the existing button for it.
-  await expect(card).toContainText('Critical gaps');
+  await expect(card).toContainText('Gaps');
   await expect(card.locator('[data-gap="acceptance"] button')).toHaveText(['Write', 'Draft with the agent']);
   await expect(card.locator('[data-gap="scenarios"] button')).toHaveText(['Write', 'Draft with the agent']);
   await expect(card.locator('[data-gap="acceptance"] button.gapalt')).toHaveText('Draft with the agent');
