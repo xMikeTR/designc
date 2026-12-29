@@ -1165,6 +1165,43 @@ handle('factory:check', async req => {
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+// The preview kit (Factory owns it; designc keeps no copy): `factory-s2 kit status|add --app <dir>`. The program is derived from the same
+// Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard
+// (never a renderer-supplied absolute path), execFile with fixed arguments, 60 s. `add` runs only from a button press; status only reads.
+// Anything but a clean answer is {unavailable: reason}.
+// The wizard's app path is repo/dir, or just the repo alias for an app at that repo's root (codeTarget only knows alias + '/').
+function kitTarget(p, rel) {
+  const repos = repoRoots();
+  if (repos && Object.prototype.hasOwnProperty.call(repos, rel)) return { base: repos[rel], rel: '' };
+  return codeTarget(p, rel);
+}
+handle('factory:kit', async req => {
+  if (!root) return { unavailable: 'no folder is open' };
+  const action = req && req.action;
+  if (action !== 'status' && action !== 'add') return { unavailable: 'unknown kit action' };
+  const d = FactoryCheck.derive(readSettings().dispatch, 'kit');
+  if (d.error) return { unavailable: d.error };
+  let app;
+  try { const t = kitTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
+  if (!fs.existsSync(app)) return { unavailable: 'the app folder was not found' };
+  if (action === 'status' && req.explicit !== true) {
+    // The automatic read when the wizard opens never asks: an untrusted folder or unapproved settings answer {untrusted}, and the row offers a button.
+    if (state.trustAllFolders !== true && !folderTrusted()) return { untrusted: true };
+    if (!(await gateCheck('factory', { quiet: true })).ok) return { untrusted: true };
+  } else { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
+  const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
+  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update);
+  const auto = action === 'status' && req.explicit !== true, inh = await inheritList(auto, !auto);   // the automatic read never opens a dialog
+  return new Promise(resolve => {
+    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+      if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
+      if (err && err.killed) return resolve({ unavailable: 'it did not finish in 60 seconds' });
+      if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
+      const code = err ? err.code : 0;
+      resolve(action === 'status' ? FactoryCheck.parseKitStatus(stdout, code, stderr) : FactoryCheck.parseKitAdd(stdout, code, stderr));
+    });
+  });
+});
 // Build can attach to one Factory-owned source session. A native picker chooses the original repo, and only the
 // approved Factory command can be called. Background refresh never prompts for trust or starts the runtime.
 const sessionDetached = { unavailable: 'Attach to a Factory session first.', reattach: true };

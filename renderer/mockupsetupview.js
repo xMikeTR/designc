@@ -3,7 +3,7 @@
    The rules (detection, the vite line, the config merge) are renderer/mockup-setup.js; reading and writing the codebase is main's
    mockup-setup-io.js. Loaded after mockupview.js (uses MV, A, host, $, esc, toast, readText, loadSettings, proposeCard, fileDiffHtml,
    toggleAgent, plural). Nothing here reaches the model, the gate or a handover. docs/mockups.md "Setting up real components". */
-const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '' };
+const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null };
 const MS_KIT_KEY = () => `designc.mockup-kit:${A.root ? JSON.stringify(A.root) : ''}`;
 const MS_APP_KEY = () => `designc.mockup-app:${A.root ? JSON.stringify(A.root) : ''}`;
 const msApp = () => (MS.detect && MS.detect.apps || []).find(a => a.id === MS.app) || null;
@@ -35,6 +35,48 @@ async function msDetect() {
   }
   const a = msApp();
   if (MS.url == null) MS.url = msSavedUrl() || (a ? a.url : '');
+  return msKitStatus();
+}
+// The Preview kit row: `factory-s2 kit status` for the chosen app, through main (which derives the command from the Dispatch setting).
+// Reads only. fk is null while loading, else FactoryCheck.parseKitStatus's answer.
+// explicit: a button the person pressed (main may then ask to trust the folder); the automatic read never prompts and answers {untrusted}.
+async function msKitStatus(explicit) {
+  const a = msApp(); MS.fkConfirm = false;
+  if (!a || FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit').error) { MS.fk = null; return; }
+  MS.fk = null; renderMockups(); // the old app's buttons go before the new answer is awaited
+  let r; try { r = await host.factoryKit({ action: 'status', app: a.at, explicit: !!explicit }); } catch (e) { r = { unavailable: String(e.message || e) }; }
+  if (msApp() !== a) return; // another app was chosen while this read ran: its answer is not this app's
+  MS.fk = r && typeof r === 'object' ? r : { unavailable: 'no answer' };
+}
+// A button on the kit row. add/confirm/setup/retry; nothing is written until add, and add only runs from a press.
+// appId and state are what the pressed button was drawn for; a press that no longer matches the chosen app and the row is dropped.
+async function msKitAct(act, update, appId, state) {
+  const a = msApp();
+  if (appId != null && (!a || a.id !== appId)) return;
+  if (state && FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm).state !== state) return;
+  if (act === 'setup') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-dispatch'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+  if (act === 'confirm') { MS.fkConfirm = true; return renderMockups(); }
+  if (act === 'retry' || act === 'check') { MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(true); return renderMockups(); }
+  if (act !== 'add' || !a) return;
+  MS.busy = 'kit-add'; MS.fkMsg = null; renderMockups();
+  let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
+  MS.busy = '';
+  if (r && r.ok) { MS.fkMsg = { ok: true, text: update ? 'Updated the preview kit.' : 'Added the preview kit.' }; await msDetect(); return renderMockups(); }
+  const conflict = !!(r && r.refused && r.state === 'conflict');   // a path in the way (a folder where a file belongs): --update cannot fix it
+  MS.fkMsg = { ok: false, conflict, text: conflict ? `Factory refused: a path in the app is in the way${r.files.length ? ` (${r.files.join(', ')})` : ''}${r.reason ? `: ${r.reason}` : ''}. Fix or remove it by hand (a folder where a file belongs, or the reverse), then press Try again.` : r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
+  await msKitStatus();
+  // A plain add that Factory refused on a behind kit: the next press is the confirmed update, with the files it named.
+  if (r && r.refused && !conflict && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
+  renderMockups();
+}
+function msKitRow() {
+  const row = FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm);
+  // A path conflict says "press Try again": that is the button, whatever the status row would offer (Update kit on behind, none on current).
+  const b = MS.fkMsg && MS.fkMsg.conflict && (row.state === 'behind' || row.state === 'current') ? { action: 'retry', label: 'Try again' } : row.button, busy = MS.busy === 'kit-add';
+  const btn = b ? `<button class="btn${b.action === 'add' || b.action === 'confirm' ? ' primary' : ''}" data-ms-kit-act="${b.action}" data-app="${esc(MS.app)}" data-state="${row.state}" ${b.update ? 'data-update="1"' : ''} ${busy ? 'disabled' : ''}>${esc(busy ? 'Working…' : b.label)}</button>` : '';
+  const files = row.files.length ? `<ul>${row.files.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : '';
+  const col = row.state === 'current' ? 'var(--ok, #1a7f37)' : row.state === 'unavailable' ? 'var(--err)' : 'inherit';
+  return `<div class="note" data-ms-fkit="${row.state}"><b>Preview kit</b>: <span style="color:${col}">${esc(row.text)}</span>${row.detail ? `<br>${esc(row.detail)}` : ''}${files}${btn ? `<div class="acts">${btn}</div>` : ''}${MS.fkMsg ? `<div data-ms-res style="color:${MS.fkMsg.ok ? 'var(--ok, #1a7f37)' : 'var(--err)'}" role="status">${esc(MS.fkMsg.text)}</div>` : ''}</div>`;
 }
 const msClose = () => { MV.setup = false; renderMockups(); };
 
@@ -141,9 +183,10 @@ function renderMockupSetup() {
   const pageDone = app && !plan.missing.length;
   const s1 = msStep(1, 'Add the preview page', `<div class="note">designc frames one small page of your app's dev server and draws the draft with your own components. The kit has it (${MockupSetup.KIT_FILES.map(f => `<code>${f}</code>`).join(', ')}); this copies it into <code>${esc(msRel(app, MockupSetup.PREVIEW_DIR))}/</code>.</div>
     <div class="note">Factory hash-checks <code>ui-contract/preview/**</code>, so adding these files under a frozen handover that is not built yet may trip <code>ui_baselines_modified</code>. Add them before you freeze, or expect to re-freeze.</div>
-    <div class="note">${pageDone ? 'The app has all three files.' : `Missing in the app: ${plan.missing.map(f => `<code>${f}</code>`).join(', ')}.`} ${app && !app.kit ? `<span style="color:var(--warn)"><code>SpecPreview.tsx</code> is not in that folder: install the UI contract kit into the app first.</span>` : ''}</div>
+    <div class="note">${pageDone ? 'The app has all three files.' : `Missing in the app: ${plan.missing.map(f => `<code>${f}</code>`).join(', ')}.`} </div>
+    ${app ? msKitRow() : ''}
     <div class="note" data-ms-kit>${kitLine}${MS.kitErr ? `<br><span style="color:var(--err)">${esc(MS.kitErr)}</span>` : ''}</div>
-    <div class="acts">${msBtn('kit', MS.kit ? 'Choose another kit folder…' : 'Choose kit folder…')} ${msBtn('page', pageDone ? 'Update the preview page' : 'Add the preview page', { primary: !pageDone, off: !MS.kit || !app, title: MS.kit ? 'Shows the files as a card for you to approve' : 'Choose the kit folder first' })}</div>${msRes(MS.res.page)}`);
+    <div class="acts">${msBtn('kit', 'Use another copy…')} ${msBtn('page', pageDone ? 'Update the preview page' : 'Add the preview page', { primary: !pageDone, off: !MS.kit || !app, title: MS.kit ? 'Shows the files as a card for you to approve' : 'Choose the kit folder first' })}</div>${msRes(MS.res.page)}`);
   const cors = app && app.corsOk;
   const s2 = msStep(2, 'Dev server', `<div class="note">Where the page is served. Start your dev server in the app (usually <code>npm run dev</code>). The port was ${app ? esc(app.portFrom) : 'the default'}: ${app ? app.port : MockupSetup.DEFAULT_PORT}.</div>
     <label class="chk" style="display:flex;gap:6px;align-items:center">Address <input data-ms-url value="${esc(MS.url || '')}" style="flex:1;min-width:320px" spellcheck="false" aria-label="Preview page address"></label>
@@ -159,6 +202,8 @@ function renderMockupSetup() {
 }
 
 document.addEventListener('click', e => {
+  const k = e.target.closest('[data-ms-kit-act]');
+  if (k) { msKitAct(k.dataset.msKitAct, k.dataset.update === '1', k.dataset.app, k.dataset.state); return; }
   const b = e.target.closest('[data-ms]'); if (!b) return;
   const a = b.dataset.ms;
   if (a === 'close') msClose();
@@ -174,4 +219,10 @@ document.addEventListener('click', e => {
   else if (a === 'done') { MV.real = true; MV.setup = false; renderMockups(); }
 });
 document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ms-url]')) MS.url = e.target.value; });
-document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-ms-app]')) { MS.app = e.target.value; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ } const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; renderMockups(); } });
+// A different app has its own kit state: the row must not show (or act on) the previous app's.
+async function msPickApp(id) {
+  MS.app = id; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ }
+  const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; MS.fkMsg = null; MS.fk = null; MS.fkConfirm = false; renderMockups();
+  await msKitStatus(); renderMockups();
+}
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-ms-app]')) msPickApp(e.target.value); });
