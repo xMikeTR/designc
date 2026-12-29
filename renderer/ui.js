@@ -374,8 +374,9 @@ const Ui = (() => {
       // Each suggestion gets a trigger no existing transition out of the initial state, and no earlier suggestion, uses (else UG008).
       const used = new Set((Array.isArray(spec.transitions) ? spec.transitions : []).filter(t => isMap(t) && t.from === initial[0]).map(t => JSON.stringify(t.on)));
       for (const n of names) if (!seen.has(n)) {
-        let event = DATA_EVENT[n] || `${n} data arrives`;
-        if (used.has(JSON.stringify({ event }))) event = `${n} data arrives`;
+        const free = e => !used.has(JSON.stringify({ event: e }));
+        let event = DATA_EVENT[n] && free(DATA_EVENT[n]) ? DATA_EVENT[n] : `${n} data arrives`;
+        for (let k = 2; !free(event); k++) event = `${n} data arrives (${k})`;
         used.add(JSON.stringify({ event }));
         err(`/states/${n}`, `State '${n}' cannot be reached from '${initial[0]}'`, `No scenario can record it. Add a transition into it, for example ${JSON.stringify({ from: initial[0], to: n, on: { event } })}`);
       }

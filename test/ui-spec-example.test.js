@@ -169,3 +169,13 @@ test('states: suggested transitions for several unreachable states have distinct
   assert.deepEqual(UiGraph.analyse(fixed, {}).findings.filter(f => f.code === 'UG008'), []);
   assert.deepEqual(Ui.checkSpec('ui/specs/claims-list.json', JSON.stringify(fixed), { pack, groups }).problems.filter(p => /cannot be reached/.test(p)), []);
 });
+
+test('states: the fallback suggested trigger is checked again and never reuses an event the initial state already has', () => {
+  const ex = example();
+  ex.states.filtered = {};
+  ex.transitions.push({ from: 'ready', to: 'ready', on: { event: 'filtered data arrives' } });
+  const r = mint(ex);
+  assert.match(r.error, /State 'filtered' cannot be reached from 'ready'/);
+  assert.doesNotMatch(r.error, /"to":"filtered","on":\{"event":"filtered data arrives"\}/);
+  assert.match(r.error, /"to":"filtered","on":\{"event":"filtered data arrives \(2\)"\}/);
+});
