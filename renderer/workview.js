@@ -525,6 +525,12 @@ async function workKindNext(id, alt) {
     if (!grillInPanel(text)) toast('Record the finding needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
     return;
   }
+  if (n.action === 'reprodraft') {
+    const have = (A.testScenarios || []).find(t => Work.reproMatches(it, n.line, t.rec));
+    const text = `Draft the repro steps of bug line ${n.line.id} of work item ${it.id}${have ? ` (${have.path})` : ''}: ${Untrusted.wrap(`bug line ${n.line.id}`, [n.line.text, n.line.expected && `expected: ${n.line.expected}`, n.line.actual && `actual: ${n.line.actual}`, n.line.steps && `steps: ${n.line.steps}`, n.line.given && `given: ${n.line.given}`].filter(Boolean).join('; '))}. Ask me what you cannot tell from that, then call fill_repro_scenario once with item "${it.id}", line "${n.line.id}", real given, when and then sentences (no TODO) and why. Never invent a step.`;
+    if (!grillInPanel(text)) toast('Draft with the agent needs an agent: add an ACP agent or set llm in designc.json.', 'warning');
+    return;
+  }
   if (n.action === 'repro') {
     const have = (A.testScenarios || []).find(t => n.line.id ? Work.reproMatches(it, n.line, t.rec) : [].concat(t.rec.repro_of == null ? [] : t.rec.repro_of).map(String).includes(n.line.key));
     if (have) return openFile(have.path);
@@ -549,14 +555,14 @@ function addKindHtml(it, state) {
 function bugLinesHtml(it, state) {
   if (Work.kindOf(it) !== 'bug' || !Work.isRepo(it)) return '';
   const lines = Work.bugLines(it), open = state !== 'done';
-  const imp = open ? `<button class="btn" data-work="importbugs" data-id="${esc(it.id)}" title="Add the lines of a CSV exported from your tracker (Jira, Azure DevOps)">Import bugs</button>` : '';
+  const imp = open ? `<button class="btn" data-work="importbugs" data-id="${esc(it.id)}" title="Add the lines of a CSV exported from your tracker (Jira, Azure DevOps)">Import bugs</button> <button class="btn" data-work="jirabugs" data-id="${esc(it.id)}" title="Add a bug line from a Jira ticket: paste its text or fetch it by key; you check each line first">Import from Jira</button>` : '';
   const add = open ? `<button class="btn" data-work="addbug" data-id="${esc(it.id)}" title="Open a pre-filled bug line in the item file; Tab walks the blanks, Ctrl+S saves">+ Add bug line</button>` : '';
   if (!lines.length) return imp ? `<div class="note">No bug lines yet. ${add} ${imp}</div>` : '';
   const rows = lines.map(l => {
     const mine = (A.testScenarios || []).filter(t => Work.reproMatches(it, l, t.rec, lines));
     const stat = mine.length ? mine.map(t => { const r = Work.scenarioResult(A.ledger || [], t.rec.id);
       return `<button class="lnk" data-file="${esc(t.path)}">${esc(t.rec.id)}</button> <button class="lnk" data-work="rmts" data-id="${esc(t.rec.id)}" title="Remove this test scenario; one card shows every file it changes">Remove</button> <span class="desc">${r ? (r.outcome === 'pass' ? 'passed' : r.outcome === 'fail' ? 'failed' : 'could not run') : 'not run yet'}</span>`; }).join(', ') : '<span class="desc">no repro test yet</span>';
-    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''} · ${stat}${open ? ` <button class="lnk" data-work="addts" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Open a pre-filled test scenario that reproduces this line (repro_of is set)">+ Add test scenario</button>` : ''}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}${open ? ` <button class="lnk" data-work="rmbug" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Remove this line; its id is kept so it is never reused. One card shows every file it changes">Remove</button>` : ''}</li>`;
+    return `<li data-bugline="${esc(l.id)}"><span class="id">${esc(l.id)}</span> ${esc(trunc(l.text, 90))}${l.source && l.source !== l.text ? ` <span class="tag">${esc(l.source)}</span>` : ''}${Work.givenGuessed(l) ? ' <span class="desc" data-guessed="given" title="No starting state is written on this line, so its repro starts from a guess. Add given: to the line to replace it.">(starting state guessed)</span>' : ''} · ${stat}${open ? ` <button class="lnk" data-work="addts" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Open a pre-filled test scenario that reproduces this line (repro_of is set)">+ Add test scenario</button>` : ''}${open && lines.length > 1 ? ` <button class="lnk" data-work="splitout" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Move this line into an item of its own, with the same requirement and elements">Split out</button>` : ''}${open ? ` <button class="lnk" data-work="rmbug" data-id="${esc(it.id)}" data-line="${esc(l.id)}" title="Remove this line; its id is kept so it is never reused. One card shows every file it changes">Remove</button>` : ''}</li>`;
   }).join('');
   return `<div class="note"><b>Bug lines (${lines.length})</b> ${add} ${imp}<ul>${rows}</ul></div>`;
 }
@@ -635,10 +641,10 @@ function renderWork() {
     return `<h2>${esc(title)} (${items.length})</h2>${items.map(i => workItemHtml(i, st, active)).join('') || '<div class="note">None.</div>'}`;
   };
   const more = workIntroOpen();
-  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn primary" data-work="new">New item</button></h3>
+  el.innerHTML = `<div class="dash"><div class="block"><h3>Work<span class="spacer"></span><button class="btn" data-work="newbug" title="A bug QA (or anyone) found, in their own words, with or without a requirement">New bug</button> <button class="btn" data-work="importbugs" title="Bugs from a CSV exported from your tracker (Jira, Azure DevOps): one item, one line each">Import bugs</button> <button class="btn" data-work="jirabugs" title="A bug line from a Jira ticket: paste its text or fetch it by key; you check each line first">Import from Jira</button> <button class="btn primary" data-work="new">New item</button></h3>
     <div class="note" data-workhint><b>One work item = one handover.</b> List every requirement you want built together; Factory breaks it into tasks. <button class="lnk" data-work="intro" aria-expanded="${more}">${more ? 'Less' : 'More'}</button></div>
     ${more ? `<div class="note" data-workmore>One file per request in <code>work/</code>. Start pulls an item into active work and warns about clashes. Three gates, three questions: <b>Start work</b> (Ready to start / N things first) asks whether the design is ready for this item; <b>Send off</b> (on the change) pushes the design as a registry PR, no code needed; <b>Built</b> asks whether the code is done: it is accepted only when the commit is on <code>${esc((A.cfg.work || {}).mainBranch || 'main')}</code> and every gate passed at that commit: what an agent says is never evidence.</div>` : ''}</div>
-    ${digestHtml()}${inboxHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Built')}${scopeBlockHtml()}${featuresHtml()}</div>`;
+    ${digestHtml()}${inboxHtml()}${scopeBlockHtml()}${featuresHtml()}${group('active', 'Active')}${group('backlog', 'Backlog')}${group('done', 'Built')}</div>`;
   refreshRecheck();
   refreshDigest();
 }
@@ -1011,7 +1017,7 @@ async function workImportBugs(targetId) {
     const name = await askText('A short title for the new bug item', `Bugs from ${f.name.replace(/\.[^.]+$/, '')}`); if (name == null || !name.trim()) return;
     const id = Core.slugId(`W ${name}`.trim(), new Set((A.work || []).map(i => i.id)));
     path = `work/${id}.yaml`;
-    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps }));
+    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps, given: l.given }));
     after = Work.setKind(Work.prefill(WORK_TEMPLATE(id).replace('title: ""', `title: ${yamlStr(name.trim())}`), { requirement: where.req === '-' ? null : where.req, elements: where.elements, evidence: ev, reason: where.req === '-' ? `Bugs imported from ${f.name}` : null }), 'bug');
     title = `New bug item ${id} with ${plural(lines.length, 'bug line')}`;
   }
@@ -1076,6 +1082,7 @@ document.addEventListener('click', e => {
   if (t.dataset.work === 'new') workNew();
   else if (t.dataset.work === 'newbug') workNewBug();
   else if (t.dataset.work === 'importbugs') workImportBugs(id || null);
+  else if (t.dataset.work === 'jirabugs') workImportJira(id || null);
   else if (t.dataset.work === 'splitout') workSplitOut(id, t.dataset.line);
   else if (t.dataset.work === 'rmbug') proposeRemove({ kind: 'bug', item: id, line: t.dataset.line });
   else if (t.dataset.work === 'rmts') proposeRemove({ kind: 'ts', id });

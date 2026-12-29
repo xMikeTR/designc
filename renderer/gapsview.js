@@ -55,7 +55,7 @@ function gapsScoped(req, state) {
   return Core.scopedGate(A.gate, { model: A.model, elements: req.elements || [], requirement: [String(req.id)], decisions: A.decisions, settled: state.items.length > 0 && state.items.every(i => i.frozen || i.state === 'done') });
 }
 function gapsCtx(req, dry) {
-  const id = String(req.id), state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
+  const state = flowState(req), flow = Flow.of(state), { screens, legacy } = gapsScreens();
   return {
     requirement: req, state, flow, item: (state.items.find(i => !i.frozen && i.state !== 'done') || {}).id || null,
     scenarioRecs: (A.testScenarios || []).filter(t => !Flow.unfinished('scenario', t.rec)).map(t => ({ ...t.rec, _path: t.path })), // a template nobody filled in is not a scenario

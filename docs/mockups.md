@@ -31,7 +31,7 @@ Origin of the frame is the string `"null"` (sandbox). The view accepts a message
 
 The view shows a "Real components" toggle. The frame is `mockup://m/<name>?real=1`, a relay page whose CSP allows a frame of that one origin only. The relay frames `ui.preview.url` and posts to that one child frame:
 
-`{type:'designc-mockup', spec, state, mode, selected}`
+`{type:'designc-mockup', spec, state, mode, selected, revision?}`
 
 `selected` is the list of placement ids the person has selected; the page outlines them (optional: an older page ignores it).
 
@@ -39,6 +39,8 @@ The Factory UI contract kit has the page that listens: `ui-contract/preview/mock
 
 - `{type:'mockup-select', id, slot, component, role, name}` (select mode: a click on a placement)
 - `{type:'mockup-state', to}` (use mode: a click on a placement that a transition names)
+
+**Live model revisions.** The desktop sends a validated draft/state snapshot to the relay as `{type:'mockup-update', spec, state, revision}`. Each distinct snapshot gets an increasing revision. The relay forwards it to the same child. A compatible kit replies `{type:'mockup-rendered', revision, state}` after a React commit and stamps select/state replies with that revision. Only the current revision/state is confirmed; stale interactions are ignored once the kit is known to support revisions. An acknowledged kit stays mounted across edits and state changes to the same screen and preview URL. Invalid drafts pause delivery; the existing acknowledged preview stays visible. Reload, a screen or URL change, or leaving the view can recreate the frame. Older kits still display snapshots, but the desktop reloads the frame on changed snapshots until a kit acknowledges the protocol. An unconfirmed label means no acknowledgement reached the desktop; it is not a build or test result. Upgrade the two kit sources using the setup wizard's Update preview page action. The dev server is still started separately; this is not a Factory-owned sandbox session.
 
 The nested frame inherits the sandbox (`allow-scripts` only), so the preview page has an opaque origin too: a message aimed at the app's origin would never arrive, and `e.origin` is `"null"`. So the relay targets the child window (`'*'`) and trusts `e.source === the child frame`; the page trusts `e.source === parent`. The draft spec holds no secrets. The page's module and asset requests carry `Origin: null`, so the dev server must allow that origin (Vite: `server.cors: { origin: true }`; the kit README has the section "Mockup preview page"). Cookies, storage and same-origin requests of the page do not work (the page needs none).
 
@@ -52,12 +54,12 @@ In Select mode a click on a placement toggles it: the view keeps the selection p
 
 With no mockups, the Mockups view shows a setup checklist (UI pack, code map, real components, start); the sidebar keeps a "Setup checklist" link. "Set up real components" (toolbar, sidebar, checklist) opens a wizard that reads the codebase (designc.json `codebase`: a Vite app, a Storybook config, workspace packages) and has four steps, each a button the person presses:
 
-1. **Add the preview page**: copies the kit's `mockup.html`, `mockup-page.tsx`, `mockup-logic.ts` from a folder chosen with "Choose kit folder..." (the unzipped kit, its `ui-contract/preview`, or a Factory checkout) into `<app>/ui-contract/preview/`, through an approval card.
+1. **Add the preview page**: a **Preview kit** row first reads `factory-s2 kit status --app <app>` (the command is derived from the Dispatch setting the same way the Factory check is, with `kit` in place of `check`; with no Dispatch command the row says "Needs the Factory command (Set up, Dispatch)" and a button opens that setting). Missing: the card "Add the preview kit (Factory vN)" runs `kit add`. Behind: "Update kit (vA → vN)". Edited by hand: the files are listed and Update asks a second time before it passes `--update`. Current is green. Nothing is written until a button is pressed; designc holds no copy of the kit. The older route still works as a fallback: copies the kit's `mockup.html`, `mockup-page.tsx`, `mockup-logic.ts` from a folder chosen with "Use another copy..." (the unzipped kit, its `ui-contract/preview`, or a Factory checkout) into `<app>/ui-contract/preview/`, through an approval card.
 2. **Dev server**: the address field (default from the vite config or a `--port` in package.json) is saved into `ui.preview.url` with "Save address"; "Add it to vite.config.ts" adds `server.cors: { origin: true }` through a card.
 3. **Registry and tokens**: "Ask the agent to draft the registry / tokens" puts a request in the chat box (not sent); the agent answers with `propose_preview_file`, which is a card for `ui-contract/registry.ts` or `design-tokens/tokens.json` only.
 4. **Check it**: main fetches the page, then its script with `Origin: null`, and says green or red with the reason (nothing listening, 404, not HTML, missing script, CORS).
 
-The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.
+The only writes into the codebase are the files `MockupSetup.writable` names, each from a person's Approve. Besides the Factory kit command above, which runs only from a button press, nothing runs a command. Code: `renderer/mockup-setup.js` (pure), `mockup-setup-io.js` (node fs and http), `renderer/mockupsetupview.js`.
 
 ## Agreed and Start change
 

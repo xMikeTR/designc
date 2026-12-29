@@ -2,11 +2,12 @@
 // Not @critical: a draft view, not a gate path (test/e2e-guard.test.js pins only the critical journeys).
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const { test, expect } = require('@playwright/test');
 const { APP, copyRegistry, launch, cleanup } = require('./helpers');
 
-let session;
-test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
+let session, srv;
+test.afterEach(async () => { if (session) await session.app.close(); session = null; if (srv) await new Promise(r => srv.close(r)); srv = null; cleanup(); });
 
 test('user can open a mockup, see it drawn, and switch its state', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry');
@@ -220,4 +221,61 @@ test('user can select two controls, write acceptance prefilled, find it saved in
   await expect(special.locator('#mkSide')).toContainText('AC-RE1-1');
   await special.getByRole('button', { name: 'Copy for Jira' }).click();
   await expect(page.locator('.toast, #toasts').last()).toContainText('Copied the summary of bordereaux');
+});
+
+test('revision-aware real preview keeps its child alive across model edits, pauses invalid drafts and reloads explicitly', async () => {
+  let loads = 0;
+  srv = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(`<!doctype html><output id="mount">${++loads}</output><output id="state"></output><output id="intent"></output><script>
+      addEventListener('message', e => {
+        if (e.source !== parent || e.data?.type !== 'designc-mockup') return;
+        const d = e.data;
+        document.querySelector('#state').textContent = d.state;
+        document.querySelector('#intent').textContent = d.spec.intent;
+        if (d.revision !== undefined) parent.postMessage({type:'mockup-rendered',revision:d.revision,state:d.state}, '*');
+      });
+    </script>`);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const { reg } = copyRegistry('fixtures/ui-registry');
+  const config = path.join(reg, 'designc.json');
+  const cfg = JSON.parse(fs.readFileSync(config, 'utf8'));
+  cfg.ui = { ...cfg.ui, preview: { url: `http://127.0.0.1:${srv.address().port}/preview.html` } };
+  fs.writeFileSync(config, JSON.stringify(cfg));
+  const dir = path.join(reg, 'mockups/bordereaux');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'spec.json');
+  const base = JSON.parse(fs.readFileSync(path.join(APP, 'fixtures/ui-project/ui/specs/bordereaux.json'), 'utf8'));
+  fs.writeFileSync(file, JSON.stringify(base));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  const special = page.locator('#special');
+  await special.getByRole('checkbox', { name: 'Real components' }).check();
+  const inner = page.frameLocator('#mkFrame').frameLocator('#mk-real');
+  const status = special.locator('#mkPreviewStatus');
+  await expect(status).toHaveText(/Model preview r\d+ rendered/);
+  const mount = await inner.locator('#mount').textContent();
+  const initialStatus = await status.textContent();
+  await special.getByRole('combobox', { name: 'State' }).selectOption('empty');
+  await expect(inner.locator('#state')).toHaveText('empty');
+  await expect(status).not.toHaveText(initialStatus);
+  await expect(status).toHaveText(/Model preview r\d+ rendered/);
+  await expect(inner.locator('#mount')).toHaveText(mount);
+  // External editor write: the existing watcher should send the updated model.
+  fs.writeFileSync(file, JSON.stringify({ ...base, intent: 'A new design intent' }));
+  await expect(inner.locator('#intent')).toHaveText('A new design intent');
+  await expect(status).toHaveText(/Model preview r\d+ rendered/);
+  await expect(inner.locator('#mount')).toHaveText(mount);
+  fs.writeFileSync(file, '{invalid');
+  await expect(status).toHaveText('Invalid draft — preview paused');
+  await expect(inner.locator('#intent')).toHaveText('A new design intent');
+  fs.writeFileSync(file, JSON.stringify(base));
+  await expect(inner.locator('#intent')).toHaveText(base.intent);
+  await expect(status).toHaveText(/Model preview r\d+ rendered/);
+  await expect(inner.locator('#mount')).toHaveText(mount);
+  await special.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(inner.locator('#mount')).not.toHaveText(mount);
+  await expect(status).toHaveText(/Model preview r\d+ rendered/);
 });

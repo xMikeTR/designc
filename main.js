@@ -34,6 +34,7 @@ const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
+const BugIngest = require('./renderer/bug-ingest.js');
 const FactorySession = require('./factory-session');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
@@ -396,6 +397,42 @@ handle('bugs:pick', async () => {
     if (fs.statSync(file).size > 5 * 1024 * 1024) return { error: `${path.basename(file)} is over 5 MB: export fewer bugs.` };
     return { name: path.basename(file), text: fs.readFileSync(file, 'utf8') };
   } catch (e) { return { error: `Could not read ${file}: ${e.message}` }; }
+});
+// J2: Jira tickets by key, through scripts/fetch-jira.py (read-only GET; the token is the one in JIRA_TOKEN / JIRA_USER, never stored or passed
+// as an argument). The script writes into a temp folder that is read and removed here. Returns {issues: [{key, title, body}], report} or {error};
+// `report` is the script's counts and reasons, which never carry ticket text. No ticket text is logged.
+const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
+handle('bugs:jiraState', async () => ({ token: !!process.env.JIRA_TOKEN, user: !!process.env.JIRA_USER }));
+handle('bugs:jira', async (base, keys) => {
+  const site = BugIngest.jiraBase(base);
+  if (!site) return { error: 'Give the Jira site address as https://, like https://example.atlassian.net (no login, query or spaces in it).' };
+  if (!Array.isArray(keys) || !keys.length || keys.length > 20 || !keys.every(k => typeof k === 'string' && JIRA_KEY.test(k))) return { error: 'Give 1 to 20 issue keys like ABC-123.' };
+  if (!process.env.JIRA_TOKEN) return { error: 'JIRA_TOKEN is not set for designc. Set it (and JIRA_USER for Jira Cloud) where you start designc, then start it again.' };
+  // The address may come from the registry's designc.json, so the token goes to a host only after the person said yes to that host here.
+  { const host = TS.jiraHostKey(site);
+    if (!TS.jiraHostKnown(state.jiraHosts, host)) {
+      const ask = TS.jiraHostAsk(host);
+      const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [ask.approve, ask.cancel], defaultId: 1, cancelId: 1, title: 'Send your Jira token to this site?', message: ask.message, detail: ask.detail });
+      if (r.response !== 0) return { declined: true, host };
+      state.jiraHosts = TS.jiraHostRemember(state.jiraHosts, host); saveState();
+    } }
+  const script = path.join(__dirname, 'scripts', 'fetch-jira.py').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-jira-'));
+  const env = { PATH: process.env.PATH || '', JIRA_TOKEN: process.env.JIRA_TOKEN, ...(process.env.JIRA_USER ? { JIRA_USER: process.env.JIRA_USER } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
+  try {
+    const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, site, dir, '--no-images', ...keys],
+      { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => resolve(err && err.code === 'ENOENT' ? null : `${stdout || ''}${stderr || ''}`.trim())));
+    if (report == null) return { error: 'python3 was not found on this machine, so designc cannot fetch from Jira.' };
+    // The script names each file by the key Jira returned, which differs from the requested one after an issue moved projects: read what it wrote.
+    const issues = [];
+    for (const f of fs.readdirSync(dir).sort()) {
+      const m = /^([A-Z][A-Z0-9_]{0,30}-\d{1,10})\.md$/.exec(f);
+      if (m) { try { issues.push({ key: m[1], text: fs.readFileSync(path.join(dir, f), 'utf8') }); } catch {} }
+    }
+    const got = new Set(issues.map(i => i.key));
+    issues.sort((a, b) => (keys.indexOf(a.key) < 0 ? 99 : keys.indexOf(a.key)) - (keys.indexOf(b.key) < 0 ? 99 : keys.indexOf(b.key)));
+    return { issues, unmatched: keys.filter(k => !got.has(k)), renamed: issues.map(i => i.key).filter(k => !keys.includes(k)), report: report.split('\n').slice(0, 30).join('\n') };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 handle('import:remembered', async () => importDir);
 // Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.
@@ -1164,6 +1201,43 @@ handle('factory:check', async req => {
     });
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+// The preview kit (Factory owns it; designc keeps no copy): `factory-s2 kit status|add --app <dir>`. The program is derived from the same
+// Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard
+// (never a renderer-supplied absolute path), execFile with fixed arguments, 60 s. `add` runs only from a button press; status only reads.
+// Anything but a clean answer is {unavailable: reason}.
+// The wizard's app path is repo/dir, or just the repo alias for an app at that repo's root (codeTarget only knows alias + '/').
+function kitTarget(p, rel) {
+  const repos = repoRoots();
+  if (repos && Object.prototype.hasOwnProperty.call(repos, rel)) return { base: repos[rel], rel: '' };
+  return codeTarget(p, rel);
+}
+handle('factory:kit', async req => {
+  if (!root) return { unavailable: 'no folder is open' };
+  const action = req && req.action;
+  if (action !== 'status' && action !== 'add') return { unavailable: 'unknown kit action' };
+  const d = FactoryCheck.derive(readSettings().dispatch, 'kit');
+  if (d.error) return { unavailable: d.error };
+  let app;
+  try { const t = kitTarget(readSettings().codebase, typeof req.app === 'string' ? req.app : ''); app = confine(t.base, t.rel || '.'); } catch (e) { return { unavailable: `the app folder could not be found (${e.message})` }; }
+  if (!fs.existsSync(app)) return { unavailable: 'the app folder was not found' };
+  if (action === 'status' && req.explicit !== true) {
+    // The automatic read when the wizard opens never asks: an untrusted folder or unapproved settings answer {untrusted}, and the row offers a button.
+    if (state.trustAllFolders !== true && !folderTrusted()) return { untrusted: true };
+    if (!(await gateCheck('factory', { quiet: true })).ok) return { untrusted: true };
+  } else { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
+  const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
+  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update);
+  const auto = action === 'status' && req.explicit !== true, inh = await inheritList(auto, !auto);   // the automatic read never opens a dialog
+  return new Promise(resolve => {
+    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+      if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
+      if (err && err.killed) return resolve({ unavailable: 'it did not finish in 60 seconds' });
+      if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
+      const code = err ? err.code : 0;
+      resolve(action === 'status' ? FactoryCheck.parseKitStatus(stdout, code, stderr) : FactoryCheck.parseKitAdd(stdout, code, stderr));
+    });
+  });
 });
 // Build can attach to one Factory-owned source session. A native picker chooses the original repo, and only the
 // approved Factory command can be called. Background refresh never prompts for trust or starts the runtime.

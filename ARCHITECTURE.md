@@ -99,6 +99,7 @@ C4Container
 | `renderer/parity.js` | Legacy parity contract: shapes, normalise, exceptions from acceptance and business decisions, diff, compare, `parity_result`. Pure, dual-loaded | `Parity.normalise, snapshot, stepCalls, diff, compare, resultEvent, scenarioProblems, detect` | `renderer/parityview.js`, `renderer/agent.js`, `recorder/`, `scripts/parity-record.js`, tests | none |
 | `recorder/journey.js`, `scripts/feature-run.js` | Feature journey executor beside the parity recorder, Node only, outside the app: `runs` (one run per journey x entry point), `resolveStep`, `findText`, `ready` (the `verify.ready` probe), `runFeature`; the CLI prints `{feature, outcome, journeys}` and writes no ledger. Takes `press`, `wait` and `request` from the adapters (the web adapter can restore a saved sign-in, `recorder/auth.js`, and send a bearer with `request`); `recorder/index.js` and parity's grammar are unchanged. Contract `docs/feature-map-contract.md` | `Journey.runFeature`, `ready` | `scripts/feature-run.js`, `recorder/adapters/fixture.js`, tests | `recorder/index.js`, `renderer/featuremap.js` |
 | `renderer/bug-import.js` | Bug CSV import (F3): `parse` (BOM, CRLF, quotes, embedded commas and newlines, `;` and tab), Jira and Azure DevOps presets, a column mapping (saved in designc.json `bugImport`), `rows` to cleaned lines. No I/O; the host file-picker is `bugs:pick` in main.js. Pure, dual-loaded | `BugImport.parse, rows, detectPreset, mappingOf, PRESETS` | `renderer/workview.js` `workImportBugs`, `test/bug-import.test.js` | none |
+| `renderer/bug-ingest.js` | Bug ingest from a Jira ticket (J1): `parse(markdown, {key, summary})` reads headings (`#`..`###`, Jira `h1.`..`h3.`, bold-only lines, trailing colon, case-insensitive synonyms) into `{fields: {summary, key, steps, expected, actual, given}, unmapped, guessed}`; text under an unknown heading or before the first one is `unmapped`, never dropped; no given heading means `guessed: ['given']`. Also `assign` (unmapped section into a field), `split` (a file saved by `scripts/fetch-jira.py`), `keysOf`, `toLine`. No I/O, no agent. Pure, dual-loaded | `BugIngest.parse, assign, split, keysOf, toLine` | `renderer/bugingestview.js` `workImportJira` (Import from Jira: paste, or fetch by key through main.js `bugs:jira`, which runs `scripts/fetch-jira.py` with the token from JIRA_TOKEN / JIRA_USER into a temp folder it removes; one preview form per ticket, one diff card, written through `Work.addLines`; a key already a line is refused), `test/bug-ingest.test.js`, `e2e/jira-bug-ingest.spec.js` | none |
 | `renderer/parity-qa.js` | QA bugs against recorded parity: behaviour table, grouped diff (missing, divergent, new-only), `parity/qa/<screen>.yaml` reader, buckets (caught, not captured, state not recorded, not flagged, triage), and the join of UI-graph controls to the recording (7f). Pure, dual-loaded, fixed rules | `ParityQa.behaviour, group, read, report, fromCode` | `renderer/parityview.js`, `scripts/parity-qa.js`, tests | none |
 | `renderer/parityview.js` | Parity view: scenarios, ledger results, report findings (New item from a failing step), screenshots | `loadParityScenarios`, `renderParity`, `parityNote` | `renderer/workview.js`, `renderer/app.js` hooks | `host.parityShot`, `host.list`, `host.read` |
 | `renderer/study.js` | Study topics: parse, validate, append-only edits (sources, findings, questions, PoCs), human-only opinion and status, decision draft from a settled topic. Pure, dual-loaded | `Study.parse, addSource, addFinding, answerQuestion, setStatus, decisionDraft` | `renderer/agent.js` (Researcher tools), `renderer/studyview.js`, `test/study.test.js` | none |
@@ -129,6 +130,8 @@ graph TD
     app[renderer/app.js] --> core[renderer/core.js]
     app --> ledger[renderer/ledger.js]
     app --> canvas[renderer/canvas/*]
+    app --> mockview[renderer/mockupview.js]
+    mockview --> mock[renderer/mockup.js]
     app --> sessionView[renderer/factory-session-view.js]
     agent[renderer/agent.js] --> app
     agent --> core
@@ -151,6 +154,10 @@ graph TD
   sessionView --> host
   agent --> host
   host --> main[main.js]
+  main --> serve[mockup-serve.js]
+  serve --> mock
+  mockview <-->|draft revision and acknowledgement| relay[Sandboxed mockup relay]
+  relay <-->|postMessage| kit[Factory React preview page]
   main --> session[factory-session.js]
   session -->|dev-session-status with optional revisioned checks| factoryCli[Approved Factory CLI]
   main --> store[ledger-store.js]
@@ -163,7 +170,37 @@ graph TD
   recorder[recorder/ + scripts/parity-record.js + scripts/feature-run.js] -. outside the app .-> parity
   qacli[scripts/parity-qa.js] -. outside the app .-> parityqa
   recorder --> store
+  subgraph Assurance["Standalone Node prototype"]
+    compiler[agent-assurance/compile.cjs] --> ir[ir.cjs]
+    compiler --> paths[paths.cjs]
+    compiler --> guard[guard.cjs]
+    compiler --> pgen[p.cjs]
+    paths --> ir
+    simulation[run.cjs] -->|readInputs| compiler
+    simulation --> ir
+    simulation --> paths
+    simulation --> guard
+    simulation --> monitor[monitor.cjs]
+  end
+  compiler -->|handoverAgents for DSL input| core
+  bookingDemo[demo/live-booking/run.cjs] -->|prepare editable registry| savedModel[registry/workspace.dsl]
+  bookingDemo -->|dev-session with local check profile| factoryCli
+  factoryCli -->|sample saved model and other inputs| bookingCheck[demo/live-booking/binding.cjs]
+  bookingCheck --> compiler
+  bookingCheck --> simulation
+  bookingDemo -->|latest Factory report outside worktree| bookingApp[Disposable booking app]
+  bookingApp -->|local rule shortcut| savedModel
+  bookingApp -->|startup and explicit local Apply| bookingCheck
+  bookingApp -->|simulated decisions| activeGuard[Pinned generated guard]
+  relay <-->|flight draft and acknowledgement| bookingApp
 ```
+
+The [agent assurance demo](demo/agent-assurance/README.md) combines exported agent declarations with a behaviour graph.
+It generates a simulated guard, scenarios and a bounded P project. The demo runs offline and writes no release evidence.
+The [live booking sample](demo/live-booking/README.md) opens a registry inside a temporary Factory worktree.
+The Build panel displays the sampled model digest and check message. The sample server compares the
+latest passing revision, model digest and complete input hash before and after evaluating a local
+`POST /apply`. A successful Apply replaces the in-memory guard and reloads the booking tabs to clear prior approvals.
 
 `renderer/ledger.js` is the one file loaded on both sides of the process boundary.
 Renderer script load order (`renderer/index.html`): js-yaml, `pathpattern.js`, `core.js`, `ledger.js`,
@@ -190,6 +227,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 
 | System | Protocol | Direction | Canonical Name | Notes |
 |--------|---------|-----------|---------------|-------|
+| Real components | Sandboxed iframe and postMessage | Both | Factory preview kit | The relay sends validated drafts and state. A matching React commit confirms the revision. Older kits redraw on change. See [Mockups](docs/mockups.md). |
 | Source session | Trusted CLI, JSON v1 | Read | Factory | [Build](docs/factory-source-session.md) shows runtime status and advisory checks of declared files separately. A user action opens a ready local loopback URL. Detach leaves the runtime running. |
 | Registry folder | File system | Read, write, watch | Registry | Scoped by `inside()`; watcher is recursive, debounced 200 ms, skips `.git`, `node_modules`, `bin`, `obj` |
 | Codebase | File system | Read | Codebase | `codebaseDir()` resolves against the registry root; no write handler |

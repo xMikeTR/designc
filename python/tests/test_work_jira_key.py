@@ -39,4 +39,12 @@ class JiraKey(unittest.TestCase):
         self.assertTrue(all(any('one ticket' in m for m in row['problems']) for row in r['items']))
 
 
+
+class BugGiven(unittest.TestCase):
+    def test_given_accepted_and_typed(self):
+        ok = repo(evidence=[{'bug': 'x', 'id': 'B1', 'given': 'on login'}])
+        self.assertEqual(v(ok), [])
+        bad = repo(evidence=[{'bug': 'x', 'id': 'B1', 'given': 5}])
+        self.assertTrue(any('given must be text' in m for m in v(bad)))
+
 if __name__ == '__main__': unittest.main()

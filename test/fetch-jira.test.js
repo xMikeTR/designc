@@ -60,6 +60,7 @@ test('an issue is saved as markdown the importer reads, with GET only and a Bear
   const text = fs.readFileSync(path.join(out, 'DEMO-100.md'), 'utf8');
   assert.match(text, /^## Acceptance$/m);
   assert.match(text, /SECRET BODY\nsecond line/);
+  assert.match(text, /^description-format: markdown$/m); // an ADF description was converted to Markdown
   assert.match(text, /^- item one$/m);
   assert.equal(text.split('\n---\n')[1].includes('"type"'), false, 'the ADF json is not copied through');
   const read = RI.read({ name: 'DEMO-100.md', text });
@@ -138,4 +139,19 @@ test('--discover lists labels, components and issue types with counts, GET only,
     assert.equal(/SECRET|tok-9|Booking edits/.test(r.out), false);
     assert.equal(seen.every(s => s.method === 'GET' && !s.url.includes('/issue/')), true);
   }
+});
+
+test('fetch-jira never sends the token to another origin after a redirect', async () => {
+  const seenB = [];
+  const other = http.createServer((req, res) => { seenB.push({ auth: req.headers.authorization, cookie: req.headers.cookie }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ key: 'DEMO-1', fields: { summary: 'x', description: null, updated: '2026-10-01T10:00:00.000+0000', issuetype: { name: 'Bug' } } })); });
+  await new Promise(r => other.listen(0, '127.0.0.1', r));
+  const seenA = [];
+  const first = http.createServer((req, res) => { seenA.push(req.headers.authorization); res.writeHead(302, { location: `http://127.0.0.1:${other.address().port}${req.url}` }); res.end(); });
+  await new Promise(r => first.listen(0, '127.0.0.1', r));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-redir-'));
+  try {
+    await run([`http://127.0.0.1:${first.address().port}`, out, 'DEMO-1'], { JIRA_TOKEN: 'fake-token' });
+    assert.deepEqual(seenA, ['Bearer fake-token']);                   // the approved origin got it
+    assert.ok(seenB.length > 0 && seenB.every(s => s.auth === undefined && s.cookie === undefined));   // the redirect target did not
+  } finally { first.close(); other.close(); fs.rmSync(out, { recursive: true, force: true }); }
 });

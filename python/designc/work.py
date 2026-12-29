@@ -8,7 +8,7 @@ from . import pathpattern
 KINDS = ('gate', 'checklist', 'review', 'judge', 'parity', 'ui', 'feature')
 TARGETS = ('document', 'jira', 'investigation')
 EVIDENCE_KINDS = ('parity', 'jira', 'escape', 'bug')
-BUG_KEYS = ('expected', 'actual', 'id', 'key', 'steps')
+BUG_KEYS = ('expected', 'actual', 'id', 'key', 'steps', 'given')
 LINE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,31}')
 ITEM_KINDS = ('feature', 'bug', 'performance', 'refactor', 'spike')
 JIRA_KEY = re.compile(r'[A-Z][A-Z0-9_]{0,30}-[0-9]{1,10}')

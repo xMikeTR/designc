@@ -127,7 +127,7 @@ test('the wizard is wired: toolbar button, tool, packaging, no shell command', (
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   assert.match(view, /Set up real components/); assert.match(view, /data-mk="setup"/);
   const wiz = fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8');
-  for (const label of ['Choose kit folder…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
+  for (const label of ['Use another copy…', 'Add the preview page', 'Save address', 'Check it', 'Ask the agent to draft the registry']) assert.ok(wiz.includes(label), label);
   assert.doesNotMatch(wiz, /termInput|typeInTerminal|child_process/);
   const pkg = require('../package.json');
   assert.ok(pkg.build.files.includes('mockup-setup-io.js'));
@@ -245,4 +245,120 @@ test('the pack row of the checklist uses Flow.packStep', () => {
     assert.deepEqual(row.button, { act: s.action, label: s.label });
   }
   assert.equal(MS.checklist({ pack: true }).find(r => r.key === 'pack').button, null);
+});
+
+test('choosing another app drops the previous app\'s kit state and ignores its late status answer', async () => {
+  const vm = require('vm');
+  const FactoryCheck = require('../renderer/factorycheck.js');
+  const pending = {};
+  const ctx = vm.createContext({
+    FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} },
+    host: { factoryKit: req => new Promise(res => { pending[req.app] = res; }) },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
+  vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'a'; MS.fkMsg = { ok: false, text: 'old' }; MS.fkConfirm = true;`, ctx);
+  const first = vm.runInContext('msKitStatus()', ctx);
+  const switched = vm.runInContext(`msPickApp('b')`, ctx);
+  assert.equal(vm.runInContext('MS.fkMsg', ctx), null);
+  assert.equal(vm.runInContext('MS.fkConfirm', ctx), false);
+  pending.a({ state: 'edited', edited: ['x'] }); await first;
+  assert.equal(vm.runInContext('MS.fk', ctx), null); // a's answer is not b's
+  pending.b({ state: 'current' }); await switched;
+  assert.equal(vm.runInContext('MS.fk.state', ctx), 'current');
+});
+
+function kitView(factoryKit, extra = {}) {
+  const vm = require('vm');
+  const ctx = vm.createContext({
+    FactoryCheck: require('../renderer/factorycheck.js'), A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
+  return { ctx, run: s => vm.runInContext(s, ctx) };
+}
+
+test('a kit button pressed for an app or a row that is no longer showing sends nothing', async () => {
+  const calls = [];
+  const { run } = kitView(async req => { calls.push(req); return req.action === 'status' ? { state: 'edited', edited: ['x'] } : { ok: true }; });
+  run(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'b'; MS.fk = { state: 'edited', factoryVersion: 4, appVersion: 3, edited: ['x'] }; MS.fkConfirm = true;`);
+  await run(`msKitAct('add', true, 'a', 'edited')`);   // drawn for app a, b is chosen now
+  assert.deepEqual(calls, []);
+  await run(`msKitAct('add', true, 'b', 'missing')`);  // drawn for another row state
+  assert.deepEqual(calls, []);
+  await run(`msKitAct('add', true, 'b', 'edited')`);
+  assert.equal(calls.filter(c => c.action === 'add').length, 1);
+});
+
+test('the kit row is cleared before the new app\'s status is awaited', async () => {
+  const seen = [];
+  let release;
+  let run;
+  ({ run } = kitView(() => new Promise(r => { release = r; }), { renderMockups() { seen.push(run('MS.fk')); } }));
+  run(`MS.detect = { apps: [{ id: 'b', at: 'b' }] }; MS.app = 'b'; MS.fk = { state: 'edited', edited: ['x'] };`);
+  const p = run('msKitStatus()');
+  assert.equal(seen[0], null); // rendered with no status before the answer
+  release({ state: 'current' }); await p;
+});
+
+test('a plain Update on a behind kit that Factory refuses moves to the confirm step with the files it named', async () => {
+  const calls = [];
+  const { run } = kitView(async req => {
+    calls.push(req);
+    if (req.action === 'status') return { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };
+    return req.update ? { ok: true } : { refused: true, state: 'behind', files: ['mockup-page.tsx'], reason: '' };
+  });
+  run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
+  await run(`msKitAct('add', false, 'a', 'behind')`);
+  assert.equal(calls.find(c => c.action === 'add').update, false);   // not forced on the first press
+  assert.equal(run('MS.fkConfirm'), true);
+  assert.deepEqual(run('MS.fk.edited'), ['mockup-page.tsx']);
+});
+
+test('a path conflict is explained and never offers the overwrite confirm', async () => {
+  const { run } = kitView(async req => req.action === 'status' ? { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] } : { refused: true, state: 'conflict', files: ['ui-contract/preview/mockup-page.tsx'], reason: '' });
+  run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
+  await run(`msKitAct('add', false, 'a', 'behind')`);
+  assert.notEqual(run('MS.fkConfirm'), true);
+  assert.match(run('MS.fkMsg.text'), /a path in the app is in the way \(ui-contract\/preview\/mockup-page\.tsx\)/);
+});
+
+test('the automatic kit status never asks for trust; the pressed button does', async () => {
+  const calls = [];
+  const { run } = kitView(async req => { calls.push(req); return { untrusted: true }; });
+  run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a';`);
+  await run('msKitStatus()');
+  assert.equal(calls[0].explicit, false);
+  assert.equal(run('MS.fk.untrusted'), true);
+  await run(`msKitAct('check', false, 'a', 'untrusted')`);
+  assert.equal(calls[1].explicit, true);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /action === 'status' && req\.explicit !== true[\s\S]{0,400}return \{ untrusted: true \}[\s\S]{0,200}quiet: true/);
+  assert.match(main, /const auto = action === 'status' && req\.explicit !== true, inh = await inheritList\(auto, !auto\)/);   // the inherited-settings check is quiet too
+});
+
+test('an app at a split repo\'s root resolves to the repo, and the Dispatch shortcut has its anchor', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /function kitTarget\(p, rel\)[\s\S]{0,200}hasOwnProperty\.call\(repos, rel\)\) return \{ base: repos\[rel\], rel: '' \}/);
+  assert.match(main, /handle\('factory:kit'[\s\S]{0,900}kitTarget\(/);
+  const su = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'setupview.js'), 'utf8');
+  assert.match(su, /id="suSec-dispatch"><h3>Dispatch<\/h3>/);
+  assert.equal((su.match(/id="suSec-dispatch"/g) || []).length, 2);   // the multi-target block carries the anchor too
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupsetupview.js'), 'utf8'), /getElementById\('suSec-dispatch'\)/);
+});
+
+test('a path conflict shows the Try again button its message names, on a behind and a current kit', async () => {
+  for (const state of ['behind', 'current']) {
+    const { run } = kitView(async req => req.action === 'status' ? { state, factoryVersion: 4, appVersion: 3, edited: [] } : { refused: true, state: 'conflict', files: ['a.tsx'], reason: '' });
+    run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
+    await run(`msKitAct('add', false, 'a', 'behind')`);
+    const html = run('msKitRow()');
+    assert.match(run('MS.fkMsg.text'), /press Try again/, state);
+    assert.match(html, /data-ms-kit-act="retry"[^>]*>Try again</, state);
+    assert.doesNotMatch(html, /Update kit/, state);
+    // pressing it rechecks the status and drops the message
+    await run(`msKitAct('retry', false, 'a', '${state}')`);
+    assert.equal(run('MS.fkMsg'), null);
+    assert.doesNotMatch(run('msKitRow()'), /Try again/);
+  }
 });
