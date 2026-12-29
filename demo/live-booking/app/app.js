@@ -191,8 +191,11 @@ if (window.parent !== window) {
       return displayMessage('change-error', 'The approval rule changed. Review the current check and try again.');
     }
     try {
+      const { revision, modelRevision, inputHash } = selected;
       const response = await fetch('/change', {
-        method: 'POST', headers: { 'X-Demo': 'booking' }, mode: 'same-origin', redirect: 'error',
+        method: 'POST', headers: { 'X-Demo': 'booking', 'Content-Type': 'application/json' },
+        mode: 'same-origin', redirect: 'error',
+        body: JSON.stringify({ revision, modelRevision, inputHash, from: row.approval, approval: row.approval === 'human' ? 'none' : 'human' }),
       });
       if (response.status === 403) {
         displayMessage('change-error', 'Rule change refused (403). Use the local URL printed in the desktop terminal.');

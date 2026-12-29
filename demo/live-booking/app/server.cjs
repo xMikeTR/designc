@@ -54,7 +54,18 @@ function sendJson(response, body) {
   send(response, 200, 'application/json', JSON.stringify(body));
 }
 
-function changeApproval(response) {
+async function changeApproval(request, response) {
+  if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
+    return send(response, 415, 'text/plain', 'Expected JSON');
+  }
+  let body = '';
+  for await (const chunk of request) {
+    if (body.length + chunk.length > 512) return send(response, 413, 'text/plain', 'Request too large');
+    body += chunk;
+  }
+  let want;
+  try { want = JSON.parse(body); }
+  catch { return send(response, 400, 'text/plain', 'Invalid JSON'); }
   const view = session.status();
   if (!['passed', 'failed'].includes(view.status) || !view.approval) {
     return send(response, 409, 'text/plain', 'Booking rule unavailable');
@@ -66,7 +77,12 @@ function changeApproval(response) {
   if (!rule || before.inputHash !== view.inputHash || !Buffer.from(text).equals(before.model)) {
     return send(response, 409, 'text/plain', 'Booking rule changed');
   }
+  // The browser names the rule it was shown; refuse before writing if the file has moved on.
   const approval = rule.value === 'human' ? 'none' : 'human';
+  if (want?.revision !== view.revision || want.inputHash !== view.inputHash || want.modelRevision !== view.modelRevision
+      || want.approval !== approval || rule.value !== want.from) {
+    return send(response, 409, 'text/plain', 'Booking rule changed');
+  }
   const updated = text.slice(0, rule.offset) + approval + text.slice(rule.offset + rule.value.length);
   const temporaryDirectory = fs.mkdtempSync(path.join(__dirname, '.booking-'));
   try {
@@ -103,7 +119,7 @@ function handle(request, response) {
     if (request.headers.host !== authority || request.headers.origin !== origin || request.headers['x-demo'] !== 'booking') {
       return send(response, 403, 'text/plain', 'Forbidden');
     }
-    return request.url === '/apply' ? applyRevision(request, response) : changeApproval(response);
+    return request.url === '/apply' ? applyRevision(request, response) : changeApproval(request, response);
   }
   if (request.method !== 'GET') return send(response, 404, 'text/plain', 'Not found');
   if (request.url === '/status') return sendJson(response, session.status());

@@ -2,6 +2,7 @@
 // The same evaluator runs in Factory's sampled directory and at explicit Apply.
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createHash } = require('node:crypto');
 const Core = require('../../renderer/core');
 const { compileBundle } = require('../../agent-assurance/compile.cjs');
@@ -19,6 +20,7 @@ const messages = {
   12: 'Cannot compile this booking behaviour. Check the agent, tool bindings and step budget.',
   13: 'A generated scenario or the independent approval trace check failed.',
   14: 'The assurance modules differ from the trusted demo. Restart with a fresh worktree.',
+  16: 'The booking journey no longer completes: plan, blocked commit, approval, then commit must all work.',
   15: 'The saved booking inputs could not be read.',
 };
 
@@ -52,6 +54,21 @@ function snapshot(root) {
   return { files, model, inputHash: hash.digest('hex'), modelRevision: createHash('sha256').update(model).digest('hex') };
 }
 
+// The booking page's own sequence (app/app.js): plan, an unapproved commit attempt, approve, commit.
+// A rule can pass the generic scenarios yet leave this journey unfinishable (a tiny step budget, a renamed event).
+function bookingJourney(guardText) {
+  try {
+    const module = { exports: {} };
+    vm.runInNewContext(guardText, { module });
+    const guard = module.exports.createGuard({ policy: () => true });
+    const booking = { tool: 'commit', operation: 'Booking1', argsHash: 'a'.repeat(64) };
+    return guard.dispatch({ type: 'transition', event: 'plan' }).ok === true
+      && guard.dispatch({ type: 'invoke', ...booking }).reason === 'approval_required'
+      && guard.approval({ type: 'grant', ...booking }).ok === true
+      && guard.dispatch({ type: 'invoke', ...booking }).ok === true;
+  } catch { return false; }
+}
+
 function evaluate(sample) {
   for (const [name, bytes] of trusted) if (!bytes.equals(sample.files.get(name))) return { code: 14 };
   let agents;
@@ -70,7 +87,9 @@ function evaluate(sample) {
   } catch { return { code: 12 }; }
   const results = simulate(bundle.ir, bundle.scenarios);
   if (results.some(r => !r.ok) || !counterexample(bundle.ir, results)?.detected) return { code: 13 };
-  return { code: 0, guard: bundle.files.find(f => f.path === 'guard.cjs').text };
+  const guard = bundle.files.find(f => f.path === 'guard.cjs').text;
+  if (!bookingJourney(guard)) return { code: 16 };
+  return { code: 0, guard };
 }
 
 // Browser shortcuts edit only the single, recognizable declaration in this disposable sample.

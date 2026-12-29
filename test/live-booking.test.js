@@ -107,3 +107,52 @@ test('a behaviour-only edit invalidates the pass and uses the same file limits a
   assert.equal(session.apply(next), false);
   assert.equal(session.appliedRevision(), 2);
 });
+
+test('the booking journey must still complete: a small step budget or a renamed plan event fails the check', t => {
+  const { root, model, base } = fixture(t);
+  assert.equal(evaluate(snapshot(root)).code, 0);
+  fs.writeFileSync(model, base.replace('"6"', '"2"'));
+  assert.equal(evaluate(snapshot(root)).code, 16);
+  fs.writeFileSync(model, base);
+  const behaviourPath = path.join(root, 'behaviour.json');
+  const behaviour = fs.readFileSync(behaviourPath, 'utf8');
+  assert.match(behaviour, /"plan"/);
+  fs.writeFileSync(behaviourPath, behaviour.replaceAll('"plan"', '"scheme"'));
+  assert.notEqual(evaluate(snapshot(root)).code, 0);
+});
+
+test('/change refuses a stale or mismatched request before writing, and applies a matching one', async t => {
+  const { spawn } = require('node:child_process');
+  const http = require('node:http');
+  const { root, model } = fixture(t);
+  for (const f of ['server.cjs', 'index.html', 'style.css', 'app.js']) {
+    fs.copyFileSync(path.join(__dirname, '../demo/live-booking/app', f), path.join(root, f));
+  }
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const report = path.join(root, 'report.json');
+  const row = passing(root, 1);
+  fs.writeFileSync(report, JSON.stringify({ runtime: 'ready', owner: process.pid, launcher: process.pid, validation: row }));
+  const child = spawn(process.execPath, [path.join(root, 'server.cjs'), path.join(__dirname, '../demo/live-booking/binding.cjs'), report],
+    { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const call = (method, url, body, headers = {}) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers: {
+      Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, 'X-Demo': 'booking', 'Content-Type': 'application/json', ...headers } },
+    res => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve({ status: res.statusCode, body: d })); });
+    req.on('error', reject); req.end(body);
+  });
+  for (let i = 0; i < 50; i++) { try { await call('GET', '/status'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+  const before = fs.readFileSync(model);
+  const good = { revision: row.revision, modelRevision: row.modelRevision, inputHash: row.inputHash, from: 'human', approval: 'none' };
+  for (const bad of [{ ...good, approval: 'human' }, { ...good, from: 'none' }, { ...good, inputHash: 'x' }, { ...good, revision: 9 }, { ...good, modelRevision: 'x' }, {}]) {
+    assert.equal((await call('POST', '/change', JSON.stringify(bad))).status, 409);
+    assert.ok(fs.readFileSync(model).equals(before));
+  }
+  assert.equal((await call('POST', '/change', '')).status, 400);
+  assert.equal((await call('POST', '/change', '{}', { 'Content-Type': 'text/plain' })).status, 415);
+  assert.ok(fs.readFileSync(model).equals(before));
+  const ok = await call('POST', '/change', JSON.stringify(good));
+  assert.equal(ok.status, 200);
+  assert.equal(JSON.parse(ok.body).approval, 'none');
+  assert.notEqual(fs.readFileSync(model).toString(), before.toString());
+});
