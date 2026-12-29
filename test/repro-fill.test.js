@@ -81,3 +81,37 @@ test('repro given: the line\'s given field, else a guess from the item and line,
   assert.match(stubOf(bug({ actual: '' })).given[0], /^TODO/);
   assert.match(Work.lineEntry({ summary: 's', given: 'at login' }), /given: "at login"/);
 });
+
+test('fill text is built from the disk snapshot, not the cache', () => {
+  const it = bug(), t = withPath(stubOf(it));
+  const disk = yaml.dump({ ...stubOf(it), title: 'edited on disk', extra: 1 });
+  const fill = Work.reproFillTarget({ path: t._path, ...good }, { testScenarios: [t], items: [it] });
+  const r = Work.reproFillText(disk, t, fill, { load: yaml.load, dump: yaml.dump });
+  const out = yaml.load(r.text);
+  assert.equal(out.title, 'edited on disk'); assert.equal(out.extra, 1); assert.deepEqual(out.then, good.then);
+  assert.match(Work.reproFillText(yaml.dump({ ...stubOf(it), id: 'other' }), t, fill, { load: yaml.load, dump: yaml.dump }).error, /not W-x-repro-B1|on disk is test scenario other/);
+  assert.match(Work.reproFillText(': : [', t, fill, { load: yaml.load, dump: yaml.dump }).error, /not valid YAML/);
+  const src = fs.readFileSync(path.join(__dirname, '../renderer/agent.js'), 'utf8');
+  const h = src.slice(src.indexOf('  fill_repro_scenario: async a'), src.indexOf('  mint_test_scenarios: async'));
+  assert.match(h, /Work\.reproFillText\(before/);
+});
+
+test('draft prompt carries the bug line given inside the untrusted wrapper', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../renderer/workview.js'), 'utf8');
+  assert.match(src, /Untrusted\.wrap\(`bug line \$\{n\.line\.id\}`, \[[^\]]*n\.line\.given && `given: \$\{n\.line\.given\}`/);
+});
+
+test('given on bug evidence validates the same in JS and Python', () => {
+  const { spawnSync } = require('child_process');
+  const item = { id: 'W-g', kind: 'bug', title: 'T', evidence: [{ id: 'B1', bug: 'x', given: 'on login' }] };
+  const bad = { ...item, evidence: [{ id: 'B1', bug: 'x', given: 5 }] };
+  const py = it => {
+    const code = 'import sys,json;from designc import work;print(json.dumps(work.validate(json.loads(sys.argv[1]),[],[])))';
+    const r = spawnSync('python3', ['-c', code, JSON.stringify(it)], { cwd: path.join(__dirname, '..', 'python'), encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout);
+  };
+  assert.deepEqual(py(item), Work.validate(item));
+  assert.ok(!py(item).some(m => /unknown|given/.test(m)));
+  assert.deepEqual(py(bad), Work.validate(bad));
+  assert.ok(py(bad).some(m => /given must be text/.test(m)));
+});

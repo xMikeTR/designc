@@ -1047,10 +1047,11 @@ done_when:
   fill_repro_scenario: async a => {
     const r = Work.reproFillTarget(a, { testScenarios: (A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), items: A.work || [] });
     if (r.error) return { error: r.error };
-    const rec = { ...r.t }; delete rec._path;
-    const next = { ...rec, given: r.given, when: r.when, then: r.then };
-    const text = jsyaml.dump(next, { lineWidth: 120 });
+    // Build from the file as it is on disk right now, not from the cached record: a stale cache would write old metadata back.
     const before = await host.read(r.t._path);
+    const built = Work.reproFillText(before, r.t, r, { load: jsyaml.load, dump: x => jsyaml.dump(x, { lineWidth: 120 }) });
+    if (built.error) return { error: built.error };
+    const text = built.text;
     const show = (l, v) => `<b>${l}</b>: ${v.map(esc).join('; ')}`;
     return { title: `Write the repro steps of ${r.t.id}`, detail: String(a.why).trim(),
       preview: `<div class="note">Edits only ${esc(r.t._path)} (bug item ${esc(r.item.id)}). Nothing else changes.</div><div class="note">${show('Given', r.given)}<br>${show('When', r.when)}<br>${show('Then', r.then)}</div><div class="note">Why: ${esc(String(a.why).trim())}</div>`,

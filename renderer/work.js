@@ -771,6 +771,15 @@ const Work = (() => {
     if (!item) return { error: `${t._path} is not a repro test scenario of a bug work item (it has no repro_of that names one). This tool only fills those in; use mint_test_scenarios for a requirement.` };
     return { t, item, ...out };
   }
+  // The file text to write for fill_repro_scenario, built from the file as it is on disk (`before`), never from a cached copy: a stale
+  // cache would write old metadata back. {error} when the disk file is not the record the cache named (or is not a mapping).
+  function reproFillText(before, cached, fill, { load, dump }) {
+    let rec; try { rec = load(before); } catch (e) { return { error: `${cached._path} is not valid YAML now (${e.message}). Nothing was written.` }; }
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { error: `${cached._path} is not a mapping now. Nothing was written.` };
+    if (String(rec.id) !== String(cached.id)) return { error: `${cached._path} on disk is test scenario ${rec.id}, not ${cached.id}. Reload and ask again. Nothing was written.` };
+    if (!reproOfs(rec).length) return { error: `${cached._path} on disk no longer has repro_of. Nothing was written.` };
+    return { text: dump({ ...rec, given: fill.given, when: fill.when, then: fill.then }) };
+  }
   // The last recorded result of a test scenario: the Factory's `stage_verdict` of stage `scenario` naming it. {outcome, ts} or null when
   // none exists. designc has no runner of its own for test scenarios; no result is "not run yet", never a pass.
   function scenarioResult(ledger, scenarioId) {
@@ -1003,6 +1012,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, reproFillTarget, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;
