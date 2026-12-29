@@ -220,7 +220,7 @@ async function mmSuggest() {
       dsl: { before, after },
       preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`,
       apply: async () => { if (A.modelText !== before) throw new Error('The model changed since this was proposed. Ask again.'); mmWrite(after, `Link ${s.name}`); return `Linked ${s.name} to ${s.builtName}`; },
-    }).then(() => { MM.sig = ''; if (A.active === 'special:codemap') renderCodemap(); });
+    }).then(() => { MM.sig = ''; if (A.active === 'special:codemap') renderCodemap(); }).catch(e => toast(`Could not link ${s.name}: ${e && e.message || e}`, 'warning'));
   }
   renderCodemap();
 }

@@ -207,7 +207,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-ms]'); if (!b) return;
   const a = b.dataset.ms;
   if (a === 'close') msClose();
-  else if (a === 'detect') msDetect().then(renderMockups);
+  else if (a === 'detect') msDetect().then(renderMockups).catch(e => toast(`Could not detect the mockup setup: ${e && e.message || e}`, 'warning'));
   else if (a === 'force') { MS.force = true; renderMockups(); }
   else if (a === 'kit') msChooseKit();
   else if (a === 'page') msAddPage();

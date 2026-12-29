@@ -2785,7 +2785,7 @@ function ensureFreshness() {
   for (const [id, el] of Object.entries((A.health && A.health.elements) || {})) {
     for (const p of Object.values((el && el.properties) || {})) for (const ev of (p && p.evidence) || []) if (ev && ev.kind === 'check' && ev.proof !== 'model') want(id, ev.commit);
   }
-  if (items.length) Fresh.load(items).then(n => { if (n) { renderSidebar(); renderSheet(); } });
+  if (items.length) Fresh.load(items).then(n => { if (n) { renderSidebar(); renderSheet(); } }).catch(e => toast(`Could not check freshness: ${e && e.message || e}`, 'warning'));
 }
 // The code repo may have moved on while designc was in the background: ask again when the window is back.
 window.addEventListener('focus', () => { Fresh.expire(); ensureFreshness(); });
@@ -3330,6 +3330,7 @@ function canvasHostFor() {
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),
+    notify: (msg, kind) => toast(msg, kind),
     pick: askChoice,
     removeElement: removeElementCard,
     // A change the person approves on a diff card (the agent panel's approval card) before the canvas writes it.

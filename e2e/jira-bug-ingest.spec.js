@@ -67,7 +67,7 @@ test('fetch by key from a local server, check the line, and a key that is alread
     res.writeHead(f ? 200 : 404, { 'content-type': 'application/json' });
     res.end(JSON.stringify(f ? { key: m[1], fields: f } : { errorMessages: ['nope'] }));
   });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   const page = await toWork(reg, { JIRA_TOKEN: 'demo-token' });
@@ -116,7 +116,7 @@ test('saying no to the Jira token confirm sends nothing', async () => {
   test.setTimeout(120000);
   const seen = [];
   server = http.createServer((req, res) => { seen.push(req.url); res.writeHead(404); res.end('{}'); });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   const page = await toWork(reg, { JIRA_TOKEN: 'demo-token' });

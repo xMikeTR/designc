@@ -1449,5 +1449,5 @@ app.whenReady().then(() => {
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
   if (arg && fs.existsSync(arg) && fs.statSync(arg).isDirectory()) setRoot(arg);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-});
+}).catch(e => { console.error('startup failed', e); dialog.showErrorBox ? dialog.showErrorBox('designc could not start', String((e && e.message) || e)) : null; app.quit(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

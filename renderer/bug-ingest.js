@@ -139,6 +139,8 @@ const BugIngest = (() => {
   function jiraBase(v) {
     if (typeof v !== 'string') return null;
     const t = v.trim();
+    // A control character in a ticket key is exactly what this rejects, so the range is intended.
+    // eslint-disable-next-line no-control-regex
     if (!t || t.startsWith('-') || /[\s\u0000-\u001f]/.test(t)) return null;
     let u; try { u = new URL(t); } catch { return null; }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);

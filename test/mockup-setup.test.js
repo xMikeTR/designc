@@ -45,7 +45,7 @@ test('viteCors adds the one line, keeps the file, and says when it cannot', () =
   assert.match(r.text, /server: \{ cors: \{ origin: true \}, port: 4321 \}/);
   assert.equal(MS.viteCors(r.text).already, true);
   const none = MS.viteCors('export default defineConfig({\n  plugins: [],\n});\n');
-  assert.match(none.text, /defineConfig\(\{\n  server: \{ cors: \{ origin: true \} \},\n  plugins/);
+  assert.match(none.text, /defineConfig\(\{\n {2}server: \{ cors: \{ origin: true \} \},\n {2}plugins/);
   assert.match(MS.viteCors('export default defineConfig({ server: { cors: false } })').error, /by hand/);
   assert.match(MS.viteCors('module.exports = make()').error, /by hand/);
 });
@@ -110,7 +110,7 @@ test('checkUrl against a local server: green with the CORS header, red without i
     if (req.url === '/p/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
     res.statusCode = 404; res.end('no');
   });
-  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${srv.address().port}`;
   try {
     assert.equal((await Io.checkUrl(`${base}/p/mockup.html`)).ok, true);
@@ -118,7 +118,7 @@ test('checkUrl against a local server: green with the CORS header, red without i
     const red = await Io.checkUrl(`${base}/p/mockup.html`);
     assert.equal(red.ok, false); assert.match(red.reason, /CORS/);
     assert.match((await Io.checkUrl(`${base}/nope/mockup.html`)).reason, /404/);
-  } finally { await new Promise(r => srv.close(r)); }
+  } finally { await new Promise(resolve => srv.close(resolve)); }
   assert.match((await Io.checkUrl(`${base}/p/mockup.html`)).reason, /Nothing answered|Could not reach/);
   assert.match((await Io.checkUrl('not a url')).reason, /Could not reach/);
 });
@@ -158,7 +158,7 @@ test('viteCors only touches a server key that is a direct property of the top-le
   // test.server.deps and a commented-out or quoted server must not match: the line goes at the top level.
   const t = 'export default defineConfig({\n  // server: { port: 1 },\n  /* server: { cors: { origin: true } } */\n  test: { server: { deps: { inline: [] } } },\n  plugins: [],\n});\n';
   const r = MS.viteCors(t);
-  assert.match(r.text, /defineConfig\(\{\n  server: \{ cors: \{ origin: true \} \},\n  \/\/ server/);
+  assert.match(r.text, /defineConfig\(\{\n {2}server: \{ cors: \{ origin: true \} \},\n {2}\/\/ server/);
   assert.equal(r.text.includes('test: { server: { deps'), true);
   assert.equal(MS.viteCors(r.text).already, true);
   // A real top-level server gets the line inside it, and a nested one does not count as "already".
@@ -194,12 +194,12 @@ test('Check it tests the preview script, not the /@vite/client script Vite injec
     if (req.url === '/p/mockup-page.tsx') { if (cors) res.setHeader('access-control-allow-origin', 'null'); return res.end('x'); }
     res.statusCode = 404; res.end();
   });
-  await new Promise(r => srv.listen(0, r));
+  await new Promise(resolve => srv.listen(0, resolve));
   try {
     const url = `http://localhost:${srv.address().port}/p/mockup.html`;
     assert.match((await Io.checkUrl(url)).reason, /CORS/);
     cors = true; assert.equal((await Io.checkUrl(url)).ok, true);
-  } finally { await new Promise(r => srv.close(r)); }
+  } finally { await new Promise(resolve => srv.close(resolve)); }
 });
 
 test('readKit refuses a kit with an unreadable file; writeCodebase refuses text that is not a string', async () => {
@@ -254,7 +254,7 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   const ctx = vm.createContext({
     FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
     renderMockups() {}, esc: s => s, document: { addEventListener() {} },
-    host: { factoryKit: req => new Promise(res => { pending[req.app] = res; }) },
+    host: { factoryKit: req => new Promise(resolve => { pending[req.app] = resolve; }) },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
   vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'a'; MS.fkMsg = { ok: false, text: 'old' }; MS.fkConfirm = true;`, ctx);
@@ -294,7 +294,7 @@ test('the kit row is cleared before the new app\'s status is awaited', async () 
   const seen = [];
   let release;
   let run;
-  ({ run } = kitView(() => new Promise(r => { release = r; }), { renderMockups() { seen.push(run('MS.fk')); } }));
+  ({ run } = kitView(() => new Promise(resolve => { release = resolve; }), { renderMockups() { seen.push(run('MS.fk')); } }));
   run(`MS.detect = { apps: [{ id: 'b', at: 'b' }] }; MS.app = 'b'; MS.fk = { state: 'edited', edited: ['x'] };`);
   const p = run('msKitStatus()');
   assert.equal(seen[0], null); // rendered with no status before the answer

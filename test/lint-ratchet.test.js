@@ -17,12 +17,16 @@ test('lowered: counts only go down and new entries are not added', () => {
   assert.deepStrictEqual(R.lowered(base, { 'a.js': { x: 5 } }), { 'a.js': { x: 3 } });
 });
 
-test('the tree does not add eslint findings beyond lint-baseline.json', { skip: !R.eslintAvailable() && 'eslint is not installed', timeout: 120000 }, async () => {
+test('eslint is installed: a worktree without it must not pass npm test silently', () => {
+  assert.ok(R.eslintAvailable(), 'eslint is not installed: run npm ci');
+});
+
+test('the tree does not add eslint findings beyond lint-baseline.json', { timeout: 120000 }, async () => {
   const up = R.rises(R.readBaseline(), await R.currentCounts());
   assert.deepStrictEqual(up, [], `new lint findings (run npm run lint): ${JSON.stringify(up.slice(0, 10))}`);
 });
 
-test('the renderer globals scan does not hide a typo in a short generic name', { skip: !R.eslintAvailable() && 'eslint is not installed', timeout: 120000 }, async () => {
+test('the renderer globals scan does not hide a typo in a short generic name', { timeout: 120000 }, async () => {
   const { ESLint } = require(require.resolve('eslint', { paths: [require('path').join(__dirname, '..')] }));
   const eslint = new ESLint({ cwd: require('path').join(__dirname, '..') });
   const [res] = await eslint.lintText('function f() { return r + md + esc("x") + toast; }\n', { filePath: 'renderer/zz-lint-probe.js' });
@@ -30,7 +34,7 @@ test('the renderer globals scan does not hide a typo in a short generic name', {
   assert.deepStrictEqual(undef, ['r', 'md'], 'r and md are locals elsewhere, so they must be flagged; esc and toast are shared helpers');
 });
 
-test('the renderer globals are real top-level bindings, not names that follow a comma', { skip: !R.eslintAvailable() && 'eslint is not installed', timeout: 120000 }, async () => {
+test('the renderer globals are real top-level bindings, not names that follow a comma', { timeout: 120000 }, async () => {
   const { ESLint } = require(require.resolve('eslint', { paths: [require('path').join(__dirname, '..')] }));
   const eslint = new ESLint({ cwd: require('path').join(__dirname, '..') });
   // `from` and `scope` are arrow-function parameters in renderer/agent.js; bare uses elsewhere throw at run time.
@@ -39,13 +43,13 @@ test('the renderer globals are real top-level bindings, not names that follow a 
   assert.deepStrictEqual(undef, ['from', 'scope', 'process', 'Buffer', '__dirname']);
 });
 
-test('generated Playwright output is not linted', { skip: !R.eslintAvailable() && 'eslint is not installed' }, async () => {
+test('generated Playwright output is not linted', async () => {
   const { ESLint } = require(require.resolve('eslint', { paths: [require('path').join(__dirname, '..')] }));
   const eslint = new ESLint({ cwd: require('path').join(__dirname, '..') });
   for (const f of ['playwright-report/trace/a.js', 'test-results/x/b.js']) assert.strictEqual(await eslint.isPathIgnored(require('path').join(__dirname, '..', f)), true, f);
 });
 
-test('a renderer file that does not parse does not abort loading the eslint config', { skip: !R.eslintAvailable() && 'eslint is not installed' }, () => {
+test('a renderer file that does not parse does not abort loading the eslint config', () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), cp = require('node:child_process');
   const root = path.join(__dirname, '..');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-cfg-'));
