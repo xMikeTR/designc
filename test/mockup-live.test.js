@@ -143,3 +143,56 @@ test('Reload reconciles through the watcher path and only redraws when still on 
   assert.match(view, /function mvRefresh\(\) \{ if \(A\.active === 'special:mockups'\) renderMockups\(\)/);
   assert.doesNotMatch(view, /a === 'reload'[^\n]*renderMockups\(\)/);
 });
+
+function mvHarness(extra = {}) {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const code = view.slice(view.indexOf('const mvPath'), view.indexOf('// The first-run checklist'))
+    + view.slice(view.indexOf('async function mockupAgentEdit'), view.indexOf('function mockupsSidebar'));
+  const ctx = { A: { root: { root: '/reg/a' }, active: 'x', tree: 'old' }, AG: { approved: new Map() },
+    Mockup: { push: (s, t) => ({ at: 0, t }), stackOf: t => ({ at: 0, t }), specPath: n => `mockups/${n}/spec.json`, validName: () => true,
+      parseAgreed: t => JSON.parse(t), checkDraft: (n, spec) => ({ text: '{"x":1}', spec, notes: [] }), render: () => ({ newCount: 0 }) },
+    Ui: {}, mvPack: () => ({}), mvRefresh() {}, toast() {}, plural: n => String(n), mockupOpen() {}, ...extra };
+  ctx.MV = { cache: {}, stacks: {}, agreed: {}, loading: new Set(), rev: 0, name: null };
+  vm.createContext(ctx); vm.runInContext(code, ctx);
+  return ctx;
+}
+
+test('edit_mockup captures the registry before the agreement read and reports cancellation', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const writes = [];
+  const ctx = mvHarness({ host: { read: () => gate, write: async p => { writes.push(p); }, tree: async () => 't' } });
+  const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
+  ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
+  release(null);
+  const out = await pending;
+  assert.equal(out.error, 'cancelled: registry changed');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(Object.keys(ctx.MV.agreed), []); // the stale read did not populate the new registry's cache
+});
+
+test('edit_mockup stops when the registry changes during the write, and an agreed mockup stays read-only', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const ctx = mvHarness({ host: { read: async p => (p.endsWith('agreed.json') ? null : '{}'), write: () => gate, tree: async () => 't' } });
+  const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
+  await new Promise(r => setImmediate(r));
+  ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
+  release();
+  assert.equal((await pending).error, 'cancelled: registry changed');
+  const agreed = mvHarness({ host: { read: async p => (p.endsWith('agreed.json') ? '{"by":"x"}' : '{}'), write: async () => { throw Error('must not write'); }, tree: async () => 't' } });
+  assert.match((await vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", agreed)).error, /agreed, so it is read-only/);
+});
+
+test('mvWrite reports a cancelled write explicitly', async () => {
+  const ctx = mvHarness({ host: { read: async () => null, write: async () => {}, tree: async () => 't' } });
+  assert.equal((await vm.runInContext("mvWrite('m', '{}', false)", ctx)).done, true);
+  const p = vm.runInContext("mvWrite('m', '{}', false)", ctx);
+  ctx.A.root = { root: '/reg/b' };
+  assert.equal((await p).cancelled, true);
+});
+
+test('while Reload is pending the old frame is ignored', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  assert.match(view, /a === 'reload'\) \{[^\n]*MV\.reloading = true;/);
+  assert.match(view, /window\.addEventListener\('message'[\s\S]*?if \(MV\.reloading\) return;[\s\S]*?const live = MV\.preview;/);
+  assert.match(view, /mvReset\(\) \{[^\n]*MV\.reloading = false/);
+});

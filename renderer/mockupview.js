@@ -19,7 +19,9 @@ MOCKUP_CARRY_OVER.push(async ({ name, requirement, write }) => {
 const mvPath = name => Mockup.specPath(name);
 const mvAgreedPath = name => `mockups/${name}/agreed.json`;
 async function mvLoadAgreed(name) {
+  const root = mvRootKey();
   let t = null; try { t = await host.read(mvAgreedPath(name)); } catch { /* none */ }
+  if (root !== mvRootKey()) return null; // a stale read never fills the new registry's agreement cache
   MV.agreed[name] = t == null ? null : Mockup.parseAgreed(t);
   return MV.agreed[name];
 }
@@ -40,7 +42,7 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.selFor = null; MV.sel = []; MV.rev++; }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name) {
   const root = mvRootKey();
@@ -56,13 +58,15 @@ async function mvLoad(name) {
 // Write text as the mockup's spec. push: a new undo step (an edit); false for undo and redo, which only move along the stack.
 async function mvWrite(name, text, push = true) {
   const root = mvRootKey(); // captured before the first await: a folder switch during the read must not let the old draft through
-  if (push) { if (!MV.stacks[name]) await mvLoad(name); if (root !== mvRootKey()) return; MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
+  if (push) { if (!MV.stacks[name]) await mvLoad(name); if (root !== mvRootKey()) return { cancelled: true }; MV.stacks[name] = Mockup.push(MV.stacks[name], text); }
   AG.approved.set(mvPath(name), Date.now()); // every mockup write is sanctioned (a person's, or edit_mockup's), so an agent turn never flags it unapproved
   await host.write(mvPath(name), text);
-  if (root !== mvRootKey()) return; // the registry changed while writing; never cache the old one's draft under the new root
+  if (root !== mvRootKey()) return { cancelled: true }; // the registry changed while writing; never cache the old one's draft under the new root
   MV.cache[name] = { text, spec: mvParse(text), root }; MV.rev++;
   const tree = await host.tree();
-  if (root === mvRootKey()) A.tree = tree;
+  if (root !== mvRootKey()) return { cancelled: true };
+  A.tree = tree;
+  return { done: true };
 }
 // The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
 function mvGuideHtml(count) {
@@ -105,7 +109,7 @@ async function mockupFromScreen(screen) {
   const spec = Mockup.seed({ screen: name, skeleton: d.skeleton, ...pack });
   const c = Mockup.checkDraft(name, spec, Ui);
   if (c.error) return toast(`The draft of ${name} was not valid: ${c.error}`, 'error');
-  await mvWrite(name, c.text);
+  if ((await mvWrite(name, c.text)).cancelled) return;
   const notes = d.skeleton.notes.length;
   toast(`Mockup ${name} drafted from ${plural(d.skeleton.placements.length, 'control')} in the code map${notes ? `; ${plural(notes, 'control')} had no role or name and was left out` : ''}.`, 'info');
   mockupOpen(name);
@@ -116,7 +120,7 @@ async function mockupNew() {
   const name = Mockup.slug(raw);
   if (!Mockup.validName(name)) return toast('A screen name starts with a letter and uses lower case letters, digits and hyphens.', 'warning');
   if (mvNames().includes(name)) return mockupOpen(name);
-  await mvWrite(name, JSON.stringify(Mockup.blank(name, mvPack().templates), null, 2) + '\n');
+  if ((await mvWrite(name, JSON.stringify(Mockup.blank(name, mvPack().templates), null, 2) + '\n')).cancelled) return;
   mockupOpen(name);
 }
 
@@ -125,10 +129,12 @@ async function mockupNew() {
 async function mockupAgentEdit(a) {
   if (!A.root) return { error: 'No folder is open.' };
   const name = a && a.name;
-  if (Mockup.validName(name)) { await mvLoadAgreed(name); if (mvIsAgreed(name)) return { error: `Mockup ${name} is agreed, so it is read-only. The person can press New draft from this in the Mockups view to copy it to a new name; edit that.` }; }
+  const root = mvRootKey(), cancelled = { error: 'cancelled: registry changed' }; // captured before the agreement read
+  if (Mockup.validName(name)) { await mvLoadAgreed(name); if (root !== mvRootKey()) return cancelled; if (mvIsAgreed(name)) return { error: `Mockup ${name} is agreed, so it is read-only. The person can press New draft from this in the Mockups view to copy it to a new name; edit that.` }; }
   const c = Mockup.checkDraft(name, a && a.spec, Ui);
   if (c.error) return { error: c.error };
-  await mvWrite(name, c.text);
+  const written = await mvWrite(name, c.text);
+  if (written.cancelled || root !== mvRootKey() || !MV.stacks[name]) return cancelled;
   const r = Mockup.render({ spec: c.spec, ...mvPack() });
   if (A.active !== 'special:mockups' || MV.name !== name) toast(`The agent updated mockup ${name}. Open Mockups to see it.`, 'info', [{ label: 'Open', run: () => mockupOpen(name) }]);
   mvRefresh();
@@ -354,6 +360,7 @@ window.addEventListener('message', e => {
   if (A.active !== 'special:mockups' || !f || e.source !== f.contentWindow || e.origin !== 'null') return;
   const d = e.data;
   if (!d || typeof d !== 'object') return;
+  if (MV.reloading) return; // the old frame is on its way out: nothing it posts is trusted until the new one replaces it
   const live = MV.preview;
   if (live && live.frame === f) {
     if (d.type === 'mockup-rendered') {
@@ -379,7 +386,7 @@ async function mvStep(dir) {
   const next = dir < 0 ? Mockup.undo(st) : Mockup.redo(st);
   if (next === st) return;
   MV.stacks[name] = next;
-  try { await mvWrite(name, Mockup.current(next), false); } catch (e) { MV.stacks[name] = st; toast(`Could not write the mockup: ${e.message || e}`, 'error'); }
+  try { if ((await mvWrite(name, Mockup.current(next), false)).cancelled) return; } catch (e) { MV.stacks[name] = st; toast(`Could not write the mockup: ${e.message || e}`, 'error'); }
   renderMockups();
 }
 document.addEventListener('click', e => {
@@ -404,7 +411,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } const was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).finally(() => { if (root === mvRootKey()) { MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; const was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).finally(() => { if (root === mvRootKey()) { MV.reloading = false; MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;
@@ -472,7 +479,7 @@ async function mockupNewDraft() {
   if (mvNames().includes(name)) return toast(`There is a mockup named ${name} already.`, 'warning');
   const k = Mockup.checkDraft(name, { ...c.spec, screen: name }, Ui);
   if (k.error) return toast(`Could not copy: ${k.error}`, 'error');
-  await mvWrite(name, k.text);
+  if ((await mvWrite(name, k.text)).cancelled) return;
   mockupOpen(name);
 }
 // The spec Start change would write, checked with the same rules as mint_ui_spec. {error} or {m, cur, planned: [{path, text, name}]}.
