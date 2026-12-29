@@ -93,12 +93,37 @@ test('404 on observations and a 404 on health names a non-Langfuse server, not L
   assert.equal(result.message, 'Something answers at http://localhost:3000 but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.');
 });
 
-test('health 200 with a JSON null body is inconclusive and fetchTelemetry still resolves', async t => {
-  const { result } = await run(t, { routes: {
+test('health 200 with a JSON null body is unverified and fetchTelemetry still resolves', async t => {
+  const { result } = await run(t, { env: { LANGFUSE_BASE_URL: 'http://localhost:3100' }, routes: {
     [BASE + '/api/public/v2/observations']: notFound(),
     [BASE + '/api/public/health']: json(200, null),
   } });
   assert.equal(result.error, 'http');
+  assert.equal(result.message, 'Could not verify Langfuse at http://localhost:3000 (health check: JSON null). Original error: Not Found');
+  assert.equal(result.suggestBaseUrl, undefined);
+});
+
+test('health 403 is unverified, not "not Langfuse"', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: json(403, { message: 'forbidden' }),
+  } });
+  assert.equal(result.message, 'Could not verify Langfuse at http://localhost:3000 (health check: HTTP 403). Original error: Not Found');
+});
+
+test('health 503 is unverified', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: json(503, { message: 'unavailable' }),
+  } });
+  assert.equal(result.message, 'Could not verify Langfuse at http://localhost:3000 (health check: HTTP 503). Original error: Not Found');
+});
+
+test('health 200 with HTML is not Langfuse', async t => {
+  const { result } = await run(t, { routes: {
+    [BASE + '/api/public/v2/observations']: notFound(),
+    [BASE + '/api/public/health']: new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+  } });
   assert.equal(result.message, 'Something answers at http://localhost:3000 but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.');
 });
 

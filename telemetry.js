@@ -287,16 +287,20 @@ async function fetchTelemetry(root, settings) {
 
 // The observations fetch got a 404 or no answer. Ask the server for its health (no auth) to tell "wrong version" from
 // "wrong address", and point at LANGFUSE_BASE_URL / LANGFUSE_HOST when the environment names a different server.
-// 'down': nothing answered. 'langfuse': a Langfuse health body (status OK or a version). 'other': something answered
-// but it is not a usable Langfuse health response (non-200, non-JSON, JSON null, no status or version).
+// 'down': nothing answered. 'langfuse': a Langfuse health body (status OK or a version).
+// 'not-langfuse': 404 on health, or a 200 that is not JSON (HTML, plain text): a different app is on the port.
+// 'unverified': anything else (other status, JSON null, an object with no status or version): reason says why.
 async function checkHealth(base) {
   const r = await fetch(base + '/api/public/health', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) }).catch(() => null);
   if (!r) return { state: 'down' };
-  if (!r.ok) return { state: 'other' };
-  const body = await r.json().catch(() => null);
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return { state: 'other' };
+  if (r.status === 404) return { state: 'not-langfuse' };
+  if (!r.ok) return { state: 'unverified', reason: `HTTP ${r.status}` };
+  const text = await r.text().catch(() => '');
+  let body;
+  try { body = JSON.parse(text); } catch { return { state: 'not-langfuse' }; }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { state: 'unverified', reason: body === null ? 'JSON null' : 'unexpected JSON body' };
   if (body.status === 'OK' || body.version != null) return { state: 'langfuse', version: body.version != null ? String(body.version).replace(/^v/, '') : null };
-  return { state: 'other' };
+  return { state: 'unverified', reason: 'no status or version in body' };
 }
 
 // Never rejects: any failure in the diagnosis falls back to the original error message.
@@ -306,7 +310,8 @@ async function diagnoseUnreachable(cfg, e) {
     const health = await checkHealth(base);
     let message;
     if (health.state === 'down') message = `Nothing answers at ${base}. Check langfuse.baseUrl in designc.json.`;
-    else if (health.state === 'other') message = `Something answers at ${base} but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.`;
+    else if (health.state === 'not-langfuse') message = `Something answers at ${base} but it is not Langfuse (no /api/public/health). Check langfuse.baseUrl in designc.json.`;
+    else if (health.state === 'unverified') return { error: 'http', message: `Could not verify Langfuse at ${base} (health check: ${health.reason}). Original error: ${e.message}` };
     else if (e.network) message = e.message;
     else {
       const version = health.version;
