@@ -21,3 +21,11 @@ test('the tree does not add eslint findings beyond lint-baseline.json', { skip: 
   const up = R.rises(R.readBaseline(), await R.currentCounts());
   assert.deepStrictEqual(up, [], `new lint findings (run npm run lint): ${JSON.stringify(up.slice(0, 10))}`);
 });
+
+test('the renderer globals scan does not hide a typo in a short generic name', { skip: !R.eslintAvailable() && 'eslint is not installed', timeout: 120000 }, async () => {
+  const { ESLint } = require(require.resolve('eslint', { paths: [require('path').join(__dirname, '..')] }));
+  const eslint = new ESLint({ cwd: require('path').join(__dirname, '..') });
+  const [res] = await eslint.lintText('function f() { return r + md + esc("x") + toast; }\n', { filePath: 'renderer/zz-lint-probe.js' });
+  const undef = res.messages.filter(m => m.ruleId === 'no-undef').map(m => m.message.split("'")[1]);
+  assert.deepStrictEqual(undef, ['r', 'md'], 'r and md are locals elsewhere, so they must be flagged; esc and toast are shared helpers');
+});

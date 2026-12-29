@@ -24,8 +24,12 @@ function rendererGlobals() {
       }
     }
   }
+  // Short generic names (n, c, r, md, obj, req, ...) are top-level in one file but are locals everywhere else; as
+  // globals they would hide a real typo in any other file. Only `esc` is a genuinely shared short helper.
+  for (const k of Object.keys(out)) if (k !== 'esc' && (/^[a-z]\w{0,2}$/.test(k) || GENERIC.has(k))) delete out[k];
   return out;
 }
+const GENERIC = new Set(['obj', 'req', 'cap', 'off', 'pts', 'pct', 'hot', 'uid', 'pl']);
 
 const nodeGlobals = { ...globals.node };
 const testGlobals = { ...globals.node };
