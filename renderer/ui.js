@@ -746,7 +746,7 @@ const Ui = (() => {
   function specList(specs) {
     return [...specs].sort(byPath).map(f => {
       let s = null; try { s = JSON.parse(f.text); } catch { /* listed as unreadable */ }
-      return isMap(s) ? { screen: s.screen, path: f.path, status: s.status, component: s.component, states: Object.keys(isMap(s.states) ? s.states : {}) } : { path: f.path, unreadable: true };
+      return isMap(s) ? { screen: s.screen, path: f.path, status: s.status, component: s.component, ...(s.element ? { element: s.element } : {}), states: Object.keys(isMap(s.states) ? s.states : {}) } : { path: f.path, unreadable: true };
     });
   }
   // What read_ui_pack returns: the pinned pack's manifests and templates as the stage must use them.

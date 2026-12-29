@@ -663,7 +663,7 @@ function depthFor(req) {
   });
 }
 // The screen-spec facts of one requirement's UI elements for Flow.of (`s.screen`): is a pack pinned, is a kind: ui registry listed to pin
-// from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.component) and its previews.
+// from, is `screen_spec: none` recorded, and per element the screen spec that draws it (the join is spec.element, else spec.component) and its previews.
 // Is a UI pack pinned, and is a kind: ui registry listed to pin from: the two facts Flow and the Compose notice share.
 function uiPackFacts() {
   const have = !!(A.ui && (A.ui.pack.components.length || A.ui.pack.templates.length));

@@ -320,3 +320,13 @@ test('promote form and mint card: the element is picked apart from the component
   assert.match(ag, /element: \$\{oldSpec && oldEl !== newEl \? `\$\{oldEl \|\| 'none'\} → \$\{newEl\}`/);
   assert.match(ag, /component: \$\{m\.spec\.component\}/);
 });
+
+test('prefill picks the model element by element first; the promote diff shows a changed element', () => {
+  const mapped = { ...spec, element: 'workbench-maps-ui' };
+  assert.equal(Mockup.prefill({ spec: mapped, elements: ['Other', 'workbench-maps-ui', spec.component], rows: ['ready'] }).element, 'workbench-maps-ui');
+  assert.equal(Mockup.prefill({ spec: mapped, elements: [spec.component], rows: ['ready'] }).element, null, 'component no longer picks an element the spec overrides');
+  const d = Mockup.diff(spec, mapped);
+  assert.deepEqual(d.element, { from: spec.component, to: 'workbench-maps-ui' });
+  assert.equal(Mockup.diffText(d), `element: ${spec.component} → workbench-maps-ui.`);
+  assert.match(Mockup.diffText(Mockup.diff(spec, spec)), /No difference/);
+});
