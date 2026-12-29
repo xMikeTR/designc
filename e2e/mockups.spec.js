@@ -33,6 +33,34 @@ test('user can open a mockup, see it drawn, and switch its state', async () => {
   await expect(page.locator('#agInput')).toHaveValue(/\[mockup bordereaux: .*data-ui-id/);
 });
 
+test('an unreadable spec.json shows why with a Reload button, does not retry in a loop, and Reload draws it once it is readable', async () => {
+  const { reg } = copyRegistry('fixtures/ui-registry');
+  const dir = path.join(reg, 'mockups/bordereaux');
+  fs.mkdirSync(dir, { recursive: true });
+  const specFile = path.join(dir, 'spec.json');
+  fs.copyFileSync(path.join(APP, 'fixtures/ui-project/ui/specs/bordereaux.json'), specFile);
+  fs.chmodSync(specFile, 0o000); // the read rejects with EACCES
+  try {
+    session = await launch(reg);
+    const { page } = session;
+    await page.getByRole('button', { name: 'Mockups' }).click();
+    const special = page.locator('#special');
+    await expect(special).toContainText('Could not read mockups/bordereaux/spec.json');
+    await expect(special.getByRole('button', { name: 'Reload' })).toBeVisible();
+    // No retry loop: a retry would redraw "Loading the mockup…" (and re-render the view). Watch the view for a while.
+    await page.evaluate(() => { window.__mkMut = 0; window.__mkLoading = 0; new MutationObserver(() => { window.__mkMut++; if (/Loading the mockup/.test(document.querySelector('#special').textContent)) window.__mkLoading++; }).observe(document.querySelector('#special'), { childList: true, subtree: true, characterData: true }); });
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.__mkLoading)).toBe(0);
+    expect(await page.evaluate(() => window.__mkMut)).toBe(0);
+    // Restore the file and press Reload: the mockup is drawn.
+    fs.chmodSync(specFile, 0o644);
+    await special.getByRole('button', { name: 'Reload' }).click();
+    await expect(page.frameLocator('#mkFrame').locator('[data-ui-id]').first()).toBeVisible();
+    await expect(special).not.toContainText('Could not read');
+    expect(await page.evaluate(() => window.__mkMut)).toBeGreaterThan(0); // the observer is live, so the zeros above mean no retry
+  } finally { fs.chmodSync(specFile, 0o644); }
+});
+
 test('selected controls stay outlined, show a chip, and Ask the agent / Clear use the chat box lines', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry');
   const dir = path.join(reg, 'mockups/bordereaux');

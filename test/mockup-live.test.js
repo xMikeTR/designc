@@ -116,7 +116,7 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   release(); await pending;
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   assert.equal(ctx.A.tree, 'old');
-  assert.match(view, /a === 'reload'\) \{[^\n]*mvReload\(was\)[^\n]*mvRefresh\(\)/);
+  assert.match(view, /a === 'reload'\) \{[^\n]*mvReload\(was, seq\)[^\n]*mvRefresh\(\)/);
 });
 
 test('mvWrite with no undo stack aborts when the registry changes during the first read', async () => {
@@ -220,6 +220,40 @@ test('a second Reload keeps the old frame ignored until the last one settles, an
   assert.match(toasts[0].m, /mockups\/a\/spec\.json/);
   assert.match(toasts[0].m, /permission denied/);
   assert.equal(reads.length - before, 1); // one read per Reload, no retry loop
+});
+
+test('overlapping Reloads: each read outcome goes to the call that started it, and a superseded or other-registry call stays quiet', async () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const fn = n => { const i = view.indexOf(`async function ${n}(`); return view.slice(i, view.indexOf('\n}\n', i) + 3); };
+  const gates = [];
+  const mk = () => {
+    const ctx = { A: {}, Mockup: { stackOf: t => [t], current: s => s[0], push: (s, t) => [...s, t] }, root: '/reg/a',
+      host: { read: () => new Promise((resolve, reject) => gates.push({ resolve, reject })) },
+      mvPath: n => `mockups/${n}/spec.json`, mvParse: () => null, mvLoadAgreed: async () => {} };
+    ctx.mvRootKey = () => ctx.root;
+    ctx.MV = { cache: {}, stacks: {}, loadErrors: {}, rev: 0, reloadSeq: 0 };
+    vm.createContext(ctx); vm.runInContext(fn('mvLoad') + fn('mvReconcile') + fn('mvReload'), ctx);
+    return ctx;
+  };
+  const settle = p => p.then(() => 'quiet', e => e.message);
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  // A failed first Reload resumes after a newer, successful one: it must not toast the old error.
+  let ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const a = settle(ctx.mvReload('a', 1));
+  ctx.MV.reloadSeq = 2; const b = settle(ctx.mvReload('a', 2));
+  await tick(); gates[1].resolve('{}'); await tick(); gates[0].reject(new Error('EACCES'));
+  assert.equal(await b, 'quiet'); assert.equal(await a, 'quiet');
+  // The newest Reload fails while an older one succeeded: the newest reports its own error.
+  ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const c = settle(ctx.mvReload('a', 1));
+  ctx.MV.reloadSeq = 2; const d = settle(ctx.mvReload('a', 2));
+  await tick(); gates[0].resolve('{}'); await tick(); gates[1].reject(new Error('EACCES'));
+  assert.equal(await c, 'quiet'); assert.match(await d, /EACCES/);
+  // The registry switched while the read was pending: nothing is reported for the old one.
+  ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const f = settle(ctx.mvReload('a', 1));
+  await tick(); ctx.root = '/reg/b'; gates[0].reject(new Error('EACCES'));
+  assert.equal(await f, 'quiet');
 });
 
 test('Reload: messages from a remount of the same mockup are ignored until the read settles; another mockup stays interactive', async () => {
