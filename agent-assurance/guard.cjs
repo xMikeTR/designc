@@ -69,7 +69,10 @@ function createGuard(ir, { policy = () => false } = {}) {
     checkingPolicy = true;
     let allowed = false;
     try {
-      allowed = policy(Object.freeze({ tool, operation, argsHash, state, effect: rule.effect })) === true;
+      const verdict = policy(Object.freeze({ tool, operation, argsHash, state, effect: rule.effect }));
+      // A promise is never true, but a rejected one must not become an unhandled rejection.
+      if (typeof verdict?.then === 'function') { try { Promise.resolve(verdict).then(() => {}, () => {}); } catch { /* fail closed */ } }
+      allowed = verdict === true;
     } catch {
       // A broken policy fails closed.
     } finally {

@@ -96,6 +96,19 @@ test('policy denies by default, uses exact true, and fails closed on exception',
   assert.equal(checkTrace(ir, guard.trace()).ok, true);
 });
 
+test('a policy that returns a rejected promise fails closed without an unhandled rejection', async () => {
+  const seen = [];
+  const onRejection = reason => seen.push(reason);
+  process.on('unhandledRejection', onRejection);
+  try {
+    const guard = createGuard(ir, { policy: () => Promise.reject(new Error('policy rejected')) });
+    guard.approval(grant);
+    assert.deepEqual(guard.dispatch(invoke), { ok: false, reason: 'policy_denied' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(seen, []);
+  } finally { process.off('unhandledRejection', onRejection); }
+});
+
 test('rejected proposals use budget and exhausted runs emit no successful actions', () => {
   const bounded = { ...ir, maxSteps: 2 };
   const guard = createGuard(bounded, allow);

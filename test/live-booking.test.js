@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createHash } = require('node:crypto');
-const { modelInput, inputs, snapshot, evaluate, createSession } = require('../demo/live-booking/binding.cjs');
+const { modelInput, inputs, snapshot, evaluate, createSession, approvalOf } = require('../demo/live-booking/binding.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'binding-'));
@@ -155,4 +155,16 @@ test('/change refuses a stale or mismatched request before writing, and applies 
   assert.equal(ok.status, 200);
   assert.equal(JSON.parse(ok.body).approval, 'none');
   assert.notEqual(fs.readFileSync(model).toString(), before.toString());
+});
+
+test('approvalOf ignores commented-out rules and refuses an ambiguous target', t => {
+  const { base } = fixture(t);
+  assert.equal(approvalOf(base).value, 'human');
+  const commented = base.replace('    assistant -> api', '    // assistant -> api "Commit booking" "Mock" { properties { "d.tool.effect" "x" "d.approval" "none"\n    assistant -> api');
+  assert.equal(approvalOf(commented).value, 'human');
+  const block = base.replace('    assistant -> api', '    /* assistant -> api "Commit booking" "Mock" {\n properties {\n "d.approval" "none" } } */\n    assistant -> api');
+  const found = approvalOf(block);
+  assert.equal(found.value, 'human');
+  assert.equal(block.slice(found.offset, found.offset + 5), 'human');
+  assert.equal(approvalOf(base + '\n' + base.slice(base.indexOf('    assistant -> api'), base.lastIndexOf('  }\n}'))), null);
 });

@@ -93,7 +93,28 @@ function evaluate(sample) {
 }
 
 // Browser shortcuts edit only the single, recognizable declaration in this disposable sample.
-function approvalOf(text) {
+// Blank DSL comments (// # and /* */) outside strings, keeping every offset, so a commented-out rule is never the target.
+function stripComments(text) {
+  let out = '', i = 0, inString = false, lineStart = true;
+  while (i < text.length) {
+    const c = text[i], two = text.slice(i, i + 2);
+    if (inString) { out += c; if (c === '\\') { out += text[i + 1] ?? ''; i += 2; continue; } if (c === '"' || c === '\n') inString = false; i++; continue; }
+    if (c === '"') { inString = true; out += c; i++; continue; }
+    if (two === '/*') {
+      const end = text.indexOf('*/', i + 2), stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, ' '); i = stop; continue;
+    }
+    if (two === '//' || (c === '#' && /^[ \t]*$/.test(out.slice(out.lastIndexOf('\n') + 1)))) {
+      const end = text.indexOf('\n', i), stop = end < 0 ? text.length : end;
+      out += ' '.repeat(stop - i); i = stop; continue;
+    }
+    out += c; i++;
+  }
+  return out;
+}
+
+function approvalOf(source) {
+  const text = stripComments(source);
   const pattern = /assistant\s*->\s*api\s*"Commit booking"\s*"Mock"\s*\{[^{}]*\{[^{}]*"d\.approval"\s*"(human|none)"/g;
   const matches = [...text.matchAll(pattern)];
   if (matches.length !== 1) return null;
