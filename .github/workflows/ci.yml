@@ -29,7 +29,14 @@ jobs:
         run: |
           git config --global user.name ci
           git config --global user.email ci@example.invalid
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python compiler deps (PyYAML)
+        run: python3 -m pip install ./python
       - run: npm ci
+      - name: Chromium for the browser tests in npm test
+        run: npx playwright install --with-deps chromium
       - name: Lint ratchet
         run: npm run lint
       - name: Unit tests
