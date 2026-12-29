@@ -119,3 +119,7 @@ test('kitRow: what the row says and offers in each state', () => {
   const ed2 = FC.kitRow(ok, st('edited', { edited: ['mockup-page.tsx'] }), true); assert.equal(ed2.button.action, 'add'); assert.equal(ed2.button.update, true);
   const cur = FC.kitRow(ok, st('current', { appVersion: 4 })); assert.equal(cur.state, 'current'); assert.equal(cur.button, null);
 });
+test('parseKitAdd: a refusal keeps the state Factory reported (behind has no edited files)', () => {
+  assert.equal(FC.parseKitAdd(JSON.stringify({ ok: false, state: 'behind', edited: [] }), 1, '').state, 'behind');
+  assert.equal(FC.parseKitAdd('garbage', 1, '').state, null);
+});

@@ -44,6 +44,7 @@ async function msKitStatus() {
   if (!a || FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit').error) { MS.fk = null; return; }
   MS.fk = null;
   let r; try { r = await host.factoryKit({ action: 'status', app: a.at }); } catch (e) { r = { unavailable: String(e.message || e) }; }
+  if (msApp() !== a) return; // another app was chosen while this read ran: its answer is not this app's
   MS.fk = r && typeof r === 'object' ? r : { unavailable: 'no answer' };
 }
 // A button on the kit row. add/confirm/setup/retry; nothing is written until add, and add only runs from a press.
@@ -57,7 +58,7 @@ async function msKitAct(act, update) {
   let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
   MS.busy = '';
   if (r && r.ok) { MS.fkMsg = { ok: true, text: update ? 'Updated the preview kit.' : 'Added the preview kit.' }; await msDetect(); return renderMockups(); }
-  MS.fkMsg = { ok: false, text: r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
+  MS.fkMsg = { ok: false, text: r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
   await msKitStatus(); renderMockups();
 }
 function msKitRow() {
@@ -209,4 +210,10 @@ document.addEventListener('click', e => {
   else if (a === 'done') { MV.real = true; MV.setup = false; renderMockups(); }
 });
 document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ms-url]')) MS.url = e.target.value; });
-document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-ms-app]')) { MS.app = e.target.value; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ } const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; renderMockups(); } });
+// A different app has its own kit state: the row must not show (or act on) the previous app's.
+async function msPickApp(id) {
+  MS.app = id; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ }
+  const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; MS.fkMsg = null; MS.fk = null; MS.fkConfirm = false; renderMockups();
+  await msKitStatus(); renderMockups();
+}
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-ms-app]')) msPickApp(e.target.value); });

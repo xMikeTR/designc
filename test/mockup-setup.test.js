@@ -246,3 +246,24 @@ test('the pack row of the checklist uses Flow.packStep', () => {
   }
   assert.equal(MS.checklist({ pack: true }).find(r => r.key === 'pack').button, null);
 });
+
+test('choosing another app drops the previous app\'s kit state and ignores its late status answer', async () => {
+  const vm = require('vm');
+  const FactoryCheck = require('../renderer/factorycheck.js');
+  const pending = {};
+  const ctx = vm.createContext({
+    FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} },
+    host: { factoryKit: req => new Promise(res => { pending[req.app] = res; }) },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
+  vm.runInContext(`MS.detect = { apps: [{ id: 'a', at: 'a' }, { id: 'b', at: 'b' }] }; MS.app = 'a'; MS.fkMsg = { ok: false, text: 'old' }; MS.fkConfirm = true;`, ctx);
+  const first = vm.runInContext('msKitStatus()', ctx);
+  const switched = vm.runInContext(`msPickApp('b')`, ctx);
+  assert.equal(vm.runInContext('MS.fkMsg', ctx), null);
+  assert.equal(vm.runInContext('MS.fkConfirm', ctx), false);
+  pending.a({ state: 'edited', edited: ['x'] }); await first;
+  assert.equal(vm.runInContext('MS.fk', ctx), null); // a's answer is not b's
+  pending.b({ state: 'current' }); await switched;
+  assert.equal(vm.runInContext('MS.fk.state', ctx), 'current');
+});
