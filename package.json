@@ -48,6 +48,7 @@
       "run-control.js",
       "ipc-guard.js",
       "mockup-serve.js",
+      "factory-session.js",
       "mockup-setup-io.js",
       "designc-mcp.js",
       "skills.js",

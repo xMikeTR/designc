@@ -26,7 +26,7 @@ designc computes one fingerprint (a SHA-256 of exactly these values, key order i
 - **One dialog at a time.** If several things need the answer at once, they wait for the same dialog. A **Cancel** is remembered until you quit designc (for that exact set of settings): check runs then simply do not hand over `inheritEnv` and do not ask again. Pressing the button, or doing one of the deliberate actions above, asks again. A changed file is a new question.
 - **Only what the feature uses.** An unused `llmProviders.*` entry with an http address does not block plain chat; it is refused when the model picker would use it. The same holds for each ACP and AG-UI agent and for Langfuse. The approval dialog still lists the whole file, because one approval covers one fingerprint.
 
-Programs also need **folder trust** (the "Trust folder" dialog). That covers connecting an ACP agent, `llm.command`, the Factory check, decision checks, work gate commands, installs, PeasyAI, git and the terminal.
+Programs also need **folder trust** (the "Trust folder" dialog). That covers connecting an ACP agent, `llm.command`, the Factory check and source session attachment, decision checks, work gate commands, installs, PeasyAI, git and the terminal. The source session attachment uses the configured Factory command to read status. Subsequent refreshes use the same approvals and never prompt.
 
 ## Folder trust
 

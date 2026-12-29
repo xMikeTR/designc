@@ -3535,6 +3535,7 @@ function buildDash() {
   const totalCost = taskCosts.length ? taskCosts.reduce((a, c) => a + c, 0) : null;
   const needs = L.filter(e => e.kind === 'needs_decision');
   let h = `<div class="dash"><h1>Build</h1><p class="lede">What the coding pipeline did with the handed-over design, from <span class="code">ledger/*.jsonl</span>. The checks are the decisions' own checks, so a failure here is a design question, not only a red build.</p>`;
+  h += factorySessionBlock();
   h += runsBlock();
   h += telemetryBlock();
   if (L.some(e => e.sample)) h += `<span class="samplenote">Includes sample events from ledger/pipeline.jsonl</span>`;
@@ -3914,6 +3915,7 @@ host.onCheckOutput((_id, chunk) => appendOutput(chunk));
 
 async function onFolder(info) {
   if (!info) return;
+  resetFactorySessionView();
   lspStop();
   for (const [, b] of A.buffers) b.model.dispose();
   A.peasy = undefined;
