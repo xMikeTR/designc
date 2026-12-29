@@ -211,3 +211,25 @@ test('po lens: a template nobody filled in is not a record; the row says Finish 
   assert.deepEqual([ts.action.action, ts.action.label, ts.alt.label], ['finishscn', 'Finish ORD-1-ts-02', 'Draft with the agent']);
   assert.equal(ac.label, 'Acceptance criteria not finished');
 });
+
+test('blocks: a friendlier row for a gap the gate also refuses blocks; an advisory row does not', () => {
+  const none = { elements: 0, acceptance: 0, scenarios: 0, landing: 'none', quality: { concern: null, none: false, scenarios: 0 }, items: [], review: undefined };
+  const base = Gaps.forRequirement(ctxOf({ screens: [], scenarioRecs: [] }, none), 'ORD-1');
+  assert.ok(!base.some(r => r.blocks), 'no gate clause: every row is advice');
+  const scoped = { clauses: [{ kind: 'requirement', text: 'ORD-1 maps to no element' }, { kind: 'acceptance', text: 'ORD-1 has no acceptance criteria' }] };
+  const rows = Gaps.forRequirement(ctxOf({ screens: [], scenarioRecs: [], scoped }, none), 'ORD-1');
+  const by = k => rows.find(r => r.key === k);
+  assert.equal(by('mapped').blocks, true);
+  assert.equal(by('acceptance').blocks, true);
+  assert.ok(!by('scenarios').blocks && !by('quality').blocks && !by('landing').blocks);
+  assert.ok(!rows.some(r => r.key.startsWith('gate:')), 'the gate words are not listed twice');
+});
+
+test('blocks: a required UI clause makes the screen row block; a refused handover blocks every builder row', () => {
+  const ui = Gaps.forRequirement(ctxOf({ screens: [{ ...SCREEN, approved: false, approvable: true }], scoped: { clauses: [{ kind: 'ui', required: true, about: ['OrdersList'], text: 'preview not approved' }] } }), 'ORD-1');
+  assert.equal(ui.find(r => r.key === 'screen:OrdersList').blocks, true);
+  const advice = Gaps.forRequirement(ctxOf({ screens: [{ ...SCREEN, approved: false, approvable: true }] }), 'ORD-1');
+  assert.ok(!advice.find(r => r.key === 'screen:OrdersList').blocks);
+  const refused = Gaps.forRequirement(ctxOf({ plan: null, refused: 'handover refused: something odd' }), 'ORD-1').filter(r => r.lens === 'builder');
+  assert.ok(refused.length && refused.every(r => r.blocks));
+});

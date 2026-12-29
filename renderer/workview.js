@@ -2,7 +2,7 @@
    Work items are files in work/ (renderer/work.js holds the rules). This file loads them, draws the Work view
    and runs Start, Run gates and Done. Done is refused unless designc can check the evidence itself: an agent's
    claim is never evidence. Every HTML string passes file content through esc(). */
-const WK = { refused: {}, busy: false, recheck: {}, models: {}, modelRef: null, rechecking: false,
+const WK = { refused: {}, busy: false, recheck: {}, rechecked: {}, models: {}, modelRef: null, rechecking: false,
   digest: null, onMain: {}, sig: null, digesting: false };
 
 const WORK_TEMPLATE = id => `id: ${id}
@@ -201,8 +201,10 @@ async function refreshRecheck() {
         model: A.model, decisions: A.decisions, requirements: A.requirements });
       WK.recheck[it.id] = { ...r, handover: h.id, key };
       const text = JSON.stringify(r.reasons.map(x => x.text));
-      const last = (A.ledger || []).filter(e => e.kind === 'item_recheck' && e.item === it.id).pop();
+      // What this window wrote last wins over the ledger as loaded: the ledger reloads a moment after a write, and two model reloads in that gap would log the same recheck twice.
+      const last = WK.rechecked[it.id] || (A.ledger || []).filter(e => e.kind === 'item_recheck' && e.item === it.id).pop();
       if (!last || last.handover !== h.id || last.stale !== r.stale || JSON.stringify(last.reasons) !== text) {
+        WK.rechecked[it.id] = { handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) };
         await recordEvent('item_recheck', { item: it.id, handover: h.id, stale: r.stale, reasons: r.reasons.map(x => x.text) });
       }
     }

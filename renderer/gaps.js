@@ -68,7 +68,14 @@ const Gaps = (() => {
     const q = step('qualified');
     if (q && q.state === 'open') out.push(row('po', 'quality', 'Quality not answered', 'Speed, volume and availability needs are neither written as scenarios nor recorded as "none".', flowAct(by.qualified), altsOf(by.qualified).map(a => flowAct(a))));
     // The gate's own words for a gap already listed above (unmapped, no acceptance criteria) are not listed twice.
-    const clauses = ((ctx.scoped && ctx.scoped.clauses) || []).filter(c => !(c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n)))).filter(c => !(c.kind === 'requirement' && !(s.elements > 0)) && !(c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) && !(c.kind === 'acceptance' && c.todo && !(s.acceptance > 0)));
+    const all = (ctx.scoped && ctx.scoped.clauses) || [];
+    const hidden = c => (c.kind === 'ui' && c.required && (c.about || []).length && c.about.every(n => shown.has(n))) || (c.kind === 'requirement' && !(s.elements > 0)) || (c.kind === 'acceptance' && /no acceptance criteria/i.test(String(c.text)) && !(s.acceptance > 0)) || (c.kind === 'acceptance' && c.todo && !(s.acceptance > 0));
+    const clauses = all.filter(c => !hidden(c));
+    // A clause the card shows as a friendlier row above still refuses a freeze: that row blocks.
+    const spoken = all.filter(hidden), mark = (k, yes) => { if (yes) out.forEach(r => { if (r.key === k) r.blocks = true; }); };
+    mark('mapped', spoken.some(c => c.kind === 'requirement'));
+    mark('acceptance', spoken.some(c => c.kind === 'acceptance'));
+    for (const c of spoken) if (c.kind === 'ui') { mark('uipack', true); (c.about || []).forEach(n => mark(`screen:${n}`, true)); }
     clauses.slice(0, MAX_GATE).forEach((c, i) => out.push({ ...row('po', `gate:${i}:${c.kind}`, 'Blocking error in its scope', String(c.text || c.kind), { type: 'clause', clause: c }), blocks: true }));
     if (clauses.length > MAX_GATE) out.push({ ...row('po', 'gate:more', `${clauses.length - MAX_GATE} more blocking errors in its scope`, 'The gate in Design lists them all.', null), blocks: true });
     const landed = step('landed');
