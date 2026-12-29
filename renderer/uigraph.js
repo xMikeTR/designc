@@ -30,6 +30,19 @@ const UiGraph = (() => {
     return { name, roots: s.roots.slice(), tree, controls, followed, formats, forms, unresolved: (ui.unresolved || []).filter(u => u.screen === name) };
   }
 
+  // The agent's get_ui_graph: `graphs` is {repoKey: ui graph} (the codebase's under `codebase`, then each extracted references
+  // repo). No screen named: the screens there are, per repo, never an error. A screen no graph holds: the names that do exist.
+  // Returns {screen, repo} | {screens: [{repo, name}]} | {error}.
+  function lookup(graphs, name) {
+    const all = [];
+    for (const [repo, g] of Object.entries(graphs || {})) for (const s of ((g && g.screens) || [])) all.push({ repo, name: s.name });
+    if (!all.length) return { error: 'The code map has no UI graph. Ask the person to extract the code map, or read the code directly (search_codebase, read_code).' };
+    if (name == null || name === '') return { screens: all };
+    const hit = all.find(x => x.name === name) || all.find(x => x.name.toLowerCase() === String(name).toLowerCase());
+    if (!hit) return { error: `The code map has no UI graph for ${name}. Screens it has: ${all.map(x => x.name).join(', ')}.`, screens: all };
+    return { screen: screen(graphs[hit.repo], hit.name), repo: hit.repo };
+  }
+
   // Counts per screen: controls, those without a role the source shows, those without a literal name.
   function summary(ui) {
     const screens = ((ui && ui.screens) || []).map(s => {
@@ -53,6 +66,6 @@ const UiGraph = (() => {
 
   const BASIS = { native: 'HTML element', aria: 'role attribute', followed: 'followed component', mapped: 'designc.json ui.roles' };
 
-  return { screen, summary, formatText, rulesText, BASIS };
+  return { screen, lookup, summary, formatText, rulesText, BASIS };
 })();
 if (typeof module !== 'undefined') module.exports = UiGraph;
