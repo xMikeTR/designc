@@ -116,7 +116,7 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   release(); await pending;
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   assert.equal(ctx.A.tree, 'old');
-  assert.match(view, /a === 'reload'\) \{[^\n]*mvReconcile\(was\)[^\n]*mvRefresh\(\)/);
+  assert.match(view, /a === 'reload'\) \{[^\n]*mvReload\(was\)[^\n]*mvRefresh\(\)/);
 });
 
 test('mvWrite with no undo stack aborts when the registry changes during the first read', async () => {
@@ -198,12 +198,28 @@ test('while Reload is pending the old frame is ignored', () => {
   assert.match(view, /MV\.retired = \(\$\('#mkFrame'\) \|\| \{\}\)\.contentWindow/);
 });
 
-test('a second Reload keeps the old frame ignored until the last one settles, and a failed read cannot leave it stuck', () => {
+test('a second Reload keeps the old frame ignored until the last one settles, and a failed read is shown and cannot leave it stuck', async () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
-  const line = view.split('\n').find(l => l.includes("a === 'reload'"));
-  assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
-  assert.match(line, /\.catch\(e => toast\([^\n]*\)\)\.finally/); // a failed read is shown to the person, and the frame still settles
-  assert.match(line, /if \(seq === MV\.reloadSeq\) \{ MV\.reloading = false/);
+  const fn = n => { const i = view.indexOf(`async function ${n}(`); return view.slice(i, view.indexOf('\n}\n', i) + 3); };
+  const click = view.slice(view.indexOf("document.addEventListener('click'"), view.indexOf("document.addEventListener('change'"));
+  const handlers = {}, toasts = [], reads = [];
+  const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: { stackOf: t => [t], current: s => s[0], push: (s, t) => [...s, t] },
+    host: { read: p => { reads.push(p); return Promise.reject(new Error('EACCES: permission denied')); } },
+    mvPath: n => `mockups/${n}/spec.json`, mvParse: () => null, mvLoadAgreed: async () => {}, mvRootKey: () => '/reg/a', mvRefresh() {},
+    toast: (m, k) => toasts.push({ m, k }), renderMockups() {}, mvPostSel() {}, mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
+    $: () => ({ contentWindow: {} }), window: { addEventListener() {} },
+    document: { addEventListener: (n, f) => { handlers[`doc-${n}`] = f; }, querySelectorAll: () => [] } };
+  ctx.MV = { name: 'a', cache: {}, stacks: {}, loadErrors: {}, rev: 0, preview: null, mode: 'use', state: 'ready' };
+  vm.createContext(ctx); vm.runInContext(fn('mvLoad') + fn('mvReconcile') + fn('mvReload') + click, ctx);
+  const before = reads.length;
+  handlers['doc-click']({ target: { closest: s => (s === '[data-mk]' ? { dataset: { mk: 'reload' } } : null) } });
+  assert.equal(ctx.MV.reloading, true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(ctx.MV.reloading, false); // a failed read cannot leave the frame ignored
+  assert.equal(toasts.length, 1); // the failure is surfaced, with the file and the reason
+  assert.match(toasts[0].m, /mockups\/a\/spec\.json/);
+  assert.match(toasts[0].m, /permission denied/);
+  assert.equal(reads.length - before, 1); // one read per Reload, no retry loop
 });
 
 test('Reload: messages from a remount of the same mockup are ignored until the read settles; another mockup stays interactive', async () => {
@@ -215,7 +231,7 @@ test('Reload: messages from a remount of the same mockup are ignored until the r
   let release; const gate = new Promise(resolve => { release = resolve; });
   const renders = [];
   const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: {}, renderMockups: () => renders.push('r'), mvPostSel() {}, mvRefresh() {},
-    mvReconcile: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
+    mvReload: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
     $: () => frame,
     window: { addEventListener: (n, f) => { handlers[n] = f; } },
     document: { addEventListener: (n, f) => { handlers[`doc-${n}`] = f; }, querySelectorAll: () => [] } };

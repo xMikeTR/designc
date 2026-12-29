@@ -42,13 +42,16 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name) {
   const root = mvRootKey();
   let text = null;
-  try { text = await host.read(mvPath(name)); } catch { /* gone */ }
+  let failed = null;
+  try { text = await host.read(mvPath(name)); } catch (e) { failed = (e && e.message) || String(e); }
   if (root !== mvRootKey()) return null; // the registry changed while reading; never cache the old one's draft
+  MV.loadErrors = MV.loadErrors || {};
+  if (failed) MV.loadErrors[name] = failed; else delete MV.loadErrors[name]; // remembered so Reload can say why, and the view stops retrying
   if (text == null) { delete MV.cache[name]; delete MV.stacks[name]; return null; }
   MV.cache[name] = { text, spec: mvParse(text), root };
   if (!MV.stacks[name]) MV.stacks[name] = Mockup.stackOf(text);
@@ -90,6 +93,13 @@ async function mvReconcile(name) {
   const was = MV.cache[name] && MV.cache[name].text, now = await mvLoad(name);
   if (now && now.text !== was && MV.stacks[name] && Mockup.current(MV.stacks[name]) !== now.text) MV.stacks[name] = Mockup.push(MV.stacks[name], now.text);
   MV.rev++;
+}
+
+// Reload: re-read from disk and say so when the read itself failed (a deleted or unreadable spec.json), rather than leaving the page loading.
+async function mvReload(name) {
+  await mvReconcile(name);
+  const why = MV.loadErrors && MV.loadErrors[name];
+  if (why) throw new Error(`Could not read mockups/${name}/spec.json (${why}). Restore the file or check its permissions, then press Reload.`);
 }
 
 function mockupOpen(name) {
@@ -203,6 +213,10 @@ function renderMockups() {
   if (!MV.name || !names.includes(MV.name)) MV.name = names[0] || null;
   if (MV.guide || !MV.name) { el.innerHTML = mvGuideHtml(names.length); return; }
   const name = MV.name, cached = MV.cache[name];
+  if (!cached && MV.loadErrors && MV.loadErrors[name]) { // the read failed: show why once, and wait for Reload instead of retrying forever
+    el.innerHTML = `<div class="hint" style="padding:16px">Could not read mockups/${esc(name)}/spec.json (${esc(MV.loadErrors[name])}). Restore the file or check its permissions, then <button class="btn" data-mk="reload">Reload</button></div>`;
+    return;
+  }
   if (!cached) {
     el.innerHTML = '<div class="hint" style="padding:16px">Loading the mockup…</div>';
     if (!MV.loading.has(name)) { MV.loading.add(name); mvLoad(name).catch(e => toast(`Could not load the mockup: ${e && e.message || e}`, 'warning')).finally(() => { MV.loading.delete(name); mvRefresh(); }).catch(e => console.error('mockup refresh failed', e)); }
@@ -412,7 +426,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; MV.reloadingName = MV.name; MV.retired = ($('#mkFrame') || {}).contentWindow || null; const seq = MV.reloadSeq = (MV.reloadSeq || 0) + 1, was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).catch(e => toast(`Could not reload the mockup: ${e && e.message || e}`, 'warning')).finally(() => { if (root === mvRootKey()) { if (seq === MV.reloadSeq) { MV.reloading = false; MV.retired = null; MV.reloadingName = null; } MV.rev++; mvRefresh(); } }).catch(e => console.error('mockup reload refresh failed', e)); } // re-read the draft from disk so the new frame never posts a stale snapshot
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; MV.reloadingName = MV.name; MV.retired = ($('#mkFrame') || {}).contentWindow || null; const seq = MV.reloadSeq = (MV.reloadSeq || 0) + 1, was = MV.name, root = mvRootKey(); (was ? mvReload(was) : Promise.resolve()).catch(e => toast(`Could not reload the mockup: ${e && e.message || e}`, 'warning')).finally(() => { if (root === mvRootKey()) { if (seq === MV.reloadSeq) { MV.reloading = false; MV.retired = null; MV.reloadingName = null; } MV.rev++; mvRefresh(); } }).catch(e => console.error('mockup reload refresh failed', e)); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;
