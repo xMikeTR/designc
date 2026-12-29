@@ -223,3 +223,10 @@ test('the sample repo env drops repository-selection variables and its attribute
   git('checkout', '--', '.');
   assert.equal(evaluate(snapshot(root)).code, 0);
 });
+
+test('the sample repo env also drops attribute, object-format and commit-identity variables', () => {
+  const { withoutGitRepoVars } = require('../demo/live-booking/binding.cjs');
+  const env = withoutGitRepoVars({ PATH: '/bin', GIT_ATTR_SOURCE: 'x', GIT_ATTR_NOSYSTEM: '1', GIT_DEFAULT_HASH: 'sha256', GIT_DEFAULT_REF_FORMAT: 'reftable',
+    GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@e.invalid', GIT_AUTHOR_DATE: 'd', GIT_COMMITTER_NAME: 'c', GIT_COMMITTER_EMAIL: 'c@e.invalid', GIT_COMMITTER_DATE: 'd', GIT_CONFIG_GLOBAL: '/x' });
+  assert.deepEqual(Object.keys(env), ['PATH']);
+});

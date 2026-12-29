@@ -159,8 +159,8 @@ function createSession(root, readCheck) {
   return { status: () => candidate().view, guard: () => active.guard, appliedRevision: () => active.revision, apply };
 }
 
-// Variables that choose which repository git works on. The sample repo must never inherit them (AGENTS.md).
-const GIT_REPO_VARS = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG(_.*)?|SHALLOW_FILE|REPLACE_REF_BASE|NO_REPLACE_OBJECTS)$/i;
+// Variables that choose which repository git works on, its object format, attributes, or commit identity. The sample repo must never inherit them (AGENTS.md).
+const GIT_REPO_VARS = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM|CONFIG(_.*)?|SHALLOW_FILE|REPLACE_REF_BASE|NO_REPLACE_OBJECTS|ATTR_SOURCE|ATTR_NOSYSTEM|DEFAULT_HASH|DEFAULT_REF_FORMAT|(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE))$/i;
 function withoutGitRepoVars(env) {
   return Object.fromEntries(Object.entries(env).filter(([k]) => !GIT_REPO_VARS.test(k)));
 }
