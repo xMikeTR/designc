@@ -1,0 +1,606 @@
+{
+  "acp.js": {
+    "promise/param-names": 2
+  },
+  "demo/showcase/rehearse.js": {
+    "no-regex-spaces": 1
+  },
+  "dev/mock-acp-agent.js": {
+    "no-unused-vars": 2,
+    "promise/param-names": 5
+  },
+  "dev/mock-agui-server.js": {
+    "promise/param-names": 1
+  },
+  "dev/mock-gateway.js": {
+    "promise/param-names": 1
+  },
+  "e2e/agents.spec.js": {
+    "promise/param-names": 2
+  },
+  "e2e/build-confirm.spec.js": {
+    "no-unused-vars": 3,
+    "promise/param-names": 1
+  },
+  "e2e/change.spec.js": {
+    "no-unused-vars": 1
+  },
+  "e2e/decisions.spec.js": {
+    "no-regex-spaces": 1
+  },
+  "e2e/helpers.js": {
+    "no-useless-assignment": 1,
+    "promise/param-names": 1
+  },
+  "e2e/landing.spec.js": {
+    "no-regex-spaces": 3
+  },
+  "e2e/mock-checker-agent.js": {
+    "no-unused-vars": 1,
+    "promise/param-names": 2
+  },
+  "e2e/mockup-setup.spec.js": {
+    "promise/param-names": 2
+  },
+  "e2e/packs.spec.js": {
+    "no-unused-vars": 1
+  },
+  "e2e/parity.spec.js": {
+    "no-unused-vars": 1
+  },
+  "e2e/refs.spec.js": {
+    "no-unused-vars": 1
+  },
+  "e2e/run-controls.spec.js": {
+    "promise/param-names": 1
+  },
+  "e2e/small-fixes.spec.js": {
+    "no-regex-spaces": 1
+  },
+  "e2e/work-items.spec.js": {
+    "no-regex-spaces": 1
+  },
+  "extract/code-fs.js": {
+    "no-useless-assignment": 1,
+    "no-useless-escape": 3
+  },
+  "extract/code-js.js": {
+    "no-useless-assignment": 1
+  },
+  "extract/components-cs.js": {
+    "no-useless-escape": 1
+  },
+  "extract/coverage.js": {
+    "no-useless-assignment": 2
+  },
+  "extract/csharp.js": {
+    "no-sparse-arrays": 3
+  },
+  "extract/data/dbt-files.js": {
+    "no-irregular-whitespace": 2,
+    "no-unused-vars": 6
+  },
+  "extract/data/dbt-manifest.js": {
+    "no-irregular-whitespace": 1,
+    "no-unused-vars": 1
+  },
+  "extract/data/index.js": {
+    "no-useless-assignment": 2
+  },
+  "extract/data/sql-ddl.js": {
+    "no-irregular-whitespace": 1
+  },
+  "extract/endpoints.js": {
+    "no-unused-vars": 1
+  },
+  "extract/index.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 1
+  },
+  "extract/intent.js": {
+    "no-irregular-whitespace": 1
+  },
+  "extract/js-calls.js": {
+    "no-useless-assignment": 1
+  },
+  "extract/ui-find.js": {
+    "no-useless-assignment": 1
+  },
+  "git.js": {
+    "no-useless-escape": 2
+  },
+  "headless/index.js": {
+    "no-useless-assignment": 4
+  },
+  "llm-net.js": {
+    "no-useless-escape": 4
+  },
+  "main.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 2,
+    "preserve-caught-error": 2,
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1,
+    "promise/param-names": 1
+  },
+  "mockup-serve.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 1
+  },
+  "paths.js": {
+    "no-useless-assignment": 1,
+    "promise/param-names": 1
+  },
+  "recorder/adapters/web.js": {
+    "promise/param-names": 1
+  },
+  "recorder/auth.js": {
+    "preserve-caught-error": 1
+  },
+  "registry-pr.js": {
+    "no-useless-escape": 1
+  },
+  "renderer/agent.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 1,
+    "preserve-caught-error": 2,
+    "promise/always-return": 1,
+    "promise/param-names": 3
+  },
+  "renderer/app.js": {
+    "no-sparse-arrays": 1,
+    "no-unused-vars": 1,
+    "no-useless-assignment": 8,
+    "no-useless-escape": 2,
+    "preserve-caught-error": 2,
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1,
+    "promise/param-names": 2
+  },
+  "renderer/artifact-index.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/canvas/canvas.js": {
+    "promise/catch-or-return": 1
+  },
+  "renderer/changeview.js": {
+    "no-useless-assignment": 1,
+    "promise/catch-or-return": 1
+  },
+  "renderer/code-issues-fix.js": {
+    "no-control-regex": 1,
+    "no-useless-escape": 1
+  },
+  "renderer/code-issues-view.js": {
+    "no-useless-assignment": 1,
+    "promise/always-return": 1,
+    "promise/catch-or-return": 2
+  },
+  "renderer/code-issues.js": {
+    "no-control-regex": 1
+  },
+  "renderer/codemapview.js": {
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1
+  },
+  "renderer/core-areas.js": {
+    "no-unused-vars": 1,
+    "no-useless-escape": 3
+  },
+  "renderer/core-blast.js": {
+    "no-unused-vars": 1
+  },
+  "renderer/core-handover.js": {
+    "no-unused-vars": 5,
+    "no-useless-assignment": 1,
+    "no-useless-escape": 8
+  },
+  "renderer/design-review.js": {
+    "no-unused-vars": 1
+  },
+  "renderer/designreviewview.js": {
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1
+  },
+  "renderer/dispatch.js": {
+    "no-control-regex": 1,
+    "no-unused-vars": 1
+  },
+  "renderer/draftreq.js": {
+    "no-unused-vars": 1
+  },
+  "renderer/earlier-inputs.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/feature-import.js": {
+    "no-irregular-whitespace": 1
+  },
+  "renderer/featureview.js": {
+    "no-useless-assignment": 2
+  },
+  "renderer/gitview.js": {
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1
+  },
+  "renderer/health-status.js": {
+    "promise/always-return": 1
+  },
+  "renderer/landing.js": {
+    "no-unused-vars": 2,
+    "no-useless-assignment": 3
+  },
+  "renderer/landingview.js": {
+    "no-useless-assignment": 3
+  },
+  "renderer/lsp-client.js": {
+    "promise/catch-or-return": 1
+  },
+  "renderer/mergedview.js": {
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1
+  },
+  "renderer/mockup.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 1
+  },
+  "renderer/mockupsetupview.js": {
+    "no-useless-assignment": 2,
+    "promise/catch-or-return": 1
+  },
+  "renderer/mockupview.js": {
+    "promise/catch-or-return": 2
+  },
+  "renderer/modelpicker.js": {
+    "promise/always-return": 2
+  },
+  "renderer/parityview.js": {
+    "no-useless-assignment": 4,
+    "promise/always-return": 1
+  },
+  "renderer/patterns.js": {
+    "no-unused-vars": 1
+  },
+  "renderer/peasyai.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/refactor.js": {
+    "no-control-regex": 1,
+    "no-useless-escape": 2
+  },
+  "renderer/refmap.js": {
+    "no-unused-vars": 1
+  },
+  "renderer/remove-plan.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/sentence-coverage.js": {
+    "no-control-regex": 1,
+    "no-unused-vars": 1,
+    "no-useless-escape": 2
+  },
+  "renderer/setup.js": {
+    "no-unused-vars": 3
+  },
+  "renderer/setupview.js": {
+    "promise/always-return": 5,
+    "promise/no-nesting": 1
+  },
+  "renderer/studyview.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/terminalview.js": {
+    "no-control-regex": 1,
+    "no-useless-assignment": 1,
+    "no-useless-escape": 1,
+    "promise/always-return": 1,
+    "promise/param-names": 2
+  },
+  "renderer/test-scenarios.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 2
+  },
+  "renderer/ui.js": {
+    "no-useless-assignment": 1
+  },
+  "renderer/work.js": {
+    "no-regex-spaces": 1
+  },
+  "renderer/workview.js": {
+    "no-unused-vars": 1,
+    "no-useless-assignment": 6
+  },
+  "run-control.js": {
+    "no-control-regex": 1,
+    "promise/always-return": 1,
+    "promise/catch-or-return": 1
+  },
+  "scripts/auth-save.js": {
+    "promise/param-names": 1
+  },
+  "scripts/designc-core.js": {
+    "promise/catch-or-return": 1
+  },
+  "scripts/feature-run.js": {
+    "promise/catch-or-return": 1
+  },
+  "scripts/lint-ratchet.js": {
+    "promise/catch-or-return": 1
+  },
+  "scripts/parity-qa.js": {
+    "promise/catch-or-return": 1
+  },
+  "scripts/parity-record.js": {
+    "promise/catch-or-return": 1
+  },
+  "scripts/records-convert.js": {
+    "promise/catch-or-return": 1
+  },
+  "test/acceptance-checks.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/acceptance-states-run.test.js": {
+    "no-control-regex": 1
+  },
+  "test/add-snippets.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/agents.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/audit-rollup.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/behaviour-nested.test.js": {
+    "no-control-regex": 1
+  },
+  "test/bug-import.test.js": {
+    "no-control-regex": 1
+  },
+  "test/canvas-specs.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/checker-draft.test.js": {
+    "no-regex-spaces": 6,
+    "no-unused-vars": 2,
+    "promise/param-names": 4
+  },
+  "test/claude-code-hardening.test.js": {
+    "no-useless-escape": 2,
+    "promise/param-names": 1
+  },
+  "test/code-issues-fix.test.js": {
+    "no-control-regex": 1
+  },
+  "test/code-map-own.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/components-di.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/components-override.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/d7-contract.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/deployment.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/designc-cli.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/designc-core-check.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/designc-eval.test.js": {
+    "no-unused-vars": 4
+  },
+  "test/designc-verify.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/domain-headless.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/draft-requirement.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/dsl-edit.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/dsl-symbols.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/earlier-inputs.test.js": {
+    "promise/param-names": 1
+  },
+  "test/evals-headless.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/evals-score.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/extract-endpoints.test.js": {
+    "no-unused-vars": 4
+  },
+  "test/factory-ledger.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/fake-peasyai-server.js": {
+    "no-unused-vars": 1
+  },
+  "test/feature-result.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/fetch-confluence.test.js": {
+    "promise/param-names": 1
+  },
+  "test/fetch-jira.test.js": {
+    "promise/param-names": 1
+  },
+  "test/handover-elements-3.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/handover-features.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/handover-manifest.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/handover-ui-unchecked.test.js": {
+    "no-regex-spaces": 1,
+    "no-unused-vars": 1
+  },
+  "test/handover-ui.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/helpers/lsp-client.js": {
+    "promise/param-names": 1
+  },
+  "test/helpers/lsp-ipc.js": {
+    "promise/param-names": 2
+  },
+  "test/helpers/parity.js": {
+    "no-useless-assignment": 1
+  },
+  "test/helpers/scenario-handover.js": {
+    "no-unused-vars": 1
+  },
+  "test/landing-ledger.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/landing.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/ledger.eval.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/ledger.schema.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/llm-net.test.js": {
+    "promise/param-names": 1
+  },
+  "test/lsp-client.test.js": {
+    "promise/param-names": 1
+  },
+  "test/lsp-ipc.test.js": {
+    "promise/param-names": 2
+  },
+  "test/lsp-monaco.test.js": {
+    "promise/param-names": 1
+  },
+  "test/lsp-refactor-stdio.test.js": {
+    "promise/param-names": 1
+  },
+  "test/lsp-stdio.test.js": {
+    "no-useless-assignment": 1,
+    "promise/param-names": 2
+  },
+  "test/mcp-headless.test.js": {
+    "no-regex-spaces": 3,
+    "promise/param-names": 2
+  },
+  "test/mint-decision-options.test.js": {
+    "no-useless-escape": 1
+  },
+  "test/mockup-setup.test.js": {
+    "no-regex-spaces": 2,
+    "promise/param-names": 4
+  },
+  "test/mockup.test.js": {
+    "no-regex-spaces": 7
+  },
+  "test/model-picker.test.js": {
+    "promise/param-names": 1
+  },
+  "test/parity-web-adapter.test.js": {
+    "promise/param-names": 2
+  },
+  "test/pgen.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/pobserve.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/read-guard.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/records.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/refactor-actions.test.js": {
+    "no-unused-vars": 2,
+    "no-useless-escape": 1
+  },
+  "test/refactor-rename.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/refs-mm2.test.js": {
+    "no-regex-spaces": 2,
+    "no-unused-vars": 1
+  },
+  "test/remove-plan.test.js": {
+    "no-regex-spaces": 2,
+    "no-unused-vars": 1
+  },
+  "test/requirement-images.test.js": {
+    "promise/param-names": 1
+  },
+  "test/requirement-import.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/scoped-gate-headless.test.js": {
+    "no-useless-escape": 2
+  },
+  "test/sweep-jira.test.js": {
+    "promise/param-names": 1
+  },
+  "test/test-scenarios-compile.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/test-scenarios-gate.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/trust-settings.test.js": {
+    "promise/param-names": 2
+  },
+  "test/ui-legacy-clauses.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/ui-one-flow.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/ui-pin-unlisted.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/ui-preview-approved.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/ui-preview-rendered.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/ui-previews.test.js": {
+    "no-unused-vars": 2
+  },
+  "test/ui-result.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/untrusted.test.js": {
+    "promise/param-names": 1
+  },
+  "test/what-happened.test.js": {
+    "no-unused-vars": 1
+  },
+  "test/work-load-overlap.test.js": {
+    "promise/param-names": 1
+  },
+  "test/work-recheck.test.js": {
+    "no-regex-spaces": 1
+  },
+  "test/zoom-drift.test.js": {
+    "no-unused-vars": 1
+  },
+  "trust-settings.js": {
+    "no-useless-assignment": 1
+  }
+}
