@@ -60,6 +60,7 @@ test('an issue is saved as markdown the importer reads, with GET only and a Bear
   const text = fs.readFileSync(path.join(out, 'DEMO-100.md'), 'utf8');
   assert.match(text, /^## Acceptance$/m);
   assert.match(text, /SECRET BODY\nsecond line/);
+  assert.match(text, /^description-format: markdown$/m); // an ADF description was converted to Markdown
   assert.match(text, /^- item one$/m);
   assert.equal(text.split('\n---\n')[1].includes('"type"'), false, 'the ADF json is not copied through');
   const read = RI.read({ name: 'DEMO-100.md', text });

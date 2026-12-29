@@ -40,7 +40,10 @@ const BugIngest = (() => {
   }
 
   // Jira wiki text, told by its own markers (`h2.` headings, {code}/{noformat}/{panel}/{quote} blocks). Text without them is Markdown.
-  const isWiki = text => /^\s*h[1-6]\.\s/im.test(text) || /\{(code|noformat|panel|quote)[:}]/i.test(text);
+  // A `*Bold*` heading line followed by `# ` items is wiki too (Markdown has no such list), and so are two `# ` lines in a row (a list, not two titles).
+  const isWiki = text => /^\s*h[1-6]\.\s/im.test(text) || /\{(code|noformat|panel|quote)[:}]/i.test(text)
+    || /^[ \t]*\*[^*\s][^*\n]*\*:?[ \t]*\n[ \t]*#[ \t]+\S/m.test(text)
+    || /^[ \t]*#[ \t]+\S[^\n]*\n[ \t]*#[ \t]+\S/m.test(text);
   // parse(markdown, {key, summary, format}) (format: 'markdown' | 'wiki' | 'auto', the default, which reads text as wiki only when it has wiki markers) -> {fields, unmapped: [{heading, text}], guessed: [field]}. Headings inside a ``` fence are text.
   function parse(markdown, { key = '', summary = '', format = 'auto' } = {}) {
     const text = String(markdown == null ? '' : markdown).replace(/\r\n?/g, '\n');
@@ -86,15 +89,16 @@ const BugIngest = (() => {
 
   // The body of a saved issue file (scripts/fetch-jira.py): {key, title, body}. The front matter and the `# <title>` line are not part of the description.
   function split(fileText) {
-    let t = String(fileText == null ? '' : fileText).replace(/\r\n?/g, '\n'), key = '', title = '';
+    let t = String(fileText == null ? '' : fileText).replace(/\r\n?/g, '\n'), key = '', title = '', format = 'auto';
     const m = /^---\n([\s\S]*?)\n---\n?/.exec(t);
     if (m) {
       key = ((/^id:\s*(.+)$/m.exec(m[1]) || [])[1] || '').trim();
       title = ((/^title:\s*(.+)$/m.exec(m[1]) || [])[1] || '').trim();
+      format = ((/^description-format:\s*(\w+)/m.exec(m[1]) || [])[1] || 'auto').trim();
       t = t.slice(m[0].length);
     }
     if (m) t = t.replace(/^\s*# .*(\n|$)/, ''); // the saved file's own title line; pasted text with no front matter may start with a real heading
-    return { key, title, body: t.trim() };
+    return { key, title, format: format === 'markdown' ? 'markdown' : 'auto', body: t.trim() };
   }
 
   // Issue keys from what the person typed (spaces, commas, newlines), in order, once each. {keys, bad: [what did not look like a key]}.

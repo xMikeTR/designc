@@ -241,6 +241,7 @@ def render(issue, base, images=()):
     head = ['---', f'id: {key}', f'title: {title}', f'source: {base.rstrip("/")}/browse/{key}']
     if fields.get('updated'):
         head.append(f'version: {one_line(fields["updated"])}')
+    head.append('description-format: ' + ('markdown' if isinstance(fields.get('description'), dict) else 'auto'))
     head.append('jira: ' + json.dumps(jira_block(fields), ensure_ascii=False, separators=(', ', ': ')))
     head.append('---')
     d = fields.get('description')

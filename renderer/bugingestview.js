@@ -29,7 +29,7 @@ async function workImportJira(targetId) {
     if (r.declined) return toast(`Nothing was sent: you did not allow your Jira token to go to ${r.host}.`, 'info');
     if (r.error) return toast(r.error, 'error');
     if (r.unmatched && r.unmatched.length) toast(`Not returned under the key you gave: ${r.unmatched.join(', ')}${r.renamed && r.renamed.length ? `. Jira returned ${r.renamed.join(', ')} (an issue that moved keeps its new key)` : ''}.`, 'warning');
-    tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title, format: 'markdown' }); });
+    tickets = r.issues.map(i => { const s = BugIngest.split(i.text); return BugIngest.parse(s.body, { key: i.key, summary: s.title, format: s.format }); });
     if (!tickets.length) return toast(`Nothing fetched. ${r.report || ''}`.trim(), 'warning');
     if (/skipped [A-Z]/.test(r.report || '')) toast(r.report.split('\n').filter(l => /skipped/.test(l)).slice(0, 4).join('; '), 'warning');
   }

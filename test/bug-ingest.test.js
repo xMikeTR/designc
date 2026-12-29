@@ -71,7 +71,7 @@ test('assign moves an unmapped section into a field, and a given taken that way 
 
 test('split reads a saved issue file: key, title, body without front matter or the title line', () => {
   const s = BI.split('---\nid: DEMO-7\ntitle: Widget grey\nsource: http://x/browse/DEMO-7\njira: {"type": "Bug"}\n---\n# Widget grey\n\n## Steps\ngo\n');
-  assert.deepEqual(s, { key: 'DEMO-7', title: 'Widget grey', body: '## Steps\ngo' });
+  assert.deepEqual(s, { key: 'DEMO-7', title: 'Widget grey', body: '## Steps\ngo', format: 'auto' });
   assert.equal(BI.split('## Steps\ngo').body, '## Steps\ngo');
 });
 
@@ -166,4 +166,31 @@ test('the import view no longer assumes a target when a duplicate is refused, an
   assert.match(view, /r\.unmatched/);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.doesNotMatch(main, /for \(const k of keys\) \{ try \{ issues\.push/);  // files are read by the keys the script wrote
+});
+
+test('wiki: h2. headings with # numbered steps keep the steps (fetched string description, auto)', () => {
+  const p = BI.parse('h2. Steps\n# Open the app\n# Click Save\nh2. Expected\nSaved', { key: 'DEMO-5', summary: 'S', format: 'auto' });
+  assert.equal(p.fields.steps, '1. Open the app 2. Click Save');
+  assert.equal(p.fields.expected, 'Saved');
+});
+
+test('wiki: a *Bold* heading followed by # items is read as wiki, steps not dropped', () => {
+  const p = BI.parse('*Steps to reproduce*\n# Open the app\n# Click Save', { key: 'DEMO-6', summary: 'S' });
+  assert.equal(p.fields.steps, '1. Open the app 2. Click Save');
+  assert.deepEqual(p.unmapped, []);
+});
+
+test('markdown: a real # Heading with body text still parses as Markdown', () => {
+  const p = BI.parse('# Steps to reproduce\nOpen the app then click Save', { key: 'DEMO-7', summary: 'S' });
+  assert.equal(p.fields.steps, 'Open the app then click Save');
+  const q = BI.parse('# Background\nSome text', { summary: 'S' });
+  assert.deepEqual(q.unmapped, [{ heading: 'Background', text: 'Some text' }]);
+});
+
+test('split reads the fetched file description-format; fetched wiki goes through auto', () => {
+  const s = BI.split('---\nid: DEMO-8\ntitle: T\ndescription-format: auto\n---\n# T\n\nh2. Steps\n# One\n# Two');
+  assert.equal(s.format, 'auto');
+  assert.equal(BI.parse(s.body, { format: s.format, summary: 'T' }).fields.steps, '1. One 2. Two');
+  assert.equal(BI.split('---\nid: D-1\ndescription-format: markdown\n---\nx').format, 'markdown');
+  assert.equal(BI.split('no front matter').format, 'auto');
 });
