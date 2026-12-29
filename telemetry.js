@@ -23,7 +23,9 @@ const iso = d => d.toISOString();
 const num = v => (v == null || v === '' ? 0 : Number(v) || 0);
 
 async function getJson(url, auth) {
-  const res = await fetch(url, { headers: { authorization: 'Basic ' + auth, accept: 'application/json' } });
+  let res;
+  try { res = await fetch(url, { headers: { authorization: 'Basic ' + auth, accept: 'application/json' } }); }
+  catch (cause) { const e = new Error(`Couldn't reach ${new URL(url).origin}: ${(cause.cause && cause.cause.code) || cause.message}`); e.network = true; throw e; }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error((body && (body.message || body.error)) || res.statusText); e.status = res.status; throw e; }
   return body;
@@ -278,9 +280,30 @@ async function fetchTelemetry(root, settings) {
     return { runs: normalise(rows, scores, cfg), tasks, meta: { source: 'langfuse', baseUrl: cfg.baseUrl, fetchedAt: Date.now(), rows: rows.length, truncated, lookbackDays: cfg.lookbackDays } };
   } catch (e) {
     if (e.status === 401 || e.status === 403) return { error: 'auth', message: 'Langfuse rejected the keys (check the project and region).' };
-    if (e.status === 404) return { error: 'http', message: 'Observations API v2 not found. Self-hosted Langfuse v3 does not have it; upgrade to v4 or use Langfuse Cloud.' };
+    if (e.status === 404 || e.network) return diagnoseUnreachable(cfg, e);
     return { error: 'http', message: e.message };
   }
+}
+
+// The observations fetch got a 404 or no answer. Ask the server for its health (no auth) to tell "wrong version" from
+// "wrong address", and point at LANGFUSE_BASE_URL / LANGFUSE_HOST when the environment names a different server.
+async function diagnoseUnreachable(cfg, e) {
+  const base = cfg.baseUrl.replace(/\/$/, '');
+  const health = await fetch(base + '/api/public/health', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000) })
+    .then(async r => (r.ok ? { version: (await r.json().catch(() => ({}))).version } : null), () => undefined);
+  let message;
+  if (health === undefined) message = `Nothing answers at ${base}. Check langfuse.baseUrl in designc.json.`;
+  else if (e.network) message = e.message;
+  else {
+    const version = health && health.version != null ? String(health.version).replace(/^v/, '') : null;
+    message = version
+      ? `Langfuse ${version} answers at ${base} but returned 404 for the observations API.` + (/^[23]([.-]|$)/.test(version) ? ' Self-hosted Langfuse v2/v3 does not have it; upgrade to v4 or use Langfuse Cloud.' : '')
+      : `Langfuse answers at ${base} but returned 404 for the observations API.`;
+  }
+  const envName = ['LANGFUSE_BASE_URL', 'LANGFUSE_HOST'].find(k => process.env[k] && process.env[k].replace(/\/$/, '') !== base);
+  const suggestBaseUrl = envName ? process.env[envName] : undefined;
+  if (envName) message += ` Your environment has ${envName}=${suggestBaseUrl}; try that.`;
+  return { error: 'http', message, ...(suggestBaseUrl ? { suggestBaseUrl } : {}) };
 }
 
 module.exports = { fetchTelemetry, fetchTrace, normalise, taskSpans, traceSteps, DEFAULTS };
