@@ -371,7 +371,14 @@ const Ui = (() => {
     if (initial.length === 1) {
       const seen = new Set([initial[0]]), todo = [initial[0]];
       while (todo.length) for (const n of edges.get(todo.pop()) || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
-      for (const n of names) if (!seen.has(n)) err(`/states/${n}`, `State '${n}' cannot be reached from '${initial[0]}'`, `No scenario can record it. Add a transition into it, for example ${JSON.stringify({ from: initial[0], to: n, on: { event: DATA_EVENT[n] || 'data arrives' } })}`);
+      // Each suggestion gets a trigger no existing transition out of the initial state, and no earlier suggestion, uses (else UG008).
+      const used = new Set((Array.isArray(spec.transitions) ? spec.transitions : []).filter(t => isMap(t) && t.from === initial[0]).map(t => JSON.stringify(t.on)));
+      for (const n of names) if (!seen.has(n)) {
+        let event = DATA_EVENT[n] || `${n} data arrives`;
+        if (used.has(JSON.stringify({ event }))) event = `${n} data arrives`;
+        used.add(JSON.stringify({ event }));
+        err(`/states/${n}`, `State '${n}' cannot be reached from '${initial[0]}'`, `No scenario can record it. Add a transition into it, for example ${JSON.stringify({ from: initial[0], to: n, on: { event } })}`);
+      }
     }
     const locs = new Map();
     for (const [path, pls] of Object.entries(isMap(spec.slots) ? spec.slots : {})) {
@@ -775,7 +782,7 @@ const Ui = (() => {
         'Every data key has a shape and a source "METHOD /path"; the page test mocks the source with the sample.',
         'locator {role, name} is the accessible role and name; role is one of locatorRoles. Two placements should not share a role and name.',
         'states: exactly one has initial: true. Name them ready, loading, empty, error where they apply. A loading state lists the keys still loading under pending; an error state lists failed keys and an error message.',
-        'transitions: {from, to, on}. on is one action: goto, click, fill, select (each {role, name}) or event ("data requested", "data arrives", "request fails"). Every state must be reachable from the initial state, and a loading or error state is reached by a data event from it, as the example does.',
+        'transitions: {from, to, on}. on is one action: goto ({path}), click, fill, select (each {role, name}) or event ("data requested", "data arrives", "request fails"). Every state must be reachable from the initial state, and a loading or error state is reached by a data event from it, as the example does.',
         'commits: true marks a transition that writes (Save, Delete); it cannot be recorded read-only.'
       ]
     };

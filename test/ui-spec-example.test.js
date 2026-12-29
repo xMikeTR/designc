@@ -37,6 +37,7 @@ test('example: shows sub-slots, props vs bind, locators, a data source, one init
   assert.ok(ex.transitions.some(t => t.on.event === 'data arrives') && ex.transitions.some(t => t.on.event === 'request fails'));
   const g = UiGraph.analyse(ex, {});
   assert.deepEqual(g.findings.filter(f => f.level === 'error'), []);
+  assert.deepEqual(g.findings.filter(f => f.level === 'warning').map(f => `${f.code} ${f.message}`), [], 'the example draws no state-graph warning (no UG007, UG008)');
 });
 
 test('example: the generated schema bundle carries it, in step with the docs file', () => {
@@ -50,6 +51,9 @@ test('specSchemaView: schema, example, roles, shapes and rules for the agent', (
   assert.ok(v.locatorRoles.includes('grid') && v.locatorRoles.includes('button'));
   assert.ok(v.dataShapes.includes('table'));
   assert.ok(v.rules.length >= 5);
+  const tr = v.rules.find(r => r.startsWith('transitions:'));
+  assert.match(tr, /goto \(\{path\}\)/, 'goto takes a path, as the schema says');
+  assert.doesNotMatch(tr, /goto, click/, 'goto is not grouped with the {role, name} actions');
   assert.ok(JSON.stringify(v).length < 24000, 'fits the agent reply cap uncut');
 });
 
@@ -150,4 +154,18 @@ test('a role that is not an acceptance role says which to use', () => {
   ex.slots.main[0].locator.role = 'datagrid';
   const r = mint(ex);
   assert.match(r.error, /Locator role 'datagrid' is not an acceptance role\. Use one of: .*grid/);
+});
+
+test('states: suggested transitions for several unreachable states have distinct triggers and pass together with no UG008', () => {
+  const ex = example();
+  ex.states.a = { }; ex.states.b = { }; ex.states.c = { };
+  ex.transitions = ex.transitions.filter(t => t.from !== 'ready');
+  ex.transitions.push({ from: 'ready', to: 'loading', on: { event: 'data requested' } });
+  const r = mint(ex);
+  const sug = [...r.error.matchAll(/for example (\{.*\})/g)].map(m => JSON.parse(m[1]));
+  assert.ok(sug.length >= 3);
+  assert.equal(new Set(sug.map(x => x.on.event)).size, sug.length, 'every suggestion has its own trigger');
+  const fixed = example(); fixed.states = ex.states; fixed.transitions = [...ex.transitions, ...sug];
+  assert.deepEqual(UiGraph.analyse(fixed, {}).findings.filter(f => f.code === 'UG008'), []);
+  assert.deepEqual(Ui.checkSpec('ui/specs/claims-list.json', JSON.stringify(fixed), { pack, groups }).problems.filter(p => /cannot be reached/.test(p)), []);
 });

@@ -862,6 +862,32 @@ const UiSchemas = {
       "role": "button",
       "name": "Export"
      }
+    },
+    {
+     "id": "retry",
+     "component": "Button",
+     "props": {
+      "label": "Retry",
+      "variant": "secondary",
+      "onClick": "retryLoad"
+     },
+     "locator": {
+      "role": "button",
+      "name": "Retry"
+     }
+    },
+    {
+     "id": "clear-all",
+     "component": "Button",
+     "props": {
+      "label": "Clear all",
+      "variant": "secondary",
+      "onClick": "clearFilters"
+     },
+     "locator": {
+      "role": "button",
+      "name": "Clear all"
+     }
     }
    ],
    "summary": [
