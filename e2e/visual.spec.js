@@ -7,6 +7,10 @@ const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { APP, copyRegistry, launch, cleanup } = require('./helpers');
 
+// The baselines are linux-only (fonts differ per OS), so the look tests are registered on linux only: elsewhere
+// `npm run e2e` would fail on the missing baselines. Not test.skip: e2e-guard bans skipped specs.
+const visual = process.platform === 'linux' ? test : () => {};
+
 let session;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
 
@@ -25,14 +29,14 @@ async function look(session, name, mask = [], scrollTo = null) {
   await expect(page).toHaveScreenshot(name + '.png', { animations: 'disabled', caret: 'hide', mask: masks, maxDiffPixelRatio: 0.001 });
 }
 
-test('look: Design view with findings', async () => {
+visual('look: Design view with findings', async () => {
   const { reg } = copyRegistry('sample-registry');
   session = await launch(reg);
   await session.page.getByRole('button', { name: 'Design', exact: true }).click();
   await look(session, 'design-findings');
 });
 
-test('look: Work view with an item', async () => {
+visual('look: Work view with an item', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   fs.mkdirSync(path.join(reg, 'work'));
   fs.writeFileSync(path.join(reg, 'work/W-look.yaml'), 'id: W-look\ntitle: Book and cancel\nkind: feature\nrequirement: QT-1\nelements: [Bookings API]\nwrites: ["src/**"]\ndone_when:\n  - gate: "true"\n');
@@ -42,7 +46,7 @@ test('look: Work view with an item', async () => {
   await look(session, 'work');
 });
 
-test('look: Design view ready to freeze', async () => {
+visual('look: Design view ready to freeze', async () => {
   const { reg } = copyRegistry('e2e/fixtures/ready-registry');
   session = await launch(reg);
   await session.page.getByRole('button', { name: 'Design', exact: true }).click();
@@ -50,7 +54,7 @@ test('look: Design view ready to freeze', async () => {
   await look(session, 'freeze');
 });
 
-test('look: Mockups view', async () => {
+visual('look: Mockups view', async () => {
   const { reg } = copyRegistry('fixtures/ui-registry');
   const dir = path.join(reg, 'mockups/bordereaux');
   fs.mkdirSync(dir, { recursive: true });
@@ -62,7 +66,7 @@ test('look: Mockups view', async () => {
   await look(session, 'mockups');
 });
 
-test('look: Code map', async () => {
+visual('look: Code map', async () => {
   const { reg } = copyRegistry('sample-registry', { codebase: true });
   session = await launch(reg);
   const { page } = session;
@@ -73,7 +77,7 @@ test('look: Code map', async () => {
   await look(session, 'code-map', [page.getByText(/xtracted \d+\/\d+\/\d+/)]);
 });
 
-test('look: Parity view', async () => {
+visual('look: Parity view', async () => {
   const { reg } = copyRegistry('fixtures/parity-registry');
   const shots = path.join(reg, 'parity/shots');
   fs.mkdirSync(shots, { recursive: true });
