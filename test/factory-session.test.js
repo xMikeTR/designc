@@ -242,7 +242,9 @@ test('a background poll does not release the busy state of an Open action in fli
 async function loadView(host) {
   const view = await fs.readFile(path.join(__dirname, '../renderer/factory-session-view.js'), 'utf8');
   const app = await fs.readFile(path.join(__dirname, '../renderer/app.js'), 'utf8');
-  const context = vm.createContext({ document: { addEventListener() {} }, setInterval() {}, A: { active: 'other' }, host });
+  const context = vm.createContext({
+    document: { addEventListener() {} }, setInterval(fn) { context.tick = fn; }, A: { active: 'special:build' }, $: () => null, host,
+  });
   vm.runInContext(app.split('\n').find(line => line.startsWith('const esc =')) + '\n' + view, context);
   return context;
 }
@@ -253,10 +255,38 @@ test('a failed first read after attach keeps Refresh, Detach and polling availab
   context.updateFactorySessionView(state, { unavailable: 'Factory did not answer.', attached: true });
   assert.equal(state.attached, true);
   assert.match(context.factorySessionContents(), /data-factory-session="refresh"[\s\S]*data-factory-session="detach"/);
+  let reads = 0;
+  context.host.factorySessionStatus = async () => { reads++; return { ...payload }; };
+  context.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
+  assert.equal(state.result.sessionId, id);
+  const manual = await loadView({ factorySessionStatus: async () => { reads++; return { ...payload }; } });
+  manual.updateFactorySessionView(vm.runInContext('factorySessionView', manual), { unavailable: 'down', attached: true, manualRefresh: true });
+  manual.tick();
+  assert.equal(reads, 1);
   const failed = await loadView({});
   const other = vm.runInContext('factorySessionView', failed);
   failed.updateFactorySessionView(other, { unavailable: 'Open a folder first.' });
   assert.equal(other.attached, undefined);
+});
+
+test('a replacement attachment starts from a clean snapshot', async () => {
+  const other = '2'.repeat(32);
+  const context = await loadView({ factorySessionAttach: async () => ({ unavailable: 'Factory did not answer.', attached: true }) });
+  context.askText = async () => other;
+  const state = vm.runInContext('factorySessionView', context);
+  Object.assign(state, { attached: false, result: { ...payload, manualRefresh: true }, manualRefresh: true, stale: true, error: 'old' });
+  await context.attachFactorySession();
+  assert.equal(state.attached, true);
+  assert.equal(state.result, undefined);
+  assert.equal(state.manualRefresh, undefined);
+  assert.doesNotMatch(context.factorySessionContents(), new RegExp(id));
+  let reads = 0;
+  context.host.factorySessionStatus = async () => { reads++; return { ...payload, sessionId: other }; };
+  context.tick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads, 1);
 });
 
 test('a manual Refresh during an automatic poll queues one fresh read', async () => {

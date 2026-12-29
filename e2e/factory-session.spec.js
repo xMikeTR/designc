@@ -11,7 +11,7 @@ test.afterEach(async () => {
   cleanup();
 });
 
-test('attach to Factory, recover from a status read failure and detach', async () => {
+test('attach to Factory, recover from a status read failure and detach @critical', async () => {
   const { dir, reg } = copyRegistry('sample-registry');
   const repo = fs.realpathSync(dir);
   const id = '1'.repeat(32);

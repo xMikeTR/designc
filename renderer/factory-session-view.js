@@ -71,6 +71,7 @@ function updateFactorySessionView(view, result) {
   view.error = result.unavailable || null;
   view.stale = Boolean(view.result && result.unavailable);
   if (result.reattach) view.attached = false;
+  if (result.manualRefresh !== undefined) view.manualRefresh = result.manualRefresh; // known even when the read failed (no result yet)
   if (!result.unavailable) {
     view.result = result;
     view.attached = true;
@@ -116,7 +117,11 @@ async function attachFactorySession() {
   refreshFactorySessionBlock();
   try {
     const result = await host.factorySessionAttach(id);
-    if (!result.canceled) updateFactorySessionView(view, result);
+    if (!result.canceled) {
+      // Main has replaced any earlier attachment, so none of its snapshot (or its refresh mode) may stand in for this one.
+      for (const key of ['attached', 'result', 'error', 'stale', 'manualRefresh', 'queued']) delete view[key];
+      updateFactorySessionView(view, result);
+    }
   } catch { view.error = 'Could not attach to Factory. Try again.'; }
   view.busy = false;
   if (view === factorySessionView) refreshFactorySessionBlock();
@@ -145,8 +150,9 @@ document.addEventListener('click', async event => {
 });
 
 setInterval(() => {
-  const result = factorySessionView.result;
-  if (A.active === 'special:build' && !result?.manualRefresh && ['starting', 'ready'].includes(result?.status)) {
+  const { result, attached, manualRefresh } = factorySessionView;
+  // An attached session with no snapshot yet (the first read failed) keeps retrying; `dotnet run` stays manual.
+  if (A.active === 'special:build' && attached && !manualRefresh && (!result || ['starting', 'ready'].includes(result.status))) {
     pollFactorySession(false);
   }
 }, 5000);
