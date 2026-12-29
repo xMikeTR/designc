@@ -163,7 +163,37 @@ graph TD
   recorder[recorder/ + scripts/parity-record.js + scripts/feature-run.js] -. outside the app .-> parity
   qacli[scripts/parity-qa.js] -. outside the app .-> parityqa
   recorder --> store
+  subgraph Assurance["Standalone Node prototype"]
+    compiler[agent-assurance/compile.cjs] --> ir[ir.cjs]
+    compiler --> paths[paths.cjs]
+    compiler --> guard[guard.cjs]
+    compiler --> pgen[p.cjs]
+    paths --> ir
+    simulation[run.cjs] -->|readInputs| compiler
+    simulation --> ir
+    simulation --> paths
+    simulation --> guard
+    simulation --> monitor[monitor.cjs]
+  end
+  compiler -->|handoverAgents for DSL input| core
+  bookingDemo[demo/live-booking/run.cjs] -->|prepare editable registry| savedModel[registry/workspace.dsl]
+  bookingDemo -->|dev-session with local check profile| factoryCli
+  factoryCli -->|sample saved model and other inputs| bookingCheck[demo/live-booking/binding.cjs]
+  bookingCheck --> compiler
+  bookingCheck --> simulation
+  bookingDemo -->|latest Factory report outside worktree| bookingApp[Disposable booking app]
+  bookingApp -->|local rule shortcut| savedModel
+  bookingApp -->|startup and explicit local Apply| bookingCheck
+  bookingApp -->|simulated decisions| activeGuard[Pinned generated guard]
+  relay <-->|flight draft and acknowledgement| bookingApp
 ```
+
+The [agent assurance demo](demo/agent-assurance/README.md) combines exported agent declarations with a behaviour graph.
+It generates a simulated guard, scenarios and a bounded P project. The demo runs offline and writes no release evidence.
+The [live booking sample](demo/live-booking/README.md) opens a registry inside a temporary Factory worktree.
+The Build panel displays the sampled model digest and check message. The sample server compares the
+latest passing revision, model digest and complete input hash before and after evaluating a local
+`POST /apply`. A successful Apply replaces the in-memory guard and reloads the booking tabs to clear prior approvals.
 
 `renderer/ledger.js` is the one file loaded on both sides of the process boundary.
 Renderer script load order (`renderer/index.html`): js-yaml, `pathpattern.js`, `core.js`, `ledger.js`,
