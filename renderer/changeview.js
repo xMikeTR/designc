@@ -676,7 +676,7 @@ function askApproveOnPr(m) {
     el.querySelector('form').addEventListener('submit', e => { e.preventDefault(); if (m.canPost) done({ action: 'post', reason: input.value }); });
     el.querySelector('[data-ask=no]').addEventListener('click', e => { e.stopPropagation(); done(null); });
     const cp = el.querySelector('[data-ask=copy]');
-    if (cp) cp.addEventListener('click', e => { e.stopPropagation(); const t = m.line.replace('<reason>', (input && input.value.trim()) || '<reason>'); navigator.clipboard.writeText(t).then(() => toast('Approval comment copied.'), () => toast('Could not copy. Select the comment and copy it by hand.', 'warning')); });
+    if (cp) cp.addEventListener('click', e => { e.stopPropagation(); const t = m.line.replace('<reason>', (input && input.value.trim()) || '<reason>'); navigator.clipboard.writeText(t).then(() => toast('Approval comment copied.')).catch(() => toast('Could not copy. Select the comment and copy it by hand.', 'warning')); });
     el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
     document.body.appendChild(el); (input || el.querySelector('button')).focus();
   });

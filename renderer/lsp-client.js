@@ -16,7 +16,7 @@ const LspClient = (() => {
       if (disposed || !m) return;
       if (m.method !== undefined && m.id !== undefined) {
         const h = reqs.get(m.method);
-        if (h) Promise.resolve().then(() => h(m.params)).then(result => reply({ id: m.id, result: result === undefined ? null : result }), e => reply({ id: m.id, error: { code: -32603, message: String(e && e.message || e) } }));
+        if (h) Promise.resolve().then(() => h(m.params)).then(result => reply({ id: m.id, result: result === undefined ? null : result })).catch(e => reply({ id: m.id, error: { code: -32603, message: String(e && e.message || e) } }));
         else if (SILENT.has(m.method)) reply({ id: m.id, result: null });
         else reply({ id: m.id, error: { code: -32601, message: `Method not found: ${m.method}` } });
       } else if (m.method !== undefined) {

@@ -432,7 +432,7 @@ function cmFindScan() {
   if (!A.facts || A.uiFindFor === A.facts) return;
   A.uiFindFor = A.facts; A.uiFind = null;
   const mine = A.facts;
-  host.findScreens().then(r => { if (A.uiFindFor !== mine) return; A.uiFind = r; if (A.active === 'special:codemap') renderCodemap(); }, () => {});
+  host.findScreens().then(r => { if (A.uiFindFor !== mine) return; A.uiFind = r; if (A.active === 'special:codemap') renderCodemap(); }).catch(e => toast(`Could not look for screens: ${e && e.message || e}`, 'warning'));
 }
 function cmFindTip() {
   const r = A.uiFind, repos = r && r.repos ? Object.values(r.repos) : [];

@@ -87,7 +87,7 @@ function install({ app, handle, getWin, getRoot, readSettings, ensureTrusted, en
     if (c === 'go' || c === 'quit') { finish(asking.how); return true; }
     return false;
   });
-  if (powerMonitor) app.whenReady().then(() => { try { powerMonitor.on('shutdown', () => { shuttingDown = true; }); } catch { /* not supported here */ } });
+  if (powerMonitor) app.whenReady().then(() => { try { powerMonitor.on('shutdown', () => { shuttingDown = true; }); } catch { /* not supported here */ } }).catch(e => console.error('run-control: whenReady failed', e));
   return {
     // Called first in before-quit: true means the quit is held (the event is cancelled) while the page decides.
     hold(e) { if (!ask('quit')) return false; e.preventDefault(); return true; },

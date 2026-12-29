@@ -95,7 +95,7 @@ test('live preview snapshots are scoped to the open registry', () => {
   vm.runInContext('mvReset()', ctx);
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   // mvSendLive refuses a preview or snapshot from another root before posting.
-  assert.match(view, /function mvSendLive\(live, spec, state\) \{\n  if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
+  assert.match(view, /function mvSendLive\(live, spec, state\) \{\n {2}if \(live\.root !== mvRootKey\(\) \|\| !mvOwn\(MV\.cache\[MV\.name\]\)/);
   assert.match(view, /MV\.cache\[name\] = \{ text, spec: mvParse\(text\), root \}/);
 });
 
@@ -104,7 +104,7 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   const grabBlock = (start, end) => view.slice(view.indexOf(start), view.indexOf(end));
   const code = grabBlock('function mvRootKey', '// The first-run checklist');
   let release;
-  const gate = new Promise(r => { release = r; });
+  const gate = new Promise(resolve => { release = resolve; });
   const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
     mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
     host: { read: async () => '{"a":1}', write: () => gate, tree: async () => 'tree-a' } };
@@ -116,13 +116,13 @@ test('a write that finishes after a registry switch is discarded, and Reload re-
   release(); await pending;
   assert.deepEqual(Object.keys(ctx.MV.cache), []);
   assert.equal(ctx.A.tree, 'old');
-  assert.match(view, /a === 'reload'\) \{[^\n]*mvReconcile\(was\)[^\n]*mvRefresh\(\)/);
+  assert.match(view, /a === 'reload'\) \{[^\n]*mvReload\(was, seq\)[^\n]*mvRefresh\(\)/);
 });
 
 test('mvWrite with no undo stack aborts when the registry changes during the first read', async () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   const code = view.slice(view.indexOf('function mvRootKey'), view.indexOf('// The first-run checklist'));
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const writes = [];
   const ctx = { A: { root: { root: '/reg/a' }, tree: 'old' }, AG: { approved: new Map() }, Mockup: { push: (s, t) => t, stackOf: t => t },
     mvPath: n => `mockups/${n}/spec.json`, mvLoadAgreed: async () => {},
@@ -158,7 +158,7 @@ function mvHarness(extra = {}) {
 }
 
 test('edit_mockup captures the registry before the agreement read and reports cancellation', async () => {
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const writes = [];
   const ctx = mvHarness({ host: { read: () => gate, write: async p => { writes.push(p); }, tree: async () => 't' } });
   const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
@@ -171,10 +171,10 @@ test('edit_mockup captures the registry before the agreement read and reports ca
 });
 
 test('edit_mockup stops when the registry changes during the write, and an agreed mockup stays read-only', async () => {
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const ctx = mvHarness({ host: { read: async p => (p.endsWith('agreed.json') ? null : '{}'), write: () => gate, tree: async () => 't' } });
   const pending = vm.runInContext("mockupAgentEdit({ name: 'm', spec: {} })", ctx);
-  await new Promise(r => setImmediate(r));
+  await new Promise(resolve => setImmediate(resolve));
   ctx.A.root = { root: '/reg/b' }; vm.runInContext('mvReset()', ctx);
   release();
   assert.equal((await pending).error, 'cancelled: registry changed');
@@ -198,12 +198,62 @@ test('while Reload is pending the old frame is ignored', () => {
   assert.match(view, /MV\.retired = \(\$\('#mkFrame'\) \|\| \{\}\)\.contentWindow/);
 });
 
-test('a second Reload keeps the old frame ignored until the last one settles, and a failed read cannot leave it stuck', () => {
+test('a second Reload keeps the old frame ignored until the last one settles, and a failed read is shown and cannot leave it stuck', async () => {
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
-  const line = view.split('\n').find(l => l.includes("a === 'reload'"));
-  assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
-  assert.match(line, /\.catch\(\(\) => \{\}\)\.finally/);
-  assert.match(line, /if \(seq === MV\.reloadSeq\) \{ MV\.reloading = false/);
+  const fn = n => { const i = view.indexOf(`async function ${n}(`); return view.slice(i, view.indexOf('\n}\n', i) + 3); };
+  const click = view.slice(view.indexOf("document.addEventListener('click'"), view.indexOf("document.addEventListener('change'"));
+  const handlers = {}, toasts = [], reads = [];
+  const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: { stackOf: t => [t], current: s => s[0], push: (s, t) => [...s, t] },
+    host: { read: p => { reads.push(p); return Promise.reject(new Error('EACCES: permission denied')); } },
+    mvPath: n => `mockups/${n}/spec.json`, mvParse: () => null, mvLoadAgreed: async () => {}, mvRootKey: () => '/reg/a', mvRefresh() {},
+    toast: (m, k) => toasts.push({ m, k }), renderMockups() {}, mvPostSel() {}, mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
+    $: () => ({ contentWindow: {} }), window: { addEventListener() {} },
+    document: { addEventListener: (n, f) => { handlers[`doc-${n}`] = f; }, querySelectorAll: () => [] } };
+  ctx.MV = { name: 'a', cache: {}, stacks: {}, loadErrors: {}, rev: 0, preview: null, mode: 'use', state: 'ready' };
+  vm.createContext(ctx); vm.runInContext(fn('mvLoad') + fn('mvReconcile') + fn('mvReload') + click, ctx);
+  const before = reads.length;
+  handlers['doc-click']({ target: { closest: s => (s === '[data-mk]' ? { dataset: { mk: 'reload' } } : null) } });
+  assert.equal(ctx.MV.reloading, true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(ctx.MV.reloading, false); // a failed read cannot leave the frame ignored
+  assert.equal(toasts.length, 1); // the failure is surfaced, with the file and the reason
+  assert.match(toasts[0].m, /mockups\/a\/spec\.json/);
+  assert.match(toasts[0].m, /permission denied/);
+  assert.equal(reads.length - before, 1); // one read per Reload, no retry loop
+});
+
+test('overlapping Reloads: each read outcome goes to the call that started it, and a superseded or other-registry call stays quiet', async () => {
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
+  const fn = n => { const i = view.indexOf(`async function ${n}(`); return view.slice(i, view.indexOf('\n}\n', i) + 3); };
+  const gates = [];
+  const mk = () => {
+    const ctx = { A: {}, Mockup: { stackOf: t => [t], current: s => s[0], push: (s, t) => [...s, t] }, root: '/reg/a',
+      host: { read: () => new Promise((resolve, reject) => gates.push({ resolve, reject })) },
+      mvPath: n => `mockups/${n}/spec.json`, mvParse: () => null, mvLoadAgreed: async () => {} };
+    ctx.mvRootKey = () => ctx.root;
+    ctx.MV = { cache: {}, stacks: {}, loadErrors: {}, rev: 0, reloadSeq: 0 };
+    vm.createContext(ctx); vm.runInContext(fn('mvLoad') + fn('mvReconcile') + fn('mvReload'), ctx);
+    return ctx;
+  };
+  const settle = p => p.then(() => 'quiet', e => e.message);
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  // A failed first Reload resumes after a newer, successful one: it must not toast the old error.
+  let ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const a = settle(ctx.mvReload('a', 1));
+  ctx.MV.reloadSeq = 2; const b = settle(ctx.mvReload('a', 2));
+  await tick(); gates[1].resolve('{}'); await tick(); gates[0].reject(new Error('EACCES'));
+  assert.equal(await b, 'quiet'); assert.equal(await a, 'quiet');
+  // The newest Reload fails while an older one succeeded: the newest reports its own error.
+  ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const c = settle(ctx.mvReload('a', 1));
+  ctx.MV.reloadSeq = 2; const d = settle(ctx.mvReload('a', 2));
+  await tick(); gates[0].resolve('{}'); await tick(); gates[1].reject(new Error('EACCES'));
+  assert.equal(await c, 'quiet'); assert.match(await d, /EACCES/);
+  // The registry switched while the read was pending: nothing is reported for the old one.
+  ctx = mk(); gates.length = 0;
+  ctx.MV.reloadSeq = 1; const f = settle(ctx.mvReload('a', 1));
+  await tick(); ctx.root = '/reg/b'; gates[0].reject(new Error('EACCES'));
+  assert.equal(await f, 'quiet');
 });
 
 test('Reload: messages from a remount of the same mockup are ignored until the read settles; another mockup stays interactive', async () => {
@@ -212,10 +262,10 @@ test('Reload: messages from a remount of the same mockup are ignored until the r
   const click = view.slice(view.indexOf("document.addEventListener('click'"), view.indexOf("document.addEventListener('change'"));
   const handlers = {};
   const frame = { contentWindow: { id: 'old' } };
-  let release; const gate = new Promise(r => { release = r; });
+  let release; const gate = new Promise(resolve => { release = resolve; });
   const renders = [];
   const ctx = { A: { active: 'special:mockups', root: { root: '/reg/a' } }, Mockup: {}, renderMockups: () => renders.push('r'), mvPostSel() {}, mvRefresh() {},
-    mvReconcile: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
+    mvReload: () => gate, mvRootKey: () => '/reg/a', mockupFromScreen() {}, mockupNew() {}, mockupSetupOpen() {}, mockupOpen() {},
     $: () => frame,
     window: { addEventListener: (n, f) => { handlers[n] = f; } },
     document: { addEventListener: (n, f) => { handlers[`doc-${n}`] = f; }, querySelectorAll: () => [] } };
@@ -237,7 +287,7 @@ test('Reload: messages from a remount of the same mockup are ignored until the r
   ctx.MV.name = 'a'; frame.contentWindow = { id: 'remount2' };
   handlers.message(msg(frame.contentWindow, 'five')); // back on the reloading mockup, still pending
   assert.equal(ctx.MV.state, 'four');
-  release(); await new Promise(r => setTimeout(r, 0));
+  release(); await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(ctx.MV.reloading, false);
   handlers.message(msg(frame.contentWindow, 'six')); // settled: the freshly read draft's frame is heard
   assert.equal(ctx.MV.state, 'six');

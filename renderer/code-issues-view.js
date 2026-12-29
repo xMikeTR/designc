@@ -17,7 +17,7 @@ function ciEnsure() {
   A.ci = A.ci || {};
   if (A.ci.loaded || A.ci.loading) return;
   A.ci.loading = true;
-  ciLoad().then(() => { A.ci.loading = false; if (A.activity === 'codemap') renderSidebar(); });
+  ciLoad().catch(e => toast(`Could not load code issues: ${e && e.message || e}`, 'warning')).then(() => { A.ci.loading = false; if (A.activity === 'codemap') renderSidebar(); }).catch(e => console.error('code issues refresh failed', e));
 }
 // Which element a file belongs to: the design's d.code areas when it has any, else the as-built project folders. null: unmapped.
 function ciElementOf(file) {
@@ -66,7 +66,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-ci-copy]');
   if (!b) return;
   e.stopPropagation();
-  navigator.clipboard.writeText(b.dataset.ciCopy).then(() => toast('Install command copied. Run it yourself in a terminal.'), () => toast('Could not copy. Select the command and copy it by hand.', 'warning'));
+  navigator.clipboard.writeText(b.dataset.ciCopy).then(() => toast('Install command copied. Run it yourself in a terminal.')).catch(() => toast('Could not copy. Select the command and copy it by hand.', 'warning'));
 }, true);
 // Plan a fix: tick the issues that go into ONE work item (code-issues-fix.js decides what the item says), then workNew asks for the title.
 // Writes nothing until the title is confirmed. Never builds, sends or approves anything.

@@ -141,7 +141,7 @@ test('/change refuses a stale or mismatched request before writing, and applies 
     res => { let d = ''; res.on('data', c => d += c); res.on('end', () => resolve({ status: res.statusCode, body: d })); });
     req.on('error', reject); req.end(body);
   });
-  for (let i = 0; i < 50; i++) { try { await call('GET', '/status'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+  for (let i = 0; i < 50; i++) { try { await call('GET', '/status'); break; } catch { await new Promise(resolve => setTimeout(resolve, 100)); } }
   const before = fs.readFileSync(model);
   const good = { revision: row.revision, modelRevision: row.modelRevision, inputHash: row.inputHash, from: 'human', approval: 'none' };
   for (const bad of [{ ...good, approval: 'human' }, { ...good, from: 'none' }, { ...good, inputHash: 'x' }, { ...good, revision: 9 }, { ...good, modelRevision: 'x' }, {}]) {

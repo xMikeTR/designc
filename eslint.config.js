@@ -79,10 +79,10 @@ module.exports = [
       'no-empty': ['warn', { allowEmptyCatch: true }],
     },
   },
-  // Main process, scripts, tools, tests, e2e: CommonJS on Node.
+  // Main process, scripts, tools, tests, e2e: CommonJS on Node (.cjs files are CommonJS too).
   {
-    files: ['**/*.js'],
-    ignores: ['renderer/**'], // the sandboxed renderer has no process, Buffer or __dirname
+    files: ['**/*.js', '**/*.cjs'],
+    ignores: ['renderer/**', 'demo/live-booking/app/app.js'], // the sandboxed renderer has no process, Buffer or __dirname
     languageOptions: { sourceType: 'commonjs', ecmaVersion: 'latest', globals: nodeGlobals },
   },
   // Renderer: browser scripts, many dual-loaded (window global plus module.exports for node:test).
@@ -103,6 +103,11 @@ module.exports = [
   {
     files: ['renderer/parity.js', 'renderer/setup.js'],
     languageOptions: { globals: { Buffer: 'readonly' } },
+  },
+  // The live-booking demo's page script runs in the browser.
+  {
+    files: ['demo/live-booking/app/app.js'],
+    languageOptions: { sourceType: 'script', ecmaVersion: 'latest', globals: { ...globals.browser } },
   },
   // Recorder adapters run page code through Playwright evaluate, so browser names appear in Node files.
   {
