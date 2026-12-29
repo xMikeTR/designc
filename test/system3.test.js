@@ -186,3 +186,11 @@ test('catalogue gap proposal: needs the pinned pack and a component, names the p
   assert.match(Ui.catalogueGapProposal({ ...a, pack: 'other' }, pin).error, /pinned pack is acme-ui/);
   assert.match(Ui.catalogueGapProposal(a, null).error, /no pack is pinned/i);
 });
+
+test('screen attribution: a row for an element joins the spec by its element, which beats the component', () => {
+  const ev = Ledger.order([{ kind: 'stage_verdict', run: 'r', stage: 'ui-code', outcome: 'pass', event_id: 'e1', element: 'workbench-maps-ui', change_ts: 1, ts: 9, _ts: 9 }]);
+  const r = Ledger.system3(ev, { specs: [{ screen: 'maps', component: 'MapsPage', element: 'workbench-maps-ui' }], scenarios: [] });
+  assert.deepEqual(Object.keys(r.screens), ['maps']);
+  const off = Ledger.system3(ev, { specs: [{ screen: 'maps', component: 'workbench-maps-ui', element: 'other-ui' }], scenarios: [] });
+  assert.ok(!('maps' in off.screens), 'the component name no longer joins once element is set');
+});
