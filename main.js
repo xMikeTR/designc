@@ -34,6 +34,7 @@ const MockupSetupIo = require('./mockup-setup-io');
 const UiFind = require('./extract/ui-find');
 const Dispatch = require('./renderer/dispatch.js');
 const FactoryCheck = require('./renderer/factorycheck.js');
+const BugIngest = require('./renderer/bug-ingest.js');
 const FactorySession = require('./factory-session');
 const RefMap = require('./renderer/refmap.js');
 const PRun = require('./renderer/prun.js');
@@ -396,6 +397,42 @@ handle('bugs:pick', async () => {
     if (fs.statSync(file).size > 5 * 1024 * 1024) return { error: `${path.basename(file)} is over 5 MB: export fewer bugs.` };
     return { name: path.basename(file), text: fs.readFileSync(file, 'utf8') };
   } catch (e) { return { error: `Could not read ${file}: ${e.message}` }; }
+});
+// J2: Jira tickets by key, through scripts/fetch-jira.py (read-only GET; the token is the one in JIRA_TOKEN / JIRA_USER, never stored or passed
+// as an argument). The script writes into a temp folder that is read and removed here. Returns {issues: [{key, title, body}], report} or {error};
+// `report` is the script's counts and reasons, which never carry ticket text. No ticket text is logged.
+const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,30}-\d{1,10}$/;
+handle('bugs:jiraState', async () => ({ token: !!process.env.JIRA_TOKEN, user: !!process.env.JIRA_USER }));
+handle('bugs:jira', async (base, keys) => {
+  const site = BugIngest.jiraBase(base);
+  if (!site) return { error: 'Give the Jira site address as https://, like https://example.atlassian.net (no login, query or spaces in it).' };
+  if (!Array.isArray(keys) || !keys.length || keys.length > 20 || !keys.every(k => typeof k === 'string' && JIRA_KEY.test(k))) return { error: 'Give 1 to 20 issue keys like ABC-123.' };
+  if (!process.env.JIRA_TOKEN) return { error: 'JIRA_TOKEN is not set for designc. Set it (and JIRA_USER for Jira Cloud) where you start designc, then start it again.' };
+  // The address may come from the registry's designc.json, so the token goes to a host only after the person said yes to that host here.
+  { const host = TS.jiraHostKey(site);
+    if (!TS.jiraHostKnown(state.jiraHosts, host)) {
+      const ask = TS.jiraHostAsk(host);
+      const r = await dialog.showMessageBox(win, { type: 'warning', buttons: [ask.approve, ask.cancel], defaultId: 1, cancelId: 1, title: 'Send your Jira token to this site?', message: ask.message, detail: ask.detail });
+      if (r.response !== 0) return { declined: true, host };
+      state.jiraHosts = TS.jiraHostRemember(state.jiraHosts, host); saveState();
+    } }
+  const script = path.join(__dirname, 'scripts', 'fetch-jira.py').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'designc-jira-'));
+  const env = { PATH: process.env.PATH || '', JIRA_TOKEN: process.env.JIRA_TOKEN, ...(process.env.JIRA_USER ? { JIRA_USER: process.env.JIRA_USER } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) };
+  try {
+    const report = await new Promise(resolve => execFile(process.platform === 'win32' ? 'python' : 'python3', ['-I', script, site, dir, '--no-images', ...keys],
+      { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024, encoding: 'utf8', env }, (err, stdout, stderr) => resolve(err && err.code === 'ENOENT' ? null : `${stdout || ''}${stderr || ''}`.trim())));
+    if (report == null) return { error: 'python3 was not found on this machine, so designc cannot fetch from Jira.' };
+    // The script names each file by the key Jira returned, which differs from the requested one after an issue moved projects: read what it wrote.
+    const issues = [];
+    for (const f of fs.readdirSync(dir).sort()) {
+      const m = /^([A-Z][A-Z0-9_]{0,30}-\d{1,10})\.md$/.exec(f);
+      if (m) { try { issues.push({ key: m[1], text: fs.readFileSync(path.join(dir, f), 'utf8') }); } catch {} }
+    }
+    const got = new Set(issues.map(i => i.key));
+    issues.sort((a, b) => (keys.indexOf(a.key) < 0 ? 99 : keys.indexOf(a.key)) - (keys.indexOf(b.key) < 0 ? 99 : keys.indexOf(b.key)));
+    return { issues, unmatched: keys.filter(k => !got.has(k)), renamed: issues.map(i => i.key).filter(k => !keys.includes(k)), report: report.split('\n').slice(0, 30).join('\n') };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 handle('import:remembered', async () => importDir);
 // Set up makes the registry's pages/ the import folder. Only that folder: anything else goes through the dialog.

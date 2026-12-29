@@ -85,6 +85,20 @@ function hostCheck(url, allowed = []) {
   return https || loopback ? { ok: true, ...r } : { ok: false, ...r, reason: `${u.host} is not reached over https` };
 }
 
+// ---------- Jira hosts: where the person's Jira token may be sent ----------
+// The Jira address in the form can come from the registry's designc.json (bugImport.jiraBase), so a registry could aim the token at any
+// site. The first send to a host therefore needs a yes from the person, kept per host in designc's own user settings (state.json
+// jiraHosts), never in the registry. Pure: main.js owns the dialog and the state file.
+// The key is the full origin (scheme, host, effective port), so http and https, or two ports, are separate approvals. Entries saved before
+// that (a bare host) never equal an origin, so they are not trusted: the person is asked again.
+const jiraHostKey = site => { try { const u = new URL(String(site).trim()); return u.origin.toLowerCase().replace(/\.(?=:\d+$|$)/, ''); } catch { return null; } };
+const jiraHostKnown = (list, host) => !!host && Array.isArray(list) && list.some(h => typeof h === 'string' && h.toLowerCase() === host);
+const jiraHostRemember = (list, host) => (jiraHostKnown(list, host) || !host ? (Array.isArray(list) ? list : []) : [...(Array.isArray(list) ? list.filter(h => typeof h === 'string') : []), host]);
+function jiraHostAsk(host) {
+  return { message: `Send your Jira token to ${host}?`, approve: 'Send the token', cancel: 'Cancel',
+    detail: `"Read the ticket" would send your JIRA_TOKEN (and JIRA_USER) to ${host}.\n\nThe address may have come from this folder's designc.json. Say yes only if ${host} is your Jira site.\n\nThe answer is remembered for ${host} on this computer. If you say no, nothing is sent.` };
+}
+
 // ---------- ACP agents: the registry cannot redefine a built-in ----------
 const PROGRAM_FIELDS = ['command', 'args', 'inherit', 'env'];
 const sameProgram = (a, b) => canonical(pick(norm(a), PROGRAM_FIELDS)) === canonical(pick(norm(b), PROGRAM_FIELDS));
@@ -260,4 +274,4 @@ function describe(p, root) {
   return { message: 'Let this folder send secrets and run programs?', detail: out.join('\n\n'), approve: 'Approve', cancel: 'Cancel' };
 }
 
-module.exports = { extract, canonical, hash, provider, parseAllowed, hostAllowed, hostCheck, mergeAcp, plan, pending, refusal, describe, createGate, MSG, LOOPBACK, DEFAULT_ENV };
+module.exports = { jiraHostKey, jiraHostKnown, jiraHostRemember, jiraHostAsk, extract, canonical, hash, provider, parseAllowed, hostAllowed, hostCheck, mergeAcp, plan, pending, refusal, describe, createGate, MSG, LOOPBACK, DEFAULT_ENV };

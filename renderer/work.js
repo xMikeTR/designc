@@ -716,6 +716,8 @@ const Work = (() => {
     const names = reproOfs(rec);
     return names.includes(lineRef(item, line)) || names.includes(line.key) || (!!line.source && names.includes(line.source)) || (lines.length === 1 && names.includes(String(item.id)));
   }
+  // J3: a line with no `given` of its own starts its repro from a guess; the line and the repro card say so until a given is written.
+  const givenGuessed = line => !!line && !String(line.given || '').trim();
   // A repro test scenario file for one bug line: the ids and sentences designc can derive, TODOs for the rest. {path, text}. Named by the
   // line id (<item>-repro-B2); a line with no id (an item with no bug line) takes the next number.
   // The starting state of a repro: the line's own `given` as written; else a guess from what the line and item name (the screen or element,
@@ -1022,6 +1024,6 @@ const Work = (() => {
   }
   const KIND_LABELS = { feature: 'a feature', bug: 'a bug', performance: 'a performance fix', refactor: 'a refactor', spike: 'a spike' };
 
-  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
+  return { ITEM_KINDS, KIND_LABELS, startState, nextFor, kindOf, bugLines, movedIds, lineRef, reproMatches, givenGuessed, reproFillTarget, reproFillText, isStub, scenarioResult, splitOut, removeLine, repointRepro, addLines, lineEntry, nextLineId, fenceData, LINE_ID, suggestKind, setKind, findingsOf, reproStub, kindGate, reviewGate, COUNTERMEASURES, escapeRow, bugOf, causeProblems, setCause, jiraKey, jiraHeld, inboxKey, inboxPending, fromInbox, prefill, fromRequirement, removeRequirement, KINDS, TARGETS, isRepo, reqs, entryKey, validate, states, conflicts, coverage, addToList, setList, pickRequirements, setRequirementsAndElements, doneProblems, isLanding, landed, landingEvidence, frozenBy, settled, horizon, digest, digestSignature, judgeScore, parityIds };
 })();
 if (typeof module !== 'undefined') module.exports = Work;

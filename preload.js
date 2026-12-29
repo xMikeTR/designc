@@ -104,6 +104,8 @@ contextBridge.exposeInMainWorld('host', {
   chooseCodebase: () => ipcRenderer.invoke('codebase:choose'),
   chooseManifest: () => ipcRenderer.invoke('data:chooseManifest'),
   pickBugCsv: () => ipcRenderer.invoke('bugs:pick'),
+  jiraState: () => ipcRenderer.invoke('bugs:jiraState'),
+  fetchJiraBugs: (base, keys) => ipcRenderer.invoke('bugs:jira', base, keys),
   chooseImportFolder: () => ipcRenderer.invoke('import:choose'),
   readImportFolder: p => ipcRenderer.invoke('import:read', p),
   importAsset: (p, page, name) => ipcRenderer.invoke('import:asset', p, page, name),
