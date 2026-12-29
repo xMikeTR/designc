@@ -202,7 +202,7 @@ test('a second Reload keeps the old frame ignored until the last one settles, an
   const view = fs.readFileSync(path.join(__dirname, '../renderer/mockupview.js'), 'utf8');
   const line = view.split('\n').find(l => l.includes("a === 'reload'"));
   assert.match(line, /MV\.reloadSeq = \(MV\.reloadSeq \|\| 0\) \+ 1/);
-  assert.match(line, /\.catch\(\(\) => \{\}\)\.finally/);
+  assert.match(line, /\.catch\(e => toast\([^\n]*\)\)\.finally/); // a failed read is shown to the person, and the frame still settles
   assert.match(line, /if \(seq === MV\.reloadSeq\) \{ MV\.reloading = false/);
 });
 

@@ -224,6 +224,6 @@ async function main(argv, { log = s => process.stdout.write(s + '\n'), err = s =
   return exitCode(results);
 }
 
-if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code), e => { process.stderr.write(`${e.stack || e}\n`); process.exit(2); });
+if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code)).catch(e => { process.stderr.write(`${e.stack || e}\n`); process.exit(2); });
 
 module.exports = { main, parseArgs, loadScenarios, loadExceptions, exitCode, timed };

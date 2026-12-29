@@ -40,7 +40,7 @@ function gitHistorySection() {
   if (!s.repo || !s.trusted || !rel) return '';
   if (G.logFor !== rel) {
     G.logFor = rel; G.log = null;
-    host.gitLog(rel, 30).then(r => { if (G.logFor === rel) { G.log = r; if (A.activity === 'explorer') renderSidebar(); } });
+    host.gitLog(rel, 30).then(r => { if (G.logFor === rel) { G.log = r; if (A.activity === 'explorer') renderSidebar(); } }).catch(e => { if (G.logFor === rel) { G.log = { error: `Could not read history: ${e && e.message || e}` }; if (A.activity === 'explorer') renderSidebar(); } });
   }
   let body;
   if (G.log == null) body = '<div class="hint">Loading history…</div>';

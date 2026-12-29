@@ -146,7 +146,7 @@ async function mockupAgentEdit(a) {
 function mockupsSidebar() {
   const names = mvNames();
   const unknown = names.filter(n => !(n in MV.agreed) && !MV.loading.has('a:' + n));
-  if (unknown.length) { unknown.forEach(n => MV.loading.add('a:' + n)); Promise.all(unknown.map(mvLoadAgreed)).finally(() => { unknown.forEach(n => MV.loading.delete('a:' + n)); if (A.activity === 'mockups') renderSidebar(); }); }
+  if (unknown.length) { unknown.forEach(n => MV.loading.add('a:' + n)); Promise.all(unknown.map(mvLoadAgreed)).catch(e => toast(`Could not read agreed mockups: ${e && e.message || e}`, 'warning')).finally(() => { unknown.forEach(n => MV.loading.delete('a:' + n)); if (A.activity === 'mockups') renderSidebar(); }).catch(e => console.error('mockup list refresh failed', e)); }
   return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
     + (names.length ? names.map(n => `<div class="row ${n === MV.name ? 'active' : ''}" data-mk="open" data-name="${esc(n)}"><span class="lbl">${esc(n)}</span>${MV.agreed[n] ? `<span class="tag" data-mk-status>${esc(Mockup.statusOf(MV.agreed[n]))}</span>` : ''}</div>`).join('') : '<div class="hint">No mockups yet. Pick a screen on the Code map UI level and press Mock up, or make a new one.</div>'));
 }
@@ -205,7 +205,7 @@ function renderMockups() {
   const name = MV.name, cached = MV.cache[name];
   if (!cached) {
     el.innerHTML = '<div class="hint" style="padding:16px">Loading the mockup…</div>';
-    if (!MV.loading.has(name)) { MV.loading.add(name); mvLoad(name).finally(() => { MV.loading.delete(name); mvRefresh(); }); }
+    if (!MV.loading.has(name)) { MV.loading.add(name); mvLoad(name).catch(e => toast(`Could not load the mockup: ${e && e.message || e}`, 'warning')).finally(() => { MV.loading.delete(name); mvRefresh(); }).catch(e => console.error('mockup refresh failed', e)); }
     return;
   }
   const url = mvPreviewUrl();
@@ -412,7 +412,7 @@ document.addEventListener('click', e => {
   else if (a === 'scn') mvWriteScenario();
   else if (a === 'jira') mvCopyJira();
   else if (a === 'draft') openFile(b.dataset.path);
-  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; MV.reloadingName = MV.name; MV.retired = ($('#mkFrame') || {}).contentWindow || null; const seq = MV.reloadSeq = (MV.reloadSeq || 0) + 1, was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).catch(() => {}).finally(() => { if (root === mvRootKey()) { if (seq === MV.reloadSeq) { MV.reloading = false; MV.retired = null; MV.reloadingName = null; } MV.rev++; mvRefresh(); } }); } // re-read the draft from disk so the new frame never posts a stale snapshot
+  else if (a === 'reload') { if (MV.preview) { clearTimeout(MV.preview.timer); MV.preview = null; } MV.reloading = true; MV.reloadingName = MV.name; MV.retired = ($('#mkFrame') || {}).contentWindow || null; const seq = MV.reloadSeq = (MV.reloadSeq || 0) + 1, was = MV.name, root = mvRootKey(); (was ? mvReconcile(was) : Promise.resolve()).catch(e => toast(`Could not reload the mockup: ${e && e.message || e}`, 'warning')).finally(() => { if (root === mvRootKey()) { if (seq === MV.reloadSeq) { MV.reloading = false; MV.retired = null; MV.reloadingName = null; } MV.rev++; mvRefresh(); } }).catch(e => console.error('mockup reload refresh failed', e)); } // re-read the draft from disk so the new frame never posts a stale snapshot
 });
 document.addEventListener('change', e => {
   const t = e.target;

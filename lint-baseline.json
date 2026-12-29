@@ -120,7 +120,6 @@
     "no-useless-assignment": 2,
     "preserve-caught-error": 2,
     "promise/always-return": 1,
-    "promise/catch-or-return": 1,
     "promise/param-names": 1
   },
   "mockup-serve.js": {
@@ -154,18 +153,13 @@
     "no-useless-escape": 2,
     "preserve-caught-error": 2,
     "promise/always-return": 1,
-    "promise/catch-or-return": 1,
     "promise/param-names": 2
   },
   "renderer/artifact-index.js": {
     "no-useless-assignment": 1
   },
-  "renderer/canvas/canvas.js": {
-    "promise/catch-or-return": 1
-  },
   "renderer/changeview.js": {
-    "no-useless-assignment": 1,
-    "promise/catch-or-return": 1
+    "no-useless-assignment": 1
   },
   "renderer/code-issues-fix.js": {
     "no-control-regex": 1,
@@ -173,15 +167,13 @@
   },
   "renderer/code-issues-view.js": {
     "no-useless-assignment": 1,
-    "promise/always-return": 1,
-    "promise/catch-or-return": 2
+    "promise/always-return": 1
   },
   "renderer/code-issues.js": {
     "no-control-regex": 1
   },
   "renderer/codemapview.js": {
-    "promise/always-return": 1,
-    "promise/catch-or-return": 1
+    "promise/always-return": 1
   },
   "renderer/core-areas.js": {
     "no-unused-vars": 1,
@@ -199,8 +191,7 @@
     "no-unused-vars": 1
   },
   "renderer/designreviewview.js": {
-    "promise/always-return": 1,
-    "promise/catch-or-return": 1
+    "promise/always-return": 1
   },
   "renderer/dispatch.js": {
     "no-control-regex": 1,
@@ -219,8 +210,7 @@
     "no-useless-assignment": 2
   },
   "renderer/gitview.js": {
-    "promise/always-return": 1,
-    "promise/catch-or-return": 1
+    "promise/always-return": 1
   },
   "renderer/health-status.js": {
     "promise/always-return": 1
@@ -232,23 +222,15 @@
   "renderer/landingview.js": {
     "no-useless-assignment": 3
   },
-  "renderer/lsp-client.js": {
-    "promise/catch-or-return": 1
-  },
   "renderer/mergedview.js": {
-    "promise/always-return": 1,
-    "promise/catch-or-return": 1
+    "promise/always-return": 1
   },
   "renderer/mockup.js": {
     "no-unused-vars": 1,
     "no-useless-assignment": 1
   },
   "renderer/mockupsetupview.js": {
-    "no-useless-assignment": 2,
-    "promise/catch-or-return": 1
-  },
-  "renderer/mockupview.js": {
-    "promise/catch-or-return": 2
+    "no-useless-assignment": 2
   },
   "renderer/modelpicker.js": {
     "promise/always-return": 2
@@ -311,29 +293,10 @@
   },
   "run-control.js": {
     "no-control-regex": 1,
-    "promise/always-return": 1,
-    "promise/catch-or-return": 1
+    "promise/always-return": 1
   },
   "scripts/auth-save.js": {
     "promise/param-names": 1
-  },
-  "scripts/designc-core.js": {
-    "promise/catch-or-return": 1
-  },
-  "scripts/feature-run.js": {
-    "promise/catch-or-return": 1
-  },
-  "scripts/lint-ratchet.js": {
-    "promise/catch-or-return": 1
-  },
-  "scripts/parity-qa.js": {
-    "promise/catch-or-return": 1
-  },
-  "scripts/parity-record.js": {
-    "promise/catch-or-return": 1
-  },
-  "scripts/records-convert.js": {
-    "promise/catch-or-return": 1
   },
   "test/acceptance-checks.test.js": {
     "no-unused-vars": 1

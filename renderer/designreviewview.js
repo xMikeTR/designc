@@ -25,7 +25,7 @@ async function drEnsureBefore() {
 function drStructure(it) {
   if (!A.model || !Work.isRepo(it)) return null;
   const b = Core.latestHandoverModel(A.handovers || []);
-  if ((b ? b.id : null) !== DRV.before.id && !DRV.before.loading) drEnsureBefore().then(() => { if (A.active === 'special:work' || document.querySelector('.reqflow')) renderAll({ keepEditor: true }); });
+  if ((b ? b.id : null) !== DRV.before.id && !DRV.before.loading) drEnsureBefore().then(() => { if (A.active === 'special:work' || document.querySelector('.reqflow')) renderAll({ keepEditor: true }); }).catch(e => toast(`Could not load the design before this change: ${e && e.message || e}`, 'warning'));
   const recs = drLandings(it);
   const key = [it.id, A.modelText && A.modelText.length, (A.modelText || '').slice(-64), DRV.before.id, JSON.stringify(recs), JSON.stringify(it.elements || [])].join('|');
   if (DRV.cache[it.id] && DRV.cache[it.id].key === key) return DRV.cache[it.id].st;
