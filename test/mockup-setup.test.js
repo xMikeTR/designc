@@ -315,6 +315,14 @@ test('a plain Update on a behind kit that Factory refuses moves to the confirm s
   assert.deepEqual(run('MS.fk.edited'), ['mockup-page.tsx']);
 });
 
+test('a path conflict is explained and never offers the overwrite confirm', async () => {
+  const { run } = kitView(async req => req.action === 'status' ? { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] } : { refused: true, state: 'conflict', files: ['ui-contract/preview/mockup-page.tsx'], reason: '' });
+  run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
+  await run(`msKitAct('add', false, 'a', 'behind')`);
+  assert.notEqual(run('MS.fkConfirm'), true);
+  assert.match(run('MS.fkMsg.text'), /a path in the app is in the way \(ui-contract\/preview\/mockup-page\.tsx\)/);
+});
+
 test('the automatic kit status never asks for trust; the pressed button does', async () => {
   const calls = [];
   const { run } = kitView(async req => { calls.push(req); return { untrusted: true }; });
@@ -326,6 +334,7 @@ test('the automatic kit status never asks for trust; the pressed button does', a
   assert.equal(calls[1].explicit, true);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /action === 'status' && req\.explicit !== true[\s\S]{0,400}return \{ untrusted: true \}[\s\S]{0,200}quiet: true/);
+  assert.match(main, /const auto = action === 'status' && req\.explicit !== true, inh = await inheritList\(auto, !auto\)/);   // the inherited-settings check is quiet too
 });
 
 test('an app at a split repo\'s root resolves to the repo, and the Dispatch shortcut has its anchor', () => {
@@ -334,5 +343,6 @@ test('an app at a split repo\'s root resolves to the repo, and the Dispatch shor
   assert.match(main, /handle\('factory:kit'[\s\S]{0,900}kitTarget\(/);
   const su = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'setupview.js'), 'utf8');
   assert.match(su, /id="suSec-dispatch"><h3>Dispatch<\/h3>/);
+  assert.equal((su.match(/id="suSec-dispatch"/g) || []).length, 2);   // the multi-target block carries the anchor too
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupsetupview.js'), 'utf8'), /getElementById\('suSec-dispatch'\)/);
 });

@@ -62,10 +62,11 @@ async function msKitAct(act, update, appId, state) {
   let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
   MS.busy = '';
   if (r && r.ok) { MS.fkMsg = { ok: true, text: update ? 'Updated the preview kit.' : 'Added the preview kit.' }; await msDetect(); return renderMockups(); }
-  MS.fkMsg = { ok: false, text: r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
+  const conflict = !!(r && r.refused && r.state === 'conflict');   // a path in the way (a folder where a file belongs): --update cannot fix it
+  MS.fkMsg = { ok: false, text: conflict ? `Factory refused: a path in the app is in the way${r.files.length ? ` (${r.files.join(', ')})` : ''}${r.reason ? `: ${r.reason}` : ''}. Fix or remove it by hand (a folder where a file belongs, or the reverse), then press Try again.` : r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
   await msKitStatus();
   // A plain add that Factory refused on a behind kit: the next press is the confirmed update, with the files it named.
-  if (r && r.refused && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
+  if (r && r.refused && !conflict && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
   renderMockups();
 }
 function msKitRow() {

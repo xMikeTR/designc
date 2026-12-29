@@ -139,7 +139,7 @@ test('the preview kit status check never asks to trust the folder; Check the pre
   const fake = path.join(APP, 'e2e', 'fixtures', 'fake-factory-kit.js');
   const cfgPath = path.join(reg, 'designc.json');
   fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgPath, 'utf8')), dispatch: { check: `node "${fake}" check` } }));
-  const ud = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-ud-'));
+  const ud = fs.mkdtempSync(path.join(dir, 'ud-'));   // inside the tracked copy, so teardown removes it
   fs.writeFileSync(path.join(ud, 'state.json'), '{}'); // trust is NOT given
   session = await launch(reg, { userData: ud });
   const { app, page } = session;

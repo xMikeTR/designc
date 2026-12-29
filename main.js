@@ -1187,7 +1187,8 @@ handle('factory:kit', async req => {
     if (!(await gateCheck('factory', { quiet: true })).ok) return { untrusted: true };
   } else { const blocked = await gateProgram('factory', [d.exe, ...d.args].join(' ')); if (blocked) return { unavailable: blocked }; }
   const winHint = process.platform === 'win32' ? ': use the program\'s .exe or dotnet run, not a .cmd shim' : '';
-  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update), inh = await inheritList(false, true);
+  const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update);
+  const auto = action === 'status' && req.explicit !== true, inh = await inheritList(auto, !auto);   // the automatic read never opens a dialog
   return new Promise(resolve => {
     execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
       if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });

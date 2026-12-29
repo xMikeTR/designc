@@ -129,3 +129,9 @@ test('parseKitAdd: a refusal keeps the state Factory reported (behind has no edi
   assert.equal(FC.parseKitAdd(JSON.stringify({ ok: false, state: 'behind', edited: [] }), 1, '').state, 'behind');
   assert.equal(FC.parseKitAdd('garbage', 1, '').state, null);
 });
+
+test('parseKitAdd: a path conflict is kept as its own state with the paths Factory named', () => {
+  const r = FC.parseKitAdd(JSON.stringify({ state: 'conflict', conflicts: ['ui-contract/preview/mockup-page.tsx'] }), 1, '');
+  assert.equal(r.state, 'conflict');
+  assert.deepEqual(r.files, ['ui-contract/preview/mockup-page.tsx']);
+});

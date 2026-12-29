@@ -102,7 +102,7 @@ const FactoryCheck = (() => {
   function parseKitAdd(stdout, exitCode, stderr) {
     if (exitCode === 0) return { ok: true };
     const j = jsonOf(stdout);
-    if (exitCode === 1) return { refused: true, state: j && STATES.includes(j.state) ? j.state : null, files: j ? [...strs(j.edited), ...strs(j.differing), ...strs(j.files)] : [], reason: j && typeof j.error === 'string' ? j.error : first(stderr) };
+    if (exitCode === 1) return { refused: true, state: j && (STATES.includes(j.state) || j.state === 'conflict') ? j.state : null, files: j ? [...strs(j.edited), ...strs(j.differing), ...strs(j.files), ...strs(j.conflicts), ...strs(j.paths)] : [], reason: j && typeof j.error === 'string' ? j.error : first(stderr) };
     return { unavailable: `the command was refused (${first(stderr) || first(stdout) || 'usage error'})` };
   }
   const NEEDS = 'Needs the Factory command (Set up, Dispatch)';
