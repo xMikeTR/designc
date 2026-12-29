@@ -3,7 +3,7 @@
    The rules (detection, the vite line, the config merge) are renderer/mockup-setup.js; reading and writing the codebase is main's
    mockup-setup-io.js. Loaded after mockupview.js (uses MV, A, host, $, esc, toast, readText, loadSettings, proposeCard, fileDiffHtml,
    toggleAgent, plural). Nothing here reaches the model, the gate or a handover. docs/mockups.md "Setting up real components". */
-const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null, libs: null, lib: null, reg: null, map: null };
+const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null, fkAsked: false, gen: 0, libs: null, lib: null, reg: null, map: null, mapTok: 0 };
 const MS_LIB_KEY = () => `designc.mockup-lib:${A.root ? JSON.stringify(A.root) : ''}:${MS.app}`;
 const MS_KIT_KEY = () => `designc.mockup-kit:${A.root ? JSON.stringify(A.root) : ''}`;
 const MS_APP_KEY = () => `designc.mockup-app:${A.root ? JSON.stringify(A.root) : ''}`;
@@ -15,19 +15,32 @@ const msLabel = a => (a.repo ? `${a.repo}: ${a.dir || '.'}` : (a.dir || '. (the 
 const msCodebase = () => (A.cfg && A.cfg.codebase) || null;
 const msSavedUrl = () => { const p = A.cfg && A.cfg.ui && A.cfg.ui.preview; return p && typeof p.url === 'string' ? p.url : ''; };
 
+// A different registry starts from nothing: nothing of the old one may be shown, acted on or answered into. gen invalidates reads in flight.
+function msReset() {
+  MS.gen++; MS.detect = null; MS.error = null; MS.app = ''; MS.url = null; MS.kit = null; MS.kitErr = null; MS.force = false; MS.res = {}; MS.busy = '';
+  MS.fk = null; MS.fkConfirm = false; MS.fkMsg = null; MS.fkAsked = false; MV.setup = false; MV.guide = false;
+  MS.libs = null; MS.lib = null; MS.reg = null; MS.map = null; MS.mapTok++;
+}
+// Still the registry and the page this read started for: the Mockups tab is showing the setup view.
+const msLive = (root, gen) => mvRootKey() === root && MS.gen === gen && A.active === 'special:mockups' && MV.setup;
 async function mockupSetupOpen() {
   MV.setup = true; MV.guide = false; MS.res = {}; MS.error = null;
+  const root = mvRootKey(), gen = MS.gen;
   openSpecial('special:mockups');
   renderMockups();
   await msDetect();
+  if (!msLive(root, gen)) return;
   // The kit is read again each time the wizard opens (the folder may have changed): the folder chosen last, when it is still a kit.
   let last = MS.kit ? MS.kit.dir : null; MS.kit = null;
   if (!last) { try { last = localStorage.getItem(MS_KIT_KEY()); } catch { /* no storage */ } }
-  if (last) { const k = await host.mockupSetupReadKit(last); if (k && !k.error) MS.kit = k; else if (k) MS.kitErr = k.error; }
+  if (last) { const k = await host.mockupSetupReadKit(last); if (!msLive(root, gen)) return; if (k && !k.error) MS.kit = k; else if (k) MS.kitErr = k.error; }
   renderMockups();
 }
+// File detection is automatic; the Factory kit status (an external program) runs only after the person pressed Check kit (MS.fkAsked).
 async function msDetect() {
+  const root = mvRootKey(), gen = MS.gen;
   const d = await host.mockupSetupDetect();
+  if (mvRootKey() !== root || MS.gen !== gen) return; // another registry was opened while this read ran
   if (d && d.error) { MS.detect = null; MS.error = d.error; return; }
   MS.detect = d; MS.error = null;
   if (!msApp()) { // the app picked last time on this registry, else the first (the web ones come first)
@@ -37,17 +50,17 @@ async function msDetect() {
   const a = msApp();
   if (MS.url == null) MS.url = msSavedUrl() || (a ? a.url : '');
   await msLoadMap();
-  return msKitStatus();
+  return MS.fkAsked ? msKitStatus() : undefined;
 }
 // The Preview kit row: `factory-s2 kit status` for the chosen app, through main (which derives the command from the Dispatch setting).
 // Reads only. fk is null while loading, else FactoryCheck.parseKitStatus's answer.
 // explicit: a button the person pressed (main may then ask to trust the folder); the automatic read never prompts and answers {untrusted}.
 async function msKitStatus(explicit) {
-  const a = msApp(); MS.fkConfirm = false;
+  const a = msApp(); MS.fkConfirm = false; const root = mvRootKey(), gen = MS.gen;
   if (!a || FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit').error) { MS.fk = null; return; }
   MS.fk = null; renderMockups(); // the old app's buttons go before the new answer is awaited
   let r; try { r = await host.factoryKit({ action: 'status', app: a.at, explicit: !!explicit }); } catch (e) { r = { unavailable: String(e.message || e) }; }
-  if (msApp() !== a) return; // another app was chosen while this read ran: its answer is not this app's
+  if (msApp() !== a || mvRootKey() !== root || MS.gen !== gen) return; // another app or registry was chosen while this read ran: its answer is not this app's
   MS.fk = r && typeof r === 'object' ? r : { unavailable: 'no answer' };
 }
 // A button on the kit row. add/confirm/setup/retry; nothing is written until add, and add only runs from a press.
@@ -55,10 +68,10 @@ async function msKitStatus(explicit) {
 async function msKitAct(act, update, appId, state) {
   const a = msApp();
   if (appId != null && (!a || a.id !== appId)) return;
-  if (state && FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm).state !== state) return;
+  if (state && msKitModel().state !== state) return;
   if (act === 'setup') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-dispatch'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (act === 'confirm') { MS.fkConfirm = true; return renderMockups(); }
-  if (act === 'retry' || act === 'check') { MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(true); return renderMockups(); }
+  if (act === 'retry' || act === 'check') { MS.fkAsked = true; MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(true); return renderMockups(); }
   if (act !== 'add' || !a) return;
   MS.busy = 'kit-add'; MS.fkMsg = null; renderMockups();
   let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
@@ -74,7 +87,11 @@ async function msKitAct(act, update, appId, state) {
 }
 // The preview kit as the checklist row sees it: FactoryCheck.kitRow's answer, with the one Try again button a path conflict asks for.
 function msKitModel() {
-  const row = FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm);
+  const derived = FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit');
+  // Not asked yet: the row waits for a press instead of running Factory when the page opens.
+  const row = !MS.fkAsked && !MS.fk && derived && !derived.error
+    ? { state: 'idle', text: 'The preview kit has not been checked. Checking runs the Factory command from Set up, Dispatch.', files: [], button: { action: 'check', label: 'Check kit' } }
+    : FactoryCheck.kitRow(derived, MS.fk, MS.fkConfirm);
   // A path conflict says "press Try again": that is the button, whatever the status row would offer (Update kit on behind, none on current).
   const b = MS.fkMsg && MS.fkMsg.conflict && (row.state === 'behind' || row.state === 'current') ? { action: 'retry', label: 'Try again' } : row.button;
   return { ...row, button: b };
@@ -149,12 +166,13 @@ async function msAddCors() {
   const r = MockupSetup.viteCors(before);
   if (r.already) { MS.res.vite = { ok: true, text: `${vite} already allows it.` }; renderMockups(); return 'done'; }
   if (r.error) { MS.res.vite = { ok: false, text: r.error }; renderMockups(); return 'failed'; }
+  let refused = false;
   const out = await proposeCard('preview_setup', {
     title: `Let designc frame the dev server: add server.cors to ${vite}`,
     detail: 'designc draws the page from a sandbox, so its requests carry Origin: null, which Vite refuses by default. This adds the one line `cors: { origin: true }` under server. Restart the dev server after.',
     preview: fileDiffHtml(vite, before, r.text), ok: 'Write the file',
-    apply: async () => { await host.mockupSetupWrite(vite, r.text); return `Added cors to ${vite}. Restart the dev server.`; } });
-  if (out == null) return 'cancelled';
+    apply: async () => { try { await host.mockupSetupWrite(vite, r.text); } catch (e) { refused = true; throw e; } return `Added cors to ${vite}. Restart the dev server.`; } });
+  if (out == null) return refused ? 'failed' : 'cancelled'; // the write threw, or the person declined
   MS.res.vite = { ok: true, text: `Added it to ${vite}. Restart the dev server, then Check it.` };
   await msDetect(); renderMockups();
   return 'done';
@@ -173,7 +191,7 @@ const msPackNames = () => (typeof mvPack === 'function' ? mvPack().components.ma
 const msTemplateNames = () => (typeof mvPack === 'function' ? mvPack().templates.map(t => t && t.name).filter(n => typeof n === 'string') : []);
 // The library for the chosen app (the one person's pick wins over the only likely one) and the app's existing map, if any. Reads only.
 async function msLoadMap() {
-  const a = msApp(); MS.libs = null; MS.reg = null; MS.lib = null;
+  const a = msApp(), tok = ++MS.mapTok; MS.libs = null; MS.reg = null; MS.lib = null; // a newer load (or another app) makes this one's answers stale
   if (!a || !MS.detect) return;
   MS.libs = MockupSetup.libraryChoices(a, MS.detect.libraries || []);
   let saved = null; try { saved = localStorage.getItem(MS_LIB_KEY()); } catch { /* no storage */ }
@@ -181,6 +199,7 @@ async function msLoadMap() {
   if (!a.registry) return;
   for (const f of ['registry.ts', 'registry.tsx']) {
     const text = await Promise.resolve().then(() => host.readCode(msCodebase(), msRel(a, `ui-contract/${f}`))).catch(() => null);
+    if (MS.mapTok !== tok) return;
     if (typeof text === 'string') { MS.reg = { file: msRel(a, `ui-contract/${f}`), text, keys: MockupSetup.registryKeys(text) }; return; }
   }
 }
@@ -198,9 +217,11 @@ async function msTimed(step, fn) {
 // The step 3 button: match the pack's names to the library's exports, show the file as a card, write it only when approved.
 async function msMapDraft() {
   const app = msApp(), lib = MS.lib; if (!app || !lib) return 'failed';
+  const appId = MS.app, tok = MS.mapTok, stale = () => MS.app !== appId || MS.lib !== lib || MS.mapTok !== tok; // the app or library changed under a pending read
   const fail = text => { MS.res.map = { ok: false, text }; MS.busy = ''; renderMockups(); return 'failed'; };
   MS.res.map = null; MS.busy = 'map'; renderMockups();
   let ex; try { ex = await host.mockupSetupLibrary(app.at, { name: lib.name, dir: lib.dir, repo: lib.repo }); } catch (e) { ex = { error: e.message }; }
+  if (stale()) return 'cancelled';
   if (!ex || ex.error) return fail((ex && ex.error) || 'Could not read the library.');
   const have = MS.reg && MS.reg.keys ? MS.reg.keys : [], names = msPackNames(), todo = names.filter(n => !have.includes(n));
   if (!names.length) return fail('The pack has no components to map. Pin a UI pack first (row 1).');
@@ -213,12 +234,21 @@ async function msMapDraft() {
   if (r.error) return fail(r.error);
   const exact = m.matched.filter(x => x.how === 'exact').length;
   MS.busy = ''; renderMockups();
+  const existed = !!MS.reg; let refused = null;
   const out = await proposeCard('preview_setup', {
     title: `${MS.reg ? 'Add to' : 'Write'} the component map ${rel}`,
     detail: `Matched ${m.matched.length} of ${todo.length} pack components to what ${lib.name} exports (${exact} by exact name, ${m.matched.length - exact} ignoring case). ${m.unmatched.length ? `Not matched: ${m.unmatched.map(u => u.name).join(', ')}. ` : ''}Nothing here was written by an agent, and no other file changes.`,
     preview: fileDiffHtml(rel, before, r.text), ok: 'Write the file',
-    apply: async () => { await host.mockupSetupWrite(rel, r.text); return `Wrote ${rel}.`; } });
-  if (out == null) { renderMockups(); return 'cancelled'; }
+    apply: async () => {
+      // The file may have changed (or appeared) since the diff was drawn: write only over exactly what the person saw.
+      let now = null; try { now = await host.readCode(msCodebase(), rel); } catch { now = null; }
+      if (typeof now !== 'string') now = null;
+      if ((now !== null) !== existed || (existed && now !== before)) { refused = `${rel} changed since the diff was shown, so nothing was written. Draft the map again for a fresh diff.`; throw new Error(refused); }
+      try { await host.mockupSetupWrite(rel, r.text); } catch (e) { refused = e.message; throw e; }
+      return `Wrote ${rel}.`;
+    } });
+  if (stale()) return 'cancelled';
+  if (out == null) { if (refused) return fail(refused); renderMockups(); return 'cancelled'; } // refused: the write was tried and failed; else the person declined
   MS.res.map = { ok: true, text: `Wrote ${rel}: ${plural(m.matched.length, 'component')} mapped${m.unmatched.length ? `, ${m.unmatched.length} left` : ''}.` };
   await msDetect(); renderMockups(); return 'done';
 }
@@ -228,9 +258,12 @@ async function msProbe() {
   const names = typeof mvNames === 'function' ? mvNames() : [];
   if (!names.length || typeof mvLoad !== 'function') return {};
   const name = names[0];
-  if (!MV.cache[name]) { try { await mvLoad(name); } catch { return {}; } }
+  // The first mockup exists, so failing to read or draw it is a failed check with a reason, not "no mockup".
+  if (!MV.cache[name]) { const out = {}; try { await mvLoad(name, out); } catch (e) { out.error = (e && e.message) || String(e); } if (out.error) return { error: `The first mockup (${name}) could not be read: ${out.error}. Open it in Mockups, then check again.` }; }
   const c = MV.cache[name];
-  if (!c || !c.spec || Mockup.checkDraft(name, c.spec, Ui).error) return {};
+  if (!c || !c.spec) return { error: `The first mockup (${name}) could not be read or is not valid JSON. Open it in Mockups, fix it, then check again.` };
+  const bad = Mockup.checkDraft(name, c.spec, Ui).error;
+  if (bad) return { error: `The first mockup (${name}) is not a valid draft (${bad}). Open it in Mockups, fix it, then check again.` };
   const r = Mockup.render({ spec: c.spec, ...mvPack(), state: null, name });
   return { name, spec: c.spec, state: r.state, used: [...new Set(r.placements.map(p => p.component))] };
 }
@@ -244,7 +277,7 @@ function msMount(p, ms = 8000) {
     const end = res => { if (done) return; done = true; clearTimeout(timer); window.removeEventListener('message', on); f.remove(); resolve(res); };
     const on = e => {
       if (e.source !== f.contentWindow || e.origin !== 'null' || !e.data || e.data.type !== 'mockup-rendered' || !session.acknowledge(e.data)) return;
-      end({ state: 'ok', failed: Array.isArray(e.data.failed) ? e.data.failed.filter(x => typeof x === 'string').slice(0, 50) : [] });
+      end({ state: 'ok', reported: Array.isArray(e.data.failed), failed: Array.isArray(e.data.failed) ? e.data.failed.filter(x => typeof x === 'string').slice(0, 50) : [] });
     };
     timer = setTimeout(() => end({ state: 'timeout', failed: [] }), ms);
     window.addEventListener('message', on);
@@ -266,10 +299,12 @@ async function msCheck() {
   MS.busy = 'check'; MS.res.check = null; renderMockups();
   let http; try { http = await host.mockupSetupCheck(url); } catch (e) { http = { ok: false, code: 'unreachable', reason: e.message }; }
   try { const d = await host.mockupSetupDetect(); if (d && !d.error) MS.detect = d; } catch { /* keep what was detected before */ } // the map may have been written since
-  const app = msApp(); await msLoadMap();
+  const appId = MS.app, app = msApp(); await msLoadMap();
+  if (MS.app !== appId) return 'cancelled'; // another app was chosen while this ran: its answers are not that app's
   const probe = http.ok && app && app.registry ? await msProbe() : {};
-  const mounted = probe.name ? await msMount(probe) : null;
-  const rep = MockupSetup.checkReport({ http, hasMap: !!(app && app.registry), mapKeys: MS.reg ? MS.reg.keys : null, packNames: msPackNames(), screen: probe.name || null, used: probe.used || null, mounted });
+  const mounted = probe.name && !probe.error ? await msMount(probe) : null;
+  if (MS.app !== appId) return 'cancelled';
+  const rep = MockupSetup.checkReport({ http, hasMap: !!(app && app.registry), mapKeys: MS.reg ? MS.reg.keys : null, packNames: msPackNames(), screen: probe.error ? null : probe.name || null, probeError: probe.error || null, used: probe.used || null, mounted });
   const r = { ok: rep.ok, reason: rep.summary, reasons: rep.reasons, notes: rep.notes };
   MS.busy = ''; MS.res.check = r; renderMockups();
   return r.ok ? 'done' : 'failed';
@@ -303,7 +338,7 @@ function msMapInfo() {
 function msFacts(d, app, kit) {
   const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
   const ck = MS.res.check || null;
-  return { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), error: MS.error || '', hasApp: !!app || !!(d && MS.force), asbuilt: !!A.asbuilt,
+  return { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), error: MS.error || '', hasApp: !!app || !!(d && MS.force), manual: !app && !!(d && MS.force), asbuilt: !!A.asbuilt,
     hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, kit: app ? kit : null, pageComplete: !!app && !app.missing.length,
     url: msSavedUrl(), urlDraft: MS.url, viteConfig: app && app.viteConfig ? msVite(app) : '', corsOk: !!(app && app.corsOk),
     lib: MS.lib, libChoices: !!(MS.libs && (MS.libs.strong.length || MS.libs.others.length)), unmatched: MS.map ? MS.map.unmatched.map(u => u.name) : [], mapInfo: msMapInfo(),
@@ -389,8 +424,12 @@ document.addEventListener('input', e => { if (e.target.matches && e.target.match
 // A different app has its own kit state: the row must not show (or act on) the previous app's.
 async function msPickApp(id) {
   MS.app = id; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ }
-  const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; MS.fkMsg = null; MS.fk = null; MS.fkConfirm = false; renderMockups();
-  await msKitStatus(); renderMockups();
+  const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; MS.fkMsg = null; MS.fk = null; MS.fkConfirm = false;
+  // The previous app's library, map, unmatched names and pending reads go; the new app's are loaded (msLoadMap's token drops the old read's answer).
+  MS.libs = null; MS.lib = null; MS.reg = null; MS.map = null; MS.busy = ''; MS.mapTok++; renderMockups();
+  await msLoadMap(); if (MS.app !== id) return; renderMockups();
+  if (MS.fkAsked) await msKitStatus();
+  renderMockups();
 }
 document.addEventListener('change', e => {
   if (!e.target.matches) return;

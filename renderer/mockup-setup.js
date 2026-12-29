@@ -280,7 +280,14 @@ const MockupSetup = (() => {
     const t = String(text == null ? '' : text), m = mask(t), hit = /\bcomponents\b[^=\n;{]*=\s*\{/.exec(m);
     if (!hit) return null;
     const open = hit.index + hit[0].length - 1; let d = 0, start = open + 1; const keys = [];
-    const take = (a, b) => { const k = /^\s*(?:["']([^"']+)["']|([A-Za-z_$][\w$]*))/.exec(t.slice(a, b)); if (k && !/^\s*\.\.\./.test(t.slice(a, b))) keys.push(k[1] || k[2]); };
+    // Read in the masked text, so a comment before a property is skipped; a quoted key's letters come from the real text (its quotes survive the mask).
+    const take = (a, b) => {
+      const seg = m.slice(a, b), lead = /^\s*/.exec(seg)[0].length, rest = seg.slice(lead);
+      if (rest.startsWith('...')) return;
+      const q = /^(["'])( +)\1/.exec(rest);
+      if (q) { keys.push(t.slice(a + lead + 1, a + lead + 1 + q[2].length)); return; }
+      const id = /^[A-Za-z_$][\w$]*/.exec(rest); if (id) keys.push(id[0]);
+    };
     for (let i = open; i < m.length; i++) {
       const c = m[i];
       if ('{[('.includes(c)) d++;
@@ -296,7 +303,8 @@ const MockupSetup = (() => {
     const used = matched.find(x => new RegExp(`\\b(?:import|const|let|var|function|class)\\b[^;\\n]*\\b${x.lib}\\b`).test(m));
     if (used) return { error: `${used.lib} is already used for something else in ui-contract/registry.ts. Add that line by hand, or ask the agent.` };
     const at = hits[0].index + hits[0][0].length, imp = importLine(pkg, matched);
-    const lastImport = [...m.matchAll(/^import\b[^;]*?(?:;|$)/gm)].pop();
+    // The end of the last complete import declaration (it may span lines): up to its module string and a following semicolon. import(...) and import.meta are not declarations.
+    const lastImport = [...m.matchAll(/^import\b(?!\s*[(.])[^'"]*?(['"])[ ]*\1[ \t]*;?/gm)].pop();
     const withEntries = `${t.slice(0, at)}\n${matched.map(entryLine).join('\n')}${t.slice(at)}`;
     if (!lastImport) return { text: `${imp}\n${withEntries}` };
     const end = lastImport.index + lastImport[0].length;
@@ -306,26 +314,29 @@ const MockupSetup = (() => {
   const unmatchedPrompt = (app, names, pkg) => `${join(app, 'ui-contract/registry.ts')} maps most of the pack's components to ${pkg || 'the component library'} already. Only these pack components are still unmapped: ${names.join(', ')}. Find the real component for each with search_codebase and read_code (the library's exports, the Storybook stories, the app's own components). Map only the ones that really exist. Do not touch the rest of the file. Then call propose_preview_file with path ${join(app, 'ui-contract/registry.ts')} so I can review it.`;
 
   // ---- U5: the honest check. What went wrong, in plain words, and the checklist row whose button fixes each reason.
-  const FIX_ROW = { kit: 'Preview kit', address: 'Dev server address', cors: 'Cross-origin access', compmap: 'Component map' };
+  const FIX_ROW = { start: 'Start a mockup', kit: 'Preview kit', address: 'Dev server address', cors: 'Cross-origin access', compmap: 'Component map' };
   const HTTP_FIX = { unreachable: 'address', timeout: 'address', status: 'address', 'not-html': 'address', 'not-found': 'kit', 'no-script': 'kit', cors: 'cors' };
   const some = (names, n = 8) => `${names.slice(0, n).join(', ')}${names.length > n ? `, and ${names.length - n} more` : ''}`;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   // c: {http: verdict(), hasMap, mapKeys, packNames, screen (name of the mounted mockup or null), used (its component names or null),
-  //     mounted: null | {state: 'ok'|'timeout', failed: [names]}}. The map is checked against the screen's components when there is one, else the pack.
+  //     probeError (why the first mockup could not be drawn, or null), mounted: null | {state: 'ok'|'timeout', failed: [names], reported: the page listed failures}}. The map is checked against the screen's components when there is one, else the pack.
   // {ok, reasons: [{code, text, fix, fixLabel, names?}], notes, summary}. Every reason names the row to open.
   function checkReport(c) {
     const reasons = [], notes = [], why = (code, text, fix, names) => reasons.push({ code, text, fix, fixLabel: FIX_ROW[fix], ...(names ? { names } : {}) });
     if (c.http && !c.http.ok) why(`http-${c.http.code || 'failed'}`, c.http.reason, HTTP_FIX[c.http.code] || 'address');
     if (!c.hasMap) why('no-map', 'There is no component map (ui-contract/registry.ts), so the page has nothing to draw your components with.', 'compmap');
-    else if (Array.isArray(c.mapKeys)) { // a map that could not be read is not judged
+    else if (!Array.isArray(c.mapKeys)) why('map-unverified', 'The component map could not be read, so whether it covers the pack\'s components is not verified. Open the Component map row and check the file.', 'compmap');
+    else {
       const keys = new Set(c.mapKeys), scope = c.used || c.packNames || [], missing = scope.filter(n => !keys.has(n));
       if (missing.length) why('unmapped', `${plural(missing.length, 'component')} ${c.used ? `on the screen "${c.screen}"` : 'of the pack'} ${missing.length === 1 ? 'is' : 'are'} not in the map: ${some(missing)}.`, 'compmap', missing);
     }
+    if (c.probeError) why('screen-unreadable', c.probeError, 'start');
     if (c.mounted && c.mounted.state === 'timeout') why('no-render', `The page was asked to draw "${c.screen}" and did not confirm it. Open the dev server's page in a browser and read its console: an import in the map or a component that throws stops the draw.`, 'kit');
     if (c.mounted && c.mounted.failed && c.mounted.failed.length) why('render-failed', `${plural(c.mounted.failed.length, 'component')} failed to render: ${some(c.mounted.failed)}.`, 'compmap', c.mounted.failed);
-    if (!c.mounted && !c.screen && c.http && c.http.ok) notes.push('No mockup was drawn yet, so the map was checked against the pack and nothing was mounted. Make a screen, then check again to prove a draw.');
+    if (!c.mounted && !c.screen && !c.probeError && c.http && c.http.ok) notes.push('No mockup was drawn yet, so the map was checked against the pack and nothing was mounted. Make a screen, then check again to prove a draw.');
     const ok = !reasons.length;
-    const mounted = c.mounted && c.mounted.state === 'ok' ? ` The screen "${c.screen}" drew with ${plural((c.used || []).length, 'real component')}.` : '';
+    // Only a page that listed what it could not draw (mounted.reported) proves the components drew; an older kit just acknowledges the screen.
+    const mounted = c.mounted && c.mounted.state === 'ok' ? (c.mounted.reported ? ` The screen "${c.screen}" drew with ${plural((c.used || []).length, 'real component')}.` : ` The page acknowledged the screen "${c.screen}". This kit does not say whether each component drew, so that part is not proved.`) : '';
     return { ok, reasons, notes, summary: ok ? `${c.http && c.http.reason ? c.http.reason : 'The page answered.'}${mounted}` : reasons.map(r => r.text).join(' ') };
   }
   // The seconds between two timestamps (ms), one decimal, never negative: what the ledger line `components_step` records.
@@ -337,10 +348,10 @@ const MockupSetup = (() => {
   // The one checklist of "Real components" (U2/U3 of plans/real-components-ux.md): every step in order, each with its state, the one button that
   // fixes it and, when it cannot be fixed yet, why. Pure: the view gathers the facts and draws the rows. Nothing here runs anything.
   // f: {error, hasApp, pack, registry, asbuilt, hasUi, kit (FactoryCheck.kitRow's answer, or null), pageComplete, url (saved), urlDraft, viteConfig (path or ''),
-  //     corsOk, compMap, tokens, check ({ok, reason} or null), checking}.
+  //     corsOk, manual (Set up anyway with no detected app), compMap, tokens, check ({ok, reason} or null), checking}.
   // Row {key, label, state: done | todo | blocked | error | checking, optional, text, why, button, button2}. A button is {act, label, update?} with act
   // 'mg:<name>' (existing app actions), 'ms:<name>' (this page's own) or 'kit:<action>' (the preview kit row). Only a todo or error row has one,
-  // a done row keeps one only for an optional update (the kit). A blocked row names the row it waits on in `why`. Returns {rows, next}: next is the
+  // a done row keeps one only for an optional update (the kit) or a changed address (Save). A blocked row names the row it waits on in `why`. Returns {rows, next}: next is the
   // key of the first required row still to do (the order of the rows is the order to work in).
   function checklist(f) {
     const flow = typeof Flow !== 'undefined' ? Flow : require('./flow.js');
@@ -354,15 +365,19 @@ const MockupSetup = (() => {
     let kitRow;
     if (f.error) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: f.error });
     else if (!f.hasApp) kitRow = row('kit', 'Preview kit', 'blocked', '', { why: 'No web app was found in the codebase. Set codebase in Set up, or press Set up anyway.', force: true, button: { act: 'ms:force', label: 'Set up anyway' } });
-    else if (kitDone) kitRow = row('kit', 'Preview kit', 'done', kit && kit.state === 'current' ? kit.text : 'The app has the preview page.', { button: kb });
+    else if (f.manual) kitRow = row('kit', 'Preview kit', 'done', 'No web app was found, so there is no kit to check. You set the dev server address by hand.');
+    // current, behind and edited carry Factory's own sentence (an edited kit says local edits are lost on replace); idle has none yet.
+    else if (kitDone) kitRow = row('kit', 'Preview kit', 'done', kit && ['current', 'behind', 'edited'].includes(kit.state) ? kit.text : 'The app has the preview page.', { button: kb });
     else if (kit && kit.state === 'loading') kitRow = row('kit', 'Preview kit', 'checking', kit.text);
     else kitRow = row('kit', 'Preview kit', kit && kit.state === 'unavailable' ? 'error' : 'todo', kit ? (kit.state === 'missing' ? 'The app has no preview kit. Factory has one: adding it copies the preview page into the app.' : kit.text) : 'The app has no preview page.', { button: kb });
     rows.push(kitRow);
-    const kitWhy = kitDone ? null : 'Needs the preview kit first.';
+    const kitWhy = kitDone || f.manual ? null : 'Needs the preview kit first.';
     const url = String(f.url || '').trim();
-    rows.push(url ? row('address', 'Dev server address', 'done', `Saved: ${url}`)
+    // A saved address keeps its input: Save is offered whenever the draft differs from the saved one (Check it always uses the saved one).
+    const draft = String(f.urlDraft || '').trim();
+    rows.push(url ? row('address', 'Dev server address', 'done', `Saved: ${url}`, { button: draft && draft !== url ? { act: 'ms:url', label: 'Save address' } : null })
       : kitWhy ? row('address', 'Dev server address', 'blocked', '', { why: kitWhy })
-      : row('address', 'Dev server address', 'todo', 'Not saved yet. Start the dev server (usually npm run dev), then save the address it serves the page at.', { button: f.urlDraft ? { act: 'ms:url', label: 'Save address' } : null }));
+      : row('address', 'Dev server address', 'todo', 'Not saved yet. Start the dev server (usually npm run dev), then save the address it serves the page at.', { button: draft ? { act: 'ms:url', label: 'Save address' } : null }));
     rows.push(f.corsOk ? row('cors', 'Cross-origin access', 'done', 'The vite config lets designc frame the page.')
       : !url ? row('cors', 'Cross-origin access', 'blocked', '', { why: 'Needs the dev server address first.' })
       : row('cors', 'Cross-origin access', 'todo', f.viteConfig ? 'designc draws the page from a sandbox, which Vite refuses by default. One line in the vite config allows it; restart the dev server after.' : 'No vite config was found. Add `server: { cors: { origin: true } }` to the dev server config by hand.', { button: f.viteConfig ? { act: 'ms:cors', label: `Add it to ${f.viteConfig}` } : null }));
