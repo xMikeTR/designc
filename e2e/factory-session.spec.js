@@ -88,7 +88,7 @@ test('attach to Factory, recover from a status read failure and detach', async (
   await expect(panel).not.toContainText('Pinned model digest');
   // The preview button is still shown from the last poll; Factory has since stopped. Opening must refresh the panel.
   save('stopped', null);
-  await open.click();
+  await open.dispatchEvent('click'); // the panel re-renders on every poll, which can detach the button under a normal click
   await expect(panel).toContainText('stopped');
   await expect(panel).toContainText('Factory is not reporting a ready local preview.');
   await expect(open).toHaveCount(0);
