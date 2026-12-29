@@ -63,7 +63,7 @@ async function msKitAct(act, update, appId, state) {
   MS.busy = '';
   if (r && r.ok) { MS.fkMsg = { ok: true, text: update ? 'Updated the preview kit.' : 'Added the preview kit.' }; await msDetect(); return renderMockups(); }
   const conflict = !!(r && r.refused && r.state === 'conflict');   // a path in the way (a folder where a file belongs): --update cannot fix it
-  MS.fkMsg = { ok: false, text: conflict ? `Factory refused: a path in the app is in the way${r.files.length ? ` (${r.files.join(', ')})` : ''}${r.reason ? `: ${r.reason}` : ''}. Fix or remove it by hand (a folder where a file belongs, or the reverse), then press Try again.` : r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
+  MS.fkMsg = { ok: false, conflict, text: conflict ? `Factory refused: a path in the app is in the way${r.files.length ? ` (${r.files.join(', ')})` : ''}${r.reason ? `: ${r.reason}` : ''}. Fix or remove it by hand (a folder where a file belongs, or the reverse), then press Try again.` : r && r.refused ? `Factory refused: ${r.files && r.files.length ? `these files differ: ${r.files.join(', ')}` : r.state === 'behind' ? 'the app\'s kit is behind Factory\'s, so it needs Update' : (r.reason || 'local edits would be overwritten')}.` : `The preview kit was not added: ${(r && r.unavailable) || 'no answer'}.` };
   await msKitStatus();
   // A plain add that Factory refused on a behind kit: the next press is the confirmed update, with the files it named.
   if (r && r.refused && !conflict && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
@@ -71,7 +71,8 @@ async function msKitAct(act, update, appId, state) {
 }
 function msKitRow() {
   const row = FactoryCheck.kitRow(FactoryCheck.derive(A.cfg && A.cfg.dispatch, 'kit'), MS.fk, MS.fkConfirm);
-  const b = row.button, busy = MS.busy === 'kit-add';
+  // A path conflict says "press Try again": that is the button, whatever the status row would offer (Update kit on behind, none on current).
+  const b = MS.fkMsg && MS.fkMsg.conflict && (row.state === 'behind' || row.state === 'current') ? { action: 'retry', label: 'Try again' } : row.button, busy = MS.busy === 'kit-add';
   const btn = b ? `<button class="btn${b.action === 'add' || b.action === 'confirm' ? ' primary' : ''}" data-ms-kit-act="${b.action}" data-app="${esc(MS.app)}" data-state="${row.state}" ${b.update ? 'data-update="1"' : ''} ${busy ? 'disabled' : ''}>${esc(busy ? 'Working…' : b.label)}</button>` : '';
   const files = row.files.length ? `<ul>${row.files.map(f => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : '';
   const col = row.state === 'current' ? 'var(--ok, #1a7f37)' : row.state === 'unavailable' ? 'var(--err)' : 'inherit';

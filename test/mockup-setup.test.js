@@ -346,3 +346,19 @@ test('an app at a split repo\'s root resolves to the repo, and the Dispatch shor
   assert.equal((su.match(/id="suSec-dispatch"/g) || []).length, 2);   // the multi-target block carries the anchor too
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupsetupview.js'), 'utf8'), /getElementById\('suSec-dispatch'\)/);
 });
+
+test('a path conflict shows the Try again button its message names, on a behind and a current kit', async () => {
+  for (const state of ['behind', 'current']) {
+    const { run } = kitView(async req => req.action === 'status' ? { state, factoryVersion: 4, appVersion: 3, edited: [] } : { refused: true, state: 'conflict', files: ['a.tsx'], reason: '' });
+    run(`MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'; MS.fk = { state: 'behind', factoryVersion: 4, appVersion: 3, edited: [] };`);
+    await run(`msKitAct('add', false, 'a', 'behind')`);
+    const html = run('msKitRow()');
+    assert.match(run('MS.fkMsg.text'), /press Try again/, state);
+    assert.match(html, /data-ms-kit-act="retry"[^>]*>Try again</, state);
+    assert.doesNotMatch(html, /Update kit/, state);
+    // pressing it rechecks the status and drops the message
+    await run(`msKitAct('retry', false, 'a', '${state}')`);
+    assert.equal(run('MS.fkMsg'), null);
+    assert.doesNotMatch(run('msKitRow()'), /Try again/);
+  }
+});
