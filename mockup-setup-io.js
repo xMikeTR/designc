@@ -82,4 +82,42 @@ async function checkUrl(url) {
   return { ...MockupSetup.verdict(seen), seen: { status: seen.status, moduleStatus: seen.moduleStatus, cors: seen.cors } };
 }
 
-module.exports = { nodeFsx, detect, readKit, writeCodebase, checkUrl };
+// The names a component library exports (U6). `where` is detect's folders, `appAt` the app's path (alias/dir, as the checklist has it), `lib` {name, dir?,
+// repo?}: a workspace package has its folder, any other is looked up in node_modules from the app up to the repo root. Reads the package's types (or
+// its entry) and follows `export * from './x'` a few levels. Reads only. {names, entry, files} or {error}.
+const EXTS = ['', '.d.ts', '.ts', '.tsx', '/index.d.ts', '/index.ts', '/index.tsx', '.js', '/index.js'];
+function entryCandidates(pkg) {
+  const dot = pkg.exports && typeof pkg.exports === 'object' ? (pkg.exports['.'] !== undefined ? pkg.exports['.'] : pkg.exports) : pkg.exports;
+  const fromExports = typeof dot === 'string' ? [dot] : dot && typeof dot === 'object' ? [dot.types, dot.import, dot.default].map(v => (typeof v === 'string' ? v : v && (v.types || v.default))) : [];
+  return [pkg.types, pkg.typings, ...fromExports, pkg.module, pkg.main, 'index.d.ts', 'src/index.ts', 'src/index.tsx', 'index.ts', 'index.js'].filter(x => typeof x === 'string').map(x => x.replace(/^\.\//, ''));
+}
+function libraryExports(where, appAt, lib) {
+  const entries = (Array.isArray(where) ? where : []).filter(e => e && e.dir && fs.existsSync(e.dir));
+  const parts = String(appAt || '').split('/').filter(Boolean), alias = entries.some(e => e.alias && e.alias === parts[0]) ? parts[0] : '';
+  const entry = entries.find(e => (e.alias || '') === alias); if (!entry) return { error: 'The codebase folder was not found.' };
+  const fsx = nodeFsx(entry.dir), appDir = parts.slice(alias ? 1 : 0).join('/');
+  if (!lib || typeof lib.name !== 'string' || !lib.name) return { error: 'No library was chosen.' };
+  let root = null;
+  if (typeof lib.dir === 'string' && lib.dir && !lib.dir.includes('..') && fsx.exists(`${lib.dir}/package.json`)) root = lib.dir;
+  for (let d = appDir; root == null; d = d.split('/').slice(0, -1).join('/')) {
+    const at = `${d ? `${d}/` : ''}node_modules/${lib.name}`;
+    if (fsx.exists(`${at}/package.json`)) root = at;
+    if (!d) break;
+  }
+  if (root == null) return { error: `${lib.name} is not installed: no node_modules/${lib.name} from the app up to the repo root. Run the package install in the app, then Check again.` };
+  let pkg = {}; try { pkg = JSON.parse(fsx.read(`${root}/package.json`)) || {}; } catch { /* a package.json that does not parse: the fallbacks below */ }
+  const norm = p => { const o = []; for (const x of p.split('/')) { if (x === '..') o.pop(); else if (x && x !== '.') o.push(x); } return o.join('/'); };
+  const resolve = (base, spec) => { for (const e of EXTS) { const f = norm(`${base}/${spec}`) + e; if (/\.(?:d\.ts|tsx?|jsx?)$/.test(f) && fsx.read(f) != null) return f; } return null; };
+  const first = entryCandidates(pkg).map(c => resolve(root, c)).find(Boolean);
+  if (!first) return { error: `Could not find the entry file of ${lib.name} (its package.json has no types or main that exists).` };
+  const names = new Set(), seen = new Set(), queue = [[first, 0]];
+  while (queue.length && seen.size < 60) {
+    const [f, depth] = queue.shift(); if (seen.has(f)) continue; seen.add(f);
+    const r = MockupSetup.exportNames(fsx.read(f) || '');
+    for (const n of r.names) names.add(n);
+    if (depth < 4) for (const st of r.stars) { const dir = f.split('/').slice(0, -1).join('/'), t = resolve(dir, st); if (t) queue.push([t, depth + 1]); }
+  }
+  return { names: [...names].sort(), entry: first, files: seen.size };
+}
+
+module.exports = { libraryExports, nodeFsx, detect, readKit, writeCodebase, checkUrl };

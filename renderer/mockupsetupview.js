@@ -3,7 +3,8 @@
    The rules (detection, the vite line, the config merge) are renderer/mockup-setup.js; reading and writing the codebase is main's
    mockup-setup-io.js. Loaded after mockupview.js (uses MV, A, host, $, esc, toast, readText, loadSettings, proposeCard, fileDiffHtml,
    toggleAgent, plural). Nothing here reaches the model, the gate or a handover. docs/mockups.md "Setting up real components". */
-const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null };
+const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null, libs: null, lib: null, reg: null, map: null };
+const MS_LIB_KEY = () => `designc.mockup-lib:${A.root ? JSON.stringify(A.root) : ''}:${MS.app}`;
 const MS_KIT_KEY = () => `designc.mockup-kit:${A.root ? JSON.stringify(A.root) : ''}`;
 const MS_APP_KEY = () => `designc.mockup-app:${A.root ? JSON.stringify(A.root) : ''}`;
 const msApp = () => (MS.detect && MS.detect.apps || []).find(a => a.id === MS.app) || null;
@@ -35,6 +36,7 @@ async function msDetect() {
   }
   const a = msApp();
   if (MS.url == null) MS.url = msSavedUrl() || (a ? a.url : '');
+  await msLoadMap();
   return msKitStatus();
 }
 // The Preview kit row: `factory-s2 kit status` for the chosen app, through main (which derives the command from the Dispatch setting).
@@ -68,6 +70,7 @@ async function msKitAct(act, update, appId, state) {
   // A plain add that Factory refused on a behind kit: the next press is the confirmed update, with the files it named.
   if (r && r.refused && !conflict && !update && MS.fk && MS.fk.state === 'behind' && msApp() === a) { MS.fkConfirm = true; if (!MS.fk.edited.length && r.files.length) MS.fk = { ...MS.fk, edited: r.files }; }
   renderMockups();
+  return 'failed';
 }
 // The preview kit as the checklist row sees it: FactoryCheck.kitRow's answer, with the one Try again button a path conflict asks for.
 function msKitModel() {
@@ -107,9 +110,9 @@ async function msPagePlan(app) {
   return plan;
 }
 async function msAddPage() {
-  const app = msApp(); if (!app || !MS.kit) return;
+  const app = msApp(); if (!app || !MS.kit) return 'failed';
   const plan = (await msPagePlan(app)).filter(p => p.state !== 'same');
-  if (!plan.length) { MS.res.page = { ok: true, text: 'The preview page is already there and matches the kit.' }; return renderMockups(); }
+  if (!plan.length) { MS.res.page = { ok: true, text: 'The preview page is already there and matches the kit.' }; renderMockups(); return 'done'; }
   const out = await proposeCard('preview_setup', {
     title: `${plan.every(p => p.state === 'new') ? 'Add' : 'Update'} the preview page in ${msRel(app, MockupSetup.PREVIEW_DIR)}`,
     detail: `Copies ${plural(plan.length, 'file')} from the kit (${MS.kit.dir}) into the app. Nothing else in the app changes. The kit's SpecPreview.tsx and your ui-contract/registry.ts must be there too (steps 3 and 4 say if they are not).`,
@@ -118,9 +121,10 @@ async function msAddPage() {
       for (const p of plan) await host.mockupSetupWrite(p.rel, p.next);
       return `Wrote ${plan.map(p => p.rel).join(', ')}.`;
     } });
-  if (out == null) return;
+  if (out == null) return 'cancelled';
   MS.res.page = { ok: true, text: `Wrote ${plural(plan.length, 'file')} into ${msRel(app, MockupSetup.PREVIEW_DIR)}.` };
   await msDetect(); renderMockups();
+  return 'done';
 }
 async function msChooseKit() {
   const k = await host.mockupSetupChooseKit();
@@ -130,41 +134,145 @@ async function msChooseKit() {
 }
 async function msSaveUrl() {
   const text = await readText('designc.json');
-  let cfg = {}; try { cfg = text ? JSON.parse(text) : {}; } catch (e) { MS.res.url = { ok: false, text: `designc.json is not valid JSON (${e.message}). Fix it first.` }; return renderMockups(); }
+  let cfg = {}; try { cfg = text ? JSON.parse(text) : {}; } catch (e) { MS.res.url = { ok: false, text: `designc.json is not valid JSON (${e.message}). Fix it first.` }; renderMockups(); return 'failed'; }
   const r = MockupSetup.withPreviewUrl(cfg, MS.url);
-  if (r.error) { MS.res.url = { ok: false, text: r.error }; return renderMockups(); }
+  if (r.error) { MS.res.url = { ok: false, text: r.error }; renderMockups(); return 'failed'; }
   try { await host.write('designc.json', JSON.stringify(r.cfg, null, 2) + '\n'); A.tree = await host.tree(); await loadSettings(); }
-  catch (e) { MS.res.url = { ok: false, text: `Could not save designc.json: ${e.message}` }; return renderMockups(); }
+  catch (e) { MS.res.url = { ok: false, text: `Could not save designc.json: ${e.message}` }; renderMockups(); return 'failed'; }
   MS.res.url = { ok: true, text: `Saved ui.preview.url in designc.json: ${r.cfg.ui.preview.url}` };
   renderMockups();
+  return 'done';
 }
 async function msAddCors() {
-  const app = msApp(), vite = msVite(app); if (!app || !vite) return;
-  let before; try { before = await host.readCode(msCodebase(), vite); } catch (e) { MS.res.vite = { ok: false, text: `Could not read ${vite}: ${e.message}` }; return renderMockups(); }
+  const app = msApp(), vite = msVite(app); if (!app || !vite) return 'failed';
+  let before; try { before = await host.readCode(msCodebase(), vite); } catch (e) { MS.res.vite = { ok: false, text: `Could not read ${vite}: ${e.message}` }; renderMockups(); return 'failed'; }
   const r = MockupSetup.viteCors(before);
-  if (r.already) { MS.res.vite = { ok: true, text: `${vite} already allows it.` }; return renderMockups(); }
-  if (r.error) { MS.res.vite = { ok: false, text: r.error }; return renderMockups(); }
+  if (r.already) { MS.res.vite = { ok: true, text: `${vite} already allows it.` }; renderMockups(); return 'done'; }
+  if (r.error) { MS.res.vite = { ok: false, text: r.error }; renderMockups(); return 'failed'; }
   const out = await proposeCard('preview_setup', {
     title: `Let designc frame the dev server: add server.cors to ${vite}`,
     detail: 'designc draws the page from a sandbox, so its requests carry Origin: null, which Vite refuses by default. This adds the one line `cors: { origin: true }` under server. Restart the dev server after.',
     preview: fileDiffHtml(vite, before, r.text), ok: 'Write the file',
     apply: async () => { await host.mockupSetupWrite(vite, r.text); return `Added cors to ${vite}. Restart the dev server.`; } });
-  if (out == null) return;
+  if (out == null) return 'cancelled';
   MS.res.vite = { ok: true, text: `Added it to ${vite}. Restart the dev server, then Check it.` };
   await msDetect(); renderMockups();
+  return 'done';
 }
 function msAsk(kind) {
   const app = msApp(); const dir = app ? app.at : '';
   const box = $('#agInput'); if (!box) return;
-  box.value = kind === 'tokens' ? MockupSetup.tokensPrompt(dir) : MockupSetup.registryPrompt(dir);
+  const left = MS.map ? MS.map.unmatched.map(u => u.name) : [];
+  box.value = kind === 'tokens' ? MockupSetup.tokensPrompt(dir) : kind === 'unmatched' && left.length ? MockupSetup.unmatchedPrompt(dir, left, MS.map.pkg) : MockupSetup.registryPrompt(dir);
   toggleAgent(true); box.focus();
   toast('The request is in the agent box. Read it, then press send. The agent shows the file as a card for you to approve.', 'info');
+}
+
+// ---- The component map (U6) and the honest check (U5). The matching and the report are MockupSetup's; this is the reading and the cards.
+const msPackNames = () => (typeof mvPack === 'function' ? mvPack().components.map(c => c && c.name).filter(n => typeof n === 'string') : []);
+const msTemplateNames = () => (typeof mvPack === 'function' ? mvPack().templates.map(t => t && t.name).filter(n => typeof n === 'string') : []);
+// The library for the chosen app (the one person's pick wins over the only likely one) and the app's existing map, if any. Reads only.
+async function msLoadMap() {
+  const a = msApp(); MS.libs = null; MS.reg = null; MS.lib = null;
+  if (!a || !MS.detect) return;
+  MS.libs = MockupSetup.libraryChoices(a, MS.detect.libraries || []);
+  let saved = null; try { saved = localStorage.getItem(MS_LIB_KEY()); } catch { /* no storage */ }
+  MS.lib = [...MS.libs.strong, ...MS.libs.others].find(c => c.name === saved) || MS.libs.chosen;
+  if (!a.registry) return;
+  for (const f of ['registry.ts', 'registry.tsx']) {
+    const text = await Promise.resolve().then(() => host.readCode(msCodebase(), msRel(a, `ui-contract/${f}`))).catch(() => null);
+    if (typeof text === 'string') { MS.reg = { file: msRel(a, `ui-contract/${f}`), text, keys: MockupSetup.registryKeys(text) }; return; }
+  }
+}
+// One line in the ledger per step: the seconds from the press to the answer, so how long setup takes can be measured.
+async function msRecord(step, t0, outcome) {
+  if (typeof recordEvent !== 'function') return;
+  const a = msApp();
+  try { await recordEvent('components_step', { step, seconds: MockupSetup.seconds(t0, Date.now()), outcome, ...(a ? { app: a.at || '.' } : {}) }); } catch (e) { console.error('components_step not recorded', e); }
+}
+// Runs one step's action (it answers 'done', 'failed' or 'cancelled') and records how long it took.
+async function msTimed(step, fn) {
+  const t0 = Date.now(); let outcome = 'failed';
+  try { const r = await fn(); outcome = r === 'cancelled' || r === 'failed' ? r : 'done'; } finally { await msRecord(step, t0, outcome); }
+}
+// The step 3 button: match the pack's names to the library's exports, show the file as a card, write it only when approved.
+async function msMapDraft() {
+  const app = msApp(), lib = MS.lib; if (!app || !lib) return 'failed';
+  const fail = text => { MS.res.map = { ok: false, text }; MS.busy = ''; renderMockups(); return 'failed'; };
+  MS.res.map = null; MS.busy = 'map'; renderMockups();
+  let ex; try { ex = await host.mockupSetupLibrary(app.at, { name: lib.name, dir: lib.dir, repo: lib.repo }); } catch (e) { ex = { error: e.message }; }
+  if (!ex || ex.error) return fail((ex && ex.error) || 'Could not read the library.');
+  const have = MS.reg && MS.reg.keys ? MS.reg.keys : [], names = msPackNames(), todo = names.filter(n => !have.includes(n));
+  if (!names.length) return fail('The pack has no components to map. Pin a UI pack first (row 1).');
+  if (!todo.length) return fail('Every pack component is in the map already.');
+  const m = MockupSetup.matchNames(todo, ex.names);
+  MS.map = { pkg: lib.name, ...m, exports: ex.names.length, todo: todo.length };
+  if (!m.matched.length) return fail(`None of the ${todo.length} pack names match one of the ${ex.names.length} names ${lib.name} exports. Pick another library, or ask the agent.`);
+  const rel = MS.reg ? MS.reg.file : msRel(app, 'ui-contract/registry.ts'), before = MS.reg ? MS.reg.text : '';
+  const r = MS.reg ? MockupSetup.registryAdd(before, { pkg: lib.name, matched: m.matched }) : { text: MockupSetup.registryDraft({ pkg: lib.name, matched: m.matched, templates: msTemplateNames() }) };
+  if (r.error) return fail(r.error);
+  const exact = m.matched.filter(x => x.how === 'exact').length;
+  MS.busy = ''; renderMockups();
+  const out = await proposeCard('preview_setup', {
+    title: `${MS.reg ? 'Add to' : 'Write'} the component map ${rel}`,
+    detail: `Matched ${m.matched.length} of ${todo.length} pack components to what ${lib.name} exports (${exact} by exact name, ${m.matched.length - exact} ignoring case). ${m.unmatched.length ? `Not matched: ${m.unmatched.map(u => u.name).join(', ')}. ` : ''}Nothing here was written by an agent, and no other file changes.`,
+    preview: fileDiffHtml(rel, before, r.text), ok: 'Write the file',
+    apply: async () => { await host.mockupSetupWrite(rel, r.text); return `Wrote ${rel}.`; } });
+  if (out == null) { renderMockups(); return 'cancelled'; }
+  MS.res.map = { ok: true, text: `Wrote ${rel}: ${plural(m.matched.length, 'component')} mapped${m.unmatched.length ? `, ${m.unmatched.length} left` : ''}.` };
+  await msDetect(); renderMockups(); return 'done';
+}
+// One real screen: the first mockup, drawn by the preview page in a hidden frame the way the Mockups view draws it (the relay page, the update message,
+// the page's "rendered" answer). {name, used: [component names]} or {} when there is no mockup to draw.
+async function msProbe() {
+  const names = typeof mvNames === 'function' ? mvNames() : [];
+  if (!names.length || typeof mvLoad !== 'function') return {};
+  const name = names[0];
+  if (!MV.cache[name]) { try { await mvLoad(name); } catch { return {}; } }
+  const c = MV.cache[name];
+  if (!c || !c.spec || Mockup.checkDraft(name, c.spec, Ui).error) return {};
+  const r = Mockup.render({ spec: c.spec, ...mvPack(), state: null, name });
+  return { name, spec: c.spec, state: r.state, used: [...new Set(r.placements.map(p => p.component))] };
+}
+// Mounts the probe in a hidden sandboxed frame. {state: 'ok', failed: [names the page says it could not draw]} or {state: 'timeout'}.
+function msMount(p, ms = 8000) {
+  return new Promise(resolve => {
+    const f = document.createElement('iframe'), session = Mockup.previewSession(() => ++MV.previewRevision);
+    f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.title = 'Check frame';
+    f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1024px;height:768px;border:0';
+    let done = false, timer = null;
+    const end = res => { if (done) return; done = true; clearTimeout(timer); window.removeEventListener('message', on); f.remove(); resolve(res); };
+    const on = e => {
+      if (e.source !== f.contentWindow || e.origin !== 'null' || !e.data || e.data.type !== 'mockup-rendered' || !session.acknowledge(e.data)) return;
+      end({ state: 'ok', failed: Array.isArray(e.data.failed) ? e.data.failed.filter(x => typeof x === 'string').slice(0, 50) : [] });
+    };
+    timer = setTimeout(() => end({ state: 'timeout', failed: [] }), ms);
+    window.addEventListener('message', on);
+    f.addEventListener('load', () => { if (f.contentWindow) f.contentWindow.postMessage(session.request(p.spec, p.state), '*'); });
+    f.src = `mockup://m/${p.name}?real=1&v=check${session.revision || 0}`;
+    document.body.appendChild(f);
+  });
+}
+// A Fix button: open the row that fixes the reason (scroll to it, mark it), so the next click is its own button.
+function msFix(key) {
+  const row = document.querySelector(`[data-ms-row="${key}"]`); if (!row) return;
+  for (const x of document.querySelectorAll('[data-ms-flash]')) x.removeAttribute('data-ms-flash');
+  row.setAttribute('data-ms-flash', '1'); row.style.outline = '2px solid var(--accent, #0969da)';
+  if (row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+  const b = row.querySelector('button:not([disabled])'); if (b) b.focus();
 }
 async function msCheck() {
   const url = msSavedUrl() || MS.url;
   MS.busy = 'check'; MS.res.check = null; renderMockups();
-  let r; try { r = await host.mockupSetupCheck(url); } catch (e) { r = { ok: false, reason: e.message }; }
+  let http; try { http = await host.mockupSetupCheck(url); } catch (e) { http = { ok: false, code: 'unreachable', reason: e.message }; }
+  try { const d = await host.mockupSetupDetect(); if (d && !d.error) MS.detect = d; } catch { /* keep what was detected before */ } // the map may have been written since
+  const app = msApp(); await msLoadMap();
+  const probe = http.ok && app && app.registry ? await msProbe() : {};
+  const mounted = probe.name ? await msMount(probe) : null;
+  const rep = MockupSetup.checkReport({ http, hasMap: !!(app && app.registry), mapKeys: MS.reg ? MS.reg.keys : null, packNames: msPackNames(), screen: probe.name || null, used: probe.used || null, mounted });
+  const r = { ok: rep.ok, reason: rep.summary, reasons: rep.reasons, notes: rep.notes };
   MS.busy = ''; MS.res.check = r; renderMockups();
+  return r.ok ? 'done' : 'failed';
 }
 
 const msStep = (n, title, body) => `<section class="block" data-ms-step="${n}"><h3>${n}. ${esc(title)}</h3>${body}</section>`;
@@ -182,6 +290,15 @@ function msRowBtn(b, { primary = false, busy = false, kitState = '' } = {}) {
 const MS_ICON = { done: '✓', todo: '○', blocked: '–', error: '✖', checking: '…' };
 const MS_ROW_NAME = { done: 'done', todo: 'to do', blocked: 'blocked', error: 'needs attention', checking: 'checking' };
 
+// How much of the pack the app's map covers: {mapped, total, missing} or null when the pack or the map cannot be read.
+function msMapInfo() {
+  const names = [...new Set(msPackNames())], app = msApp();
+  if (!names.length || !app) return null;
+  if (!app.registry) return { mapped: 0, total: names.length, missing: names };
+  if (!MS.reg || !MS.reg.keys) return null;
+  const missing = names.filter(n => !MS.reg.keys.includes(n));
+  return { mapped: names.length - missing.length, total: names.length, missing };
+}
 // The facts the checklist is made from (see MockupSetup.checklist).
 function msFacts(d, app, kit) {
   const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
@@ -189,6 +306,7 @@ function msFacts(d, app, kit) {
   return { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), error: MS.error || '', hasApp: !!app || !!(d && MS.force), asbuilt: !!A.asbuilt,
     hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, kit: app ? kit : null, pageComplete: !!app && !app.missing.length,
     url: msSavedUrl(), urlDraft: MS.url, viteConfig: app && app.viteConfig ? msVite(app) : '', corsOk: !!(app && app.corsOk),
+    lib: MS.lib, libChoices: !!(MS.libs && (MS.libs.strong.length || MS.libs.others.length)), unmatched: MS.map ? MS.map.unmatched.map(u => u.name) : [], mapInfo: msMapInfo(),
     compMap: !!(app && app.registry), tokens: !!(app && app.tokens), check: ck, checking: MS.busy === 'check' };
 }
 // Under a row's line: the part of the old step that is not its one button (an input, the result of the last press, a way around).
@@ -205,9 +323,20 @@ function msRowBody(key, app, kit) {
   if (key === 'address') return `<label class="chk" style="display:flex;gap:6px;align-items:center">Address <input data-ms-url value="${esc(MS.url || '')}" style="flex:1;min-width:320px" spellcheck="false" aria-label="Preview page address"></label>
     <div class="note">The port was ${app ? esc(app.portFrom) : 'the default'}: ${app ? app.port : MockupSetup.DEFAULT_PORT}.${msSavedUrl() ? ` Saved: <code>${esc(msSavedUrl())}</code>` : ''}</div>${msRes(MS.res.url)}`;
   if (key === 'cors') return msRes(MS.res.vite);
-  if (key === 'compmap') return `<div class="note">The map is <code>${esc(msRel(app, 'ui-contract/registry.ts'))}</code>; the agent drafts it only when you ask.</div>`;
+  if (key === 'compmap') {
+    const libs = MS.libs, group = (label, list) => (list.length ? `<optgroup label="${label}">${list.map(c => `<option value="${esc(c.name)}" ${MS.lib && MS.lib.name === c.name ? 'selected' : ''}>${esc(c.name)}${c.source === 'workspace' ? ' (workspace package)' : ''}</option>`).join('')}</optgroup>` : '');
+    const pick = libs && (libs.strong.length || libs.others.length) ? `<label class="chk" style="display:flex;gap:6px;align-items:center">Component library <select data-ms-lib aria-label="Component library">${MS.lib ? '' : '<option value="">Choose…</option>'}${group('Likely', libs.strong)}${group('Other dependencies', libs.others)}</select></label>` : '';
+    const m = MS.map, cm = typeof cmUiGraph === 'function' ? cmUiGraph() : null, inCode = n => (cm && Array.isArray(cm.components) ? cm.components.find(c => c.name === n) : null);
+    const un = m && m.unmatched.length ? `<div class="note" data-ms-unmatched>Not matched (${m.unmatched.length}): ${m.unmatched.map(u => `<code>${esc(u.name)}</code>${u.reason === 'ambiguous' ? ` (could be ${u.options.map(esc).join(' or ')})` : ''}${inCode(u.name) ? ` (a component in your code map: ${esc(inCode(u.name).file)})` : ''}`).join(', ')}. The agent can look for these; it is optional.</div>` : '';
+    const sum = m ? `<div class="note" data-ms-matched>Matched ${m.matched.length} of ${m.todo} pack names to the ${m.exports} things ${esc(m.pkg)} exports.</div>` : '';
+    return `${pick}${sum}${un}<div class="note">The map is <code>${esc(msRel(app, 'ui-contract/registry.ts'))}</code>. Nothing is written until you approve the card.</div>${msRes(MS.res.map)}`;
+  }
   if (key === 'tokens') return `<div class="note"><code>${esc(msRel(app, 'design-tokens/tokens.json'))}</code></div>`;
-  if (key === 'check' && MS.res.check && MS.res.check.ok) return `<div class="acts">${msBtn('done', 'Use real components')}</div>`;
+  if (key === 'check' && MS.res.check && !MS.busy) {
+    const ck = MS.res.check, notes = (ck.notes || []).map(n => `<div class="note">${esc(n)}</div>`).join('');
+    const list = (ck.reasons || []).length ? `<ul data-ms-reasons style="margin:4px 0;padding-left:18px">${ck.reasons.map(x => `<li data-ms-reason="${esc(x.code)}">${esc(x.text)} <button class="btn" data-ms-fix="${esc(x.fix)}">Fix: ${esc(x.fixLabel)}</button></li>`).join('')}</ul>` : '';
+    return `${list}${notes}${ck.ok ? `<div class="acts">${msBtn('done', 'Use real components')}</div>` : ''}`;
+  }
   return '';
 }
 function msRowHtml(r, app, kit, d, next) {
@@ -237,19 +366,23 @@ function renderMockupSetup() {
 
 document.addEventListener('click', e => {
   const k = e.target.closest('[data-ms-kit-act]');
-  if (k) { msKitAct(k.dataset.msKitAct, k.dataset.update === '1', k.dataset.app, k.dataset.state); return; }
+  const fix = e.target.closest('[data-ms-fix]');
+  if (fix) { msFix(fix.dataset.msFix); return; }
+  if (k) { const go = () => msKitAct(k.dataset.msKitAct, k.dataset.update === '1', k.dataset.app, k.dataset.state); (k.dataset.msKitAct === 'add' ? msTimed('kit', go) : go()).catch(err => toast(`The preview kit step failed: ${err && err.message || err}`, 'warning')); return; }
   const b = e.target.closest('[data-ms]'); if (!b) return;
   const a = b.dataset.ms;
   if (a === 'close') msClose();
   else if (a === 'detect') msDetect().then(renderMockups).catch(e => toast(`Could not detect the mockup setup: ${e && e.message || e}`, 'warning'));
   else if (a === 'force') { MS.force = true; renderMockups(); }
   else if (a === 'kit') msChooseKit();
-  else if (a === 'page') msAddPage();
-  else if (a === 'url') msSaveUrl();
-  else if (a === 'cors') msAddCors();
+  else if (a === 'page') msTimed('kit', msAddPage).catch(err => toast(`Could not add the preview page: ${err && err.message || err}`, 'warning'));
+  else if (a === 'url') msTimed('address', msSaveUrl).catch(err => toast(`Could not save the address: ${err && err.message || err}`, 'warning'));
+  else if (a === 'cors') msTimed('cors', msAddCors).catch(err => toast(`Could not add the vite line: ${err && err.message || err}`, 'warning'));
+  else if (a === 'map') msTimed('compmap', msMapDraft).catch(err => { MS.busy = ''; renderMockups(); toast(`Could not draft the map: ${err && err.message || err}`, 'warning'); });
+  else if (a === 'ask-unmatched') msAsk('unmatched');
   else if (a === 'ask-registry') msAsk('registry');
   else if (a === 'ask-tokens') msAsk('tokens');
-  else if (a === 'check') msCheck();
+  else if (a === 'check') msTimed('check', msCheck).catch(err => { MS.busy = ''; renderMockups(); toast(`The check failed: ${err && err.message || err}`, 'warning'); });
   else if (a === 'done') { MV.real = true; if (mvNames().length) MV.setup = false; renderMockups(); }
 });
 document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ms-url]')) MS.url = e.target.value; });
@@ -259,4 +392,13 @@ async function msPickApp(id) {
   const a = msApp(); if (!msSavedUrl() && a) MS.url = a.url; MS.res = {}; MS.fkMsg = null; MS.fk = null; MS.fkConfirm = false; renderMockups();
   await msKitStatus(); renderMockups();
 }
-document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-ms-app]')) msPickApp(e.target.value); });
+document.addEventListener('change', e => {
+  if (!e.target.matches) return;
+  if (e.target.matches('[data-ms-app]')) msPickApp(e.target.value);
+  else if (e.target.matches('[data-ms-lib]')) {
+    const all = MS.libs ? [...MS.libs.strong, ...MS.libs.others] : [], c = all.find(x => x.name === e.target.value);
+    if (!c) return;
+    MS.lib = c; MS.map = null; MS.res.map = null; try { localStorage.setItem(MS_LIB_KEY(), c.name); } catch { /* no storage */ }
+    renderMockups();
+  }
+});

@@ -614,6 +614,7 @@ handle('mockupsetup:write', async (relIn, text) => {
   const { base, rel } = codeTarget(readSettings().codebase, relIn);
   return MockupSetupIo.writeCodebase(base, rel, text);
 });
+handle('mockupsetup:library', async (appAt, lib) => { try { return MockupSetupIo.libraryExports(setupEntries(), appAt, lib); } catch (e) { return { error: e.message }; } });
 handle('mockupsetup:check', async url => MockupSetupIo.checkUrl(url));
 
 // Langfuse telemetry for Build and Improve. Keys come from the environment, never the repo.

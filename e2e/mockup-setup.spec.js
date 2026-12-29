@@ -9,13 +9,14 @@ const { APP, copyRegistry, launch, cleanup } = require('./helpers');
 let session, srv;
 test.afterEach(async () => { if (session) await session.app.close(); session = null; if (srv) await new Promise(r => srv.close(r)); srv = null; cleanup(); });
 
+const REGISTRY = 'export const components = {\n  PageHeader: 1, MetricCard: 1, FilterBar: 1, DataTable: 1, DetailPanel: 1, Button: 1, Select: 1, TextField: 1,\n};\nexport const layouts = {};\n';
 const VITE = 'import { defineConfig } from "vite";\nexport default defineConfig({\n  plugins: [],\n  server: { port: __PORT__ },\n});\n';
 
 test('user can set up real components: add the preview page, the vite line, the address, and see the check go red then green', async () => {
   // A dev server that serves the page, and sends the CORS header for the sandbox's origin only when told to.
   let cors = false;
   srv = http.createServer((req, res) => {
-    if (req.url === '/ui-contract/preview/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="/@vite/client"></script><script type="module" src="./mockup-page.tsx"></script></html>'); } // real Vite injects its client first
+    if (req.url === '/ui-contract/preview/mockup.html') { res.setHeader('content-type', 'text/html'); return res.end('<html><script type="module" src="/@vite/client"></script><script type="module" src="./mockup-page.tsx"></script><script>addEventListener("message", e => { const d = e.data; if (d && d.type === "designc-mockup") parent.postMessage({ type: "mockup-rendered", revision: d.revision, state: d.state }, "*"); });</script></html>'); } // real Vite injects its client first; the page answers the relay's draw request
     if (req.url === '/@vite/client') { res.setHeader('access-control-allow-origin', '*'); res.setHeader('content-type', 'text/javascript'); return res.end('c'); }
     if (req.url === '/ui-contract/preview/mockup-page.tsx') { if (cors && req.headers.origin === 'null') res.setHeader('access-control-allow-origin', 'null'); res.setHeader('content-type', 'text/javascript'); return res.end('x'); }
     res.statusCode = 404; res.end('no');
@@ -71,7 +72,9 @@ test('user can set up real components: add the preview page, the vite line, the 
   await special.getByRole('button', { name: 'Ask the agent to draft the registry' }).click();
   await expect(page.locator('#agInput')).toHaveValue(/ui-contract\/registry\.ts[\s\S]*propose_preview_file/);
 
-  // 4 Check it: red (no CORS header), then green.
+  // 4 Check it: red (no CORS header), then green. The agent's draft is taken as written: the map is on disk.
+  fs.mkdirSync(path.join(appDir, 'ui-contract'), { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'ui-contract', 'registry.ts'), REGISTRY);
   await special.getByRole('button', { name: 'Check it' }).click();
   await expect(special.locator('[data-ms-check=fail]')).toContainText('CORS');
   cors = true;
@@ -149,16 +152,19 @@ test('user can walk the Real components checklist in order: kit, address, cross-
   await row('cors').getByRole('button', { name: 'Add it to vite.config.ts' }).click();
   await page.getByRole('button', { name: 'Write the file' }).click();
   await expect(row('cors')).toHaveAttribute('data-state', 'done');
-  // The component map is asked for, not made: the request lands in the agent box.
+  // With no library in package.json, the map is asked for from the agent: the request lands in the agent box.
   await row('compmap').getByRole('button', { name: 'Ask the agent to draft the registry' }).click();
   await expect(page.locator('#agInput')).toHaveValue(/ui-contract\/registry\.ts/);
+  // The agent's draft is taken as written: the map is on disk, so the check has nothing to fault.
+  fs.mkdirSync(path.join(appDir, 'ui-contract'), { recursive: true });
+  fs.writeFileSync(path.join(appDir, 'ui-contract', 'registry.ts'), 'export const components = {};\nexport const layouts = {};\n');
   // The check goes green and the rows' states read back as the walk left them.
   await row('check').getByRole('button', { name: 'Check it' }).click();
   await expect(row('check')).toHaveAttribute('data-state', 'done');
   await expect(row('check').locator('[data-ms-check=ok]')).toContainText('Green');
   const s = await states();
   expect([s.kit, s.address, s.cors, s.check]).toEqual(['done', 'done', 'done', 'done']);
-  expect(s.compmap).toBe('todo'); // the agent has not been sent, so the map is still to do
+  expect(s.compmap).toBe('done'); // the map is on disk now, so the row reads back as done
 });
 
 test('the preview kit row: missing, Add through a button press, then current (fake Factory kit command)', async () => {
