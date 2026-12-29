@@ -778,10 +778,14 @@ const Work = (() => {
     if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return { error: `${cached._path} is not a mapping now. Nothing was written.` };
     if (String(rec.id) !== String(cached.id)) return { error: `${cached._path} on disk is test scenario ${rec.id}, not ${cached.id}. Reload and ask again. Nothing was written.` };
     if (!reproOfs(rec).length) return { error: `${cached._path} on disk no longer has repro_of. Nothing was written.` };
-    // The disk record must still target the bug line the cache named: a relink on disk must not take B1's steps into B2's file.
+    // The disk record must still target exactly what the cache named: a relink on disk (even a partial one, or on an item-level repro) must
+    // not take steps drafted for B1 into a file that now names something else. Names are compared as a set, each folded to its line ref.
     if (fill && fill.item) {
-      const lines = bugLines(fill.item), was = lines.filter(l => reproMatches(fill.item, l, cached, lines));
-      if (was.length && !was.some(l => reproMatches(fill.item, l, rec, lines))) return { error: `${cached._path} on disk now names a different bug line (repro_of: ${reproOfs(rec).join(', ')}). Reload and ask again. Nothing was written.` };
+      const lines = bugLines(fill.item);
+      const canon = n => { const l = lines.find(x => reproMatches(fill.item, x, { repro_of: n }, lines)); return l ? lineRef(fill.item, l) : n; };
+      const set = r => [...new Set(reproOfs(r).map(canon))].sort();
+      const was = set(cached), now = set(rec);
+      if (was.length !== now.length || was.some((x, i) => x !== now[i])) return { error: `${cached._path} on disk now names different targets (repro_of: ${reproOfs(rec).join(', ')}, was ${reproOfs(cached).join(', ')}). Reload and ask again. Nothing was written.` };
     }
     return { text: dump({ ...rec, given: fill.given, when: fill.when, then: fill.then }) };
   }

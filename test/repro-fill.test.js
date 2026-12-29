@@ -121,6 +121,21 @@ test('fill is refused when the disk record was relinked to another bug line', ()
   const t = withPath(stubOf(it));
   const fill = Work.reproFillTarget({ path: t._path, ...good }, { testScenarios: [t], items: [it] });
   const io = { load: yaml.load, dump: yaml.dump };
-  assert.match(Work.reproFillText(yaml.dump({ ...stubOf(it), repro_of: 'W-x#B2' }), t, fill, io).error, /different bug line/);
+  assert.match(Work.reproFillText(yaml.dump({ ...stubOf(it), repro_of: 'W-x#B2' }), t, fill, io).error, /different targets/);
   assert.ok(Work.reproFillText(yaml.dump(stubOf(it)), t, fill, io).text);
+});
+
+test('fill is refused when only part of the repro target set changed, or an item-level repro was relinked', () => {
+  const it = { ...bug(), evidence: [...bug().evidence, { id: 'B2', bug: 'Other', expected: 'e', actual: 'a', steps: 's' }] };
+  const io = { load: yaml.load, dump: yaml.dump };
+  const t = withPath({ ...stubOf(it), repro_of: ['W-x#B1', 'W-x#B2'] });
+  const fill = Work.reproFillTarget({ path: t._path, ...good }, { testScenarios: [t], items: [it] });
+  assert.match(Work.reproFillText(yaml.dump({ ...t, _path: undefined, repro_of: ['W-x#B2'] }), t, fill, io).error, /different targets/);
+  assert.ok(Work.reproFillText(yaml.dump({ ...t, _path: undefined, repro_of: ['W-x#B2', 'W-x#B1'] }), t, fill, io).text);
+  const none = { id: 'W-n', title: 'N', kind: 'bug', evidence: [] };
+  const tn = withPath({ id: 'W-n-repro-1', repro_of: 'W-n', given: ['a'], when: ['b'], then: ['c'] }, 'test-scenarios/n.yaml');
+  const fn = Work.reproFillTarget({ path: tn._path, ...good }, { testScenarios: [tn], items: [none] });
+  assert.ok(!fn.error);
+  assert.match(Work.reproFillText(yaml.dump({ ...tn, _path: undefined, repro_of: 'W-other' }), tn, fn, io).error, /different targets/);
+  assert.ok(Work.reproFillText(yaml.dump({ ...tn, _path: undefined }), tn, fn, io).text);
 });
