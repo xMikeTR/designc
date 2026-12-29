@@ -1050,10 +1050,18 @@ done_when:
     const rec = { ...r.t }; delete rec._path;
     const next = { ...rec, given: r.given, when: r.when, then: r.then };
     const text = jsyaml.dump(next, { lineWidth: 120 });
+    const before = await host.read(r.t._path);
     const show = (l, v) => `<b>${l}</b>: ${v.map(esc).join('; ')}`;
     return { title: `Write the repro steps of ${r.t.id}`, detail: String(a.why).trim(),
       preview: `<div class="note">Edits only ${esc(r.t._path)} (bug item ${esc(r.item.id)}). Nothing else changes.</div><div class="note">${show('Given', r.given)}<br>${show('When', r.when)}<br>${show('Then', r.then)}</div><div class="note">Why: ${esc(String(a.why).trim())}</div>`,
-      apply: async () => { AG.approved.set(r.t._path, Date.now()); await host.write(r.t._path, text); A.tree = await host.tree(); await loadTestScenarios(); recompile(); renderAll(); return `Wrote the repro steps in ${r.t._path}. A person reads them before the item is frozen.`; } };
+      apply: async () => {
+        // The card was built from the file as it was then. Refuse, and write nothing, if it is gone, changed, or has unsaved edits.
+        const b = A.buffers && A.buffers.get(r.t._path);
+        if (b && b.dirty) throw new Error(`${r.t._path} has unsaved edits in the editor. Save or close it, then ask again. Nothing was written.`);
+        let now; try { now = await host.read(r.t._path); } catch { now = null; }
+        if (now == null) throw new Error(`${r.t._path} is gone. Nothing was written.`);
+        if (now !== before) throw new Error(`${r.t._path} changed after the card was shown. Nothing was written; ask again.`);
+        AG.approved.set(r.t._path, Date.now()); await host.write(r.t._path, text); A.tree = await host.tree(); await loadTestScenarios(); recompile(); renderAll(); return `Wrote the repro steps in ${r.t._path}. A person reads them before the item is frozen.`; } };
   },
   mint_test_scenarios: async (a, st) => {
     const S = st || A;

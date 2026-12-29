@@ -11,13 +11,13 @@ const good = { given: ['a basket with one item'], when: ['add two items'], then:
 test('prefill: steps and expected go in as written, only the unknown given stays TODO', () => {
   const y = stubOf(bug());
   assert.deepEqual(y.when, ['add two items']); assert.deepEqual(y.then, ['total is 10']);
-  assert.match(y.given[0], /^TODO/); assert.match(y.given[0], /total is 9/);
+  assert.match(y.given[0], /total is 9/);
   const bare = stubOf(bug({ steps: '', expected: '', actual: '' }));
   assert.match(bare.when[0], /^TODO/); assert.match(bare.then[0], /^TODO/);
 });
 
 test('clause: a repro file that still has TODO says so and offers Write the repro steps, with an optional agent draft', () => {
-  const it = bug(), t = withPath(stubOf(it));
+  const it = bug({ actual: '' }), t = withPath(stubOf(it));
   const c = Work.kindGate(it, { testScenarios: [t] }).clauses;
   assert.equal(c.length, 1); assert.match(c[0].text, /still has TODO/);
   assert.equal(c[0].next.action, 'repro'); assert.match(c[0].next.label, /^Write the repro steps/);
@@ -52,4 +52,32 @@ test('wiring: the tool is a write tool (approval card), an ask tool, applies on 
   assert.match(h, /return \{ error: r\.error \}/);
   assert.ok(h.indexOf('host.write') > h.indexOf('apply: async'), 'the write happens only inside apply');
   assert.match(src, /call fill_repro_scenario/);
+});
+
+test('ambiguous item+line is refused with the paths; a filled sibling is ignored; non-strings are refused', () => {
+  const it = bug({ actual: '' }), a = withPath(stubOf(it)), b = withPath({ ...stubOf(it), id: 'W-x-repro-B1-2' }, 'test-scenarios/W-x-repro-B1-2.yaml');
+  const r = Work.reproFillTarget({ item: 'W-x', line: 'B1', ...good }, { testScenarios: [a, b], items: [it] });
+  assert.match(r.error, /test-scenarios\/W-x-repro-B1\.yaml, test-scenarios\/W-x-repro-B1-2\.yaml/);
+  const done = withPath({ ...stubOf(it), given: ['g'], id: 'done' }, 'test-scenarios/done.yaml');
+  assert.equal(Work.reproFillTarget({ item: 'W-x', line: 'B1', ...good }, { testScenarios: [a, done], items: [it] }).t._path, a._path);
+  const ctx = { testScenarios: [a], items: [it] };
+  for (const bad of [{ given: 5 }, { when: { x: 1 } }, { then: [1] }, { given: null }]) assert.match(Work.reproFillTarget({ path: a._path, ...good, ...bad }, ctx).error, /must be a string/);
+});
+
+test('apply refuses when the file is gone, changed, or dirty in the editor, and writes nothing', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../renderer/agent.js'), 'utf8');
+  const h = src.slice(src.indexOf('  fill_repro_scenario: async a'), src.indexOf('  mint_test_scenarios: async'));
+  assert.match(h, /const before = await host\.read/);
+  const ap = h.slice(h.indexOf('apply: async'));
+  for (const re of [/b\.dirty\) throw/, /is gone\. Nothing was written/, /now !== before\) throw/]) assert.match(ap, re);
+  assert.ok(ap.indexOf('host.write') > ap.lastIndexOf('throw new Error'), 'every refusal comes before the write');
+});
+
+test('repro given: the line\'s given field, else a guess from the item and line, else TODO', () => {
+  assert.deepEqual(stubOf(bug({ given: 'on the basket page' })).given, ['on the basket page']);
+  assert.equal(Work.bugLines(bug({ given: ' x ' }))[0].given, 'x');
+  assert.deepEqual(stubOf({ ...bug(), elements: ['basket-ui'] }).given, ['Given the user is on basket-ui (seen: total is 9)']);
+  assert.deepEqual(stubOf(bug()).given, ['Given the bug is present (seen: total is 9)']);
+  assert.match(stubOf(bug({ actual: '' })).given[0], /^TODO/);
+  assert.match(Work.lineEntry({ summary: 's', given: 'at login' }), /given: "at login"/);
 });

@@ -1008,7 +1008,7 @@ async function workImportBugs(targetId) {
     const name = await askText('A short title for the new bug item', `Bugs from ${f.name.replace(/\.[^.]+$/, '')}`); if (name == null || !name.trim()) return;
     const id = Core.slugId(`W ${name}`.trim(), new Set((A.work || []).map(i => i.id)));
     path = `work/${id}.yaml`;
-    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps }));
+    const ev = lines.map((l, i) => ({ bug: l.summary, expected: l.expected, actual: l.actual, id: `B${i + 1}`, key: l.key, steps: l.steps, given: l.given }));
     after = Work.setKind(Work.prefill(WORK_TEMPLATE(id).replace('title: ""', `title: ${yamlStr(name.trim())}`), { requirement: where.req === '-' ? null : where.req, elements: where.elements, evidence: ev, reason: where.req === '-' ? `Bugs imported from ${f.name}` : null }), 'bug');
     title = `New bug item ${id} with ${plural(lines.length, 'bug line')}`;
   }
