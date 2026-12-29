@@ -115,7 +115,7 @@ function stripComments(text) {
 
 function approvalOf(source) {
   const text = stripComments(source);
-  const pattern = /assistant\s*->\s*api\s*"Commit booking"\s*"Mock"\s*\{[^{}]*\{[^{}]*"d\.approval"\s*"(human|none)"/g;
+  const pattern = /(?<![\w.$-])assistant\s*->\s*api\s*"Commit booking"\s*"Mock"\s*\{[^{}]*\{[^{}]*"d\.approval"\s*"(human|none)"/g;
   const matches = [...text.matchAll(pattern)];
   if (matches.length !== 1) return null;
   const [whole, value] = matches[0];

@@ -168,3 +168,42 @@ test('approvalOf ignores commented-out rules and refuses an ambiguous target', t
   assert.equal(block.slice(found.offset, found.offset + 5), 'human');
   assert.equal(approvalOf(base + '\n' + base.slice(base.indexOf('    assistant -> api'), base.lastIndexOf('  }\n}'))), null);
 });
+
+test('approvalOf needs the exact assistant identifier and a unique target', t => {
+  const { base } = fixture(t);
+  const prefixed = base.replace('    assistant -> api', '    otherassistant -> api');
+  assert.equal(approvalOf(prefixed), null);
+  const extra = base.replace('    assistant -> api', '    otherassistant -> api "Commit booking" "Mock" {\n properties {\n "d.approval" "none"\n }\n }\n    assistant -> api');
+  assert.equal(approvalOf(extra).value, 'human');
+  const twice = base.replace('    assistant -> api', '    assistant -> api "Commit booking" "Mock" {\n properties {\n "d.approval" "none"\n }\n }\n    assistant -> api');
+  assert.equal(approvalOf(twice), null);
+});
+
+test('the booking page renders the relay message shape with and without a revision', t => {
+  const { root } = fixture(t);
+  const guardText = evaluate(snapshot(root)).guard;
+  const page = fs.readFileSync(path.join(__dirname, '../demo/live-booking/app/app.js'), 'utf8');
+  function run(message) {
+    const posted = [];
+    const els = new Map();
+    const el = id => els.get(id) ?? els.set(id, { id, dataset: {}, textContent: '', disabled: false, hidden: false,
+      append() {}, replaceChildren() {}, closest: () => ({ hidden: false }) }).get(id);
+    const parent = { postMessage: m => posted.push(m) };
+    const listeners = [];
+    const window = { parent, addEventListener: (_t, f) => listeners.push(f) };
+    const module = { exports: {} };
+    const sandbox = { module, window, parent, document: { getElementById: el, createElement: () => ({ dataset: {}, append() {} }) } };
+    vm.runInNewContext(`${guardText}\nwindow.bookingGuard = module.exports;\n${page}`, sandbox);
+    listeners[0]({ source: parent, data: message });
+    return { posted, headline: el('headline').textContent };
+  }
+  const spec = { screen: 'flight', slots: { header: [{ props: { title: 'Flight' } }] } };
+  // main's relay (renderer/mockup.js) sends no revision
+  const legacy = run({ type: 'designc-mockup', spec, state: 'approved' });
+  assert.equal(legacy.headline, 'Flight');
+  assert.deepEqual(legacy.posted, []);
+  const next = run({ type: 'designc-mockup', spec, state: 'approved', revision: 3 });
+  assert.equal(next.headline, 'Flight');
+  assert.deepEqual(next.posted.map(m => m.revision), [3]);
+  assert.equal(run({ type: 'designc-mockup', spec, state: 'approved', revision: 'x' }).headline, '');
+});

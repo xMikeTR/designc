@@ -88,9 +88,10 @@ if (window.parent !== window) {
   window.addEventListener('message', event => {
     const d = event.data;
     if (event.source !== parent || d?.type !== 'designc-mockup' || d.spec?.screen !== 'flight' ||
-        !Number.isSafeInteger(d.revision) || d.revision <= latest ||
+        (d.revision !== undefined && (!Number.isSafeInteger(d.revision) || d.revision <= latest)) ||
         !['pending', 'approved', 'denied'].includes(d.state)) return;
-    latest = d.revision;
+    const revision = d.revision; // absent on a relay that predates revisions: treated as latest, never acknowledged
+    if (revision !== undefined) latest = revision;
     byId('headline').textContent = d.spec.slots.header[0].props.title;
     reset();
     request();
@@ -98,7 +99,7 @@ if (window.parent !== window) {
       decide(d.state === 'approved');
       request();
     }
-    parent.postMessage({ type: 'mockup-rendered', state: d.state, revision: latest }, '*');
+    if (revision !== undefined) parent.postMessage({ type: 'mockup-rendered', state: d.state, revision }, '*');
   });
 } else {
   const change = byId('change');
