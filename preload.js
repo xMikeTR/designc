@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('host', {
   mockupSetupChooseKit: () => ipcRenderer.invoke('mockupsetup:chooseKit'),
   mockupSetupReadKit: folder => ipcRenderer.invoke('mockupsetup:readKit', folder),
   mockupSetupWrite: (rel, text) => ipcRenderer.invoke('mockupsetup:write', rel, text),
+  mockupSetupLibrary: (appAt, lib) => ipcRenderer.invoke('mockupsetup:library', appAt, lib),
   mockupSetupCheck: url => ipcRenderer.invoke('mockupsetup:check', url),
   readCode: (p, rel, opts) => ipcRenderer.invoke('codebase:read', p, rel, opts),
   codebaseProblem: () => ipcRenderer.invoke('codebase:problem'),

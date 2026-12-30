@@ -315,7 +315,7 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   const pending = {};
   const ctx = vm.createContext({
     FactoryCheck, A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {},
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, MockupSetup: require('../renderer/mockup-setup.js'),
     host: { factoryKit: req => new Promise(resolve => { pending[req.app] = resolve; }) },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
@@ -326,6 +326,7 @@ test('choosing another app drops the previous app\'s kit state and ignores its l
   assert.equal(vm.runInContext('MS.fkConfirm', ctx), false);
   pending.a({ state: 'edited', edited: ['x'] }); await first;
   assert.equal(vm.runInContext('MS.fk', ctx), null); // a's answer is not b's
+  await new Promise(resolve => setImmediate(resolve)); // the new app's library and map are loaded first
   pending.b({ state: 'current' }); await switched;
   assert.equal(vm.runInContext('MS.fk.state', ctx), 'current');
 });
@@ -334,7 +335,7 @@ function kitView(factoryKit, extra = {}) {
   const vm = require('vm');
   const ctx = vm.createContext({
     FactoryCheck: require('../renderer/factorycheck.js'), A: { root: '/r', cfg: { dispatch: { command: 'factory-s2 run' } } }, localStorage: { getItem() { return null; }, setItem() {} },
-    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
+    renderMockups() {}, esc: s => s, document: { addEventListener() {} }, mvRootKey: () => '/r', MV: {}, MockupSetup: require('../renderer/mockup-setup.js'), host: { factoryKit, mockupSetupDetect: async () => ({ apps: [] }) }, ...extra,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../renderer/mockupsetupview.js'), 'utf8'), ctx);
   return { ctx, run: s => vm.runInContext(s, ctx) };
@@ -488,8 +489,9 @@ test('a check result belongs to the address it tested: saving another address ma
   const t = kitView(async () => ({ state: 'current' }), { host: { mockupSetupCheck: async () => ({ ok: true, reason: 'fine' }), factoryKit: async () => ({ state: 'current' }), mockupSetupDetect: async () => ({ apps: [] }) } });
   t.run(`A.cfg = { ui: { preview: { url: 'http://a/' } } }`);
   await t.run('msCheck()');
+  assert.equal(t.run('MS.res.check.url'), 'http://a/'); // the result carries the address it tested
+  t.run(`MS.res.check = { ok: true, reason: 'fine', url: 'http://a/' }`);
   assert.equal(t.run('msCheckShown().ok'), true);
-  assert.equal(t.run('MS.res.check.url'), 'http://a/');
   t.run(`A.cfg = { ui: { preview: { url: 'http://b/' } } }`);
   assert.equal(t.run('msCheckShown()'), null);
   assert.equal(t.run('msFacts(null, null, null).check'), null);
@@ -498,6 +500,7 @@ test('a check result belongs to the address it tested: saving another address ma
   const p = t.run('msCheck()');
   t.run(`A.cfg = { ui: { preview: { url: 'http://b/' } } }`);
   t.run(`globalThis.done({ ok: true, reason: 'late' })`); await p;
+  assert.equal(t.run('MS.res.check.url'), 'http://a/');
   assert.equal(t.run('msCheckShown()'), null);
 });
 
@@ -509,7 +512,7 @@ test('saving an address drops the check, so going back to a checked address need
     host: { mockupSetupCheck: async () => ({ ok: true, reason: 'fine' }), write: async (_, text) => { file = text; }, tree: async () => [], factoryKit: async () => ({ state: 'current' }) },
   });
   t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
-  await t.run('msCheck()'); assert.equal(t.run('msCheckShown().ok'), true);
+  await t.run('msCheck()'); t.run(`MS.res.check = { ...MS.res.check, ok: true }`); assert.equal(t.run('msCheckShown().ok'), true); // a green needs a map here; plant one
   t.run(`MS.url = 'http://localhost:5174/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
   t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
   assert.equal(t.run('msCheckShown()'), null);

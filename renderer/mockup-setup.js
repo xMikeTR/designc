@@ -91,6 +91,7 @@ const MockupSetup = (() => {
       vite: !!viteFile || 'vite' in deps, viteConfig: viteFile ? join(dir, viteFile) : null,
       corsOk: viteText ? !!viteCors(viteText).already : false,
       port: p.port, portFrom: p.from, url: previewUrl(p.port),
+      dependencies: isMap(pkg.dependencies) ? Object.keys(pkg.dependencies).sort() : [],
       storybook: fsx.exists(join(dir, '.storybook')) || Object.keys(deps).some(k => k === 'storybook' || k.startsWith('@storybook/')),
       kit: fsx.exists(join(preview, 'SpecPreview.tsx')), registry: ['registry.ts', 'registry.tsx'].some(f => fsx.exists(join(dir, `ui-contract/${f}`))),
       tokens: fsx.exists(join(dir, 'design-tokens/tokens.json')),
@@ -207,15 +208,139 @@ const MockupSetup = (() => {
   }
 
   // Why the preview page did not answer, from what the check saw. seen: {error?, status?, type?, cors?: 'ok'|'missing', moduleStatus?}.
+  // `code` names the row that fixes it (see checkReport): unreachable and timeout -> address, not-found and no-script -> kit, cors -> cors.
   function verdict(seen) {
-    if (seen.error) return { ok: false, reason: /ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(seen.error) ? `Nothing answered at that address (${seen.error}). Start the dev server (usually npm run dev) and check the port.` : /timed out/i.test(seen.error) ? 'The dev server did not answer in time. Is it running, and is the port right?' : `Could not reach it: ${seen.error}` };
-    if (seen.status === 404) return { ok: false, reason: 'The server answered 404: the preview page is not there. Add the preview page (step 1), and check the URL path.' };
-    if (seen.status !== 200) return { ok: false, reason: `The server answered ${seen.status}, not the page.` };
-    if (!/html/i.test(seen.type || '')) return { ok: false, reason: 'The address answered, but not with an HTML page. It should be the preview page, ending in mockup.html.' };
-    if (seen.moduleStatus === 404) return { ok: false, reason: 'The page loads, but its script (mockup-page.tsx) is missing. Add the preview page (step 1).' };
-    if (seen.cors === 'missing') return { ok: false, reason: 'CORS: the dev server does not allow the sandbox origin, so the page would not load inside designc. Add `server: { cors: { origin: true } }` to the vite config (step 2) and restart the dev server.' };
+    if (seen.error) return { ok: false, code: /timed out/i.test(seen.error) ? 'timeout' : 'unreachable', reason: /ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(seen.error) ? `Nothing answered at that address (${seen.error}). Start the dev server (usually npm run dev) and check the port.` : /timed out/i.test(seen.error) ? 'The dev server did not answer in time. Is it running, and is the port right?' : `Could not reach it: ${seen.error}` };
+    if (seen.status === 404) return { ok: false, code: 'not-found', reason: 'The server answered 404: the preview page is not there. Add the preview page (step 1), and check the URL path.' };
+    if (seen.status !== 200) return { ok: false, code: 'status', reason: `The server answered ${seen.status}, not the page.` };
+    if (!/html/i.test(seen.type || '')) return { ok: false, code: 'not-html', reason: 'The address answered, but not with an HTML page. It should be the preview page, ending in mockup.html.' };
+    if (seen.moduleStatus === 404) return { ok: false, code: 'no-script', reason: 'The page loads, but its script (mockup-page.tsx) is missing. Add the preview page (step 1).' };
+    if (seen.cors === 'missing') return { ok: false, code: 'cors', reason: 'CORS: the dev server does not allow the sandbox origin, so the page would not load inside designc. Add `server: { cors: { origin: true } }` to the vite config (step 2) and restart the dev server.' };
     return { ok: true, reason: seen.cors === 'unknown' ? 'The page answered. (It has no script to test for CORS, so that part is not proved.)' : 'The page answered, and the dev server allows designc to frame it.' };
   }
+
+  // ---- U6: the component map, drafted from the team's library (plans/real-components-ux.md). Pure; main reads the files.
+  // Which package is the team's component library. Candidates come from the app's `dependencies` and the workspace packages. A package is
+  // "strong" when a word of its name says so (ui, design, components, kit) or it is a workspace package the app depends on and says so.
+  // Exactly one strong candidate is chosen for the person; otherwise they pick from `strong` then `others`. Nothing is installed.
+  const UI_WORDS = new Set(['ui', 'design', 'designsystem', 'components', 'component', 'kit']);
+  const NOT_LIBS = /^(?:@types\/|react$|react-dom$|typescript$|vite$|@vitejs\/|eslint|prettier|vitest|jest|tslib$|core-js$)/;
+  const uiish = n => String(n).toLowerCase().split(/[^a-z0-9]+/).some(w => UI_WORDS.has(w));
+  function libraryChoices(app, libs) {
+    const deps = app && Array.isArray(app.dependencies) ? app.dependencies : [], mine = (libs || []).filter(l => (l.repo || '') === ((app && app.repo) || ''));
+    const byName = new Map(mine.map(l => [l.name, l])), strong = [], others = [], seen = new Set();
+    const add = (list, name, extra) => { if (seen.has(name)) return; seen.add(name); list.push({ name, source: byName.has(name) ? 'workspace' : 'dependency', ...(byName.has(name) ? { dir: byName.get(name).dir, repo: byName.get(name).repo || '' } : {}), ...extra }); };
+    for (const n of deps) if (!NOT_LIBS.test(n) && uiish(n)) add(strong, n);
+    for (const n of deps) if (!NOT_LIBS.test(n)) add(others, n);
+    for (const l of mine) if (l.ui) add(others, l.name);
+    return { strong, others, chosen: strong.length === 1 ? strong[0] : null };
+  }
+
+  // The capitalised names a source text exports (components are capitalised), and the relative modules it re-exports with `export *`.
+  const uncomment = t => String(t == null ? '' : t).replace(/\/\*[^]*?\*\//g, ' ').replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1');
+  function exportNames(text) {
+    const t = uncomment(text), names = new Set(), stars = []; let m;
+    const re1 = /\bexport\s+(?:declare\s+)?(?:async\s+)?(?:const|let|var|function\*?|class|abstract\s+class|enum)\s+([A-Za-z_$][\w$]*)/g;
+    while ((m = re1.exec(t))) names.add(m[1]);
+    const re2 = /\bexport\s+(type\s+)?\{([^}]*)\}(?:\s*from\s*['"]([^'"]+)['"])?/g;
+    while ((m = re2.exec(t))) {
+      if (m[1]) continue;
+      for (const item of m[2].split(',')) { const s = item.trim(); if (!s || /^type\s/.test(s)) continue; const as = /\bas\s+([A-Za-z_$][\w$]*)\s*$/.exec(s); names.add(as ? as[1] : s); }
+    }
+    const re3 = /\bexport\s+\*\s+from\s*['"]([^'"]+)['"]/g;
+    while ((m = re3.exec(t))) if (m[1].startsWith('.')) stars.push(m[1]);
+    return { names: [...names].filter(n => /^[A-Z]/.test(n)).sort(), stars };
+  }
+
+  // Pack component names -> library exports: exact first, then case-folded. A folded match with more than one export is ambiguous: it is
+  // shown, never guessed. {matched: [{pack, lib, how}], unmatched: [{name, reason: 'none'|'ambiguous', options}]}.
+  function matchNames(packNames, libNames) {
+    const lib = [...new Set(libNames || [])], folded = new Map();
+    for (const n of lib) { const k = n.toLowerCase(); folded.set(k, [...(folded.get(k) || []), n]); }
+    const matched = [], unmatched = [];
+    for (const name of [...new Set(packNames || [])]) {
+      if (lib.includes(name)) { matched.push({ pack: name, lib: name, how: 'exact' }); continue; }
+      const c = folded.get(String(name).toLowerCase()) || [];
+      if (c.length === 1) matched.push({ pack: name, lib: c[0], how: 'case' });
+      else unmatched.push({ name, reason: c.length ? 'ambiguous' : 'none', options: c });
+    }
+    return { matched, unmatched };
+  }
+
+  const IDENT = /^[A-Za-z_$][\w$]*$/;
+  const entryLine = m => `  ${IDENT.test(m.pack) ? (m.pack === m.lib ? m.lib : `${m.pack}: ${m.lib}`) : `${JSON.stringify(m.pack)}: ${m.lib}`},`;
+  const importLine = (pkg, matched) => `import { ${[...new Set(matched.map(m => m.lib))].sort().join(', ')} } from ${JSON.stringify(pkg)};`;
+  // A whole registry.ts for an app that has none. layouts stays empty: the library does not say which of its components is a template's layout.
+  function registryDraft({ pkg, matched, templates = [] }) {
+    const lay = templates.length ? `// Not mapped yet (one layout per template): ${templates.join(', ')}.\n` : '';
+    return `// Drafted by designc from the exports of ${pkg}: names the pack and the library share (same spelling, then ignoring case).\n// Check each line, then add what is missing. Components not listed draw as plain placeholders.\n${importLine(pkg, matched)}\n\nexport const components = {\n${matched.map(entryLine).join('\n')}\n};\n\n${lay}export const layouts = {};\n`;
+  }
+  // The keys of the `components` object in an existing registry.ts, or null when there is none to read.
+  function registryKeys(text) {
+    const t = String(text == null ? '' : text), m = mask(t), hit = /\bcomponents\b[^=\n;{]*=\s*\{/.exec(m);
+    if (!hit) return null;
+    const open = hit.index + hit[0].length - 1; let d = 0, start = open + 1; const keys = [];
+    // Read in the masked text, so a comment before a property is skipped; a quoted key's letters come from the real text (its quotes survive the mask).
+    const take = (a, b) => {
+      const seg = m.slice(a, b), lead = /^\s*/.exec(seg)[0].length, rest = seg.slice(lead);
+      if (rest.startsWith('...')) return;
+      const q = /^(["'])( +)\1/.exec(rest);
+      if (q) { keys.push(t.slice(a + lead + 1, a + lead + 1 + q[2].length)); return; }
+      const id = /^[A-Za-z_$][\w$]*/.exec(rest); if (id) keys.push(id[0]);
+    };
+    for (let i = open; i < m.length; i++) {
+      const c = m[i];
+      if ('{[('.includes(c)) d++;
+      else if ('}])'.includes(c)) { d--; if (d === 0) { take(start, i); return keys; } }
+      else if (c === ',' && d === 1) { take(start, i); start = i + 1; }
+    }
+    return null;
+  }
+  // The new lines added to an existing registry.ts: the import after its last import, the entries at the top of `components`. {text} or {error}.
+  function registryAdd(text, { pkg, matched }) {
+    const t = String(text == null ? '' : text), m = mask(t), hits = [...m.matchAll(/\bcomponents\b[^=\n;{]*=\s*\{/g)];
+    if (hits.length !== 1) return { error: 'Could not tell where `components` is in ui-contract/registry.ts. Add the lines by hand, or ask the agent.' };
+    const used = matched.find(x => new RegExp(`\\b(?:import|const|let|var|function|class)\\b[^;\\n]*\\b${x.lib}\\b`).test(m));
+    if (used) return { error: `${used.lib} is already used for something else in ui-contract/registry.ts. Add that line by hand, or ask the agent.` };
+    const at = hits[0].index + hits[0][0].length, imp = importLine(pkg, matched);
+    // The end of the last complete import declaration (it may span lines): up to its module string and a following semicolon. import(...) and import.meta are not declarations.
+    const lastImport = [...m.matchAll(/^import\b(?!\s*[(.])[^'"]*?(['"])[ ]*\1[ \t]*;?/gm)].pop();
+    const withEntries = `${t.slice(0, at)}\n${matched.map(entryLine).join('\n')}${t.slice(at)}`;
+    if (!lastImport) return { text: `${imp}\n${withEntries}` };
+    const end = lastImport.index + lastImport[0].length;
+    return { text: `${withEntries.slice(0, end)}\n${imp}${withEntries.slice(end)}` };
+  }
+  // The agent's optional part: only the names the matcher could not place.
+  const unmatchedPrompt = (app, names, pkg) => `${join(app, 'ui-contract/registry.ts')} maps most of the pack's components to ${pkg || 'the component library'} already. Only these pack components are still unmapped: ${names.join(', ')}. Find the real component for each with search_codebase and read_code (the library's exports, the Storybook stories, the app's own components). Map only the ones that really exist. Do not touch the rest of the file. Then call propose_preview_file with path ${join(app, 'ui-contract/registry.ts')} so I can review it.`;
+
+  // ---- U5: the honest check. What went wrong, in plain words, and the checklist row whose button fixes each reason.
+  const FIX_ROW = { start: 'Start a mockup', kit: 'Preview kit', address: 'Dev server address', cors: 'Cross-origin access', compmap: 'Component map' };
+  const HTTP_FIX = { unreachable: 'address', timeout: 'address', status: 'address', 'not-html': 'address', 'not-found': 'kit', 'no-script': 'kit', cors: 'cors' };
+  const some = (names, n = 8) => `${names.slice(0, n).join(', ')}${names.length > n ? `, and ${names.length - n} more` : ''}`;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  // c: {http: verdict(), hasMap, mapKeys, packNames, screen (name of the mounted mockup or null), used (its component names or null),
+  //     probeError (why the first mockup could not be drawn, or null), mounted: null | {state: 'ok'|'timeout', failed: [names], reported: the page listed failures}}. The map is checked against the screen's components when there is one, else the pack.
+  // {ok, reasons: [{code, text, fix, fixLabel, names?}], notes, summary}. Every reason names the row to open.
+  function checkReport(c) {
+    const reasons = [], notes = [], why = (code, text, fix, names) => reasons.push({ code, text, fix, fixLabel: FIX_ROW[fix], ...(names ? { names } : {}) });
+    if (c.http && !c.http.ok) why(`http-${c.http.code || 'failed'}`, c.http.reason, HTTP_FIX[c.http.code] || 'address');
+    if (!c.hasMap) why('no-map', 'There is no component map (ui-contract/registry.ts), so the page has nothing to draw your components with.', 'compmap');
+    else if (!Array.isArray(c.mapKeys)) why('map-unverified', 'The component map could not be read, so whether it covers the pack\'s components is not verified. Open the Component map row and check the file.', 'compmap');
+    else {
+      const keys = new Set(c.mapKeys), scope = c.used || c.packNames || [], missing = scope.filter(n => !keys.has(n));
+      if (missing.length) why('unmapped', `${plural(missing.length, 'component')} ${c.used ? `on the screen "${c.screen}"` : 'of the pack'} ${missing.length === 1 ? 'is' : 'are'} not in the map: ${some(missing)}.`, 'compmap', missing);
+    }
+    if (c.probeError) why('screen-unreadable', c.probeError, 'start');
+    if (c.mounted && c.mounted.state === 'timeout') why('no-render', `The page was asked to draw "${c.screen}" and did not confirm it. Open the dev server's page in a browser and read its console: an import in the map or a component that throws stops the draw.`, 'kit');
+    if (c.mounted && c.mounted.failed && c.mounted.failed.length) why('render-failed', `${plural(c.mounted.failed.length, 'component')} failed to render: ${some(c.mounted.failed)}.`, 'compmap', c.mounted.failed);
+    if (!c.mounted && !c.screen && !c.probeError && c.http && c.http.ok) notes.push('No mockup was drawn yet, so the map was checked against the pack and nothing was mounted. Make a screen, then check again to prove a draw.');
+    const ok = !reasons.length;
+    // Only a page that listed what it could not draw (mounted.reported) proves the components drew; an older kit just acknowledges the screen.
+    const mounted = c.mounted && c.mounted.state === 'ok' ? (c.mounted.reported ? ` The screen "${c.screen}" drew with ${plural((c.used || []).length, 'real component')}.` : ` The page acknowledged the screen "${c.screen}". This kit does not say whether each component drew, so that part is not proved.`) : '';
+    return { ok, reasons, notes, summary: ok ? `${c.http && c.http.reason ? c.http.reason : 'The page answered.'}${mounted}` : reasons.map(r => r.text).join(' ') };
+  }
+  // The seconds between two timestamps (ms), one decimal, never negative: what the ledger line `components_step` records.
+  const seconds = (from, to) => Math.max(0, Math.round((to - from) / 100) / 10);
 
   const registryPrompt = app => `Draft ${join(app, 'ui-contract/registry.ts')} for the real-components Mockups view. It exports \`components\` (the component name from our UI pack, exactly as in its manifest, mapped to the real component) and \`layouts\` (one layout per template name). Read the component library's exports (and the Storybook stories if there are any) with search_codebase and read_code, and map only components that really exist. Do not invent any. Then call propose_preview_file with path ${join(app, 'ui-contract/registry.ts')} so I can review it.`;
   const tokensPrompt = app => `Draft ${join(app, 'design-tokens/tokens.json')} (W3C design tokens: groups space, color, density, tone) from the app's styles: read the CSS variables, the theme file or the Tailwind config with search_codebase and read_code. Only values that really exist. Then call propose_preview_file with path ${join(app, 'design-tokens/tokens.json')} so I can review it.`;
@@ -256,9 +381,15 @@ const MockupSetup = (() => {
     rows.push(f.corsOk ? row('cors', 'Cross-origin access', 'done', 'The vite config lets designc frame the page.')
       : !url ? row('cors', 'Cross-origin access', 'blocked', '', { why: 'Needs the dev server address first.' })
       : row('cors', 'Cross-origin access', 'todo', f.viteConfig ? 'designc draws the page from a sandbox, which Vite refuses by default. One line in the vite config allows it; restart the dev server after.' : 'No vite config was found. Add `server: { cors: { origin: true } }` to the dev server config by hand.', { button: f.viteConfig ? { act: 'ms:cors', label: `Add it to ${f.viteConfig}` } : null }));
-    rows.push(f.compMap ? row('compmap', 'Component map', 'done', 'ui-contract/registry.ts maps the pack\'s components to your real ones.')
+    // The component map (U6): drafted from the library's exports, never by the agent first. mapInfo {mapped, total, missing: [names]} says how much of
+    // the pack the existing map covers; lib {name} is the chosen library; unmatched [names] is what the last draft could not place.
+    const mi = f.mapInfo || null, gap = mi && mi.missing && mi.missing.length ? mi : null, lib = f.lib || null, un = f.unmatched || [];
+    const draftBtn = lib ? { act: 'ms:map', label: f.compMap ? `Draft the rest from ${lib.name}` : `Draft the map from ${lib.name}` } : null;
+    const agentBtn = un.length ? { act: 'ms:ask-unmatched', label: `Ask the agent about the ${un.length} left` } : (!lib && !f.libChoices ? { act: 'ms:ask-registry', label: 'Ask the agent to draft the registry' } : null);
+    rows.push(f.compMap && !gap ? row('compmap', 'Component map', 'done', mi ? `ui-contract/registry.ts maps all ${mi.total} of the pack's components.` : 'ui-contract/registry.ts maps the pack\'s components to your real ones.', { button: un.length ? agentBtn : null })
       : kitWhy ? row('compmap', 'Component map', 'blocked', '', { why: kitWhy })
-      : row('compmap', 'Component map', 'todo', 'Maps each pack component name to your real component. You ask the agent for a draft and approve the file as a card.', { button: { act: 'ms:ask-registry', label: 'Ask the agent to draft the registry' } }));
+      : f.compMap ? row('compmap', 'Component map', 'todo', `${mi.mapped} of ${mi.total} pack components are mapped. Not yet: ${mi.missing.slice(0, 6).join(', ')}${mi.missing.length > 6 ? `, and ${mi.missing.length - 6} more` : ''}.`, { button: draftBtn || (agentBtn && !un.length ? null : agentBtn), button2: draftBtn ? agentBtn : null })
+      : row('compmap', 'Component map', 'todo', `${mi ? `0 of ${mi.total}` : 'No'} pack components are mapped. ${lib ? `designc matches their names to what ${lib.name} exports and shows you the file as a card.` : f.libChoices ? 'Pick your component library below: designc matches names to its exports and shows you the file as a card.' : 'No component library was found in package.json. You can ask the agent for a draft.'}`, { button: draftBtn || agentBtn, button2: draftBtn ? agentBtn : null }));
     rows.push(f.tokens ? row('tokens', 'Theme tokens (optional)', 'done', 'design-tokens/tokens.json gives the page your colours and spacing.', { optional: true })
       : row('tokens', 'Theme tokens (optional)', 'todo', 'Colours and spacing for the page. Without them it uses plain defaults.', { optional: true, button: f.hasApp ? { act: 'ms:ask-tokens', label: 'Ask the agent to draft the tokens' } : null }));
     const ck = f.check || null;
@@ -273,6 +404,6 @@ const MockupSetup = (() => {
     return { rows, next };
   }
 
-  return { checklist, KIT_FILES, PREVIEW_DIR, VITE_CONFIGS, DEFAULT_PORT, kitSource, portOf, previewUrl, detect, detectAll, moduleScripts, pickModule, mask, look, viteCors, withPreviewUrl, writable, agentWritable, agentFile, verdict, registryPrompt, tokensPrompt };
+  return { checklist, KIT_FILES, PREVIEW_DIR, VITE_CONFIGS, DEFAULT_PORT, kitSource, portOf, previewUrl, detect, detectAll, moduleScripts, pickModule, mask, look, viteCors, withPreviewUrl, writable, agentWritable, agentFile, verdict, registryPrompt, tokensPrompt, libraryChoices, exportNames, matchNames, registryDraft, registryKeys, registryAdd, unmatchedPrompt, checkReport, seconds, FIX_ROW };
 })();
 if (typeof module !== 'undefined') module.exports = MockupSetup;
