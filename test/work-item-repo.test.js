@@ -71,3 +71,12 @@ test('uiRepo ignores data references: ui.screens.Web.Orders with a data referenc
   const cfg = { repos: { Web: '../w', Api: '../a' }, references: { Orders: { kind: 'data', path: 'd' } }, ui: { screens: { Web: { Orders: ['src/**'] } } } };
   assert.equal(UiScreens.uiRepo(cfg), 'Web');
 });
+
+test('uiRepoPath: the named UI repo, else the one repo or code reference ending in UI, else null', () => {
+  assert.equal(UiScreens.uiRepoPath({ repos: { Api: '../api', Front: '../front' }, ui: { repo: 'Front' } }), '../front');
+  assert.equal(UiScreens.uiRepoPath({ codebase: '../X-API', references: { ui: { path: 'C:\\src\\X-UI' } } }), 'C:\\src\\X-UI');
+  assert.equal(UiScreens.uiRepoPath({ codebase: '../X-API', references: { front: '../X-UI/' } }), '../X-UI/');
+  assert.equal(UiScreens.uiRepoPath({ references: { a: '../A-UI', b: '../B-UI' } }), null);
+  assert.equal(UiScreens.uiRepoPath({ references: { d: { path: '../Data-UI', kind: 'data' } } }), null);
+  assert.equal(UiScreens.uiRepoPath({ codebase: '../X-API' }), null);
+});
