@@ -55,6 +55,20 @@ test('Edit on canvas in the C4 sheet header opens the same view as the Canvas ic
   await expect(page.locator('[data-mm-legend]')).toHaveCount(0);   // no code map: the classic canvas
 });
 
+test('a closed C4 sheet stays closed on the next start', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const userData = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-ud-'));
+  fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
+  session = await launch(reg, { userData });
+  await expect(session.page.locator('#sheetClose')).toBeVisible();   // open on a first start
+  await session.page.locator('#sheetClose').click();
+  await expect(session.page.locator('#editors')).toHaveClass(/nosheet/);
+  await session.app.close();
+  session = await launch(reg, { userData });
+  await expect(session.page.locator('#editors')).toHaveClass(/nosheet/);
+  await expect(session.page.locator('#sheetClose')).toBeHidden();
+});
+
 test('with a code map, Edit on canvas opens the merged map', async () => {
   test.setTimeout(180000);
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
@@ -74,11 +88,11 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 // A made-up Factory for the e2e: it prints its arguments and exits 0, so no real Factory is ever started.
 function fakeFactory(dir) { const f = path.join(dir, 'fake-factory.sh'); fs.writeFileSync(f, '#!/bin/sh\necho "fake factory $@"\nexit 0\n', { mode: 0o755 }); return f; }
-async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [] } = {}) {
+async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [], cfg = {} } = {}) {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', factory: fakeFactory(dir) }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', factory: fakeFactory(dir), ...cfg }, null, 2));
   const specFile = path.join(reg, 'ui/specs/bordereaux.json');
   const pv = path.join(reg, 'ui/previews/bordereaux'), files = {};
   fs.mkdirSync(pv, { recursive: true });
@@ -161,4 +175,15 @@ test('Render previews does not ask when the spec changed since the last render',
   await page.locator('#sbBody [data-uirender="bordereaux"]').click();
   await expect(page.locator('#panelBody pre')).toContainText('preview --registry');
   expect(asked).toEqual([]);
+});
+
+test('Render previews renders the new app (the UI repo designc.json names), not the codebase', async () => {
+  const { page } = await withPreviews({ rendered: 'old', cfg: { repos: { Ui: '../new-ui' }, ui: { repo: 'Ui' } } });
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.dismiss());
+  await page.locator('#sbBody [data-uirender="bordereaux"]').click();
+  const out = page.locator('#panelBody pre');
+  await expect(out).toContainText('new-ui');
+  await expect(out).toContainText('--designc');
+  await expect(out).not.toContainText(/--repo \S*\/app\b/);
 });
