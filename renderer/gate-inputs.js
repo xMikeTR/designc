@@ -24,6 +24,7 @@ const GateInputs = (() => {
   const DM = typeof Domain !== 'undefined' ? Domain : require('./domain.js');
   const UIM = typeof Ui !== 'undefined' ? Ui : require('./ui.js');
   const WK = typeof Work !== 'undefined' ? Work : require('./work.js');
+  const INV = typeof Invariants !== 'undefined' ? Invariants : require('./invariants.js');
   const CT = typeof Contracts !== 'undefined' ? Contracts : require('./contracts.js');
   const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenarios', 'evals', 'acceptance'];
   const TOKENS = 'design-tokens/tokens.json';
@@ -152,9 +153,12 @@ const GateInputs = (() => {
     const operations = C.operations({ files: Object.fromEntries(apiFiles.map(f => [f.path, f.text])), yamlLoad: load });
     const boundary = { operations, events: C.packEvents(packs) };
     const checkOptions = { chainHops: cfg.chainHops || 4, retryAmplification: cfg.retryAmplification || 4, repos: cfg.repos, boundary };
+    // IC3: invariants.yaml judged against the model, with the same validator as the app, so the desktop and `designc check` agree.
+    const invariants = INV.parse(files[INV.FILE] != null ? files[INV.FILE] : null, load);
+    const invariantErrors = INV.registryErrors(invariants, model);
     const gateInputs = {
       behaviour: list('behaviour', ['.p', '.pproj'], true),
-      model, decisions, requirements, ledger, registryErrors: yamlErrors.map(e => ({ path: e.path, message: e.msg })),
+      model, decisions, requirements, ledger, registryErrors: [...yamlErrors, ...invariantErrors].map(e => ({ path: e.path, message: e.msg, ...(e.text ? { text: e.text } : {}) })),
       evidenceHosts: cfg.evidenceHosts || [], businessOwners: cfg.businessOwners || [], scenarios, evals, acceptance, tokens,
       minTextSize: (cfg.ux && cfg.ux.minTextSize) || C.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: cfg.repos,
       apiContracts, operations, domains, ui, uiLibrary, testScenarios, features, proposals, parityScenarios, workStates: WK.states(work, ledger), work, spikes: work.filter(i => WK.kindOf(i) === 'spike').map(i => String(i.id)),

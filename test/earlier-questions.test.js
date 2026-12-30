@@ -112,7 +112,9 @@ test('isGenerated: designc output is not a design input; every file of a real pl
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'core-handover.js'), 'utf8');
   const named = [...src.matchAll(/path:\s*'([A-Za-z-]+\.(?:json|md))'/g)].map(m => m[1]);
   assert.ok(named.length >= 5, 'found the generated files in core-handover.js');
-  for (const n of named) assert.ok(EQ.isGenerated(n), `${n} is written by core-handover.js but not listed as generated`);
+  // invariants.json is the exception: the model's invariants.yaml is not copied into the handover, so this file is the only record of it, and a change to it is a changed design.
+  assert.ok(!EQ.isGenerated('invariants.json'));
+  for (const n of named.filter(x => x !== 'invariants.json')) assert.ok(EQ.isGenerated(n), `${n} is written by core-handover.js but not listed as generated`);
 });
 
 test('approveWhy: one plain line whenever Approve on PR is not offered', () => {
