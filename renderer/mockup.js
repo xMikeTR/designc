@@ -179,10 +179,11 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { return { error: 'spec does not parse as JSON.' }; } }
     if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
     if (doc.screen !== name) return { error: `spec.screen is ${JSON.stringify(doc.screen)} but the mockup is ${name}; they must match.` };
-    const errs = Ui.validate('ui-screen-spec', doc);
-    if (errs.length) return { error: `The spec fails the screen spec schema:\n${errs.slice(0, 12).map(e => `- ${e.at}: ${e.msg}`).join('\n')}` };
-    const init = Object.values(doc.states).filter(s => isMap(s) && s.initial).length;
-    if (init !== 1) return { error: `Exactly one state must be initial, found ${init}.` };
+    // Every failing clause at once, each with its rule, so a draft is fixed in one turn.
+    const clauses = Ui.validate('ui-screen-spec', doc).map(e => `${e.at}: ${e.msg}${e.rule ? `. Rule: ${e.rule}` : ''}`);
+    const init = isMap(doc.states) ? Object.values(doc.states).filter(s => isMap(s) && s.initial).length : 0;
+    if (init !== 1 && isMap(doc.states)) clauses.push(`/states: Exactly one state must be initial, found ${init}. Mark one state with "initial": true.`);
+    if (clauses.length) return { error: `The spec fails the screen spec schema (${clauses.length} to fix; read_ui_spec_schema shows the schema and a full valid example):\n${clauses.slice(0, 40).map(c => `- ${c}`).join('\n')}` };
     return { spec: doc, text: JSON.stringify(doc, null, 2) + '\n', notes: SG.notes(doc) };
   }
 
