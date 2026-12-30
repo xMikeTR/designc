@@ -1,7 +1,7 @@
 'use strict';
 // The commands a button runs directly (no shell, fixed argument arrays). The renderer names a kind and a few values; this file
 // validates them and builds the program and arguments. A renderer never supplies a program. Pure: no I/O, so it can be tested.
-// ctx: {root, factory (designc.json factory: a path or {command}), repo (absolute app folder or null), scripts {record, import, install}, nodeExe, nodeEnv, codegenDir (absolute)}.
+// ctx: {root, factory (designc.json factory: a path or {command}), repo (absolute app folder or null), designc (this app's folder, for --designc), scripts {record, import, install}, nodeExe, nodeEnv, codegenDir (absolute)}.
 const path = require('path');
 
 const SAFE = /^[A-Za-z0-9._-]+$/;
@@ -19,7 +19,7 @@ function build(kind, p, ctx, win32 = process.platform === 'win32') {
   if (kind === 'preview') {
     if (typeof p.screen !== 'string' || !/^[a-z0-9-]+$/.test(p.screen)) return { error: 'The screen must be lowercase letters, digits and hyphens.' };
     if (!ctx.repo) return { error: 'Set codebase in designc.json first: the previews are rendered with the app\'s own component library.' };
-    steps = [{ exe: factoryExe(ctx.factory), args: ['preview', '--registry', ctx.root, '--screen', p.screen, '--repo', ctx.repo] }];
+    steps = [{ exe: factoryExe(ctx.factory), args: ['preview', '--registry', ctx.root, '--screen', p.screen, '--repo', ctx.repo, ...(ctx.designc ? ['--designc', ctx.designc] : [])] }];
   } else if (kind === 'parity-record') {
     const bad = need(ctx.scripts.record, 'The parity recorder'); if (bad) return bad;
     if (p.side !== 'legacy' && p.side !== 'next') return { error: 'The side is legacy or next.' };

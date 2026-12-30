@@ -10,6 +10,7 @@ const b = (kind, p, c = ctx) => ToolRun.build(kind, p, c, false);
 test('preview: a fixed argument array, no shell text, and the exact command to show', () => {
   const r = b('preview', { screen: 'bordereaux' });
   assert.deepEqual(r.steps, [{ exe: 'factory-s2', args: ['preview', '--registry', '/r/my reg', '--screen', 'bordereaux', '--repo', '/r/app'] }]);
+  assert.deepEqual(b('preview', { screen: 'a' }, { ...ctx, designc: '/d/app' }).steps[0].args.slice(-2), ['--designc', '/d/app']);
   assert.equal(r.display, "factory-s2 preview --registry '/r/my reg' --screen bordereaux --repo /r/app");
 });
 test('preview: the program is the one in designc.json factory, never from the renderer', () => {

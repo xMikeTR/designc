@@ -1213,12 +1213,14 @@ handle('tool:run', async req => {
   const kind = req && typeof req.kind === 'string' ? req.kind : '';
   if (toolBusy.has(kind)) return { busy: true };
   const s = readSettings();
-  let repo; try { repo = s.codebase ? codebaseDir(s.codebase) : null; } catch { repo = null; }
+  // A preview renders the new app: the UI repo designc.json names (UiScreens.uiRepoPath), else codebase.
+  const appRel = require('./renderer/ui-screens.js').uiRepoPath(s) || s.codebase;
+  let repo; try { repo = appRel ? codebaseDir(appRel) : null; } catch { repo = null; }
   const scriptsDir = name => { const f = path.join(__dirname, 'scripts', name); return !app.isPackaged && fs.existsSync(f) ? f : null; };
   let codegen = null, install = null;
   try { install = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'cli.js'); codegen = install; } catch { /* not installed */ }
   const electronNode = !!process.versions.electron;
-  const ctx = { root, factory: s.factory, repo, scripts: { record: scriptsDir('parity-record.js'), import: scriptsDir('parity-import.js'), codegen, install },
+  const ctx = { root, factory: s.factory, repo, designc: __dirname, scripts: { record: scriptsDir('parity-record.js'), import: scriptsDir('parity-import.js'), codegen, install },
     nodeExe: electronNode ? process.execPath : 'node', nodeEnv: electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : null };
   const b = ToolRun.build(kind, req.params, ctx);
   if (b.error) return { error: b.error };
