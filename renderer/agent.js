@@ -214,16 +214,16 @@ const READERS = {
     const note = older.length ? `Older layout: ${older.length} scenario(s) read from parity/<module>/ (${[...new Set(older.map(o => o.module))].join(', ')}), not parity/scenarios/. Move them to parity/scenarios/ so the Parity view and work items see them.` : '';
     if (!all.length) return a.scenario ? `No parity scenario ${a.scenario} in parity/scenarios/ or the older parity/<module>/ layout.` : 'No parity scenarios in parity/scenarios/ or the older parity/<module>/ layout.';
     // An older-layout scenario is not in the Parity view, so its baseline and report are read here from the standard id-based paths.
-    const extra = {};
+    const extra = new Map();
     for (const o of older.filter(o => all.includes(o))) {
-      const at = Parity.olderPaths(o.id); let base, rep;
-      try { base = (await host.exists(at.baseline)) ? JSON.parse(await host.read(at.baseline)) : false; } catch { base = false; }
-      try { rep = JSON.parse(await host.read(at.report)); } catch { rep = null; }
-      extra[o.id] = { base, rep };
+      const at = Parity.olderPaths(o.id); let base = false, rep = null;
+      if (at) try { base = (await host.exists(at.baseline)) ? JSON.parse(await host.read(at.baseline)) : false; } catch { base = false; }
+      if (at) try { rep = JSON.parse(await host.read(at.report)); } catch { rep = null; }
+      extra.set(o.id, { base, rep });
     }
     const rows = all.map(sc => {
-      const last = parityLast(sc.id), x = extra[sc.id], rep = x ? x.rep : PV.reports[sc.id];
-      const problems = x ? Parity.scenarioProblems(sc) : sc.problems;
+      const last = parityLast(sc.id), x = extra.get(sc.id), rep = x ? x.rep : PV.reports[sc.id];
+      const problems = x ? [...Parity.scenarioProblems(sc, { testScenarios: A.testScenarioIds || [] }), ...(Parity.safeId(sc.id) ? [] : ['the scenario id is not a safe file name, so its baseline and report were not read'])] : sc.problems;
       return { id: sc.id, ...(sc.module ? { layout: `older: parity/${sc.module}/` } : {}), title: sc.title, screen: sc.screen, steps: (sc.steps || []).map(stepText), problems, baseline: x ? !!x.base : !!PV.baselines[sc.id],
         latest: last ? { outcome: last.outcome, commit: last.commit, item: last.item || null, failures: last.failures || [] } : null,
         report: rep && rep.result ? { commit: rep.commit, outcome: rep.result.outcome, counts: rep.result.counts, steps: (rep.result.steps || []).map(st => ({ n: st.n, status: st.status, reason: st.reason, findings: (st.findings || []).map(f => ({ kind: f.kind, severity: f.severity, msg: f.msg, by: f.by })) })) } : null };

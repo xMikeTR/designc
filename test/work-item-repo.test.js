@@ -66,3 +66,8 @@ test('uiRepo reads ui.screens with the references keys too: Web -> legacy is a s
   assert.equal(UiScreens.uiRepo(cfg), null);
   assert.equal(UiScreens.uiRepo({ ...cfg, ui: { screens: { Web: { tags: ['src/**'] } } } }), 'Web');
 });
+
+test('uiRepo ignores data references: ui.screens.Web.Orders with a data reference Orders is still repo Web', () => {
+  const cfg = { repos: { Web: '../w', Api: '../a' }, references: { Orders: { kind: 'data', path: 'd' } }, ui: { screens: { Web: { Orders: ['src/**'] } } } };
+  assert.equal(UiScreens.uiRepo(cfg), 'Web');
+});

@@ -56,3 +56,22 @@ test('older layout: baseline and report are looked up at the id-based paths; sce
   assert.ok(Parity.scenarioProblems(o).length > 0);
   assert.deepEqual(Parity.scenarioProblems({ ...o, steps: [{ goto: { path: '/x' } }] }).filter(p => /step 1/.test(p)), []);
 });
+
+test('olderPaths: an id that is not one safe path segment reads nothing', () => {
+  for (const bad of ['', '.', '..', '../x', 'a/b', 'a\\b', null]) assert.equal(Parity.olderPaths(bad), null, String(bad));
+  assert.ok(Parity.olderPaths('constructor'));
+  const extra = new Map();
+  assert.equal(extra.get('constructor'), undefined);
+});
+
+test('scenarioProblems on an older row flags an unknown test scenario id when the known ids are passed', () => {
+  const sc = { id: 'tag-flow', steps: [{ goto: { path: '/x' } }], test_scenarios: ['ghost'] };
+  assert.equal(Parity.scenarioProblems(sc, { testScenarios: ['real'] }).length, 1);
+});
+
+test('lookup: names differing only by case in one repo list the exact names, not repo advice', () => {
+  const two = { codebase: { screens: [{ name: 'Tags', roots: [] }, { name: 'tags', roots: [] }], components: [], controls: [] } };
+  const r = UiGraph.lookup(two, 'TAGS');
+  assert.match(r.error, /Tags, tags/);
+  assert.doesNotMatch(r.error, /repo set to/);
+});

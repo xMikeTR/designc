@@ -43,6 +43,7 @@ const UiGraph = (() => {
     if (repo && !pool.length) return { error: `The code map has no UI graph for repo ${repo}. Repos it has: ${[...new Set(all.map(x => x.repo))].join(', ')}.`, screens: all };
     const exact = pool.filter(x => x.name === name), loose = pool.filter(x => x.name.toLowerCase() === String(name).toLowerCase());
     const hits = exact.length ? exact : loose, hit = hits[0];
+    if (hits.length > 1 && new Set(hits.map(x => x.repo)).size === 1) return { error: `Screen names that match ${name} in ${hits[0].repo}: ${hits.map(x => x.name).join(', ')}. Call get_ui_graph again with the exact name.`, screens: all };
     if (hits.length > 1) return { error: `Screen ${hits[0].name} is in several repos: ${hits.map(x => x.repo).join(', ')}. Call get_ui_graph again with repo set to one of them.`, screens: all };
     if (!hit) return { error: `The code map has no UI graph for ${name}. Screens it has: ${all.map(x => x.name).join(', ')}.`, screens: all };
     return { screen: screen(graphs[hit.repo], hit.name), repo: hit.repo };

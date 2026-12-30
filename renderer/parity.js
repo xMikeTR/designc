@@ -660,10 +660,12 @@ const Parity = (() => {
   }
 
   // Where an older-layout scenario's baseline and report live: the standard id-based paths, same as the current layout.
-  const olderPaths = id => ({ baseline: `parity/baselines/${id}/legacy.json`, report: `parity/reports/${id}.json` });
+  // null for an id that is not one safe path segment: such an id reads nothing.
+  const safeId = id => typeof id === 'string' && /^[A-Za-z0-9._-]+$/.test(id) && id !== '.' && id !== '..';
+  const olderPaths = id => !safeId(id) ? null : ({ baseline: `parity/baselines/${id}/legacy.json`, report: `parity/reports/${id}.json` });
 
   return {
-    olderLayout, olderPaths,
+    olderLayout, olderPaths, safeId,
     requirementStage, STAGES, ACTIONS, KINDS, TOLERANCE_PX, MAX_FAILURES, MASK_MODES,
     shape, sameShape, sortValue, direction, volatile, normalise, stepProblem, scenarioProblems, snapshot, requests, stepCalls,
     exceptions, removesProblems, callsProblems, diff, compare, failures, resultEvent, detect,
