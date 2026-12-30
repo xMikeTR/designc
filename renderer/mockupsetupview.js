@@ -68,7 +68,7 @@ async function msKitAct(act, update, appId, state) {
   if (state && msKitModel().state !== state) return;
   if (act === 'setup') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-dispatch'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
   if (act === 'confirm') { MS.fkConfirm = true; return renderMockups(); }
-  if (act === 'retry' || act === 'check') { MS.fkAsked = true; MS.fkMsg = null; MS.fk = null; renderMockups(); await msKitStatus(true); return renderMockups(); }
+  if (act === 'retry' || act === 'check') { MS.fkAsked = true; MS.fkMsg = null; MS.fk = null; const root = mvRootKey(), gen = MS.gen; renderMockups(); await msKitStatus(true); if (msLive(root, gen)) renderMockups(); return; }
   if (act !== 'add' || !a) return;
   MS.busy = 'kit-add'; MS.fkMsg = null; renderMockups();
   let r; try { r = await host.factoryKit({ action: 'add', app: a.at, update: !!update }); } catch (e) { r = { unavailable: String(e.message || e) }; }
@@ -176,11 +176,13 @@ function msAsk(kind) {
   toggleAgent(true); box.focus();
   toast('The request is in the agent box. Read it, then press send. The agent shows the file as a card for you to approve.', 'info');
 }
+// The last check, only while it tested the address that is saved now (saving another address makes it stale).
+const msCheckShown = () => (MS.res.check && MS.res.check.url === (msSavedUrl() || '') ? MS.res.check : null);
 async function msCheck() {
-  const url = msSavedUrl() || MS.url;
+  const url = msSavedUrl() || '';
   MS.busy = 'check'; MS.res.check = null; renderMockups();
   let r; try { r = await host.mockupSetupCheck(url); } catch (e) { r = { ok: false, reason: e.message }; }
-  MS.busy = ''; MS.res.check = r; renderMockups();
+  MS.busy = ''; MS.res.check = { ...r, url }; renderMockups(); // the address it tested: shown only while that is still the saved one
 }
 
 const msStep = (n, title, body) => `<section class="block" data-ms-step="${n}"><h3>${n}. ${esc(title)}</h3>${body}</section>`;
@@ -201,7 +203,7 @@ const MS_ROW_NAME = { done: 'done', todo: 'to do', blocked: 'blocked', error: 'n
 // The facts the checklist is made from (see MockupSetup.checklist).
 function msFacts(d, app, kit) {
   const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
-  const ck = MS.res.check || null;
+  const ck = msCheckShown();
   return { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), error: MS.error || '', hasApp: !!app || !!(d && MS.force), manual: !app && !!(d && MS.force), asbuilt: !!A.asbuilt,
     hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, kit: app ? kit : null, pageComplete: !!app && !app.missing.length,
     url: msSavedUrl(), urlDraft: MS.url, viteConfig: app && app.viteConfig ? msVite(app) : '', corsOk: !!(app && app.corsOk),
@@ -223,18 +225,18 @@ function msRowBody(key, app, kit) {
   if (key === 'cors') return msRes(MS.res.vite);
   if (key === 'compmap') return `<div class="note">The map is <code>${esc(msRel(app, 'ui-contract/registry.ts'))}</code>; the agent drafts it only when you ask.</div>`;
   if (key === 'tokens') return `<div class="note"><code>${esc(msRel(app, 'design-tokens/tokens.json'))}</code></div>`;
-  if (key === 'check' && MS.res.check && MS.res.check.ok) return `<div class="acts">${msBtn('done', 'Use real components')}</div>`;
+  if (key === 'check' && msCheckShown() && msCheckShown().ok) return `<div class="acts">${msBtn('done', 'Use real components')}</div>`;
   return '';
 }
 function msRowHtml(r, app, kit, d, next) {
-  const text = r.state === 'blocked' ? r.why : r.key === 'check' && MS.res.check && !MS.busy ? `<span data-ms-check="${MS.res.check.ok ? 'ok' : 'fail'}"><b>${MS.res.check.ok ? 'Green' : 'Red'}:</b> ${esc(MS.res.check.reason)}</span>` : esc(r.text);
+  const text = r.state === 'blocked' ? r.why : r.key === 'check' && msCheckShown() && !MS.busy ? `<span data-ms-check="${msCheckShown().ok ? 'ok' : 'fail'}"><b>${msCheckShown().ok ? 'Green' : 'Red'}:</b> ${esc(msCheckShown().reason)}</span>` : esc(r.text);
   const col = r.state === 'error' ? 'var(--err)' : r.state === 'done' ? 'var(--ok, #1a7f37)' : 'inherit';
   const primary = r.key === next || r.key === 'start', kitState = kit ? kit.state : '';
   const fk = r.key === 'kit' && app ? ` data-ms-fkit="${kit.state}"` : '';
   const btns = [r.button, r.button2].filter(Boolean).map((b, i) => msRowBtn(b, { primary: primary && i === 0, busy: b.act.startsWith('kit:') && MS.busy === 'kit-add', kitState })).join(' ');
   return `<section class="block" data-ms-row="${r.key}" data-state="${r.state}"${fk} ${r.state === 'blocked' ? 'style="opacity:.7"' : ''}>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">${MS_ICON[r.state]}</span><b>${esc(r.label)}</b><span class="hint">${MS_ROW_NAME[r.state]}${r.key === next ? ', next' : ''}</span>
-      <span style="flex:1;min-width:220px;color:${col}">${text}</span>${btns}</div>${r.state === 'blocked' ? '' : msRowBody(r.key, app, kit)}</section>`;
+      <span style="flex:1;min-width:220px;color:${col}">${text}</span><span data-ms-btns>${btns}</span></div>${r.state === 'blocked' ? '' : msRowBody(r.key, app, kit)}</section>`;
 }
 
 // The one "Real components" page: the checklist, in the order to work in. Reached from the sidebar, the Mockups toolbar and the empty Mockups view.
@@ -268,7 +270,14 @@ document.addEventListener('click', e => {
   else if (a === 'check') msCheck();
   else if (a === 'done') { MV.real = true; if (mvNames().length) MV.setup = false; renderMockups(); }
 });
-document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ms-url]')) MS.url = e.target.value; });
+// Typing in the address box updates only the address row's button (Save appears or goes), never the focused field.
+function msSyncAddressBtn() {
+  const box = document.querySelector('[data-ms-row="address"] [data-ms-btns]'); if (!box) return;
+  const app = msApp(), kit = msKitModel(), { rows, next } = MockupSetup.checklist(msFacts(MS.detect, app, kit));
+  const r = rows.find(x => x.key === 'address'); if (!r) return;
+  box.innerHTML = [r.button, r.button2].filter(Boolean).map((b, i) => msRowBtn(b, { primary: r.key === next && i === 0 })).join(' ');
+}
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ms-url]')) { MS.url = e.target.value; msSyncAddressBtn(); } });
 // A different app has its own kit state: the row must not show (or act on) the previous app's.
 async function msPickApp(id) {
   MS.app = id; try { localStorage.setItem(MS_APP_KEY(), MS.app); } catch { /* no storage */ }

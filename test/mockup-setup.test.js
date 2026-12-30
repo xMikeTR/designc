@@ -483,3 +483,37 @@ test('a folder switch clears the setup page state (mvReset calls msReset)', () =
   assert.equal(run('MS.fk'), null); assert.equal(run('MS.fkAsked'), false); assert.equal(run('MS.force'), false); assert.equal(run('MV.setup'), false); assert.equal(run('MS.gen'), g + 1);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'renderer', 'mockupview.js'), 'utf8'), /function mvReset\(\)[^\n]*msReset\(\)/);
 });
+
+test('a check result belongs to the address it tested: saving another address makes it stale', async () => {
+  const t = kitView(async () => ({ state: 'current' }), { host: { mockupSetupCheck: async () => ({ ok: true, reason: 'fine' }), factoryKit: async () => ({ state: 'current' }), mockupSetupDetect: async () => ({ apps: [] }) } });
+  t.run(`A.cfg = { ui: { preview: { url: 'http://a/' } } }`);
+  await t.run('msCheck()');
+  assert.equal(t.run('msCheckShown().ok'), true);
+  assert.equal(t.run('MS.res.check.url'), 'http://a/');
+  t.run(`A.cfg = { ui: { preview: { url: 'http://b/' } } }`);
+  assert.equal(t.run('msCheckShown()'), null);
+  assert.equal(t.run('msFacts(null, null, null).check'), null);
+  // an in-flight check for A that answers after B was saved is stored with A's address and stays hidden
+  t.run(`A.cfg = { ui: { preview: { url: 'http://a/' } } }; host.mockupSetupCheck = () => new Promise(resolve => { globalThis.done = resolve; });`);
+  const p = t.run('msCheck()');
+  t.run(`A.cfg = { ui: { preview: { url: 'http://b/' } } }`);
+  t.run(`globalThis.done({ ok: true, reason: 'late' })`); await p;
+  assert.equal(t.run('msCheckShown()'), null);
+});
+
+test('Check kit pressed, then the registry changed before Factory answered: nothing is drawn for the old one', async () => {
+  let release; let renders = 0;
+  const t = kitView(() => new Promise(resolve => { release = resolve; }), { renderMockups() { renders++; }, A: { root: '/r', active: 'special:mockups', cfg: { dispatch: { command: 'factory-s2 run' } } } });
+  t.run(`MV.setup = true; MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'`);
+  const p = t.run(`msKitAct('check', false, 'a', 'idle')`);
+  await new Promise(resolve => setImmediate(resolve));
+  const before = renders;
+  t.run('msReset(); MV.setup = true'); // the folder switched while it ran
+  release({ state: 'current' }); await p;
+  assert.equal(renders, before);
+  // and when nothing changed it does draw the answer
+  const u = kitView(async () => ({ state: 'current' }), { renderMockups() { renders++; }, A: { root: '/r', active: 'special:mockups', cfg: { dispatch: { command: 'factory-s2 run' } } } });
+  u.run(`MV.setup = true; MS.detect = { apps: [{ id: 'a', at: 'a' }] }; MS.app = 'a'`);
+  const n = renders; await u.run(`msKitAct('check', false, 'a', 'idle')`);
+  assert.ok(renders > n + 1);
+});
