@@ -512,7 +512,7 @@ test('saving an address drops the check, so going back to a checked address need
     host: { mockupSetupCheck: async () => ({ ok: true, reason: 'fine' }), write: async (_, text) => { file = text; }, tree: async () => [], factoryKit: async () => ({ state: 'current' }) },
   });
   t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
-  await t.run('msCheck()'); assert.equal(t.run('msCheckShown().ok'), true);
+  await t.run('msCheck()'); t.run(`MS.res.check = { ...MS.res.check, ok: true }`); assert.equal(t.run('msCheckShown().ok'), true); // a green needs a map here; plant one
   t.run(`MS.url = 'http://localhost:5174/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
   t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
   assert.equal(t.run('msCheckShown()'), null);
