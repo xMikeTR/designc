@@ -49,18 +49,21 @@ test('Pin copies the pack registry tokens file into a project that has none', as
   await expect.poll(() => readLedger(reg, 'designc.jsonl').filter(e => e.kind === 'ui_pinned').length).toBe(1);
 });
 
+// A made-up Factory for the e2e: it prints its arguments and exits 0, so no real Factory is ever started.
+function fakeFactory(dir) { const f = path.join(dir, 'fake-factory.sh'); fs.writeFileSync(f, '#!/bin/sh\necho "fake factory $@"\nexit 0\n', { mode: 0o755 }); return f; }
 test('user can pin a UI pack and see a screen spec checked against it @critical', async () => {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', factory: fakeFactory(dir) }, null, 2));
   // D2: a criterion on the screen's component asks for a state the spec does not have (forbidden).
   const dsl = path.join(reg, 'model/workspace.dsl');
   fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('app = softwareSystem "Bordereaux app"', 'app = softwareSystem "Bordereaux app" {\n      list = container "BordereauxList" "" "" "UI" {\n      properties {\n        "d.code" "src/**"\n        "d.risk" "low"\n      }\n    }\n    }'));
   fs.mkdirSync(path.join(reg, 'acceptance'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'acceptance/AC-1.yaml'), 'id: AC-1\nrequirement: R-1\nelement: BordereauxList\nstates: [ready, forbidden]\ncases:\n  - { state: ready, given: g, then: t }\n  - { state: forbidden, given: g, then: t }\n');
   session = await launch(reg);
+  await session.app.evaluate(() => { global.designcE2eDialog = () => ({ response: 0 }); });   // approve the program prompt: these buttons now run it
   const { page } = session;
   const asked = [];
   page.on('dialog', d => asked.push(d.message()));
@@ -96,11 +99,12 @@ test('user can pin a UI pack and see a screen spec checked against it @critical'
   fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), rendered(Date.now() - 60000));
   await expect(sidebar.getByText('ui/specs/bordereaux.json: spec not bound. Check the previews, then press Approve and bind')).toBeVisible();
   await expect(sidebar.getByRole('img', { name: /Preview of bordereaux: ready/ })).toBeVisible();
-  // Render previews types the command and stops: nothing runs.
+  // Render previews runs the command directly; its exact line heads the Output pane (no Factory here, so it ends in a failure line).
   await sidebar.getByRole('button', { name: 'Render previews' }).click();
-  await expect(page.locator('#termBody')).toContainText('preview --registry');
-  await expect(page.locator('#termBody')).toContainText('--screen');
-  await expect(page.locator('#termBody')).toContainText('--repo');
+  await expect(page.locator('#panelBody pre')).toContainText('preview --registry');
+  await expect(page.locator('#panelBody pre')).toContainText('--screen');
+  await expect(page.locator('#panelBody pre')).toContainText('--repo');
+  await expect(page.locator('#panelBody pre')).toContainText(/(Finished|Failed): exit code/);
   // D5: a UI-scoped work item. Before approval its handover is refused, and nothing is written.
   fs.mkdirSync(path.join(reg, 'work'), { recursive: true }); fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
   fs.writeFileSync(path.join(reg, 'requirements/R-1.yaml'), 'id: R-1\ntitle: See received bordereaux\nsource: ""\nversion: 1\nelements: [BordereauxList]\n');
@@ -451,7 +455,7 @@ test('a UI pack is pinned: the screen spec step walks compose, render previews, 
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', factory: fakeFactory(dir) }, null, 2));
   const dsl = path.join(reg, 'model/workspace.dsl');
   fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('app = softwareSystem "Bordereaux app"', 'app = softwareSystem "Bordereaux app" {\n      list = container "BordereauxList" "" "" "UI" {\n      properties {\n        "d.code" "src/**"\n        "d.risk" "low"\n      }\n    }\n    }'));
   fs.rmSync(path.join(reg, 'ui/pack'), { recursive: true });
@@ -461,6 +465,7 @@ test('a UI pack is pinned: the screen spec step walks compose, render previews, 
   fs.writeFileSync(path.join(reg, 'acceptance/AC-1.yaml'), 'id: AC-1\nrequirement: R-1\nelement: BordereauxList\nstates: [ready, loading, empty, error]\ncases:\n' + ['ready', 'loading', 'empty', 'error'].map(st => `  - { state: ${st}, given: g, then: t }`).join('\n') + '\n');
   fs.writeFileSync(path.join(reg, 'requirements/R-1.yaml'), 'id: R-1\ntitle: See received bordereaux\nsource: ""\nversion: 1\nelements: [BordereauxList]\n');
   session = await launch(reg);
+  await session.app.evaluate(() => { global.designcE2eDialog = () => ({ response: 0 }); });   // approve the program prompt: these buttons now run it
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   const flow = page.locator('#sbBody .reqflow:has([data-req="R-1"])');
@@ -478,7 +483,7 @@ test('a UI pack is pinned: the screen spec step walks compose, render previews, 
   fs.writeFileSync(specFile, spec);
   await expect(flow.locator('[data-flow="uirender"]')).toHaveText('Next: Render previews for bordereaux');
   await flow.locator('[data-flow="uirender"]').click();
-  await expect(page.locator('#termBody')).toContainText('preview --registry');
+  await expect(page.locator('#panelBody pre')).toContainText('preview --registry');
   // 3. The Factory renders (a ledger row and files stand in for it): approve and bind is next, and it is the person's.
   const sha = b => require('crypto').createHash('sha256').update(b).digest('hex');
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');

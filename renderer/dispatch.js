@@ -124,45 +124,8 @@ const Dispatch = (() => {
     return { path: l[0].path };
   }
 
-  // One line that runs a designc script, each value quoted for the shell, or `{error}` when a value is missing or spans lines.
-  function toolLine(script, args, platform) {
-    const quote = platform === 'win32' ? pwsh : posix;
-    const parts = ['node', script, ...args];
-    if (parts.some(p => p === null || p === undefined || p === '')) return { error: 'The command is missing a value.' };
-    if (parts.some(p => /[\r\n]/.test(String(p)))) return { error: 'A value spans more than one line, so it cannot be typed as one command.' };
-    return parts.map(p => (/^(node|--[a-z-]+)$/.test(String(p)) ? String(p) : quote(String(p)))).join(' ');
-  }
-
-  // The parity recorder's line (docs/parity-contract.md). It never carries --allow-writes or --allow-request: those stay
-  // something a person adds by hand. A commit makes it evidence for Done, so it records to the ledger with its item.
-  function parityRecord({ script, registry, scenario, side, baseUrl, commit, item }, platform) {
-    if (side !== 'legacy' && side !== 'next') return { error: 'The side is legacy or next.' };
-    if (commit && (side !== 'next' || !item)) return { error: 'Recording a result for Built needs the new app and a work item.' };
-    const args = ['--registry', registry, '--scenario', scenario, '--side', side];
-    if (baseUrl) args.push('--base-url', baseUrl);
-    if (commit) args.push('--ledger', '--item', item, '--commit', commit);
-    return toolLine(script, args, platform);
-  }
-
-  // Drafts scenarios from the legacy app's Playwright tests; the script never overwrites a scenario that exists.
-  function parityImport({ script, registry, from }, platform) {
-    return toolLine(script, ['--from', from, '--registry', registry, '--write'], platform);
-  }
-
-  // Slice 3: walk the legacy app in Playwright codegen, then draft the scenario from the recording, linked to a test scenario.
-  // One line, typed without Enter: codegen opens a browser, and the import runs when it is closed.
-  function parityCodegen({ script, registry, url, id, link }, platform) {
-    const quote = platform === 'win32' ? pwsh : posix;
-    if (![script, registry, url, id, link].every(v => v && !/[\r\n]/.test(v))) return { error: 'The command is missing a value.' };
-    const sep = platform === 'win32' ? '\\' : '/';
-    const dir = `${registry}${sep}.designc${sep}codegen${sep}${id}`;
-    const file = `${dir}${sep}recording.spec.js`;
-    const rec = ['npx', 'playwright', 'codegen', '--target', 'javascript', '-o', quote(file), quote(url)].join(' ');
-    const imp = toolLine(script, ['--from', dir, '--registry', registry, '--write', '--id', id, '--link', link], platform);
-    return imp.error ? imp : `${rec} ${platform === 'win32' ? ';' : '&&'} ${imp}`;
-  }
-
-  // Render previews (docs/ui-contract.md): the Factory's preview command, typed into the Terminal and never run. `factory` is the
+  // Render previews (docs/ui-contract.md): the Factory's preview command as one line of text, for the confirmation card (the click runs it
+  // through the main process, tool-run.js, not through a shell). `factory` is the
   // person's path to it (designc.json factory.command), else the bare `factory-s2`.
   function uiPreview({ factory, registry, screen, repo }, platform) {
     if (typeof screen !== 'string' || !/^[a-z0-9-]+$/.test(screen)) return { error: 'The screen must be lowercase letters, digits and hyphens.' };
@@ -178,6 +141,6 @@ const Dispatch = (() => {
     const canon = v => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v === undefined ? null : v);
     return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
   }
-  return { VARS, REF_ADAPTERS, settings, command, runnable, same, references, legacy, parityRecord, parityImport, parityCodegen, uiPreview };
+  return { VARS, REF_ADAPTERS, settings, command, runnable, same, references, legacy, uiPreview };
 })();
 if (typeof module !== 'undefined') module.exports = Dispatch;

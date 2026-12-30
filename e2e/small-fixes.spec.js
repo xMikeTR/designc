@@ -72,11 +72,13 @@ test('with a code map, Edit on canvas opens the merged map', async () => {
 // A screen with a spec, rendered previews and the ledger row the Factory writes for them.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+// A made-up Factory for the e2e: it prints its arguments and exits 0, so no real Factory is ever started.
+function fakeFactory(dir) { const f = path.join(dir, 'fake-factory.sh'); fs.writeFileSync(f, '#!/bin/sh\necho "fake factory $@"\nexit 0\n', { mode: 0o755 }); return f; }
 async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [] } = {}) {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', factory: fakeFactory(dir) }, null, 2));
   const specFile = path.join(reg, 'ui/specs/bordereaux.json');
   const pv = path.join(reg, 'ui/previews/bordereaux'), files = {};
   fs.mkdirSync(pv, { recursive: true });
@@ -84,6 +86,7 @@ async function withPreviews({ rendered = 'current', states = ['ready', 'empty'],
   fs.mkdirSync(path.join(reg, 'ledger'), { recursive: true });
   fs.appendFileSync(path.join(reg, 'ledger/designc.jsonl'), JSON.stringify({ schema_version: 1, event_id: 'e2e-sf-rendered', ts: Date.now() - 60000, by: 'factory', kind: 'ui_preview_rendered', screen: 'bordereaux', spec_hash: rendered === 'current' ? sha(fs.readFileSync(specFile)) : 'old', files, image: 'ready-chromium-linux.png' }) + '\n');
   session = await launch(reg);
+  await session.app.evaluate(() => { global.designcE2eDialog = () => ({ response: 0 }); });   // Render previews now runs the Factory: approve the program prompt
   const { page } = session;
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   return { page, reg };
@@ -144,10 +147,10 @@ test('Render previews asks first when the spec is the one last rendered, and ren
   await expect.poll(() => asked.length).toBe(1);
   expect(asked[0]).toContain('has not changed since the previews were last rendered');
   await page.waitForTimeout(500);
-  await expect(page.locator('#termBody')).not.toContainText('preview --registry');   // No: nothing typed
+  await expect(page.locator('#panelBody')).not.toContainText('preview --registry');   // No: nothing run
   answer = true;
   await render.click();
-  await expect(page.locator('#termBody')).toContainText('preview --registry');       // Yes: it renders again
+  await expect(page.locator('#panelBody pre')).toContainText('preview --registry');       // Yes: it renders again
 });
 
 test('Render previews does not ask when the spec changed since the last render', async () => {
@@ -156,6 +159,6 @@ test('Render previews does not ask when the spec changed since the last render',
   page.removeAllListeners('dialog');
   page.on('dialog', d => { asked.push(d.message()); return d.dismiss(); });
   await page.locator('#sbBody [data-uirender="bordereaux"]').click();
-  await expect(page.locator('#termBody')).toContainText('preview --registry');
+  await expect(page.locator('#panelBody pre')).toContainText('preview --registry');
   expect(asked).toEqual([]);
 });

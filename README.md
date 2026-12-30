@@ -474,7 +474,7 @@ The app itself only appends: check results to `ledger/checks.jsonl`, and handove
 Run designc from source (`npm start`), because an installer does not include the recorder. Start the legacy app with sign-in off, such as a local copy in mock mode; an agent can do this with your start tool. Then in **Parity**:
 
 1. Set the legacy address when asked.
-2. Press **Record legacy** on one scenario. The command is typed into the Terminal; press Enter.
+2. Press **Record legacy** on one scenario. It runs straight away; the output is in the Output pane.
 3. Check that scenario's screenshot, then record the rest.
 
 No scenario yet for a test scenario? On a requirement's chain, **Record from legacy** types a `playwright codegen` line for the legacy app followed by `parity-import --id --link`. Walk the legacy app, close the browser, and the scenario is drafted and linked to that test scenario. The Design sidebar shows each requirement's stage (imported, mapped, described, automated, proven) and the next step.

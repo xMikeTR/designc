@@ -1,5 +1,6 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
 const IpcGuard = require('./ipc-guard');
+const ToolRun = require('./tool-run.js');
 const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol, powerMonitor } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
@@ -1203,6 +1204,48 @@ handle('factory:check', async req => {
     });
   } catch (e) { return { unavailable: String(e.message || e) }; }
   finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+// Buttons that used to type a command into the Terminal run it here instead (tool-run.js builds fixed argument arrays; no shell).
+// Output streams to the Output pane through check:output, with a header (the exact command) and a finished line (exit code).
+const toolBusy = new Set();
+handle('tool:run', async req => {
+  if (!root) return { error: 'No folder is open.' };
+  const kind = req && typeof req.kind === 'string' ? req.kind : '';
+  if (toolBusy.has(kind)) return { busy: true };
+  const s = readSettings();
+  let repo; try { repo = s.codebase ? codebaseDir(s.codebase) : null; } catch { repo = null; }
+  const scriptsDir = name => { const f = path.join(__dirname, 'scripts', name); return !app.isPackaged && fs.existsSync(f) ? f : null; };
+  let codegen = null, install = null;
+  try { install = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'cli.js'); codegen = install; } catch { /* not installed */ }
+  const electronNode = !!process.versions.electron;
+  const ctx = { root, factory: s.factory, repo, scripts: { record: scriptsDir('parity-record.js'), import: scriptsDir('parity-import.js'), codegen, install },
+    nodeExe: electronNode ? process.execPath : 'node', nodeEnv: electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : null };
+  const b = ToolRun.build(kind, req.params, ctx);
+  if (b.error) return { error: b.error };
+  if (kind === 'preview') { const blocked = await gateProgram('factory', b.display); if (blocked) return { error: blocked }; }
+  else if (!await ensureTrusted({ button: 'Trust folder and run', title: 'Run a program from this folder?', message: 'designc is about to start a program.', detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nCommand:\n${b.display}` })) return { error: 'This folder is not trusted, so the program was not started.' };
+  const inh = await inheritList(false, true), runId = `tool-${kind}-${Date.now()}`, t0 = Date.now();
+  const out = text => win && win.webContents.send('check:output', runId, text);
+  toolBusy.add(kind);
+  try {
+    if (b.mkdir) fs.mkdirSync(b.mkdir, { recursive: true });
+    out(`\n▶ ${kind}  $ ${b.display}\n`);
+    let code = 0;
+    for (const st of b.steps) {
+      code = await new Promise(resolve => {
+        const env = { ...childEnv(process.env, inh), ...(st.env || {}) };
+        const child = spawn(st.exe, st.args, { cwd: root, env, shell: false, windowsHide: true });
+        running.set(runId, child);
+        const emit = c => out(c.toString());
+        child.stdout.on('data', emit); child.stderr.on('data', emit);
+        child.on('error', err => { out(`\n${err.code === 'ENOENT' ? `${st.exe} was not found (Set up, Dispatch)` : err.message}\n`); resolve(err.code === 'ENOENT' ? 127 : 1); });
+        child.on('close', c => { running.delete(runId); resolve(c === null ? 1 : c); });
+      });
+      if (code !== 0) break;
+    }
+    out(`\n${code === 0 ? '✓ Finished' : '✗ Failed'}: exit code ${code}\n`);
+    return { code, ms: Date.now() - t0, command: b.display };
+  } finally { toolBusy.delete(kind); }
 });
 // The preview kit (Factory owns it; designc keeps no copy): `factory-s2 kit status|add --app <dir>`. The program is derived from the same
 // Dispatch setting as the check (FactoryCheck.derive(..., 'kit')), the app folder is resolved here from the app's path in the wizard

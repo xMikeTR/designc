@@ -53,6 +53,7 @@
       "trust-settings.js",
       "trust-commands.js",
       "run-control.js",
+      "tool-run.js",
       "ipc-guard.js",
       "mockup-serve.js",
       "factory-session.js",
