@@ -533,7 +533,7 @@ Each requirement in the Design sidebar shows where it is on the way from page to
 
 Step 1 of the wizard shows a requirement the item lists but the registry lacks as an error with two fixes (Remove it from the item, Import requirements); Scope stays open until it is fixed. Step 6 shows the real BUILD.md before Freeze, and Freeze writes exactly that.
 
-**New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` (the item's change layer is drawn next), and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
+**New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` (the item's change layer is drawn next), and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). When no element names a `d.repo`, a UI-tagged element goes to the UI repo designc.json names (`ui.repo`, else the one `repos` key that `ui.screens` names, else a repo called `Ui`); with several repos and no UI repo, a picker asks which one. What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
 
 ### Guided flow
 

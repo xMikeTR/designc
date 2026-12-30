@@ -575,8 +575,9 @@ const Work = (() => {
   // req {id, title, elements}; elements: [{name, code: [pattern] | null, repo: key | null}] for the requirement's elements as the model
   // has them (absent ones are reported, never guessed); screens: [{screen, component}] (ui specs); landing: kept for callers, no
   // longer read: the item is made before its change layer is drawn, so it always asks for `review: landing`; repos: designc.json repos {key: path} or null; gate: designc.json work.gate or null.
-  // Returns {title, prefill (for prefill()), notes: [what the person still has to decide]}.
-  function fromRequirement({ req, elements = [], screens = [], landing = false, repos = null, gate = null }) {
+  // uiNames: the UI-tagged element names; uiRepo: the repos key that holds the UI (UiScreens.uiRepo) or null.
+  // Returns {title, prefill (for prefill()), notes: [what the person still has to decide], askRepo: [repo keys to pick from] | null}.
+  function fromRequirement({ req, elements = [], screens = [], landing = false, repos = null, gate = null, uiNames = [], uiRepo = null }) {
     const names = list(req && req.elements);
     const known = new Map(elements.map(e => [e.name, e]));
     const notes = [];
@@ -589,12 +590,20 @@ const Work = (() => {
     let repo = null;
     if (keys.length === 1 && repos && typeof repos[keys[0]] === 'string') repo = repos[keys[0]];
     else if (keys.length > 1) notes.push(`The elements live in ${keys.length} repos (${keys.join(', ')}); an item has one repo. Split it into one item per repo.`);
+    // No element names its repo. A UI change goes to the UI repo designc.json names; otherwise, with several repos, the caller asks
+    // (askRepo lists the keys). Never a silent default to the first or the codebase.
+    let askRepo = null;
+    if (!repo && !keys.length && repos && typeof repos === 'object') {
+      const all = Object.keys(repos).filter(k => typeof repos[k] === 'string');
+      if (names.some(n => list(uiNames).includes(n)) && uiRepo && typeof repos[uiRepo] === 'string') repo = repos[uiRepo];
+      else if (all.length > 1) askRepo = all;
+    }
     const doneWhen = [];
     if (typeof gate === 'string' && gate.trim()) doneWhen.push({ gate: gate.trim() });
     else notes.push('done_when needs a gate: the command that passes at the finishing commit (set work.gate in designc.json to fill it for every new item).');
     for (const s of screens) if (s && names.includes(s.element || s.component) && typeof s.screen === 'string') doneWhen.push({ ui: s.screen });
     doneWhen.push({ review: 'landing' });
-    return { title: req && req.title ? String(req.title) : `Build ${names.join(', ')}`, prefill: { requirement: req.id, elements: names, writes, repo, doneWhen, dropTodoGate: doneWhen.some(d => d.gate) }, notes };
+    return { title: req && req.title ? String(req.title) : `Build ${names.join(', ')}`, prefill: { requirement: req.id, elements: names, writes, repo, doneWhen, dropTodoGate: doneWhen.some(d => d.gate) }, notes, askRepo };
   }
 
   // S8: the checks an escape can name, lowest (cheapest, earliest) first: a repo lint rule, a test, a feature-map journey, a designc rule.

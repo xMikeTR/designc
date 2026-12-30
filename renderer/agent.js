@@ -67,7 +67,7 @@ const TOOLS = {
   read_ui_spec: { d: 'Read the UI screen specs in ui/specs/. With no screen, one row per spec (screen, path, status, component, state names). With a screen, that spec in full. ui/holdout/ is never shown.', p: obj({ screen: { type: 'string' } }) },
   read_ui_spec_schema: { d: 'The schema a UI screen spec must fit (as mint_ui_spec and edit_mockup check it), one full valid example spec, the allowed locator roles and data shapes, and the rules the checker adds. Read it before the first mint or edit_mockup of a session: a spec written from it passes the shape checks the first time.', p: obj({}) },
   read_ui_pack: { d: 'The pinned UI pack a spec may use: every component manifest, every template with its slots, and the token groups (space, color, density, tone) with their token names. Use nothing outside it.', p: obj({}) },
-  get_ui_graph: { d: 'What the code says about one screen: its structure, the components it uses, its states and transitions as the code has them.', p: obj({ screen: { type: 'string' } }, ['screen']) },
+  get_ui_graph: { d: 'What the code says about one screen: its structure, the components it uses, its states and transitions as the code has them.', p: obj({ screen: { type: 'string', description: 'Omit to list the screens the code map has.' }, repo: { type: 'string', description: 'Optional repo key (codebase or a references key); needed when the same screen name is in several.' } }, []) },
   draft_legacy: { d: 'The skeleton of an existing screen, to draft its legacy spec from: placements as {role, name, from} (from is file:line, or scenario step n), the state names, and notes for controls with no role or no literal name (never guessed). from graph reads the code map UI graph; from parity reads the recorded legacy baselines. You choose the pack component for each placement.', p: obj({ screen: { type: 'string' }, from: { type: 'string', enum: ['graph', 'parity'] } }, ['screen', 'from']) },
   propose_preview_file: { d: 'Propose the app file that real-components mockups need, only when the person asked from Mockups, Set up real components. path is <app folder>/ui-contract/registry.ts (or .tsx: export `components`, the pack component name to the real component, and `layouts`, one per template name) or <app folder>/design-tokens/tokens.json (W3C design tokens). Read the library exports, the Storybook stories or the styles first (search_codebase, read_code) and map only what really exists. The person sees the file as a card and approves it; nothing is written before.', p: obj({ path: { type: 'string', description: 'relative to the codebase' }, text: { type: 'string', description: 'the whole file' }, why: { type: 'string' } }, ['path', 'text']) },
   edit_mockup: { d: 'Write a draft screen into mockups/<name>/spec.json at once, with no approval card: the person sees it live in the Mockups view and can undo it. name is the screen name (lower case, digits, hyphens); spec is the whole screen spec (same schema as mint_ui_spec, shown with a full example by read_ui_spec_schema: screen equal to name, component, intent, template, data, slots, states with exactly one initial, status minted). Send the whole spec, never a patch: read the current one first with read_registry_file mockups/<name>/spec.json. Only the pack is not checked: a component the pack lacks is drawn as a marked placeholder and counted as new, so use the pack components (read_ui_pack) where one fits and say which are new. Give each placement an id and, for a control, a locator {role, name}. Rearranging a screen is changing a placement\'s slot or order. This tool never writes anywhere else, never touches ui/specs/, and a mockup is never read by the gate or a handover.', p: obj({ name: { type: 'string' }, spec: { type: 'object' } }, ['name', 'spec']) },
@@ -195,8 +195,11 @@ const READERS = {
     return cap(JSON.stringify(Ui.packView(A.ui.pack, Ui.tokenGroups(A.tokens))));
   },
   get_ui_graph: a => {
-    const g = A.facts && A.facts.ui, s = g && typeof UiGraph !== 'undefined' ? UiGraph.screen(g, a.screen) : null;
-    return s ? cap(JSON.stringify(s)) : `The code map has no UI graph for ${a.screen}. Read the code directly (search_codebase, read_code), or ask the person to extract the code map.`;
+    if (typeof UiGraph === 'undefined') return 'The UI graph is not available here.';
+    const r = UiGraph.lookup({ ...(A.facts && A.facts.ui ? { codebase: A.facts.ui } : {}), ...(A.uiRefs || {}) }, a && a.screen, a && a.repo);
+    if (r.screen) return cap(JSON.stringify(r.repo === 'codebase' ? r.screen : { repo: r.repo, ...r.screen }));
+    if (r.error) return r.error;
+    return `Screens in the code map (call get_ui_graph with one): ${r.screens.map(x => x.repo === 'codebase' ? x.name : `${x.name} (${x.repo})`).join(', ')}.`;
   },
   draft_legacy: a => {
     const screen = typeof a.screen === 'string' ? a.screen : '';
@@ -205,15 +208,29 @@ const READERS = {
     const r = Ui.legacyDraft({ screen, from: a.from, graph: g, scenarios: A.parity || [], baselines: PV.baselines });
     return r.error ? r.error : cap(JSON.stringify(r.skeleton));
   },
-  read_parity: a => {
-    const all = (A.parity || []).filter(sc => !a.scenario || sc.id === a.scenario);
-    if (!all.length) return a.scenario ? `No parity scenario ${a.scenario} in parity/scenarios/.` : 'No parity scenarios in parity/scenarios/.';
-    return cap(JSON.stringify(all.map(sc => {
-      const last = parityLast(sc.id), rep = PV.reports[sc.id];
-      return { id: sc.id, title: sc.title, screen: sc.screen, steps: (sc.steps || []).map(stepText), problems: sc.problems, baseline: !!PV.baselines[sc.id],
+  read_parity: async a => {
+    // The current layout is parity/scenarios/; scenarios kept under parity/<module>/ (the older layout) are read too and said so.
+    let older;
+    try { older = Parity.olderLayout(await host.listTree('parity', ['.yaml', '.yml']), t => jsyaml.load(t)).filter(o => !(A.parity || []).some(sc => sc.id === o.id)); } catch { older = []; }
+    const all = [...(A.parity || []), ...older].filter(sc => !a.scenario || sc.id === a.scenario);
+    const note = older.length ? `Older layout: ${older.length} scenario(s) read from parity/<module>/ (${[...new Set(older.map(o => o.module))].join(', ')}), not parity/scenarios/. Move them to parity/scenarios/ so the Parity view and work items see them.` : '';
+    if (!all.length) return a.scenario ? `No parity scenario ${a.scenario} in parity/scenarios/ or the older parity/<module>/ layout.` : 'No parity scenarios in parity/scenarios/ or the older parity/<module>/ layout.';
+    // An older-layout scenario is not in the Parity view, so its baseline and report are read here from the standard id-based paths.
+    const extra = new Map();
+    for (const o of older.filter(o => all.includes(o))) {
+      const at = Parity.olderPaths(o.id); let base = false, rep = null;
+      if (at) try { base = (await host.exists(at.baseline)) ? JSON.parse(await host.read(at.baseline)) : false; } catch { base = false; }
+      if (at) try { rep = JSON.parse(await host.read(at.report)); } catch { rep = null; }
+      extra.set(o.id, { base, rep });
+    }
+    const rows = all.map(sc => {
+      const last = parityLast(sc.id), x = extra.get(sc.id), rep = x ? x.rep : Object.hasOwn(PV.reports, sc.id) ? PV.reports[sc.id] : null;
+      const problems = x ? [...Parity.scenarioProblems(sc, { testScenarios: A.testScenarioIds || [] }), ...(Parity.safeId(sc.id) ? [] : ['the scenario id is not a safe file name, so its baseline and report were not read'])] : sc.problems;
+      return { id: sc.id, ...(sc.module ? { layout: `older: parity/${sc.module}/` } : {}), title: sc.title, screen: sc.screen, steps: (sc.steps || []).map(stepText), problems, baseline: x ? !!x.base : Object.hasOwn(PV.baselines, sc.id) && !!PV.baselines[sc.id],
         latest: last ? { outcome: last.outcome, commit: last.commit, item: last.item || null, failures: last.failures || [] } : null,
         report: rep && rep.result ? { commit: rep.commit, outcome: rep.result.outcome, counts: rep.result.counts, steps: (rep.result.steps || []).map(st => ({ n: st.n, status: st.status, reason: st.reason, findings: (st.findings || []).map(f => ({ kind: f.kind, severity: f.severity, msg: f.msg, by: f.by })) })) } : null };
-    })));
+    });
+    return cap((note ? note + '\n' : '') + JSON.stringify(rows));
   },
   read_import_page: async a => {
     const r = await importPage(a.requirement_id);

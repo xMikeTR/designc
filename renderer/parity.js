@@ -644,7 +644,28 @@ const Parity = (() => {
     return { stage, index: STAGES.indexOf(stage), next, tests: mine.length, covered: covered.length };
   }
 
+  // The older layout: scenarios under parity/<module>/ (directly, or in parity/<module>/scenarios/) instead of parity/scenarios/.
+  // `files`: [{path, text}] of the .yaml/.yml under parity/, `parse` reads a text (null when it does not parse). Returns the
+  // scenarios found there as {...scenario, module, _path}; the current layout's own folders are never read as modules.
+  const CURRENT_DIRS = ['scenarios', 'baselines', 'reports', 'qa', 'shots'];
+  function olderLayout(files, parse) {
+    const out = [];
+    for (const f of files || []) {
+      const m = /^parity\/([^/]+)\/(?:scenarios\/)?[^/]+\.ya?ml$/.exec(f.path || '');
+      if (!m || CURRENT_DIRS.includes(m[1])) continue;
+      let o; try { o = parse(f.text); } catch { o = null; }
+      if (o && typeof o === 'object' && !Array.isArray(o) && typeof o.id === 'string' && o.id.trim() && Array.isArray(o.steps)) out.push({ ...o, id: o.id.trim(), module: m[1], _path: f.path });
+    }
+    return out;
+  }
+
+  // Where an older-layout scenario's baseline and report live: the standard id-based paths, same as the current layout.
+  // null for an id that is not one safe path segment: such an id reads nothing.
+  const safeId = id => typeof id === 'string' && /^[A-Za-z0-9._-]+$/.test(id) && id !== '.' && id !== '..';
+  const olderPaths = id => !safeId(id) ? null : ({ baseline: `parity/baselines/${id}/legacy.json`, report: `parity/reports/${id}.json` });
+
   return {
+    olderLayout, olderPaths, safeId,
     requirementStage, STAGES, ACTIONS, KINDS, TOLERANCE_PX, MAX_FAILURES, MASK_MODES,
     shape, sameShape, sortValue, direction, volatile, normalise, stepProblem, scenarioProblems, snapshot, requests, stepCalls,
     exceptions, removesProblems, callsProblems, diff, compare, failures, resultEvent, detect,
