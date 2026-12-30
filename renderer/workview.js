@@ -740,9 +740,16 @@ function flowHtml(reqId, { gaps = false } = {}) {
 async function workFromRequirement(reqId) {
   const req = (A.requirements || []).find(r => String(r.id) === String(reqId)); if (!req) return;
   if (!(req.elements || []).length) return toast(`Map ${reqId} to elements first: a work item changes design elements.`, 'warning');
-  const elements = req.elements.map(n => { const e = A.model && Core.resolveElement(A.model, n); return e ? { name: n, code: Core.get(e, 'd.code'), repo: Core.get(e, 'd.repo') } : null; }).filter(Boolean);
+  // The repo is the element's own d.repo or its nearest ancestor's (Core.repoOf), before any UI default.
+  const elements = req.elements.map(n => { const e = A.model && Core.resolveElement(A.model, n); return e ? { name: n, code: Core.get(e, 'd.code'), repo: Core.repoOf(A.model, e) } : null; }).filter(Boolean);
   const screens = ((A.ui && A.ui.specs) || []).map(f => { try { const s = JSON.parse(f.text); return { screen: s.screen || f.path.split('/').pop().replace(/\.json$/, ''), component: s.component, element: s.element }; } catch { return null; } }).filter(Boolean);
-  const d = Work.fromRequirement({ req, elements, screens, landing: Landing.forHandover(A.landings || [], [String(reqId)], A.ledger || []).items.length > 0, repos: A.cfg.repos || null, gate: (A.cfg.work || {}).gate || null });
+  const uiNames = A.model ? Ui.uiElementNames([...A.model.elements.values()], e => (e.parent ? A.model.elements.get(e.parent) : null)) : [];
+  const d = Work.fromRequirement({ req, elements, screens, landing: Landing.forHandover(A.landings || [], [String(reqId)], A.ledger || []).items.length > 0, repos: A.cfg.repos || null, gate: (A.cfg.work || {}).gate || null, uiNames, uiRepo: UiScreens.uiRepo(A.cfg) });
+  if (d.askRepo) {
+    const path = await askChoice(`Which repo does this item change? ${reqId} names no repo of its own, and there is more than one.`, d.askRepo.map(k => ({ label: `${k} (${A.cfg.repos[k]})`, value: A.cfg.repos[k] })));
+    if (path == null) return;
+    d.prefill.repo = path;
+  }
   await workNew({ ...d.prefill, title: d.title });
   if (d.notes.length) toast(`Check the item: ${d.notes.join(' ')}`, 'warning');
 }
