@@ -361,8 +361,8 @@ async function loadUi() {
     try { A.uiImages[`${screen}/${rel}@${h}`] = await host.uiPreviewImage(screen, rel); } catch { A.uiImages[`${screen}/${rel}@${h}`] = null; }
   }
 }
-// Render previews: types the Factory's preview command into the Terminal for a person to run. Nothing runs from here.
-// The one place the command is built, for the button and for the request_preview card: {line} or {error}.
+// Render previews: the click runs the Factory's preview command directly (main process, no shell; output in the Output pane).
+// uiPreviewLine is the same command as text, for the request_preview card and the confirmation: {line} or {error}. It is never typed.
 function uiPreviewLine(screen) {
   // The new app's repo (UiScreens.uiRepoPath: ui.repo, or the one repo/reference named ...UI), else codebase.
   const target = UiScreens.uiRepoPath(A.cfg) || A.cfg.codebase;
@@ -402,7 +402,7 @@ function openImageFull(key) {
   });
   show(i); document.body.appendChild(el); (el.querySelector(`[data-iz="${i}"]`) || el.querySelector('[data-ask]')).focus();
 }
-async function renderUiPreviews(screen) {
+async function renderUiPreviews(screen, btn) {
   const r = uiPreviewLine(screen);
   if (r.error) return toast(r.error, r.warn ? 'warning' : 'error');
   // The Factory records the spec's hash on each render. Same hash as the spec now on disk: nothing in the spec is new, so ask first
@@ -410,7 +410,13 @@ async function renderUiPreviews(screen) {
   const last = (A.ledger || []).filter(e => e.kind === 'ui_preview_rendered' && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
   if (last && last.spec_hash && last.spec_hash === ((A.ui && A.ui.specHashes) || {})[screen]
     && !confirm(`The spec of ${screen} has not changed since the previews were last rendered. Render them again anyway? Do this only if the renderer, the theme or the UI pack changed.`)) return;
-  return typeInTerminal(r.line, 'Render previews');
+  return runPreview(screen, btn);
+}
+// Runs the render, then reads the previews state again so the gate and the pictures update without a reload.
+async function runPreview(screen, btn) {
+  const r = await runCommand('preview', { screen }, { label: 'Rendering', done: `Previews of ${screen} rendered`, fail: `Rendering ${screen}`, btn });
+  if (r && r.code === 0) { await loadLedger(); await loadUi(); renderAll({ keepEditor: true }); }
+  return r;
 }
 // Approve (and bind) a screen's previews. Binding rewrites the spec (status: bound), which changes its bytes, so approving first
 // would be stale at once: it is one action. The ledger gets ui_spec_bound (when it binds) and ui_preview_approved with the hash of
@@ -627,7 +633,7 @@ function uiBody() {
     const lf = ((A.ui && A.ui.legacy) || []).find(x => x.path === `ui/legacy/${n}.json`); let lspec = null; try { lspec = lf && spec ? JSON.parse(lf.text) : null; } catch { /* a note says so */ }
     const dp = lspec ? uiDiffPanel(Ui.specDiff(lspec, spec)) : '';
     return `<div class="item"><div class="l1" data-open="${esc(f.path)}"><span class="id">${esc(n)}</span>${spec && spec.status ? `<span class="tag ${spec.status === 'bound' ? 'bound' : 'minted'}">${esc(spec.status)}</span>` : ''}<span class="tag ${held.has(n) ? 'bound' : 'open'}">${held.has(n) ? 'holdout' : 'no holdout'}</span></div>
-      <div class="acts"><button class="lnk" data-uirender="${esc(n)}" title="Types the Factory's preview command into the Terminal. You press Enter">Render previews</button>${ap ? `<button class="lnk" data-uiapprove="${esc(n)}" ${ap.enabled ? '' : 'disabled'} title="${esc(ap.enabled ? 'Records that you approve the page pictures below' : ap.why)}">${esc(ap.label)}</button>` : ''}</div>
+      <div class="acts"><button class="lnk" data-uirender="${esc(n)}" title="Runs the Factory's preview command and shows its output in the Output pane">Render previews</button>${ap ? `<button class="lnk" data-uiapprove="${esc(n)}" ${ap.enabled ? '' : 'disabled'} title="${esc(ap.enabled ? 'Records that you approve the page pictures below' : ap.why)}">${esc(ap.label)}</button>` : ''}</div>
       ${dp}${mmNotes(UiScreenNotes.screen(A.ui.specs, textOf, n, A.testScenarios, A.ui.pack), n)}${pics.length ? `<div class="uipics" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pics.map(x => `<figure style="margin:0;max-width:140px"><button class="lnk" data-uizoom="${esc(`${n}/${x.rel}@${x.hash}`)}" title="Open ${esc(x.label)} full size" aria-label="Open ${esc(x.label)} of ${esc(n)} full size" style="padding:0"><img alt="Preview of ${esc(n)}: ${esc(x.label)}" src="${x.url}" style="max-width:140px;border:1px solid var(--border,#888)"></button><figcaption style="font-size:11px"><b>${esc(x.label)}</b>${x.same.length ? `<br><span class="desc" data-uisame>${esc(Ui.sameText(x))}</span>` : ''}</figcaption></figure>`).join('')}</div>` : ''}</div>`; }).join('');
   const have_ = new Set(((A.ui && A.ui.specs) || []).map(f => f.path.split('/').pop()));
   const legacyRows = ((A.ui && A.ui.legacy) || []).map(f => { const file = f.path.split('/').pop(), n = file.replace(/\.json$/, ''), made = have_.has(file);
@@ -3718,7 +3724,7 @@ document.addEventListener('click', async e => {
   }
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
   if (d.pai) { e.preventDefault(); e.stopPropagation(); return d.pai === 'draft' ? draftPWithPeasyAI(A.selected ? [A.selected] : []) : openPeasyDoc(); }
-  if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
+  if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender, e.target.closest('[data-uirender]')); }
   if (d.uizoom) { e.stopPropagation(); return openImageFull(d.uizoom); }
   if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }

@@ -314,7 +314,7 @@ Tools:
 | --- | --- | --- |
 | `read_ui_spec`, `read_ui_pack`, `get_ui_graph` | Read | System 1 read set, every stage |
 | `mint_ui_spec` | Write, ask | `ui/specs/<screen>.json`, status `minted`; refused if it fails the spec checks, with the clauses; supersedes a bound spec only by listing it |
-| `request_preview` | Card | Asks for a Factory preview run. The card shows the command; approving it types the command into the Terminal for the person to run. The agent never runs app code |
+| `request_preview` | Card | Asks for a Factory preview run. The card shows the command; approving it runs the command and shows its output in the Output pane. The agent never runs app code |
 | `mint_ui_component`, `mint_ui_template` | Write, ask | Only in a `kind: ui` registry, status `minted` |
 | `add_pack_component`, `add_pack_template` | Write, ask | The project agent only, project folders only, with the pack pinned and its registry reachable. The agent sends the full manifest (status `minted` or `none`; `bound` is refused). The card, "Add Table to the pack acme-ui" (or "Change ..." with a diff against the registry's file), is validated first (schema, token groups against the pack registry's tokens and the project's). Approve alone writes the file as `bound` into the pack folder and re-pins here (`ui_pinned`) |
 

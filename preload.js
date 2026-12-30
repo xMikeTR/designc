@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('host', {
   setupScanners: () => ipcRenderer.invoke('setup:scanners'),
   setupCommand: cmd => ipcRenderer.invoke('setup:command', cmd),
   factoryCheck: req => ipcRenderer.invoke('factory:check', req),
+  toolRun: (kind, params) => ipcRenderer.invoke('tool:run', { kind, params }),
   factoryKit: req => ipcRenderer.invoke('factory:kit', req),
   factorySessionAttach: id => ipcRenderer.invoke('factorySession:attach', id),
   factorySessionStatus: () => ipcRenderer.invoke('factorySession:status'),

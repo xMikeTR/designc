@@ -34,7 +34,7 @@ the handover passes it to the coding agent as fact.
 
 ## 3. Parity scenarios and the legacy baseline
 
-Open **Parity**. Its buttons type each command into the Terminal and stop, so you read it and press Enter.
+Open **Parity**. Its buttons run each command directly and show the output, with the exact command on its first line, in the Output pane.
 The recorder needs designc running from source, not an installer.
 
 1. **Draft from legacy tests**, or **New scenario** to write one by hand (`docs/parity-contract.md`).

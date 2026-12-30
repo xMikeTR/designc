@@ -47,6 +47,7 @@ test('user can see legacy parity and what it holds a work item to @critical', as
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   fs.writeFileSync(path.join(shots, '3dc21ad15244b718a33419c6912edcffbfa06980a6085abd1104c52d01a0956a.png'), png);
   session = await launch(reg);
+  await session.app.evaluate(() => { global.designcE2eDialog = () => ({ response: 0 }); });   // approve the program prompt: these buttons now run it
   const { page } = session;
   // The requirement says where it is on the way to proven parity, and the one next step (display only).
   await page.getByRole('button', { name: 'Design' }).click();
@@ -69,13 +70,10 @@ test('user can see legacy parity and what it holds a work item to @critical', as
   await expect(special.getByRole('heading', { name: /^QA bugs/ })).toBeVisible();
   await expect(special.getByText('Caught 1', { exact: true })).toBeVisible();
   await expect(special.getByRole('row').filter({ hasText: 'TAG-5' })).toContainText('Captured but not flagged');
-  // Compare types the recorder's line into the Terminal and stops: no report is rewritten until the person presses Enter.
-  const report = path.join(reg, 'parity/reports/tags-list.json');
-  const before = fs.readFileSync(report, 'utf8');
+  // Compare runs the recorder directly: its exact line heads the Output pane.
   await special.getByRole('button', { name: 'Compare new app', exact: true }).click();
-  await expect(page.locator('#termBody')).toContainText('parity-record.js');
-  await expect(page.locator('#termBody')).toContainText('tags-list');
-  expect(fs.readFileSync(report, 'utf8')).toBe(before);
+  await expect(page.locator('#panelBody pre')).toContainText('parity-record.js');
+  await expect(page.locator('#panelBody pre')).toContainText('tags-list');
 });
 
 test('user can see the parity scorecard and draft a scenario for a missing item', async () => {
