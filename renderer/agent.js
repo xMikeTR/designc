@@ -222,9 +222,9 @@ const READERS = {
       extra.set(o.id, { base, rep });
     }
     const rows = all.map(sc => {
-      const last = parityLast(sc.id), x = extra.get(sc.id), rep = x ? x.rep : PV.reports[sc.id];
+      const last = parityLast(sc.id), x = extra.get(sc.id), rep = x ? x.rep : Object.hasOwn(PV.reports, sc.id) ? PV.reports[sc.id] : null;
       const problems = x ? [...Parity.scenarioProblems(sc, { testScenarios: A.testScenarioIds || [] }), ...(Parity.safeId(sc.id) ? [] : ['the scenario id is not a safe file name, so its baseline and report were not read'])] : sc.problems;
-      return { id: sc.id, ...(sc.module ? { layout: `older: parity/${sc.module}/` } : {}), title: sc.title, screen: sc.screen, steps: (sc.steps || []).map(stepText), problems, baseline: x ? !!x.base : !!PV.baselines[sc.id],
+      return { id: sc.id, ...(sc.module ? { layout: `older: parity/${sc.module}/` } : {}), title: sc.title, screen: sc.screen, steps: (sc.steps || []).map(stepText), problems, baseline: x ? !!x.base : Object.hasOwn(PV.baselines, sc.id) && !!PV.baselines[sc.id],
         latest: last ? { outcome: last.outcome, commit: last.commit, item: last.item || null, failures: last.failures || [] } : null,
         report: rep && rep.result ? { commit: rep.commit, outcome: rep.result.outcome, counts: rep.result.counts, steps: (rep.result.steps || []).map(st => ({ n: st.n, status: st.status, reason: st.reason, findings: (st.findings || []).map(f => ({ kind: f.kind, severity: f.severity, msg: f.msg, by: f.by })) })) } : null };
     });
