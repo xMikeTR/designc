@@ -55,6 +55,20 @@ test('Edit on canvas in the C4 sheet header opens the same view as the Canvas ic
   await expect(page.locator('[data-mm-legend]')).toHaveCount(0);   // no code map: the classic canvas
 });
 
+test('a closed C4 sheet stays closed on the next start', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const userData = fs.mkdtempSync(path.join(require('os').tmpdir(), 'designc-e2e-ud-'));
+  fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
+  session = await launch(reg, { userData });
+  await expect(session.page.locator('#sheetClose')).toBeVisible();   // open on a first start
+  await session.page.locator('#sheetClose').click();
+  await expect(session.page.locator('#editors')).toHaveClass(/nosheet/);
+  await session.app.close();
+  session = await launch(reg, { userData });
+  await expect(session.page.locator('#editors')).toHaveClass(/nosheet/);
+  await expect(session.page.locator('#sheetClose')).toBeHidden();
+});
+
 test('with a code map, Edit on canvas opens the merged map', async () => {
   test.setTimeout(180000);
   const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });

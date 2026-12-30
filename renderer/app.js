@@ -24,12 +24,15 @@ const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenar
 const isRegPath = p => REG_DIRS.some(d => p.startsWith(d + '/')) || p.startsWith('work/') || p.startsWith('inbox/') || p.startsWith('verdicts/') || p.startsWith('procedures/') || p.startsWith('study/') || p.startsWith('domain/') || p.startsWith('ui/');
 
 // ---------------------------------------------------------------- state
+// The C4 sheet opens as the person last left it: closed once, it stays closed on the next start (open on a first start).
+function sheetWasOpen() { try { return localStorage.getItem('designc.sheetOpen') !== '0'; } catch { return true; } }
+function setSheetOpen(open) { A.sheetOpen = open; try { localStorage.setItem('designc.sheetOpen', open ? '1' : '0'); } catch { /* no storage: lasts until the next start */ } }
 const A = {
   root: null, user: 'you', recent: [], tree: [], expanded: new Set(['model', 'decisions', 'requirements']),
   cfg: { model: 'model/workspace.dsl', chainHops: 4, retryAmplification: 4, llm: {} },
   buffers: new Map(),        // path -> {model, dirty, disk}
   tabs: [], active: null,    // tab ids: file paths or 'special:build' / 'special:improve'
-  activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: true,
+  activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: sheetWasOpen(),
   modelText: '', model: null, diags: [], gate: null,
   decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], invariants: [], invariantsError: null, invariantProblems: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
@@ -3867,7 +3870,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => { if (e.target.dataset.ans != null) A.grill.questions[+e.target.dataset.ans].answer = e.target.value; });
 $('#panelClose').addEventListener('click', () => { A.panelOpen = false; $('#workbench').classList.add('nopanel'); });
 $('#panelClear').addEventListener('click', () => { A.output = ''; renderPanel(); });
-$('#sheetClose').addEventListener('click', () => { A.sheetOpen = false; renderSheet(); });
+$('#sheetClose').addEventListener('click', () => { setSheetOpen(false); renderSheet(); });
 $('#sheetCanvas').addEventListener('click', () => showActivity('canvas'));   // the same path as the Canvas icon: the merged map when there is a code map
 $('#sheetFit').addEventListener('click', () => { A.zoom = 'fit'; renderSheet(); });
 $('#sheetBadges').addEventListener('change', e => { A.badges = e.target.value; renderSheet(); });
@@ -3921,7 +3924,7 @@ host.onCmd(cmd => {
   if (cmd === 'tour') return startTour();
   if (cmd === 'extract') return extractCodebase();
   if (cmd.startsWith('view:')) { const v = cmd.slice(5); showActivity(v); return; }
-  if (cmd === 'toggle-sheet') { A.sheetOpen = !A.sheetOpen; return renderSheet(); }
+  if (cmd === 'toggle-sheet') { setSheetOpen(!A.sheetOpen); return renderSheet(); }
   if (cmd === 'panel:problems') return showPanel('problems');
   if (cmd === 'panel:output') return showPanel('output');
   if (cmd === 'panel:terminal') return A.panelOpen && A.panel === 'terminal' ? ($('#panelClose').click()) : showPanel('terminal');
