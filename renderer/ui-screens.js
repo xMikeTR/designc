@@ -89,6 +89,17 @@ const UiScreens = (() => {
     return m.added.length ? null : `A screen named ${n} is already in designc.json ui.screens. Pick another name.`;
   }
 
-  return { entries, uiRepo, reposNamed, add, candidates, check };
+  // The folder of the new app a preview renders with: the uiRepo's path, else the one repo or code reference whose key or folder name
+  // ends in "ui" (Workbench-MaPS-UI, ShopUi), else null (the caller falls back to codebase).
+  function uiRepoPath(cfg) {
+    const key = uiRepo(cfg), repos = cfg && plain(cfg.repos) ? cfg.repos : {};
+    if (key && typeof repos[key] === 'string') return repos[key];
+    const refs = cfg && plain(cfg.references) ? cfg.references : {};
+    const at = v => (typeof v === 'string' ? v : plain(v) && v.kind !== 'data' && typeof v.path === 'string' ? v.path : null);
+    const isUi = (k, p) => /ui$/i.test(k) || /ui$/i.test(String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop());
+    const found = [...new Set([...Object.entries(repos), ...Object.entries(refs)].map(([k, v]) => [k, at(v)]).filter(([k, p]) => p && isUi(k, p)).map(([, p]) => p))];
+    return found.length === 1 ? found[0] : null;
+  }
+  return { entries, uiRepo, uiRepoPath, reposNamed, add, candidates, check };
 })();
 if (typeof module !== 'undefined') module.exports = UiScreens;

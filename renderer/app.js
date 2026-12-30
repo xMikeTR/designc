@@ -364,8 +364,10 @@ async function loadUi() {
 // Render previews: types the Factory's preview command into the Terminal for a person to run. Nothing runs from here.
 // The one place the command is built, for the button and for the request_preview card: {line} or {error}.
 function uiPreviewLine(screen) {
-  if (!A.cfg.codebase) return { error: 'Set codebase in designc.json first: the previews are rendered with the app\'s own component library.', warn: true };
-  const abs = /^([A-Za-z]:|[\\/])/.test(A.cfg.codebase) ? A.cfg.codebase : `${A.root.root.replace(/[\\/]$/, '')}/${A.cfg.codebase}`;
+  // The new app's repo (UiScreens.uiRepoPath: ui.repo, or the one repo/reference named ...UI), else codebase.
+  const target = UiScreens.uiRepoPath(A.cfg) || A.cfg.codebase;
+  if (!target) return { error: 'Set codebase in designc.json first: the previews are rendered with the app\'s own component library.', warn: true };
+  const abs = /^([A-Za-z]:|[\\/])/.test(target) ? target : `${A.root.root.replace(/[\\/]$/, '')}/${target}`;
   const f = A.cfg.factory, factory = typeof f === 'string' ? f : f && typeof f.command === 'string' ? f.command : null;
   const line = Dispatch.uiPreview({ factory, registry: A.root.root, screen, repo: abs }, A.platform);
   return line.error ? { error: line.error } : { line };

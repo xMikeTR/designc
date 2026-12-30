@@ -86,11 +86,11 @@ test('with a code map, Edit on canvas opens the merged map', async () => {
 // A screen with a spec, rendered previews and the ledger row the Factory writes for them.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
-async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [] } = {}) {
+async function withPreviews({ rendered = 'current', states = ['ready', 'empty'], alike = [], cfg = {} } = {}) {
   const { reg, dir } = copyRegistry('fixtures/ui-project');
   fs.cpSync(path.join(__dirname, '..', 'fixtures/ui-pack-registry'), path.join(dir, 'ui-pack-registry'), { recursive: true });
   const cfgFile = path.join(reg, 'designc.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app' }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), codebase: '../app', ...cfg }, null, 2));
   const specFile = path.join(reg, 'ui/specs/bordereaux.json');
   const pv = path.join(reg, 'ui/previews/bordereaux'), files = {};
   fs.mkdirSync(pv, { recursive: true });
@@ -172,4 +172,13 @@ test('Render previews does not ask when the spec changed since the last render',
   await page.locator('#sbBody [data-uirender="bordereaux"]').click();
   await expect(page.locator('#termBody')).toContainText('preview --registry');
   expect(asked).toEqual([]);
+});
+
+test('Render previews renders the new app (the UI repo designc.json names), not the codebase', async () => {
+  const { page } = await withPreviews({ rendered: 'old', cfg: { repos: { Ui: '../new-ui' }, ui: { repo: 'Ui' } } });
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.dismiss());
+  await page.locator('#sbBody [data-uirender="bordereaux"]').click();
+  await expect(page.locator('#termBody')).toContainText('new-ui');
+  await expect(page.locator('#termBody')).not.toContainText("/../app'");
 });
