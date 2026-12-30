@@ -123,7 +123,7 @@ test('the library read is wired through main, preload, and the ledger knows the 
 
 // ---- review fixes: library reads, registry parsing, honest report, the draft's write ----
 
-test('libraryExports: a symlink that leaves the codebase is refused for the entry, a manifest and a re-export', () => {
+test('libraryExports: a symlink that leaves the codebase is refused for the entry and a re-export', () => {
   const d = tmp(), out = tmp();
   put(out, { 'secret.d.ts': 'export declare const Leak: any;\n', 'pkg/package.json': JSON.stringify({ name: 'evil', types: 'index.d.ts' }), 'pkg/index.d.ts': 'export declare const Out: any;\n' });
   put(d, {
@@ -140,6 +140,18 @@ test('libraryExports: a symlink that leaves the codebase is refused for the entr
   assert.deepEqual(re.names, ['Ok']); // the re-export outside the codebase adds nothing
   assert.ok(Io.libraryExports(ent, '.', { name: 'viaentry' }).error); // the entry itself is outside
   assert.ok(Io.libraryExports(ent, '.', { name: 'wholepkg' }).error); // so is a package folder that is a link out
+});
+
+test('libraryExports: a package.json that is a symlink out of the codebase is refused, though the entry beside it is loadable', () => {
+  const d = tmp(), out = tmp();
+  put(out, { 'package.json': JSON.stringify({ name: 'manifest-only', types: 'index.d.ts' }) });
+  put(d, { 'node_modules/manifest-only/index.d.ts': 'export declare const Inside: any;\n' }); // in the repo and readable as the default entry
+  const control = Io.libraryExports([{ at: '.', dir: d }], '.', { name: 'manifest-only' });
+  fs.symlinkSync(path.join(out, 'package.json'), path.join(d, 'node_modules/manifest-only/package.json'));
+  const r = Io.libraryExports([{ at: '.', dir: d }], '.', { name: 'manifest-only' });
+  assert.ok(r.error, JSON.stringify(r)); // the manifest is outside, so the package is not read at all
+  assert.ok(!r.names || !r.names.includes('Inside'));
+  assert.ok(control.names || control.error); // (the control only documents what the entry alone gives)
 });
 
 test('libraryExports: ./forms.js re-exports resolve to forms.d.ts, forms.ts and forms.tsx', () => {
@@ -253,17 +265,21 @@ test('msMapDraft and msAddCors: a declined card is cancelled, a write that throw
 });
 
 test('msPickApp: the old app\'s library, registry and unmatched names go at once; its late read is discarded', async () => {
-  const pending = {};
-  const t = mapView({ host: { readCode: req => new Promise(resolve => { pending[req] = resolve; }), factoryKit: async () => ({ state: 'current' }) } });
-  t.run(`MS.reg = { file: 'a/r.ts', text: 'x', keys: ['A'] }; MS.map = { pkg: 'p' }; MS.libs = {}; MS.lib = { name: 'old' }; MS.detect.libraries = []`);
-  t.run(`MS.detect.apps[1].registry = true; MS.detect.apps[1].dependencies = ['@new/ui']`);
-  const p = t.run(`msPickApp('b')`);
+  const pending = {}, started = [];
+  const t = mapView({ host: { readCode: (_root, rel) => new Promise(resolve => { started.push(rel); pending[rel] = resolve; }), factoryKit: async () => ({ state: 'current' }) } });
+  t.run(`MS.reg = { file: 'a/old.ts', text: 'x', keys: ['Old'] }; MS.map = { pkg: 'p' }; MS.libs = {}; MS.lib = { name: 'old' }; MS.detect.libraries = []`);
+  const toB = t.run(`msPickApp('b')`);
   assert.equal(t.run('MS.reg'), null); assert.equal(t.run('MS.map'), null); assert.notEqual(t.run('MS.lib && MS.lib.name'), 'old');
   await new Promise(resolve => setImmediate(resolve));
-  const first = Object.keys(pending)[0];
-  t.run(`msPickApp('a')`); // the person changes their mind before b's registry arrives
-  pending[first] && pending[first]('export const components = { Stale };\n');
+  assert.deepEqual(started, ['b/ui-contract/registry.ts']); // B's read started before the switch back
+  const toA = t.run(`msPickApp('a')`); // the person changes their mind before B's registry arrives
   await new Promise(resolve => setImmediate(resolve));
-  await p;
-  assert.ok(!t.run('MS.reg && MS.reg.keys.includes("Stale")'));
+  assert.ok(started.includes('a/ui-contract/registry.ts'));
+  pending['a/ui-contract/registry.ts']('export const components = {\n  A,\n};\n');
+  await new Promise(resolve => setImmediate(resolve));
+  pending['b/ui-contract/registry.ts']('export const components = {\n  Stale,\n};\n'); // B answers last
+  await Promise.all([toB, toA]);
+  assert.equal(t.run('MS.app'), 'a');
+  assert.equal(t.run('JSON.stringify(MS.reg.keys)'), '["A"]');
+  assert.equal(t.run('MS.reg.file'), 'a/ui-contract/registry.ts');
 });

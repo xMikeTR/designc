@@ -167,6 +167,22 @@ test('user can walk the Real components checklist in order: kit, address, cross-
   const s = await states();
   expect([s.kit, s.address, s.cors, s.check]).toEqual(['done', 'done', 'done', 'done']);
   expect(s.compmap).toBe('done'); // the map is on disk now, so the row reads back as done
+
+  // Editing the saved address: Save appears while typing (the field keeps focus), and the old green check no longer applies once the new address is saved.
+  const input = row('address').locator('[data-ms-url]');
+  await expect(row('address').getByRole('button', { name: 'Save address' })).toHaveCount(0);
+  await input.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('?v=2');
+  await expect(row('address').getByRole('button', { name: 'Save address' })).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(`http://localhost:${port}/ui-contract/preview/mockup.html?v=2`);
+  await expect(row('check').locator('[data-ms-check=ok]')).toBeVisible(); // not saved yet: the check still tested the saved address
+  await row('address').getByRole('button', { name: 'Save address' }).click();
+  await expect(row('address')).toContainText('?v=2');
+  expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).ui.preview.url).toBe(`http://localhost:${port}/ui-contract/preview/mockup.html?v=2`);
+  await expect(row('check').locator('[data-ms-check]')).toHaveCount(0); // the green was for the old address
+  await expect(row('check')).toHaveAttribute('data-state', 'todo');
 });
 
 test('the preview kit row: missing, Add through a button press, then current (fake Factory kit command)', async () => {
