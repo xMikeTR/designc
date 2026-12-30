@@ -32,6 +32,22 @@ const UiScreens = (() => {
     return { entries: out, issues };
   }
 
+  // The repo key that holds the UI, or null when designc.json does not say. In order: `ui.repo` when it is a `repos` key; the one
+  // `repos` key that `ui.screens` names; the one `repos` key called Ui (any case). Never a guess between several candidates.
+  function uiRepo(cfg) {
+    const repos = cfg && plain(cfg.repos) ? Object.keys(cfg.repos) : [];
+    if (!repos.length) return null;
+    const ui = cfg.ui && plain(cfg.ui) ? cfg.ui : {};
+    if (typeof ui.repo === 'string' && repos.includes(ui.repo)) return ui.repo;
+    // Read ui.screens with the references keys too (as extraction does), then keep the writable `repos` keys.
+    const refs = cfg.references && plain(cfg.references) ? Object.keys(cfg.references).filter(k => !(plain(cfg.references[k]) && cfg.references[k].kind === 'data')) : []; // extraction reads screens from non-data references only
+    const named = [...reposNamed(ui.screens, [...new Set([...repos, ...refs])])].filter(r => repos.includes(r));
+    if (named.length === 1) return named[0];
+    if (named.length > 1) return null;
+    const uis = repos.filter(r => r.toLowerCase() === 'ui');
+    return uis.length === 1 ? uis[0] : null;
+  }
+
   // The repo keys at least one screen names.
   const reposNamed = (screens, known) => new Set(entries(screens, known).entries.map(e => e.repo));
 
@@ -73,6 +89,6 @@ const UiScreens = (() => {
     return m.added.length ? null : `A screen named ${n} is already in designc.json ui.screens. Pick another name.`;
   }
 
-  return { entries, reposNamed, add, candidates, check };
+  return { entries, uiRepo, reposNamed, add, candidates, check };
 })();
 if (typeof module !== 'undefined') module.exports = UiScreens;

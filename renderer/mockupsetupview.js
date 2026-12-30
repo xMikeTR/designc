@@ -3,7 +3,7 @@
    The rules (detection, the vite line, the config merge) are renderer/mockup-setup.js; reading and writing the codebase is main's
    mockup-setup-io.js. Loaded after mockupview.js (uses MV, A, host, $, esc, toast, readText, loadSettings, proposeCard, fileDiffHtml,
    toggleAgent, plural). Nothing here reaches the model, the gate or a handover. docs/mockups.md "Setting up real components". */
-const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null, fkAsked: false, gen: 0, libs: null, lib: null, reg: null, map: null, mapTok: 0 };
+const MS = { detect: null, error: null, app: '', url: null, kit: null, kitErr: null, force: false, res: {}, busy: '', fk: null, fkConfirm: false, fkMsg: null, fkAsked: false, gen: 0, libs: null, lib: null, reg: null, map: null, mapTok: 0, checkGen: 0 };
 const MS_LIB_KEY = () => `designc.mockup-lib:${A.root ? JSON.stringify(A.root) : ''}:${MS.app}`;
 const MS_KIT_KEY = () => `designc.mockup-kit:${A.root ? JSON.stringify(A.root) : ''}`;
 const MS_APP_KEY = () => `designc.mockup-app:${A.root ? JSON.stringify(A.root) : ''}`;
@@ -157,6 +157,7 @@ async function msSaveUrl() {
   try { await host.write('designc.json', JSON.stringify(r.cfg, null, 2) + '\n'); A.tree = await host.tree(); await loadSettings(); }
   catch (e) { MS.res.url = { ok: false, text: `Could not save designc.json: ${e.message}` }; renderMockups(); return 'failed'; }
   MS.res.url = { ok: true, text: `Saved ui.preview.url in designc.json: ${r.cfg.ui.preview.url}` };
+  MS.res.check = null; MS.checkGen++; // a saved address needs a fresh check, even if it goes back to one checked before
   renderMockups();
   return 'done';
 }
@@ -297,7 +298,7 @@ function msFix(key) {
 // The last check, only while it tested the address that is saved now (saving another address makes it stale).
 const msCheckShown = () => (MS.res.check && MS.res.check.url === (msSavedUrl() || '') ? MS.res.check : null);
 async function msCheck() {
-  const url = msSavedUrl() || '';
+  const url = msSavedUrl() || '', cg = MS.checkGen;
   MS.busy = 'check'; MS.res.check = null; renderMockups();
   let http; try { http = await host.mockupSetupCheck(url); } catch (e) { http = { ok: false, code: 'unreachable', reason: e.message }; }
   try { const d = await host.mockupSetupDetect(); if (d && !d.error) MS.detect = d; } catch { /* keep what was detected before */ } // the map may have been written since
@@ -308,7 +309,8 @@ async function msCheck() {
   if (MS.app !== appId) return 'cancelled';
   const rep = MockupSetup.checkReport({ http, hasMap: !!(app && app.registry), mapKeys: MS.reg ? MS.reg.keys : null, packNames: msPackNames(), screen: probe.error ? null : probe.name || null, probeError: probe.error || null, used: probe.used || null, mounted });
   const r = { ok: rep.ok, reason: rep.summary, reasons: rep.reasons, notes: rep.notes, url }; // the address it tested: shown only while that is still the saved one
-  MS.busy = ''; MS.res.check = r; renderMockups();
+  MS.busy = ''; if (cg !== MS.checkGen) { renderMockups(); return 'cancelled'; } // the address was saved again while this ran
+  MS.res.check = r; renderMockups();
   return r.ok ? 'done' : 'failed';
 }
 
@@ -382,9 +384,11 @@ function msRowHtml(r, app, kit, d, next) {
   const primary = r.key === next || r.key === 'start', kitState = kit ? kit.state : '';
   const fk = r.key === 'kit' && app ? ` data-ms-fkit="${kit.state}"` : '';
   const btns = [r.button, r.button2].filter(Boolean).map((b, i) => msRowBtn(b, { primary: primary && i === 0, busy: b.act.startsWith('kit:') && MS.busy === 'kit-add', kitState })).join(' ');
+  // The address row's Save sits after the field, so Tab from the field reaches it.
+  const slot = `<span data-ms-btns>${btns}</span>`, after = r.key === 'address' && r.state !== 'blocked';
   return `<section class="block" data-ms-row="${r.key}" data-state="${r.state}"${fk} ${r.state === 'blocked' ? 'style="opacity:.7"' : ''}>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span aria-hidden="true">${MS_ICON[r.state]}</span><b>${esc(r.label)}</b><span class="hint">${MS_ROW_NAME[r.state]}${r.key === next ? ', next' : ''}</span>
-      <span style="flex:1;min-width:220px;color:${col}">${text}</span><span data-ms-btns>${btns}</span></div>${r.state === 'blocked' ? '' : msRowBody(r.key, app, kit)}</section>`;
+      <span style="flex:1;min-width:220px;color:${col}">${text}</span>${after ? '' : slot}</div>${r.state === 'blocked' ? '' : msRowBody(r.key, app, kit)}${after ? `<div>${slot}</div>` : ''}</section>`;
 }
 
 // The one "Real components" page: the checklist, in the order to work in. Reached from the sidebar, the Mockups toolbar and the empty Mockups view.
@@ -398,7 +402,9 @@ function renderMockupSetup() {
   const sum = d ? `<div class="block"><div class="note" data-ms-found>${msSummary(d)}</div>${d.apps.length > 1 ? `<label class="chk">${d.apps.some(a => a.repo) ? 'App / repo' : 'App'} <select data-ms-app aria-label="App">${d.apps.map(a => `<option value="${esc(a.id)}" ${a.id === MS.app ? 'selected' : ''}>${esc(msLabel(a))} ${a.vite ? '(Vite)' : ''}</option>`).join('')}</select></label>` : ''}</div>` : '';
   const kit = msKitModel();
   const { rows, next } = MockupSetup.checklist(msFacts(d, app, kit));
+  const f = document.activeElement, keep = f && f.matches && f.matches('[data-ms-url]') ? [f.selectionStart, f.selectionEnd] : null;
   el.innerHTML = `<div class="mk">${head}<div style="padding:12px 16px;overflow:auto;display:grid;gap:12px;align-content:start;max-width:900px">${intro}${err}${sum}<div data-ms-list style="display:grid;gap:8px">${rows.map(r => msRowHtml(r, app, kit, d, next)).join('')}</div></div></div>`;
+  const box = keep && el.querySelector('[data-ms-url]'); if (box) { box.focus(); try { box.setSelectionRange(keep[0], keep[1]); } catch { /* not a text field */ } }
 }
 
 document.addEventListener('click', e => {

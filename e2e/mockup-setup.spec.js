@@ -178,7 +178,9 @@ test('user can walk the Real components checklist in order: kit, address, cross-
   await expect(input).toBeFocused();
   await expect(input).toHaveValue(`http://localhost:${port}/ui-contract/preview/mockup.html?v=2`);
   await expect(row('check').locator('[data-ms-check=ok]')).toBeVisible(); // not saved yet: the check still tested the saved address
-  await row('address').getByRole('button', { name: 'Save address' }).click();
+  await page.keyboard.press('Tab'); // Save sits after the field, so Tab reaches it
+  await expect(row('address').getByRole('button', { name: 'Save address' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(row('address')).toContainText('?v=2');
   expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).ui.preview.url).toBe(`http://localhost:${port}/ui-contract/preview/mockup.html?v=2`);
   await expect(row('check').locator('[data-ms-check]')).toHaveCount(0); // the green was for the old address
