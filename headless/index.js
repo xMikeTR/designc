@@ -265,7 +265,12 @@ function gateFiles(dir, cfg) {
   readFilesInto(files, dir, 'parity/scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'test-scenarios', GATE_EXTS.yaml);
   readFilesInto(files, dir, 'contracts/openapi', GATE_EXTS.yaml);
-  for (const f of ['contracts/out/result.json', 'design-tokens/tokens.json']) { try { files[f] = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { /* optional */ } }
+  for (const f of ['contracts/out/result.json', 'design-tokens/tokens.json', 'invariants.yaml']) {
+    // Optional; a path that leaves the registry through a symlink is refused, as the desktop's inside() does. A missing invariants file
+    // means none, but one that is there and cannot be read is a registry error (the gate would otherwise pass without its hard rules).
+    try { files[f] = fs.readFileSync(Paths.confine(dir, f), 'utf8'); }
+    catch (e) { if (f === 'invariants.yaml' && e.code !== 'ENOENT') files[f] = { unreadable: e.message }; }
+  }
   return files;
 }
 // Sibling registries (designc.json registries): only what a pin is read from, as the app's registryRead/registryList do.

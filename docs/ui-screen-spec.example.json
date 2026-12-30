@@ -1,0 +1,253 @@
+{
+  "$schema": "ui-screen-spec.schema.json",
+  "screen": "claims-list",
+  "component": "ClaimsList",
+  "intent": "Claims handlers browse open claims, filter by insurer and period, see the total reserve, and open one to read its details.",
+  "ticket": "ABC-123",
+  "template": "list-detail",
+  "data": {
+    "claims": {
+      "shape": "table",
+      "source": "GET /api/claims",
+      "description": "One row per open claim.",
+      "sample": [
+        {
+          "Insurer": "Harbour Mutual",
+          "Period": "2026-Q3",
+          "Reserve": "$120,000",
+          "Status": "Open"
+        },
+        {
+          "Insurer": "Northgate Re",
+          "Period": "2026-Q3",
+          "Reserve": "$45,500",
+          "Status": "Review"
+        },
+        {
+          "Insurer": "Summit Casualty",
+          "Period": "2026-Q2",
+          "Reserve": "$310,250",
+          "Status": "Open"
+        }
+      ]
+    },
+    "totalReserve": {
+      "shape": "money",
+      "source": "GET /api/claims/summary",
+      "sample": {
+        "amount": 475750,
+        "currency": "USD"
+      }
+    },
+    "selected": {
+      "shape": "record",
+      "source": "GET /api/claims/:id",
+      "sample": {
+        "Insurer": "Northgate Re",
+        "Period": "2026-Q3",
+        "Reserve": "$45,500",
+        "Status": "Review"
+      }
+    }
+  },
+  "slots": {
+    "header": [
+      {
+        "id": "hdr",
+        "component": "PageHeader",
+        "props": {
+          "title": "Claims"
+        }
+      }
+    ],
+    "header.actions": [
+      {
+        "id": "export",
+        "component": "Button",
+        "props": {
+          "label": "Export",
+          "variant": "secondary",
+          "onClick": "exportClaims"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Export"
+        }
+      },
+      {
+        "id": "retry",
+        "component": "Button",
+        "props": {
+          "label": "Retry",
+          "variant": "secondary",
+          "onClick": "retryLoad"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Retry"
+        }
+      },
+      {
+        "id": "clear-all",
+        "component": "Button",
+        "props": {
+          "label": "Clear all",
+          "variant": "secondary",
+          "onClick": "clearFilters"
+        },
+        "locator": {
+          "role": "button",
+          "name": "Clear all"
+        }
+      }
+    ],
+    "summary": [
+      {
+        "id": "premium",
+        "component": "MetricCard",
+        "props": {
+          "label": "Total reserve",
+          "tone": "neutral"
+        },
+        "bind": {
+          "value": "totalReserve"
+        },
+        "why": "Single headline figure for the filtered set"
+      }
+    ],
+    "filters": [
+      {
+        "id": "filters",
+        "component": "FilterBar",
+        "props": {
+          "fields": "insurer,period"
+        },
+        "locator": {
+          "role": "combobox",
+          "name": "Insurer"
+        }
+      }
+    ],
+    "main": [
+      {
+        "id": "table",
+        "component": "DataTable",
+        "props": {
+          "density": "compact",
+          "rowAction": "selectClaim"
+        },
+        "bind": {
+          "rows": "claims"
+        },
+        "why": "Many records, compared by cedant, period, premium",
+        "locator": {
+          "role": "grid",
+          "name": "Claims"
+        }
+      }
+    ],
+    "aside": [
+      {
+        "id": "detail",
+        "component": "DetailPanel",
+        "props": {
+          "title": "Claim"
+        },
+        "bind": {
+          "record": "selected"
+        }
+      }
+    ]
+  },
+  "states": {
+    "ready": {
+      "initial": true,
+      "description": "List loaded, a claim selected"
+    },
+    "loading": {
+      "description": "Reached from ready when the page asks for data again",
+      "pending": [
+        "claims",
+        "totalReserve",
+        "selected"
+      ]
+    },
+    "empty": {
+      "description": "Filter matches nothing",
+      "data": {
+        "claims": [],
+        "totalReserve": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "selected": null
+      }
+    },
+    "error": {
+      "description": "A request failed",
+      "failed": [
+        "claims",
+        "totalReserve"
+      ],
+      "error": "Claims could not be loaded",
+      "data": {
+        "selected": null
+      }
+    }
+  },
+  "transitions": [
+    {
+      "from": "ready",
+      "to": "loading",
+      "on": {
+        "event": "data requested"
+      }
+    },
+    {
+      "from": "loading",
+      "to": "ready",
+      "on": {
+        "event": "data arrives"
+      }
+    },
+    {
+      "from": "loading",
+      "to": "error",
+      "on": {
+        "event": "request fails"
+      }
+    },
+    {
+      "from": "error",
+      "to": "loading",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Retry"
+        }
+      }
+    },
+    {
+      "from": "ready",
+      "to": "empty",
+      "on": {
+        "fill": {
+          "role": "combobox",
+          "name": "Insurer"
+        }
+      }
+    },
+    {
+      "from": "empty",
+      "to": "ready",
+      "on": {
+        "click": {
+          "role": "button",
+          "name": "Clear all"
+        }
+      }
+    }
+  ],
+  "status": "minted",
+  "element": "claims-ui"
+}

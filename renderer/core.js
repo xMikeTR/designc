@@ -860,7 +860,7 @@ const Core = (() => {
       const seen = new Set(), said = new Set();
       for (const x of list) { if (seen.has(x.id) && !said.has(x.id)) { said.add(x.id); clauses.push({ kind: 'duplicate', text: `duplicate id ${x.id}`, [kind]: x.id }); } seen.add(x.id); }
     }
-    for (const e of registryErrors) clauses.push({ kind: 'registry', text: `${e.path} does not parse`, path: e.path });
+    for (const e of registryErrors) clauses.push({ kind: 'registry', text: e.text || `${e.path} does not parse`, path: e.path });
     const today = new Date(now).toISOString().slice(0, 10);
     const bound = decisions.filter(d => d.status === 'bound');
     // A build decision acknowledges a finding the code has to answer: it covers the finding while its work item is open.
@@ -1170,7 +1170,7 @@ const Core = (() => {
   const UI_STATES = ['ready', 'loading', 'empty', 'error', 'forbidden'];
   // Locator contract (slice 29): a case names the locators it uses (`uses`), each declared in `locators`
   // {name: {role, name}} with a role from this closed list; `label` is Playwright's getByLabel.
-  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
+  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'grid', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
   // How a criterion is verified: a list drawn from VERIFIED_BY; absent means ['ui'], so every file written before the field means what it did.
   // null when the field is there but is not a non-empty list of known values (acceptanceClauses says so).
   const VERIFIED_BY = ['ui', 'api', 'event', 'p'];
@@ -1400,7 +1400,7 @@ const Core = (() => {
   // (Improve joins on element names) and drop lines, messages, hints and related locations. Clauses and
   // findings are in canonical order, so diagnostic order never changes the record or its verdict.
   // What the gate reads from the registry besides the model file. `ledger/` is left out on purpose: recording must not make a run dirty.
-const GATE_INPUTS = ['decisions', 'requirements', 'scenarios', 'test-scenarios', 'acceptance', 'design-tokens', 'evals', 'behaviour', 'vocabulary', 'domain', 'ui', 'landings', 'features', 'designc.json'];
+const GATE_INPUTS = ['decisions', 'requirements', 'scenarios', 'test-scenarios', 'acceptance', 'design-tokens', 'evals', 'behaviour', 'vocabulary', 'domain', 'ui', 'landings', 'features', 'invariants.yaml', 'designc.json'];
 // Registry-relative changed files (from git status) that are gate inputs.
 function dirtyInputs(files, cfg) {
   const model = (cfg && cfg.model) || 'model/workspace.dsl';
