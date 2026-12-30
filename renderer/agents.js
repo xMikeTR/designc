@@ -6,7 +6,7 @@ const Agents = (() => {
   const READ = ['read_model', 'get_findings', 'get_gate', 'list_decisions', 'read_registry_file', 'get_code_map', 'search_codebase', 'read_code', 'get_telemetry', 'get_forecast', 'list_runs', 'explain_run'];
   const NO_TELEMETRY = READ.filter(t => t !== 'get_telemetry');
   // What the UI work reads: the specs, the pinned pack and the code's UI graph. Never ui/holdout/ (policy.js).
-  const UI_READ = ['read_ui_spec', 'read_ui_pack', 'get_ui_graph'];
+  const UI_READ = ['read_ui_spec', 'read_ui_spec_schema', 'read_ui_pack', 'get_ui_graph'];
   const LOAD_SKILL = 'load_skill';
 
   // The tool lists the old roles had. They are no longer chosen by anyone; they stay because designc.json `agents.<role>` is keyed by them.

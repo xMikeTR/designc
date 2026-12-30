@@ -68,6 +68,7 @@ async function composeTurn() {
   const call = async (name, args) => { const r = await mcp.call('tools/call', { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return unframe(r.content[0].text); };
   await say('Reading the pinned pack through designc. ');
   await tool('c1', 'designc: read_ui_pack', 'read', async () => `${JSON.parse(await call('read_ui_pack', {})).components.length} components`);
+  await tool('c1b', 'designc: read_ui_spec_schema', 'read', async () => `example ${JSON.parse(await call('read_ui_spec_schema', {})).example.screen}`);
   const base = JSON.parse(require('fs').readFileSync(path.join(cwd, 'ui/specs/bordereaux.json'), 'utf8'));
   const spec = { ...base, screen: 'orders', status: 'minted' };
   await tool('c2', 'designc: mint_ui_spec (broken)', 'other', () => call('mint_ui_spec', { screen: 'orders', spec: { ...spec, template: 'no-such-template' }, why: 'first try' }));

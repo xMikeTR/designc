@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tests read origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Git identity
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python compiler deps (PyYAML)
+        run: python3 -m pip install ./python
+      - run: npm ci
+      - name: Chromium for the browser tests in npm test
+        run: npx playwright install --with-deps chromium
+      - name: Lint ratchet
+        run: npm run lint
+      - name: Unit tests
+        run: xvfb-run -a npm test
