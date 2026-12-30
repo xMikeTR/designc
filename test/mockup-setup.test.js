@@ -501,6 +501,25 @@ test('a check result belongs to the address it tested: saving another address ma
   assert.equal(t.run('msCheckShown()'), null);
 });
 
+test('saving an address drops the check, so going back to a checked address needs a fresh check', async () => {
+  let file = '{}';
+  const t = kitView(async () => ({ state: 'current' }), {
+    MockupSetup: require('../renderer/mockup-setup.js'), readText: async () => file,
+    loadSettings: async () => { t.ctx.A.cfg = JSON.parse(file); },
+    host: { mockupSetupCheck: async () => ({ ok: true, reason: 'fine' }), write: async (_, text) => { file = text; }, tree: async () => [], factoryKit: async () => ({ state: 'current' }) },
+  });
+  t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
+  await t.run('msCheck()'); assert.equal(t.run('msCheckShown().ok'), true);
+  t.run(`MS.url = 'http://localhost:5174/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
+  t.run(`MS.url = 'http://localhost:5173/ui-contract/preview/mockup.html'`); await t.run('msSaveUrl()');
+  assert.equal(t.run('msCheckShown()'), null);
+  // a check that started before a save answers after it: dropped
+  t.run(`host.mockupSetupCheck = () => new Promise(resolve => { globalThis.done = resolve; })`);
+  const p = t.run('msCheck()'); await t.run('msSaveUrl()');
+  t.run(`globalThis.done({ ok: true, reason: 'late' })`); await p;
+  assert.equal(t.run('MS.res.check'), null);
+});
+
 test('Check kit pressed, then the registry changed before Factory answered: nothing is drawn for the old one', async () => {
   let release; let renders = 0;
   const t = kitView(() => new Promise(resolve => { release = resolve; }), { renderMockups() { renders++; }, A: { root: '/r', active: 'special:mockups', cfg: { dispatch: { command: 'factory-s2 run' } } } });
