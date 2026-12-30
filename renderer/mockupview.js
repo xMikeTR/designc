@@ -42,7 +42,7 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; if (typeof msReset === 'function') msReset(); }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name, out) { // out: the caller's own { error } slot, so a read failure flows back to the call that started it
   const root = mvRootKey();
@@ -72,13 +72,7 @@ async function mvWrite(name, text, push = true) {
   A.tree = tree;
   return { done: true };
 }
-// The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
-function mvGuideHtml(count) {
-  const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
-  const f = { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), asbuilt: !!A.asbuilt, hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, previewUrl: mvPreviewUrl() };
-  const rows = MockupSetup.checklist(f).map(r => `<div class="row" data-mg-row="${r.key}" data-done="${r.done}" style="display:flex;gap:10px;align-items:center;padding:6px 0"><span aria-hidden="true">${r.done ? '✓' : '○'}</span><span style="flex:1">${esc(r.text)}</span>${[r.button, r.button2].filter(Boolean).map(b => `<button class="btn${r.key === 'start' ? ' primary' : ''}" data-mg="${b.act}">${esc(b.label)}</button>`).join('')}</div>`).join('');
-  return `<div class="mk">${count ? `<div class="mk-bar"><button class="btn" data-mg="back">Back to mockups</button></div>` : ''}<div style="padding:16px;max-width:760px"><p>A mockup is a draft screen: look at it, click around, ask the agent to rearrange it. It lives in <code>mockups/</code> in this registry and never touches the model or the gate.</p><div class="block" data-mg-list><h3>Setup</h3>${rows}</div></div></div>`;
-}
+// The first-run checklist is the "Real components" page now (renderer/mockupsetupview.js): one ordered list for the sidebar, the toolbar and an empty view.
 function mvRefresh() { if (A.active === 'special:mockups') renderMockups(); if (A.activity === 'mockups') renderSidebar(); }
 
 // The disk changed under us (a person's editor, an ACP agent): a changed spec file is a new undo step.
@@ -215,7 +209,7 @@ function renderMockups() {
   if (MV.setup) return renderMockupSetup();
   const names = mvNames();
   if (!MV.name || !names.includes(MV.name)) MV.name = names[0] || null;
-  if (MV.guide || !MV.name) { el.innerHTML = mvGuideHtml(names.length); return; }
+  if (MV.guide || !MV.name) { mockupSetupOpen(); return; }
   const name = MV.name, cached = MV.cache[name];
   if (!cached && MV.loadErrors && MV.loadErrors[name]) { // the read failed: show why once, and wait for Reload instead of retrying forever
     el.innerHTML = `<div class="hint" style="padding:16px">Could not read mockups/${esc(name)}/spec.json (${esc(MV.loadErrors[name])}). Restore the file or check its permissions, then <button class="btn" data-mk="reload">Reload</button></div>`;
@@ -416,7 +410,7 @@ document.addEventListener('click', e => {
   if (MV.preview?.invalid && MV.preview.frame === $('#mkFrame') && ['agree', 'startchange', 'newdraft', 'acc', 'scn', 'jira'].includes(a)) return;
   if (a === 'new') mockupNew();
   else if (a === 'setup') mockupSetupOpen();
-  else if (a === 'guide') { MV.guide = true; MV.setup = false; openSpecial('special:mockups'); renderMockups(); }
+  else if (a === 'guide') mockupSetupOpen();
   else if (a === 'open') mockupOpen(b.dataset.name);
   else if (a === 'mode') { MV.mode = b.dataset.mode === 'select' ? 'select' : 'use'; document.querySelectorAll('[data-mk=mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === MV.mode))); mvPostMode(); }
   else if (a === 'undo') mvStep(-1);
@@ -443,12 +437,10 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-mg]'); if (!b) return;
   const a = b.dataset.mg;
-  if (a === 'back') { MV.guide = false; renderMockups(); }
-  else if (a === 'pinui') pinUi();
+  if (a === 'pinui') pinUi();
   else if (a === 'uipack') setUpUiPack();
   else if (a === 'extract') extractCodebase();
-  else if (a === 'setup') { MV.guide = false; mockupSetupOpen(); }
-  else if (a === 'new') { MV.guide = false; mockupNew(); }
+  else if (a === 'new') mockupNew();
   else if (a === 'screen') { openSpecial('special:codemap'); if (typeof cmGo === 'function') cmGo('ui', null); renderCodemap(); }
 });
 
