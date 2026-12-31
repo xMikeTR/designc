@@ -112,7 +112,7 @@ const RuntimeOverlay = (() => {
     for (const [id, was] of Object.entries((start && start.perItem) || {})) {
       const e = g.edges.find(x => x.id === id), cur = edges[id]; if (!e || !was.bad || !Number.isFinite(was.ms) || (cur.mark && cur.mark.status === 'bad')) continue;
       const a = rt.action({ from: e.src, items: was.rows }); if (!a || !(a.ms < was.ms)) continue;
-      const why = `✓ ${f(was.rows)} rows in ${t(a.ms)} (was ${t(was.ms)})`;
+      const why = `${f(was.rows)} rows in ${t(a.ms)} (was ${t(was.ms)})`;
       add({ key: `fix:${id}`, status: 'ok', target: { type: 'edge', id }, title: 'Fixed', why, value: a.ms, unit: 'ms' });
       cur.mark = { status: 'ok', why, glyph: GLYPH.ok }; cur.label = `${f(was.rows)} rows · ${t(a.ms)} (was ${t(was.ms)})`; cur.fixed = { rows: was.rows, ms: a.ms, wasMs: was.ms };
     }

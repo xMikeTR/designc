@@ -83,7 +83,7 @@ test('Play marks a per-item edge not met; fixing it during Play updates within a
   await expect(page.locator('#special .dcv-ov-line', { hasText: '×500 calls' })).toHaveCount(0, { timeout: 10000 });
   await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]').first()).toBeVisible();
   // the arrow itself now has the tick and its popover says what changed, against the design as it stood at ▶ (no pinned baseline)
-  await expect(page.locator('#plPop')).toContainText(/✓ 500 rows in 2\.\d s \(was 16\d s\)/);
+  await expect(page.locator('#plPop')).toContainText(/✓ Fixed: 500 rows in 2\.\d s \(was 16\d s\)/);
   await expect(page.locator('#plPop #plCurve')).toBeVisible();
   await expect(page.locator('#special .dcv-ov-line', { hasText: /\(was 16\d s\)/ })).toBeVisible();
   await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]')).toHaveCount(2);   // Clerk and the arrow
