@@ -122,8 +122,8 @@ async function mockupFromScreen(screen) {
   toast(`Mockup ${name} drafted from ${plural(d.skeleton.placements.length, 'control')} in the code map${notes ? `; ${plural(notes, 'control')} had no role or name and was left out` : ''}.`, 'info');
   mockupOpen(name);
 }
-async function mockupNew() {
-  const raw = await askText('Name the new screen (lower case letters, digits and hyphens)');
+async function mockupNew(preset) {
+  const raw = typeof preset === 'string' ? preset : await askText('Name the new screen (lower case letters, digits and hyphens)');
   if (raw == null) return;
   const name = Mockup.slug(raw);
   if (!Mockup.validName(name)) return toast('A screen name starts with a letter and uses lower case letters, digits and hyphens.', 'warning');
