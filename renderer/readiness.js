@@ -3,7 +3,7 @@
    view gathered (readinessview.js). A fact that is absent (its probe failed, timed out, or does not apply) makes the need 'unknown',
    never 'missing': the page must not claim something is wrong that it could not look at.
    facts: {cfgExists, cfg, kind, modelExists, settingsPending, env: {NAME: bool}, acp: [key], specs: [{path, ok}],
-           cmd: {programFound}, repo: {exists, repo, base}, deps: depsCheck(), parity: parityTools(), scanners: [{tool, state}]} */
+           missingScreens: [{name, file}], cmd: {programFound}, scannerPlan: {tool: 'install line'|null}, repo: {exists, repo, base}, deps: depsCheck(), parity: parityTools(), scanners: [{tool, state}]} */
 const Readiness = (() => {
   const S = typeof module === 'object' && module.exports ? require('./setup.js') : Setup;
   const F = typeof module === 'object' && module.exports ? require('./factorycheck.js') : FactoryCheck;
@@ -36,12 +36,12 @@ const Readiness = (() => {
         const c = cfgOf(f), llm = c.llm, acpN = Array.isArray(f.acp) ? f.acp.length : null;
         if (acpN > 0) return ok(`${acpN} ACP agent${acpN === 1 ? '' : 's'} listed.`);
         const prov = L.provider(llm);
-        if (prov === 'claude-code') return unknown('Set to your Claude subscription. Whether you are signed in cannot be checked from here.', { label: 'Run claude login once in a terminal', action: null, terminal: true });
+        if (prov === 'claude-code') return unknown('Set to your Claude subscription. Whether you are signed in cannot be checked from here.', { label: 'Sign in to Claude', action: 'claudelogin', terminal: false });
         if (S.llmReady(llm)) {
           const names = S.envNames({ llm });
           if (!obj(f.env)) return unknown('A model is set, but the key variable could not be checked.');
           const un = envUnset(f, names);
-          return un.length ? missing(`A model is set, but ${un.join(', ')} is not set in the environment.`, { label: `Set ${un.join(', ')} outside the app`, action: 'setup:llm', terminal: true }) : ok('A model is set and its key variable is set.');
+          return un.length ? missing(`A model is set, but ${un.join(', ')} is not set. Set ${un.length === 1 ? 'this variable' : 'these variables'} in the environment designc starts from, then restart designc.`, { label: `Set ${un.join(', ')} outside the app`, action: 'setup:llm', terminal: true }) : ok('A model is set and its key variable is set.');
         }
         if (acpN === null) return unknown('A model is not set, and the ACP agent list could not be read.');
         return missing('No model is set and no ACP agent is listed.');
@@ -52,7 +52,7 @@ const Readiness = (() => {
       check: f => {
         if (!obj(f.env)) return unknown('The key variables could not be checked.');
         const un = envUnset(f, S.envNames({ langfuse: cfgOf(f).langfuse }));
-        return un.length ? missing(`${un.join(', ')} ${un.length === 1 ? 'is' : 'are'} not set in the environment.`) : ok('Both key variables are set.');
+        return un.length ? missing(`${un.join(', ')} ${un.length === 1 ? 'is' : 'are'} not set. Set ${un.length === 1 ? 'it' : 'them'} in the environment designc starts from, then restart designc.`) : ok('Both key variables are set.');
       } },
     { id: 'screens', feature: 'Screens', label: 'Screen specs read cleanly', kinds: ['design', 'ui'],
       fix: { label: 'Open the spec', action: 'file', terminal: false },
@@ -64,6 +64,15 @@ const Readiness = (() => {
         const names = bad.map(s => String(s.path).split('/').pop().replace(/\.json$/, ''));
         return missing(`Cannot read the spec for ${names.join(', ')}.`, { label: `Open ${names[0]}`, action: `file:${bad[0].path}`, terminal: false });
       } },
+    { id: 'screens-named', feature: 'Screens', label: 'Every screen the design names has a spec', kinds: ['design', 'ui'],
+      check: f => {
+        if (!Array.isArray(f.missingScreens)) return unknown('The screens the design names could not be checked.');
+        if (!f.missingScreens.length) return ok('Every screen the design names has a spec.');
+        const names = [...new Set(f.missingScreens.map(x => x.name))], first = f.missingScreens.find(x => x.name === names[0]);
+        const list = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
+        const fix = SLUG.test(names[0]) ? { label: `Draft the spec for ${names[0]}`, action: `mockup:${names[0]}`, terminal: false } : first.file ? { label: `Open ${first.file.split('/').pop()}`, action: `file:${first.file}`, terminal: false } : undefined;
+        return missing(`The design names ${names.length === 1 ? 'a screen' : 'screens'} with no spec in ui/specs: ${list}.`, fix);
+      } },
     { id: 'dispatch', feature: 'Factory', label: 'Dispatch is configured', kinds: DESIGN,
       fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
       check: f => {
@@ -73,7 +82,7 @@ const Readiness = (() => {
       } },
     { id: 'program', feature: 'Factory', label: 'The Factory program is installed', kinds: DESIGN,
       applies: f => !has(f.cfg) || !F.derive(cfgOf(f).dispatch).unconfigured,
-      fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
+      fix: { label: 'Choose the program…', action: 'chooseprogram', terminal: false },
       check: f => {
         const d = F.derive(cfgOf(f).dispatch);
         if (d.error) return unknown('The Dispatch command does not name a program yet.');
@@ -98,12 +107,12 @@ const Readiness = (() => {
         return d.missing && d.missing.length ? missing(`${d.missing.join(' and ')} ${d.missing.length === 1 ? 'is' : 'are'} not installed in the codebase.`) : ok('Playwright and axe-core are installed in the codebase.');
       } },
     { id: 'parity', feature: 'Parity', label: 'Playwright and Chromium are available', kinds: DESIGN,
-      fix: { label: 'Needs a terminal', action: null, terminal: true },
+      fix: { label: 'Install the browser', action: 'installchromium', terminal: false },
       check: f => {
         const p = f.parity;
         if (!obj(p)) return unknown('Could not check the parity tools.');
-        if (!p.playwright) return missing('Playwright is not installed with this copy of designc. Run npm install in the designc folder.');
-        if (!p.chromium) return missing(`Chromium is not downloaded.${p.install ? ` Run: node ${p.install} install chromium` : ''}`);
+        if (!p.playwright) return missing('Playwright is not installed with this copy of designc. Run npm install in the designc folder.', { label: 'Needs a terminal', action: null, terminal: true });
+        if (!p.chromium) return p.install ? missing('Chromium is not downloaded. The button downloads it with Playwright.') : missing('Chromium is not downloaded, and this copy of designc has no installer for it.', { label: 'Needs a terminal', action: null, terminal: true });
         return ok('Playwright and Chromium are installed.');
       } },
     { id: 'scanners', feature: 'Security scan', label: 'Code scanners are installed', kinds: DESIGN,
@@ -113,10 +122,43 @@ const Readiness = (() => {
         if (!Array.isArray(f.scanners)) return unknown('The scanners could not be checked.');
         const bad = f.scanners.filter(s => s.state === 'missing');
         const failed = f.scanners.filter(s => s.state === 'failed');
-        if (bad.length) return missing(`${bad.map(s => s.tool).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not installed.`);
+        if (bad.length) {
+          const can = f.scannerPlan && bad.find(s => f.scannerPlan[s.tool]);
+          return missing(`${bad.map(s => s.tool).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not installed.`, can ? { label: `Install ${can.tool}`, action: `installscanner:${can.tool}`, terminal: false } : undefined);
+        }
         return failed.length ? unknown(`${failed.map(s => s.tool).join(', ')} did not answer.`) : ok('gitleaks, osv-scanner and semgrep are installed.');
       } },
   ];
+
+  // The same name rule as a Mockups screen (Mockup.validName), so "Draft the spec" can open New screen with it.
+  const SLUG = /^[a-z][a-z0-9-]*$/;
+
+  // The screens the design names that have no spec, from what the gate and the feature reader already computed (no second resolver):
+  // DC015 clauses and warnings whose ref targets a screen and did not resolve, and FM001 "screen "X" has no spec in ui/specs/" problems.
+  // -> [{name, file}], de-duplicated by name and file.
+  function missingScreens({ gate, featureProblems } = {}) {
+    const out = [], seen = new Set();
+    const add = (name, file) => { const k = `${name}|${file}`; if (name && !seen.has(k)) { seen.add(k); out.push({ name, file: file || null }); } };
+    for (const c of [...((gate && gate.clauses) || []), ...((gate && gate.warnings) || [])]) if (c && c.kind === 'ref' && c.ref && c.ref.target === 'screen' && c.ref.kind === 'unresolved') add(String(c.ref.value), c.file);
+    for (const p of featureProblems || []) { const m = p && /screen "([^"]+)" has no spec in ui\/specs\//.exec(String(p.msg)); if (m) add(m[1], p.path); }
+    return out;
+  }
+
+  // The dispatch section with its program replaced: every command whose first word is `exe` now starts with `abs` (double-quoted when it has a
+  // space). -> the new section, or null when nothing named exe. Pure; the caller writes it through the same save path as Set up.
+  function withProgram(dispatch, exe, abs) {
+    if (!obj(dispatch) || typeof exe !== 'string' || typeof abs !== 'string' || !abs || /["\r\n]/.test(abs)) return null;
+    const lead = /^(\s*)("[^"]*"|'[^']*'|\S+)/, q = /\s/.test(abs) ? `"${abs}"` : abs;
+    let changed = false;
+    const fixCmd = c => {
+      const m = typeof c === 'string' ? lead.exec(c) : null;
+      if (!m || F.words(m[2])[0] !== exe) return c;
+      changed = true; return m[1] + q + c.slice(m[0].length);
+    };
+    const walk = d => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, ['command', 'check', 'resume', 'stop', 'pause'].includes(k) ? fixCmd(v) : obj(v) ? walk(v) : v]));
+    const out = walk(dispatch);
+    return changed ? out : null;
+  }
 
   const applicable = (n, f) => (!n.kinds || n.kinds.includes(kindOf(f))) && (!n.applies || n.applies(f));
 
@@ -136,7 +178,7 @@ const Readiness = (() => {
     return { groups, rows, summary: { missing: count('missing'), unknown: count('unknown'), ok: count('ok') } };
   }
 
-  const m = { NEEDS, evaluate };
+  const m = { NEEDS, evaluate, missingScreens, withProgram };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

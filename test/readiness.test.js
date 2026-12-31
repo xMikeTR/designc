@@ -5,7 +5,7 @@ const R = require('../renderer/readiness.js');
 const good = () => ({
   cfgExists: true, kind: 'design', modelExists: true, settingsPending: false,
   cfg: { model: 'model/workspace.dsl', codebase: '../app', llm: { provider: 'anthropic', model: 'm' }, dispatch: { command: 'factory-s2 run {handover}' } },
-  env: { ANTHROPIC_API_KEY: true }, acp: [], specs: [{ path: 'ui/specs/home.json', ok: true }],
+  env: { ANTHROPIC_API_KEY: true }, acp: [], specs: [{ path: 'ui/specs/home.json', ok: true }], missingScreens: [],
   cmd: { program: 'factory-s2', programFound: true }, repo: { exists: true, repo: true, base: true },
   deps: { deps: [], missing: [] }, parity: { playwright: true, chromium: true, install: '/x/cli.js' },
 });
@@ -38,11 +38,12 @@ test('no model and no ACP agent is missing; a model with an unset key needs the 
   assert.strictEqual(x.fix.terminal, true);
 });
 
-test('the claude-code provider gives a terminal fix', () => {
+test('the claude-code provider gives a sign-in button and stays unknown', () => {
   const f = good(); f.cfg.llm = { provider: 'claude-code' }; f.acp = [];
   const x = row(R.evaluate(f), 'agent');
-  assert.strictEqual(x.fix.terminal, true);
-  assert.match(x.fix.label, /claude login/);
+  assert.strictEqual(x.state, 'unknown');
+  assert.strictEqual(x.fix.action, 'claudelogin');
+  assert.match(x.fix.label, /Sign in to Claude/);
 });
 
 test('absent facts are unknown, never missing', () => {
@@ -65,7 +66,7 @@ test('a factory program that is not on PATH is missing and names the program', (
   const x = row(R.evaluate(f), 'program');
   assert.strictEqual(x.state, 'missing');
   assert.match(x.why, /factory-s2/);
-  assert.strictEqual(x.fix.action, 'setup:dispatch');
+  assert.strictEqual(x.fix.action, 'chooseprogram');
 });
 
 test('langfuse and scanners only count when configured; a bad spec names its file', () => {
@@ -77,4 +78,65 @@ test('langfuse and scanners only count when configured; a bad spec names its fil
   const s = row(R.evaluate(f), 'screens');
   assert.match(s.why, /cart/);
   assert.strictEqual(s.fix.action, 'file:ui/specs/cart.json');
+});
+
+test('screens the design names with no spec: names capped at 5, fix opens New screen or the file', () => {
+  const f = good(); delete f.missingScreens;
+  assert.strictEqual(row(R.evaluate(f), 'screens-named').state, 'unknown');
+  f.missingScreens = [];
+  assert.strictEqual(row(R.evaluate(f), 'screens-named').state, 'ok');
+  f.missingScreens = [{ name: 'cart', file: 'work/W-1.yaml' }];
+  let x = row(R.evaluate(f), 'screens-named');
+  assert.strictEqual(x.state, 'missing');
+  assert.match(x.why, /cart/);
+  assert.strictEqual(x.fix.action, 'mockup:cart');
+  f.missingScreens = [{ name: 'Cart Page', file: 'work/W-1.yaml' }];
+  assert.strictEqual(row(R.evaluate(f), 'screens-named').fix.action, 'file:work/W-1.yaml');
+  f.missingScreens = 'abcdefg'.split('').map(n => ({ name: n, file: null }));
+  x = row(R.evaluate(f), 'screens-named');
+  assert.match(x.why, /a, b, c, d, e and 2 more/);
+});
+
+test('missingScreens reuses the gate and feature results', () => {
+  const gate = { clauses: [{ kind: 'ref', file: 'work/W-1.yaml', ref: { target: 'screen', kind: 'unresolved', value: 'cart' } }, { kind: 'ref', ref: { target: 'element', kind: 'unresolved', value: 'x' } }], warnings: [] };
+  const featureProblems = [{ path: 'features/f.yaml', msg: 'f: screen "home" has no spec in ui/specs/. Name a screen that has one or mint the spec first.' }, { path: 'features/g.yaml', msg: 'other' }];
+  assert.deepStrictEqual(R.missingScreens({ gate, featureProblems }), [{ name: 'cart', file: 'work/W-1.yaml' }, { name: 'home', file: 'features/f.yaml' }]);
+  assert.deepStrictEqual(R.missingScreens({}), []);
+});
+
+test('fix ids per state: chromium, claude sign-in, program, scanners', () => {
+  let f = good(); f.parity = { playwright: true, chromium: false, install: '/x/cli.js' };
+  assert.strictEqual(row(R.evaluate(f), 'parity').fix.action, 'installchromium');
+  f.parity = { playwright: false, chromium: false, install: null };
+  assert.strictEqual(row(R.evaluate(f), 'parity').fix.action, null);
+  f.parity = { playwright: true, chromium: false, install: null };
+  assert.strictEqual(row(R.evaluate(f), 'parity').fix.terminal, true);
+  f = good(); f.cfg.llm = { provider: 'claude-code' }; f.acp = [];
+  const a = row(R.evaluate(f), 'agent');
+  assert.deepStrictEqual([a.state, a.fix.action, a.fix.terminal], ['unknown', 'claudelogin', false]);
+  f = good(); f.cmd = { program: 'factory-s2', programFound: false };
+  assert.strictEqual(row(R.evaluate(f), 'program').fix.action, 'chooseprogram');
+  f = good(); f.cfg.audit = {}; f.scanners = [{ tool: 'gitleaks', state: 'missing' }, { tool: 'semgrep', state: 'missing' }];
+  assert.strictEqual(row(R.evaluate(f), 'scanners').fix.action, 'setup:scanners');
+  f.scannerPlan = { gitleaks: null, osv: null, semgrep: 'python3 -m pip install semgrep' };
+  assert.strictEqual(row(R.evaluate(f), 'scanners').fix.action, 'installscanner:semgrep');
+});
+
+test('secret key rows say which names to set and keep their terminal fix', () => {
+  const g = good(); g.env = { ANTHROPIC_API_KEY: false }; g.acp = [];
+  assert.match(row(R.evaluate(g), 'agent').why, /ANTHROPIC_API_KEY is not set\. Set this variable/);
+  const f = good(); f.cfg.langfuse = {}; f.env.LANGFUSE_PUBLIC_KEY = false; f.env.LANGFUSE_SECRET_KEY = false;
+  const x = row(R.evaluate(f), 'langfuse');
+  assert.match(x.why, /LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY are not set/);
+  assert.strictEqual(x.fix.terminal, true);
+});
+
+test('withProgram swaps the program in every dispatch command that starts with it', () => {
+  const d = { command: 'factory-s2 run {handover}', check: 'factory-s2 check', resume: 'other x' };
+  assert.deepStrictEqual(R.withProgram(d, 'factory-s2', '/opt/f/factory-s2'), { command: '/opt/f/factory-s2 run {handover}', check: '/opt/f/factory-s2 check', resume: 'other x' });
+  assert.strictEqual(R.withProgram(d, 'factory-s2', '/opt/my f/x').command, '"/opt/my f/x" run {handover}');
+  assert.deepStrictEqual(R.withProgram({ a: { command: 'factory-s2 run' } }, 'factory-s2', '/p'), { a: { command: '/p run' } });
+  assert.strictEqual(R.withProgram(d, 'nope', '/p'), null);
+  assert.strictEqual(R.withProgram(d, 'factory-s2', '/p"; rm'), null);
+  assert.strictEqual(R.withProgram(undefined, 'factory-s2', '/p'), null);
 });

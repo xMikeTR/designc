@@ -14,10 +14,14 @@ Date: 2026-12-31
 ## Decisions
 - A fact that is absent is `unknown`, never `missing`: the page does not claim a fault it could not look at.
 - Kinds with no model (study, domain, ui packs) skip the model and Factory needs.
-- claude-code provider: the sign-in cannot be checked, so the row is `unknown` with a terminal fix (`claude login`).
+- claude-code provider: the sign-in cannot be checked, so the row is `unknown` with a Sign in button (`claude login` in the Terminal).
 
 ## Still needs a terminal (honest gaps)
 - Setting an environment variable (model key, Langfuse keys).
-- `claude login`.
-- Downloading Chromium or installing Playwright for Parity.
-- Installing the Factory program itself.
+- Installing Playwright itself for Parity (the browser download is a button), and installing the Factory program (the button only points designc at it).
+- Installing a scanner when no package manager is on PATH.
+
+## Fixes without a terminal
+
+- Screens row: "Every screen the design names has a spec", from the gate's DC015 clauses and the feature reader's problems (no second resolver). Fix: Mockups New screen with that name, else open the file that names it.
+- Install the browser (Parity), Install a scanner, Sign in to Claude, Choose the program: each runs from a click; the first two ask first with the exact command. Secret keys are unchanged: the row names the variables to set.

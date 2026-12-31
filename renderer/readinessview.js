@@ -14,7 +14,7 @@ function gatherReadiness() {
     const cfg = A.cfg || {}, kind = A.kind || 'design';
     const dispatch = FactoryCheck.derive(cfg.dispatch);
     const modelRel = cfg.model || 'model/workspace.dsl';
-    const [cfgExists, modelExists, status, env, acp, cmd, repo, deps, parity, scanners] = await Promise.all([
+    const [cfgExists, modelExists, status, env, acp, cmd, repo, deps, parity, scanners, scannerPlan] = await Promise.all([
       rdProbe(() => host.exists('designc.json')),
       rdProbe(() => host.exists(modelRel)),
       rdProbe(() => host.settingsStatus()),
@@ -25,9 +25,12 @@ function gatherReadiness() {
       cfg.codebase ? rdProbe(() => host.depsCheck()) : undefined,
       rdProbe(() => host.parityTools()),
       cfg.audit && typeof cfg.audit === 'object' ? rdProbe(() => host.setupScanners()) : undefined,
+      cfg.audit && typeof cfg.audit === 'object' ? rdProbe(() => host.scannerPlan()) : undefined,
     ]);
+    // Reused, not recomputed: the gate's DC015 clauses and the feature reader's FM001 problems already say which named screens have no spec.
+    const missingScreens = A.gate ? Readiness.missingScreens({ gate: A.gate, featureProblems: A.featureProblems }) : undefined;
     const specs = A.ui && Array.isArray(A.ui.specs) ? A.ui.specs.map(f => { let o = null; try { o = JSON.parse(f.text); } catch { /* not JSON */ } return { path: f.path, ok: !!o && typeof o === 'object' && !Array.isArray(o) }; }) : (A.ui === null ? [] : undefined);
-    const facts = { cfgExists, cfg: A.cfg, kind, modelExists, settingsPending: status ? !!status.needsApproval : undefined, env, acp: acp ? Object.keys(acp) : undefined, specs, cmd, repo, deps, parity, scanners };
+    const facts = { cfgExists, cfg: A.cfg, kind, modelExists, settingsPending: status ? !!status.needsApproval : undefined, env, acp: acp ? Object.keys(acp) : undefined, specs, missingScreens, cmd, repo, deps, parity, scanners, scannerPlan };
     if (A.root !== root) return null;   // another folder opened meanwhile
     const r = Readiness.evaluate(facts);
     A.ready = { rows: r.rows, groups: r.groups, summary: r.summary, at: Date.now() };
@@ -64,7 +67,34 @@ function readinessFix(action) {
   if (id === 'approve') return approveSettings();
   if (id === 'installdeps') return installTestDeps();
   if (id === 'file') return openFile(arg);
+  if (id === 'mockup') return typeof mockupNew === 'function' ? mockupNew(arg) : undefined;
+  if (id === 'installchromium') return runParity('parity-chromium', {}, null, true);
+  if (id === 'installscanner') return runCommand('scanner-install', { tool: arg }, { label: 'Installing', done: `${arg} installed`, fail: `Installing ${arg}`, confirm: true });
+  if (id === 'claudelogin') return claudeSignIn();
+  if (id === 'chooseprogram') return chooseFactoryProgram();
   return undefined;
+}
+// Sign in to Claude: `claude login` typed into the app's Terminal on click (it opens a browser and waits, so it needs a real terminal).
+// The row stays unknown: whether you are signed in cannot be checked from here.
+async function claudeSignIn() {
+  const pre = termReadiness(TM.id ? await host.termStatus(TM.id) : null, TM, A.platform);
+  if (pre.error) { toast(pre.error, 'error'); return false; }
+  if (pre.restart && !confirm('The Terminal is in use. Close it and start a fresh shell to run claude login?')) return false;
+  return runInTerminal('claude login', 'Sign in', !!pre.restart);
+}
+// The Factory program: a native file picker (main), then its absolute path replaces the program in designc.json's dispatch commands,
+// saved with the same write as Set up so folder settings approval still applies. Nothing is installed.
+async function chooseFactoryProgram() {
+  const exe = FactoryCheck.derive((A.cfg || {}).dispatch).exe;
+  if (!exe) { toast('Set a Dispatch command first (Set up, Dispatch).', 'warning'); return false; }
+  const r = await host.pickProgram().catch(e => ({ error: e.message }));
+  if (!r || r.cancelled || r.error) { if (r && r.error) toast(r.error, 'error'); return false; }
+  let cfg; try { cfg = JSON.parse(await host.read('designc.json')); } catch { toast('designc.json could not be read, so nothing was changed. Open Set up to fix it.', 'error'); return false; }
+  const next = Readiness.withProgram(cfg.dispatch, exe, r.path);
+  if (!next) { toast(`designc.json has no Dispatch command that starts with ${exe}, so nothing was changed.`, 'warning'); return false; }
+  await host.write('designc.json', JSON.stringify({ ...cfg, dispatch: next }, null, 2) + '\n');
+  toast(`Dispatch now runs ${r.path}. designc.json changed, so approve it in Readiness.`, 'info');
+  return true;
 }
 document.addEventListener('click', async ev => {
   const t = ev.target.closest && ev.target.closest('[data-rd]'); if (!t) return;

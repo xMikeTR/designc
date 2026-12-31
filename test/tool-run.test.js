@@ -95,3 +95,13 @@ test('runCommand: a non-zero exit is an error naming the exit code; a refusal is
   assert.equal(await u.run('preview', {}, {}), null);
   assert.equal(u.toasts.at(-1)[1], 'error');
 });
+
+test('scanner-install: the fixed line from the Set up table, only when its package manager is here', () => {
+  const lin = { ...ctx, platform: 'linux', has: () => true };
+  assert.deepEqual(b('scanner-install', { tool: 'semgrep' }, lin).steps, [{ exe: 'python3', args: ['-m', 'pip', 'install', 'semgrep'] }]);
+  assert.equal(b('scanner-install', { tool: 'gitleaks' }, lin).display, 'brew install gitleaks');
+  assert.deepEqual(b('scanner-install', { tool: 'osv' }, { ...ctx, platform: 'win32', has: () => true }).steps, [{ exe: 'scoop', args: ['install', 'osv-scanner'] }]);
+  assert.match(b('scanner-install', { tool: 'gitleaks' }, { ...lin, has: () => false }).error, /no supported package manager/);
+  for (const t of ['x', 'gitleaks; rm', undefined]) assert.ok(b('scanner-install', { tool: t }, lin).error, String(t));
+  assert.deepEqual(ToolRun.scannerInstall('semgrep', 'darwin'), { exe: 'brew', args: ['install', 'semgrep'] });
+});
