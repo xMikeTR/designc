@@ -33,10 +33,12 @@ const RuntimeActions = (() => {
           return t.rule.slots ? t.rule.slots(t, { p, held: hh.slots }) : Infinity;
         }));
         const par = (e.fanout || (n.parallel ? 'parallel' : 'sequential')) === 'parallel';
-        // A holder's remaining time is waited out once, when the chain starts: after that a slot is free for every call. So take the wait
+        // A holder's remaining time (and a cold pool's resume) is waited out once, when the chain starts: after that a slot is free for every call. So take the wait
         // out of each call and add it once (the same call with the holder's time left at 0 is the call without the wait).
         const keep = {}; for (const k of [e.dst, ...one.touched]) { const sl = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 }; keep[k] = { slots: sl.slots, leftMs: 0 }; }
-        const free = timeCall(g, state, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next), wait = Math.max(0, one.ms - free.ms);
+        // A suspended pool resumes once too: the first call wakes it, the rest find it running.
+        const warm = { ...state, s: { ...state.s } }; for (const k of Object.keys(keep)) if (warm.s[k]) warm.s[k] = { ...warm.s[k], susp: false, resumeLeft: 0 };
+        const free = timeCall(g, warm, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next), wait = Math.max(0, one.ms - free.ms);
         times.push(wait + (par ? Math.ceil(rows / Math.max(1, slots)) * free.ms : rows * free.ms));
         calls += rows * one.calls; touched.push(...one.touched);
       } else {

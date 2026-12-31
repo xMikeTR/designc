@@ -47,3 +47,9 @@ test('bounded and deterministic', () => {
   assert.ok(a.stats.evaluations <= Ex.MAX_EVAL);
   assert.deepEqual(a.rows.map(x => x.text), b.rows.map(x => x.text));
 });
+test('a cold warehouse is resumed once per drop, not once per row', () => {
+  const w = sc(explore(withSched('daily 02:00')));
+  assert.deepEqual(w.conditions.cold, ['Orders Warehouse']);
+  // warm: 500 × (300 ms + 5 ms) = 152.5 s plus the API; cold adds the 2 s resume once
+  assert.ok(w.value > 160000 && w.value < 180000, w.text);
+});
