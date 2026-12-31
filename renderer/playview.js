@@ -5,7 +5,7 @@ const PlayView = { sim: null, state: null, model: null, domModel: null, over: {}
 A.play = { on: false, startedAt: 0, over: {} };
 const PLAY_W = 136, PLAY_H = 58, PLAY_GAP_X = 70, PLAY_GAP_Y = 24, PLAY_HIST = 120;
 const PLAY_METRICS = [['lat', 'End-to-end latency', v => (Number.isFinite(v) ? `${Runtime.fmt(v)} ms` : '-')], ['ok', 'Success', v => (Number.isFinite(v) ? `${Runtime.fmt(v, 1)} %` : '-')],
-  ['thr', 'Throughput', v => `${Runtime.fmt(v)} req/s`], ['lag', 'Event lag', v => (Number.isFinite(v) ? `${Runtime.fmt(v, 1)} s` : 'never catches up')], ['cost', 'Snowflake', v => `${Runtime.fmt(v, 1)} credits/h`]];
+  ['thr', 'Throughput', v => `${Runtime.fmt(v)} req/s`], ['lag', 'Event lag', v => (Number.isFinite(v) ? `${Runtime.fmt(v, 1)} s` : 'never catches up')], ['cost', 'Cost', v => `${Runtime.fmt(v, 1)} credits/h`]];
 
 function playReduced() { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
@@ -126,16 +126,20 @@ function playDraw() {
 
 // The panel under the bar: the open action (Drop N rows: time against rows, as modelled and as one batch call) or the long run's readout.
 // Plain SVG on the theme's variables; the numbers come from rt.sweep / rt.job, nothing here knows a kind.
+// The cost metric is named for the kind that has a cost (its label in the metamodel), so no kind is named here.
+function playCostLabel() { const n = PlayView.sim.nodes.find(x => x.rule.cost); return n ? `Cost (${n.label})` : 'Cost'; }
 function playCurve(sw, rows) {
   const W = 420, H = 150, L = 46, R = 8, T = 8, B = 22, xs = sw.rows.map(r => r.items), x1 = Math.max(...xs), lim = sw.limits.filter(l => l.items <= x1 * 2);
-  const y1 = Math.max(...sw.rows.map(r => r.ms), ...lim.map(l => l.ms), 1), X = v => L + v / x1 * (W - L - R), Y = v => H - B - v / y1 * (H - B - T);
+  const y1 = Math.max(...sw.rows.map(r => r.ms), ...lim.map(l => l.ms), 10), y0 = Math.max(1, Math.min(...sw.rows.map(r => r.batchMs), ...lim.map(l => l.ms), y1 / 10) / 2);
+  // log axis: the batch line is far below the per-row one, so a straight axis would flatten it
+  const X = v => L + v / x1 * (W - L - R), Y = v => H - B - (Math.log(Math.max(v, y0)) - Math.log(y0)) / (Math.log(y1) - Math.log(y0)) * (H - B - T);
   const line = (k, c, d) => `<polyline fill="none" stroke="var(${c})" stroke-width="2" ${d || ''} points="${sw.rows.map(r => `${X(r.items).toFixed(1)},${Y(r[k]).toFixed(1)}`).join(' ')}"/>`;
   const f = Runtime.fmt, t = v => (v >= 1000 ? `${f(v / 1000, 1)} s` : `${f(v)} ms`);
   return `<svg id="plCurve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Time against rows, as modelled and as one batch call"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - B - T}" fill="var(--paper)" stroke="var(--edge)"/>
     ${lim.map(l => `<line x1="${L}" x2="${W - R}" y1="${Y(l.ms).toFixed(1)}" y2="${Y(l.ms).toFixed(1)}" stroke="var(--err)" stroke-dasharray="4 3"/><text x="${W - R - 2}" y="${(Y(l.ms) - 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--err)">${esc(l.op)} ${t(l.ms)} at ${f(l.items)} rows</text>`).join('')}
     ${line('ms', '--warn')}${line('batchMs', '--accent')}
-    <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${t(y1)}</text><text x="${L - 4}" y="${H - B}" text-anchor="end" font-size="9" fill="var(--fg2)">0</text>
-    <text x="${L}" y="${H - 8}" font-size="9" fill="var(--fg2)">1</text><text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${f(x1)} rows</text>
+    <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${t(y1)}</text><text x="${L - 4}" y="${H - B}" text-anchor="end" font-size="9" fill="var(--fg2)">${t(y0)}</text>
+    <text x="${L}" y="${H - 8}" font-size="9" fill="var(--fg2)">1 row · time on a log scale</text><text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${f(x1)} rows</text>
     ${rows ? `<line x1="${X(rows.items).toFixed(1)}" x2="${X(rows.items).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--fg2)" stroke-dasharray="2 3"/>` : ''}</svg>`;
 }
 function playPanelHtml(c) {
@@ -147,13 +151,14 @@ function playPanelHtml(c) {
     const at = sw.rows.find(r => r.items === n), pe = sw.edges.length ? sw.edges.map(e => `${esc(e.name)} (${esc(e.fanout)})`).join(', ') : 'none: every call carries all the rows';
     return `<h3>${esc(c.label)}</h3><label>${esc(ctl.label)} <input type="number" id="plRows" min="${ctl.min}" max="${ctl.max}" step="${ctl.step}" value="${n}"></label>
       <p id="plRead"><b>${f(n)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>
-      ${playCurve(sw, at)}<p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· one call per row on: ${pe}</p>`;
+      ${playCurve(sw, at)}<p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· one call per row on: <span id="plEdges">${pe}</span></p>`;
   }
   const j = V.rt.job(); if (!j) return `<h3>${esc(c.label)}</h3><p class="note">Nothing in the design is a long run.</p>`;
   const st = V.state.s[j.id] || {}, nt = j.notify;
   return `<h3>${esc(c.label)}: ${esc(j.name)}</h3><ul id="plJob"><li>Runs ${f(j.minS / 60, 1)} to ${f(j.maxS / 60, 1)} min${st.runLeft > 0 ? `, ${f(st.runLeft)} s left` : ''}; holds ${f(j.holds.slots)} slots of ${esc(j.holds.on.join(', ') || 'nothing')}</li>
-    ${nt ? `<li>The person is told by ${nt.mode}${nt.interval ? ` every ${f(nt.interval)} s` : ''} (${esc(nt.edge)}): ${t(nt.delayMs)} after it ends</li>
-    <li>${f(nt.polls)} polls during the run, ${t(nt.pollMs)} each when idle, ${t(nt.pollMsDuringRun)} while it runs${nt.touches.length ? ` (they load ${esc(nt.touches.join(', '))})` : ''}</li>
+    ${nt ? `<li>The person is told by ${nt.mode}${nt.interval ? ` every ${f(nt.interval)} s` : ''} (${esc(nt.edge)}): ${t(nt.delayMs)} after it ends (the next poll plus one call)</li>
+    <li>${f(nt.polls)} polls during the run${nt.touches.length ? `, each loading ${esc(nt.touches.join(', '))}` : ''}: ${t(nt.pollMs)} when the run is not holding slots</li>
+    ${nt.queuedMs > 1 ? `<li>A poll made while the run holds the slots is queued until it frees one (up to ${t(nt.queuedMs)} behind it)</li>` : ''}
     <li>User must keep the window open: <b>${nt.mustStayOpen ? 'yes' : 'no'}</b></li>` : '<li>Nothing is told: no relationship says how the person learns it ended (d.notify)</li>'}</ul>`;
 }
 function playPanel(force) {
@@ -233,7 +238,7 @@ function renderPlay() {
       <span class="note">Runs a copy of ${esc(A.root ? A.root.name : 'the design')} in memory. Uncalibrated: kind defaults fill what the model does not say.</span></div>
     <div class="pl-panel" id="plPanel" hidden></div>
     <div class="pl-main"><svg id="plSvg" viewBox="0 0 ${V.size[0]} ${V.size[1]}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="The design running"></svg><aside id="plInsp"></aside></div>
-    <div class="pl-metrics">${PLAY_METRICS.map(([k, label]) => `<div class="pl-m"><div class="note">${esc(label)}</div><b id="plM_${k}">-</b><span id="plB_${k}" class="pl-base"></span><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline id="plS_${k}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('')}</div>
+    <div class="pl-metrics">${PLAY_METRICS.map(([k, label]) => `<div class="pl-m"><div class="note">${esc(k === 'cost' ? playCostLabel() : label)}</div><b id="plM_${k}">-</b><span id="plB_${k}" class="pl-base"></span><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline id="plS_${k}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('')}</div>
     <div class="pl-cols"><section><h3>Findings</h3><ul id="plFind"></ul></section>
       <section><h3>What each element is treated as</h3><ul class="pl-kinds">${V.sim.kinds.map(k => `<li><b>${esc(k.name)}</b>: ${esc(k.why)}</li>`).join('')}</ul></section></div></div>`;
   const label = () => { $('#plPlay').textContent = V.paused ? 'Resume' : 'Pause'; $('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline'; document.querySelectorAll('[data-plsc][aria-pressed]').forEach(b => { const on = b.dataset.plmode === 'action' ? V.panel === b.dataset.plsc : V.active.has(b.dataset.plsc); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }); };

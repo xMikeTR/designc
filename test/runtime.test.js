@@ -579,3 +579,12 @@ test('the engine source names no kind: what a kind is lives in the metamodel and
   const names = [...Object.keys(MM.load().KINDS), 'Snowflake', 'Azure', 'Service Bus'];
   for (const n of names) assert.ok(!new RegExp(`\\b${n}\\b`, 'i').test(src), `engine.js mentions "${n}"`);
 });
+
+test('the notify delay after a job ends is the same at the start and in the middle of the run', () => {
+  const rt = load(shop({ every: 10 })), t0 = rt.job().notify;
+  rt.startRuns(); for (let i = 0; i < 600; i++) rt.step();   // 60 s into the run, slots held
+  const mid = rt.job().notify;
+  assert.equal(mid.delayMs, t0.delayMs, 'the delay does not depend on when it is read');
+  assert.ok(mid.delayMs <= 10 * 1000 + 1000, 'at most the interval plus one idle poll');
+  assert.equal(mid.pollMs, t0.pollMs); assert.ok(mid.queuedMs > 0, 'a poll made during the run is a separate, queued cost');
+});

@@ -84,7 +84,7 @@ test('Drop N rows draws time against rows (as modelled vs one batch call); the j
   const { reg } = copyRegistry('fixtures/play-rows-registry');
   session = await launch(reg);
   const { page } = session;
-  const shots = '/tmp/claude-1000/-home-mike/7cb84722-2413-4024-aee1-68616e7c6d2e/scratchpad';
+  const shot = async name => { if (process.env.PLAY_SHOTS) await page.screenshot({ path: path.join(process.env.PLAY_SHOTS, name) }); };   // set PLAY_SHOTS to a directory to keep screenshots
   await page.keyboard.press('F5');
   await expect(page.locator('#plRoot')).toBeVisible();
   await page.locator('[data-plsc="droprows"]').click();
@@ -95,9 +95,13 @@ test('Drop N rows draws time against rows (as modelled vs one batch call); the j
   await page.locator('#plRows').dispatchEvent('change');
   await expect(page.locator('#plRead')).toContainText('500 rows');
   await expect(page.locator('#plRead')).toContainText('1,002 calls');
-  await page.screenshot({ path: `${shots}/play-rows.png` });
+  await expect(page.locator('#plEdges')).toContainText('Orders UI → Orders API (sequential)');
+  await shot('play-rows.png');
   await page.locator('[data-plsc="jobleave"]').click();
   await expect(page.locator('#plJob')).toContainText('User must keep the window open: yes');
   await expect(page.locator('#plJob')).toContainText('polls during the run');
-  await page.screenshot({ path: `${shots}/play-job.png` });
+  await expect(page.locator('#plJob')).toContainText('queued until it frees one');
+  await expect(page.locator('#plJob')).toContainText(/after it ends \(the next poll plus one call\)/);
+  await expect(page.locator('#plJob')).not.toContainText('[object');
+  await shot('play-job.png');
 });

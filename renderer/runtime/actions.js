@@ -81,12 +81,16 @@ const RuntimeActions = (() => {
     const out = { id: j.id, name: j.name, minS: d.minS, maxS: d.maxS, meanS, holds: { slots: h.slots, on: heldNames }, notify: null };
     const ne = g.edges.filter(e => e.notify), e = ne.find(x => x.notify === 'poll') || ne[0];
     if (!e) return out;
-    const idle = timeCall(g, state, e.dst, 1, {}), busy = timeCall(g, state, e.dst, 1, { hold });
+    const free = {}; for (const k of Object.keys(hold)) free[k] = { slots: 0, leftMs: 0 };
+    // idle = after the run has ended (whatever the run state is now), so the notify delay never depends on when it is read
+    const after = { ...state, s: { ...state.s } }; for (const k of Object.keys(hold)) after.s[k] = { ...state.s[k], held: 0, heldLeftMs: 0, backlog: 0 };   // queued work the run caused is gone
+    const idle = timeCall(g, after, e.dst, 1, { hold: free }), busy = timeCall(g, state, e.dst, 1, { hold });
     const poll = e.notify === 'poll', every = poll ? (e.pollEvery > 0 ? e.pollEvery : DEFAULT_POLL_S) : null;
     out.notify = {
       mode: e.notify, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
       delayMs: poll ? every * 1000 + idle.ms : idle.ms,   // worst case: the run ends just after a poll, the next one lands a whole interval later
       expectedMs: poll ? every * 500 + idle.ms : idle.ms,
+      queuedMs: Math.max(0, busy.ms - idle.ms),
       polls: poll ? Math.floor(meanS / every) : 0, pollMs: idle.ms, pollMsDuringRun: busy.ms,
       touches: idle.touched.map(k => g.byId.get(k).name),
       mustStayOpen: poll,
