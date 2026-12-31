@@ -5,7 +5,7 @@
 const Metamodel = (() => {
   const FILE = 'metamodel/designc.yaml';
   const TARGETS = ['element', 'relationship']; // CORE_PROPS lists relationships first, as the inspector always did
-  const KINDS = ['enum', 'int', 'float', 'list', 'str', 'suppress'];
+  const KINDS = ['enum', 'int', 'float', 'list', 'str', 'suppress', 'schedule', 'window', 'range', 'peak'];
   const FIELDS = ['kind', 'values', 'group', 'doc', 'principle', 'note'];
   const REF_TARGETS = ['element', 'requirement', 'decision', 'work', 'feature', 'screen', 'acceptance', 'test_scenario', 'parity_scenario', 'aggregate', 'operation', 'event'];
   const REF_FIELDS = ['record', 'dir', 'field', 'target', 'list', 'by', 'when', 'unless', 'lint', 'rewrite', 'note'];

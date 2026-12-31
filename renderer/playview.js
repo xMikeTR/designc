@@ -3,8 +3,11 @@
 //
 // The fork is the Monaco buffers the app already holds. Every edit (canvas, DSL editor, properties) lands in a buffer and A.modelText / A.modelFiles;
 // disk is written only by save(), which is blocked while playing. ▶ snapshots the text of the model files; ■ either keeps the edits (save) or puts the snapshot back.
-const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '' };
+const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
+  ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '' };
 A.play = { on: false, snap: null };
+function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
+const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
 const PLAY_DRAW_MS = 250;   // the overlay is redrawn about four times a second; the run itself ticks every Runtime.DT
 
 // The files that make up the model: the entry file and whatever it !includes.
@@ -39,7 +42,7 @@ function playSync(force) {
   if (!A.play.on || !A.model || !A.model.elements.size) return false;
   if (V.rt && V.model === A.model && !force) return true;
   try { V.rt = playLoad(V.rt); } catch (e) { V.model = A.model; return !!V.rt; }
-  V.model = A.model; V.ov = null; return true;
+  V.model = A.model; V.ov = null; V.appliedKey = null; playExploreSoon(); return true;
 }
 function playCollect() {
   const V = PlayView; if (!V.rt) return null;
@@ -58,10 +61,79 @@ function playTick() {
   const V = PlayView;
   if (!A.play.on) return playStop();
   if (!playSync()) return;
+  playClockStep();
   V.rt.step();
   const now = performance.now(); if (now - V.drawAt >= PLAY_DRAW_MS) { V.drawAt = now; playDraw(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) playStop(); else playStart(); });
+
+// ---------- what can happen: the explorer, the simulated clock, replay ----------
+// The explorer (renderer/runtime/explore.js) walks the conditions the model allows over one simulated day and keeps the worst case of each check.
+// It re-runs on ▶ and, debounced, on every model edit, in slices so the canvas stays live. The clock then says which of those conditions hold now.
+const playDay = () => RuntimeExplore.DAY;
+function playExploreSoon(ms = PLAY_EX_DEBOUNCE_MS) {
+  const V = PlayView; if (V.exTimer) clearTimeout(V.exTimer);
+  V.exJob = null; V.exTimer = setTimeout(() => { V.exTimer = null; playExploreRun(); }, ms);
+}
+function playExploreRun() {
+  const V = PlayView; if (!A.play.on || !V.rt) return;
+  const job = V.exJob = RuntimeExplore.start(V.rt, { screens: PlayApp.specMap() });
+  const slice = () => {
+    if (V.exJob !== job || !A.play.on) return;
+    job.step(PLAY_EX_SLICE_MS);
+    if (!job.done) { V.exTimer = setTimeout(slice, 0); return; }
+    V.exTimer = null; V.ex = job.result(); V.exJob = null; V.appliedKey = null; V.barKey = ''; playDraw();
+  };
+  slice();
+}
+// Put the sandbox in a condition: traffic, which jobs run (and how long they have left), which nodes are cold.
+function playApplyCase(cond, cold) { RuntimeExplore.apply(PlayView.rt, cond, { cold: cold || [] }); }
+function playClockStep() {
+  const V = PlayView; if (!V.rt || !V.ex) return;
+  const w = V.ex.world, DAY = playDay();
+  if (V.case) { playApplyCase(V.case.cond, V.case.cold); return; }   // a replay holds its conditions
+  if (!V.live) return;
+  const prev = V.clock; V.clock = (V.clock + Runtime.DT) % DAY;   // one simulated minute per real second
+  const cur = RuntimeExplore.conditionAt(w, V.clock, { assumed: false }), key = `${cur.traffic}|${cur.jobs.map(j => j.id).sort()}`;
+  const crossed = Math.floor(prev) !== Math.floor(V.clock) ? RuntimeExplore.coldAt(w, Math.floor(V.clock)) : [];
+  if (key !== V.appliedKey || crossed.length) { V.appliedKey = key; playApplyCase(cur, crossed); }
+}
+// Replay: the clock, the jobs, cold or warm, the rows and the traffic of that finding, shown on the canvas, and the bound screen played through.
+function playReplay(i) {
+  const V = PlayView, row = V.ex && V.ex.rows[i]; if (!row || !row.conditions || !V.rt) return;
+  const c = row.conditions;
+  V.live = false; V.clock = c.t; if (c.rows != null) V.rows = c.rows;
+  V.case = { key: row.key, cond: { t: c.t, jobs: c.jobs.map(j => ({ id: j.id, leftS: j.leftS })), traffic: c.traffic }, cold: c.coldIds };
+  playApplyCase(V.case.cond, V.case.cold); V.barKey = '';
+  for (let k = 0; k < 100; k++) { playApplyCase(V.case.cond, k ? [] : V.case.cold); V.rt.step(); }
+  playDraw(); PlayApp.replayFor(row);
+}
+function playGoLive() { const V = PlayView; V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.ov = null; V.case = null; V.live = true; V.appliedKey = null; V.barKey = ''; playDraw(); }
+function playSetClock(min) { const V = PlayView; V.case = null; V.live = false; V.clock = ((min % playDay()) + playDay()) % playDay(); V.appliedKey = null; V.barKey = ''; if (V.ex) { playApplyCase(RuntimeExplore.conditionAt(V.ex.world, V.clock, { assumed: false }), RuntimeExplore.coldAt(V.ex.world, Math.floor(V.clock))); } playDraw(); }
+
+// The one-day strip: usage windows (shaded), job bands, peaks, cold starts, and the cursor at the simulated time.
+function playTimelineSvg() {
+  const V = PlayView, tl = V.ex && V.ex.timeline; if (!tl) return '';
+  const W = 1440, rowH = 12, rows = [];
+  for (const s of tl.sources) rows.push({ cls: 'use', label: s.name + (s.assumed ? ' (any time, assumed)' : ''), segs: s.segs, dashed: s.assumed });
+  for (const j of tl.jobs) rows.push({ cls: 'job', label: j.name + (j.assumed ? ' (no schedule: assumed)' : ''), segs: j.segs, dashed: j.assumed });
+  const H = rows.length * rowH + 12, bar = (a, b, y, cls, tip) => `<rect class="${cls}" x="${a}" y="${y}" width="${Math.max(2, b - a)}" height="${rowH - 2}"><title>${esc(tip)}</title></rect>`;
+  let g = rows.map((r, i) => r.segs.map(([a, b]) => bar(a, b, 12 + i * rowH, `pl-tl-${r.cls}${r.dashed ? ' assumed' : ''}`, `${r.label} ${RuntimeExplore.hhmm(a)}-${RuntimeExplore.hhmm(b)}`)).join('')).join('');
+  g += tl.peaks.map(k => `<rect class="pl-tl-peak" x="${k.from}" y="0" width="${Math.max(2, k.to - k.from)}" height="9"><title>${esc(`${k.name} peak x${k.mult} ${RuntimeExplore.hhmm(k.from)}-${RuntimeExplore.hhmm(k.to)}`)}</title></rect>`).join('');
+  g += tl.cold.map(k => `<path class="pl-tl-cold" d="M${k.t} 0l-4 8h8z"><title>${esc(`${k.name} cold at ${RuntimeExplore.hhmm(k.t)}`)}</title></path>`).join('');
+  const cur = V.case ? V.case.key : null;
+  return `<svg id="plTl" class="pl-tl" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" role="img" aria-label="One simulated day: usage windows, jobs, peaks. Click to set the clock." data-case="${esc(cur || '')}">${g}<line class="pl-tl-cur" x1="${V.clock}" x2="${V.clock}" y1="0" y2="${H}"></line></svg><div class="pl-tl-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>`;
+}
+function playFindHtml() {
+  const V = PlayView, ex = V.ex;
+  if (!ex) return '<div class="note">Exploring what the model allows...</div>';
+  const mark = { bad: '✗', unknown: '?', ok: '✓' };
+  const rows = ex.rows.map((r, i) => `<li class="pl-f pl-f-${r.status}${V.case && V.case.key === r.key ? ' on' : ''}" data-key="${esc(r.key)}"><span class="pl-f-m">${mark[r.status]}</span><span class="pl-f-t">${esc(r.text)}</span>${r.conditions ? `<button type="button" class="btn" data-plrp="${i}" title="Set the sandbox to this case and show it on the canvas and the live app">Replay</button>` : ''}</li>`).join('');
+  return `<ul class="pl-finds" id="plFinds">${rows || '<li class="note">Nothing the model allows breaks a check.</li>'}</ul>`;
+}
+function playClockText() {
+  const V = PlayView; return `${RuntimeExplore.hhmm(V.clock)}${V.case ? ' · replay' : V.live ? ' · live' : ' · held'}`;
+}
 
 // ---------- status bar ----------
 function playStripText() {
@@ -86,25 +158,21 @@ function playEnsureBar(stage) {
   let bar = stage.querySelector('#plBar'); if (bar) return bar;
   const V = PlayView;
   bar = document.createElement('div'); bar.id = 'plBar'; bar.className = 'pl-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Play run bar');
-  bar.innerHTML = `<b class="pl-tag" title="Edits apply to a copy; nothing is written until you stop and keep them">▶ Sandbox</b>
-    <label>Rows <input type="number" id="plRows" min="1" max="100000" step="1" value="${V.rows}"></label>
-    <label>Traffic × <input type="number" id="plMult" min="0.1" max="100" step="0.5" value="${V.rt ? V.rt.state.mult : 1}"></label>
-    <button type="button" id="plPin"></button><button type="button" id="plJobs" title="Begin the long runs: what they hold shows, and what waits behind them">Start jobs</button>
-    <button type="button" id="plLive" title="Show the screens the model feeds, in the state the run puts them in">Live app</button><button type="button" id="plCold" title="Empty every cache and warm pool">Cold start</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button>
-    <span id="plRead2" class="pl-delta"></span><span class="note">Not saved until Stop → Keep.</span>`;
+  bar.innerHTML = `<div class="pl-r1"><b class="pl-tag" title="Edits apply to a copy; nothing is written until you stop and keep them">▶ Sandbox</b>
+    <span class="pl-clock" id="plClock" title="The simulated time of day: one minute per second while live"></span><button type="button" id="plRun" title="Back to free running: the clock moves and the model's own schedules start jobs">Live</button>
+    <button type="button" id="plPin"></button><button type="button" id="plLive" title="Show the screens the model feeds, in the state the run puts them in">Live app</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button>
+    <span id="plRead2" class="pl-delta"></span><span class="note">Not saved until Stop → Keep.</span></div>
+    <div id="plTlBox" class="pl-tlbox"></div><div class="pl-fhead"><b>Worst found</b><span id="plExNote" class="note"></span></div><div id="plFindBox" class="pl-findbox"></div>`;
   for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'keydown', 'keyup']) bar.addEventListener(t, ev => { if (ev.key !== 'F5') ev.stopPropagation(); });
-  bar.addEventListener('change', ev => {
-    if (ev.target.id === 'plRows') V.rows = Math.max(1, Math.round(Number(ev.target.value)) || V.rows);
-    if (ev.target.id === 'plMult' && V.rt) V.rt.state.mult = Math.max(0.1, Number(ev.target.value) || 1);
-    playDraw();
-  });
   bar.addEventListener('click', ev => {
     const id = ev.target.id; if (!V.rt) return;
+    const rp = ev.target.closest('[data-plrp]'); if (rp) return playReplay(Number(rp.dataset.plrp));
+    const tl = ev.target.closest('#plTl');
+    if (tl) { const r = tl.getBoundingClientRect(); return playSetClock(((ev.clientX - r.left) / r.width) * playDay()); }
     if (id === 'plPin') V.base = V.base ? null : { m: { ...V.rt.metrics() }, values: { ...(V.ov ? V.ov.values : {}) } };
-    else if (id === 'plJobs') V.rt.startRuns();
+    else if (id === 'plRun') return playGoLive();
     else if (id === 'plLive') PlayApp.toggle();
-    else if (id === 'plCold') V.rt.coldStart();
-    else if (id === 'plReset') { V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; }
+    else if (id === 'plReset') { V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; playExploreSoon(0); }
     else return;
     playDraw();
   });
@@ -138,8 +206,14 @@ function playDraw() {
   const stage = playStage(); if (!stage) return;
   const bar = playEnsureBar(stage);
   if (A.canvasApi) A.canvasApi.redraw();
-  const set = (id, v) => { const el = bar.querySelector('#' + id); if (el && document.activeElement !== el) el.value = v; };
-  set('plRows', V.rows); set('plMult', V.rt.state.mult);
+  const clock = bar.querySelector('#plClock'); if (clock) clock.textContent = playClockText();
+  const key = `${V.ex ? V.ex.rows.map(r => r.text).join('|') : ''}|${V.ex ? 1 : 0}|${V.case ? V.case.key : ''}`;
+  if (key !== V.barKey) {   // the list is rebuilt only when it changes, so its buttons stay clickable
+    V.barKey = key; bar.querySelector('#plTlBox').innerHTML = playTimelineSvg();
+    const fb = bar.querySelector('#plFindBox'), top = fb.scrollTop; fb.innerHTML = playFindHtml(); fb.scrollTop = top;
+    bar.querySelector('#plExNote').textContent = V.ex ? `${V.ex.stats.evaluations} conditions over one day in ${V.ex.stats.ms} ms` : '';
+  }
+  const cur = bar.querySelector('#plTl .pl-tl-cur'); if (cur) { cur.setAttribute('x1', V.clock); cur.setAttribute('x2', V.clock); }
   bar.querySelector('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline';
   bar.querySelector('#plRead2').innerHTML = RuntimeOverlay.deltaText(V.rt.metrics(), V.base).map(d => `<span class="pl-d-${d.cls}">${esc(d.text)}</span>`).join(' · ');
   playPopover(); PlayApp.draw();
@@ -151,6 +225,7 @@ function playBegin() {
   if (!A.root || !A.model || !A.model.elements.size) return toast('Open a folder with a design model first: there is nothing to play.', 'warning');
   A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
+  V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
   if (!playSync()) { A.play = { on: false, snap: null }; return toast('The model does not load for Play yet.', 'warning'); }
   { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
@@ -158,12 +233,12 @@ function playBegin() {
   playButton(); renderTabs(); renderStatus();
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
   else openSpecial('special:canvas');
-  playStart(); V.drawAt = performance.now(); playDraw();
+  playStart(); V.drawAt = performance.now(); playDraw(); playExploreSoon(0);
 }
 function playHalt() {
-  playStop(); PlayApp.halt();
+  playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
-  Object.assign(PlayView, { rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '' });
+  Object.assign(PlayView, { rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
 async function playEnd() {

@@ -126,6 +126,11 @@ const MetamodelData = {
    "kind": "int",
    "group": "Design",
    "doc": "Play: seconds between polls on a d.notify poll relationship (default 10)."
+  },
+  "d.items": {
+   "kind": "range",
+   "group": "Design",
+   "doc": "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."
   }
  },
  "element": {
@@ -192,6 +197,21 @@ const MetamodelData = {
     "sequential",
     "parallel"
    ]
+  },
+  "d.schedule": {
+   "kind": "schedule",
+   "group": "Design",
+   "doc": "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand. Without it Play assumes the job can run any time a person uses the system."
+  },
+  "d.active": {
+   "kind": "window",
+   "group": "Design",
+   "doc": "Play: when this person or client uses the system, HH:MM-HH:MM (e.g. 08:00-18:00). Without it Play assumes any time."
+  },
+  "d.peak": {
+   "kind": "peak",
+   "group": "Design",
+   "doc": "Play: a burst of traffic from this client: a multiplier and a window, e.g. x3 09:00-09:30."
   },
   "d.retry.budget": {
    "kind": "int"

@@ -7,6 +7,7 @@ const Core = (() => {
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const PR = typeof require === 'function' && typeof module === 'object' ? require('./prun.js') : PRun;
   const PG = typeof require === 'function' && typeof module === 'object' ? require('./pgate.js') : PGate;
+  const SCH = typeof require === 'function' && typeof module === 'object' ? require('./schedule.js') : Schedule;
   const MM = typeof require === 'function' && typeof module === 'object' ? require('./metamodel.js') : Metamodel;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
@@ -343,6 +344,10 @@ const Core = (() => {
       case 'float': { const f = Number(v); if (!(f > 0 && f <= 1)) throw new Error('expected a fraction in (0, 1], e.g. 0.999'); return f; }
       case 'list': return v.split(',').map(s => s.trim()).filter(Boolean);
       case 'suppress': return parseSuppress(v);
+      case 'schedule': return SCH.parseSchedule(v);
+      case 'window': return SCH.parseWindow(v);
+      case 'range': return SCH.parseRange(v);
+      case 'peak': return SCH.parsePeak(v);
       default: return v;
     }
   }
