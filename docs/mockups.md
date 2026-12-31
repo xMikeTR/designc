@@ -6,7 +6,7 @@ A mockup is never read by the gate, a freeze, a handover or the model. It is jus
 
 ## Who writes it
 
-- The Mockups view: "New screen", "Mock up" (seeds from the code map controls via `legacyDraft`), Undo and Redo.
+- The Mockups view: "New screen", "Mock up" (seeds from the code map controls via `legacyDraft`), Undo and Redo, and the Edit panel beside the frame: pick a placement, edit props, add from the pack's components (a table too), move, duplicate, delete, switch the template, change the Look (design tokens), and "Start from a screen spec" (copies `ui/specs/<screen>.json`). Each edit is checked like `edit_mockup`, written at once as one undo step, and redraws the frame with no agent call. The frame draws labelled boxes unless Real components is on. The message contract is unchanged.
 - The agent: `edit_mockup {name, spec}`. Checked against the spec schema, then written at once and only inside `mockups/<name>/spec.json`, one undo step, no approval card. Every other agent write still asks. Allowed for the compose role.
 - An editor or ACP agent writing the file: the view sees the change and keeps it as a new undo step.
 
@@ -15,6 +15,16 @@ A mockup is never read by the gate, a freeze, a handover or the model. It is jus
 The view loads `mockup://m/<name>?state=<state>` in `<iframe sandbox="allow-scripts">` (no `allow-same-origin`). The `mockup:` protocol is served by the main process (`mockup-serve.js`) and refuses any host but `m`, any name outside `^[a-z][a-z0-9-]*$`, and any path outside the registry. The page has its own CSP (no network); the app's CSP only gains `frame-src mockup:`.
 
 Each placement is `<div class="mk-pl" data-ui-id data-slot data-component data-role data-name>`.
+
+## Look (design tokens)
+
+The plain frame draws with the project's design tokens: `design-tokens/tokens.json`, else the pinned UI pack registry's (the same two places Pin looks; the view passes `?tokens=<registry>` and the `mockup:` protocol reads that one file, read only, for a listed registry). `Mockup.render({..., tokens})` writes them as CSS custom properties (`--dc-<group>-<name>`) in one `<style>` before the fixed CSS, which uses them with the old values as fallbacks, so a page with no tokens is what it was. The CSP, sandbox and script are unchanged.
+
+Live groups (only those in the pack's format; nothing is invented): `color` (text, background, surface, border, neutral, primary, secondary, warning, danger, when the file has them), `fontSize.sm` (body text), `radius.md` (placement corners), `space.2` and `space.4` (placement and page padding; a unitless step is 4px), `fontFamily.body` (only when the file has fontFamily tokens; the select lists their values), `density` (a choice among the density token names: compact 0.75, comfortable 1, spacious 1.25 times the padding). `tone` is not drawn. A token whose value is not plain CSS (the pack's colour names such as `primary` are names) is skipped and the built-in value stays; the colour picker then starts from the built-in colour.
+
+The Edit panel's Look section edits a mockup-local override in `spec.look`: `{"color.primary": "#0b5fff", "radius.md": "8px", "density": "compact"}` (key is `group.name`). `look` is a draft-only key: `checkDraft` validates it (plain CSS only: colours as `#hex`, `rgb()`, `hsl()` or a basic name, lengths in px, rem, em or %, font family names; `url(`, `;`, `{`, `}`, `<`, comments and `@` are refused), it is not part of the real screen spec schema, and `specFor` (Start change) and the real-components relay drop it. Each change is one undo step through the usual write.
+
+**Keep in tokens file** lists the overrides against the tokens file (`key: old -> new`) and writes them to the project's `design-tokens/tokens.json` only after the confirm. Only tokens already in the file change (`$type` and the rest are kept; the file is rewritten with two-space indentation); `density` stays in the mockup. When the tokens come from a pack registry, nothing is written: the confirm says the change belongs in that registry and OK copies the changed values.
 
 ## Messages (plain HTML mode)
 

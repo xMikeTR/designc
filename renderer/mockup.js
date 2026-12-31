@@ -77,9 +77,9 @@ const Mockup = (() => {
   const idOf = (pl, slot, i) => (typeof pl.id === 'string' && pl.id ? pl.id : `${slot}-${i + 1}`);
 
   /* render({spec, components, templates, state, name}): {html, state, states, placements, newComponents, newCount, problems}.
-     components: array or Map of pack manifests (name -> manifest); templates likewise (name -> template). Empty components means
+     components: array or Map of pack manifests (name -> manifest); templates likewise (name -> template). tokens: the parsed design-tokens/tokens.json (optional); with spec.look it becomes CSS custom properties in the page. Empty components means
      no pack: everything is plain HTML and nothing is marked new. */
-  function render({ spec, components = [], templates = [], state = null, name = '' } = {}) {
+  function render({ spec, components = [], templates = [], state = null, name = '', tokens = null } = {}) {
     const problems = [];
     if (!isMap(spec)) return { html: page(`<p class="mk-empty">${esc(name || 'This mockup')} has no spec yet.</p>`, {}), state: null, states: [], placements: [], newComponents: [], newCount: 0, problems: ['The spec is not an object.'], graphNotes: [] };
     const comps = components instanceof Map ? components : new Map((components || []).filter(c => c && c.name).map(c => [c.name, c]));
@@ -123,22 +123,141 @@ const Mockup = (() => {
     if (!body) body = '<p class="mk-empty">No placements yet. Ask the agent to add some.</p>';
     const trans = (Array.isArray(spec.transitions) ? spec.transitions : []).filter(t => isMap(t) && t.from === cur && isMap(t.on) && isMap(t.on.click)).map(t => ({ to: t.to, role: t.on.click.role, name: t.on.click.name }));
     const head = `<header class="mk-top"><b>${esc(spec.screen || name)}</b> <span>${esc(spec.template || 'no template')}</span> <span class="mk-st">${esc(cur || 'no state')}</span>${news.size ? ` <span class="mk-badge">${news.size} new component${news.size === 1 ? '' : 's'}</span>` : ''}</header>`;
-    return { html: page(head + body, { state: cur, transitions: trans }), state: cur, states, placements, newComponents: [...news].sort(), newCount: news.size, problems, graphNotes: SG.notes(spec) };
+    return { html: page(head + body, { state: cur, transitions: trans }, tokenCss(tokens, spec.look)), state: cur, states, placements, newComponents: [...news].sort(), newCount: news.size, problems, graphNotes: SG.notes(spec) };
   }
 
   // The data the frame script reads: JSON with < escaped so no spec text can close the script element.
   const jsonData = o => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
-  const STYLE = `*{box-sizing:border-box}body{font:14px system-ui,sans-serif;margin:0;padding:16px;color:#1b1f24;background:#fff}
-.mk-top{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid #d0d7de;padding-bottom:8px;margin-bottom:12px}.mk-top span{color:#57606a}
-.mk-st{background:#ddf4ff;padding:1px 8px;border-radius:10px;color:#0550ae!important}.mk-badge{background:#fff8c5;color:#7d4e00!important;padding:1px 8px;border-radius:10px}
-.mk-slot{margin:0 0 14px}.mk-slot h3{font:600 11px system-ui;text-transform:none;color:#57606a;margin:0 0 4px}
-.mk-pl{border:1px solid #d0d7de;border-radius:6px;padding:8px;margin:0 0 6px;background:#f6f8fa}.mk-new{border:2px dashed #bf8700;background:#fffdf0}
-.mk-tag{font-size:11px;color:#57606a;margin-bottom:4px}.mk-tag b{color:#7d4e00}.mk-props{font:11px ui-monospace,monospace;color:#57606a;margin-top:4px}
-.mk-data{margin-top:6px;font-size:12px}.mk-bind{display:block;color:#57606a;font-size:11px}.mk-none,.mk-empty{color:#6e7781;font-style:italic}.mk-error{color:#cf222e}.mk-loading{color:#57606a}
-table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d7de;padding:2px 6px;text-align:left}dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}dd{margin:0}
+  /* ---------- Look: the UI pack's design tokens as CSS custom properties ----------
+     design-tokens/tokens.json is a W3C tokens file (the groups the pack names: space, color, density, tone, plus fontSize and radius, and
+     fontFamily when a project has it). Only those groups are read; a token whose value is not a plain CSS value (the pack's own colour names
+     such as "primary" are names, not colours) is skipped and the frame keeps its built-in value. A mockup may override tokens in spec.look
+     ({ "color.primary": "#0b5fff" }, key = group.path). Values are validated as plain CSS (colour, length, font-family names): anything with
+     url(, ;, {, }, < or a comment is refused, so a token can never fetch or inject anything and the frame's CSP and sandbox stay as they are. */
+  // The tokens the frame's CSS reads, with the built-in value each stands for (kind: how it is edited and checked).
+  const LOOK_LIVE = {
+    'color.text': ['color', '#1b1f24'], 'color.background': ['color', '#ffffff'], 'color.surface': ['color', '#f6f8fa'], 'color.border': ['color', '#d0d7de'],
+    'color.neutral': ['color', '#d0d7de'], 'color.primary': ['color', '#0969da'], 'color.secondary': ['color', '#57606a'], 'color.warning': ['color', '#bf8700'], 'color.danger': ['color', '#cf222e'],
+    'fontSize.sm': ['length', '14px'], 'radius.md': ['length', '6px'], 'space.2': ['space', '8px'], 'space.4': ['space', '16px'],
+    'fontFamily.body': ['family', 'system-ui, sans-serif'], density: ['density', '']
+  };
+  const DENSITY = { compact: 0.75, comfortable: 1, spacious: 1.25 };
+  const COLOR_NAMES = new Set('black white red green blue yellow orange purple pink gray grey brown cyan magenta teal navy maroon olive lime aqua silver gold transparent currentcolor'.split(' '));
+  const BAD_CSS = /url\(|[;{}<>\\@]|\/\*/i;
+  const GROUPS = ['color', 'fontSize', 'radius', 'space', 'fontFamily'];
+  const LOOK_KEY = /^(?:density|(?:color|fontSize|radius|space|fontFamily)\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/;
+  const kindOf = key => key === 'density' ? 'density' : ({ color: 'color', fontSize: 'length', radius: 'length', space: 'space', fontFamily: 'family' })[String(key).split('.')[0]] || null;
+  // validValue(key, value): null when value is a plain CSS value for that token, else the reason.
+  function validValue(key, value) {
+    const kind = kindOf(key), v = typeof value === 'number' ? String(value) : value;
+    if (!kind) return `${JSON.stringify(key)} is not a token the frame reads (color, fontSize, radius, space, fontFamily, density)`;
+    if (typeof v !== 'string' || !v.trim() || v.length > 200) return `${key} must be a short text value`;
+    if (BAD_CSS.test(v) || [...v].some(ch => ch.charCodeAt(0) < 32)) return `${key}: "${v.slice(0, 40)}" is not a plain CSS value (url(, ; { } < and comments are refused)`;
+    const t = v.trim();
+    if (kind === 'color') return /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) || /^(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.\s,%/-]+\)$/i.test(t) || COLOR_NAMES.has(t.toLowerCase()) ? null : `${key}: "${t}" is not a colour (use #rrggbb, rgb(), hsl() or a basic colour name)`;
+    if (kind === 'length') return /^(?:0|\d+(?:\.\d+)?(?:px|rem|em|%))$/.test(t) ? null : `${key}: "${t}" is not a length (a number with px, rem or em)`;
+    if (kind === 'space') return /^(?:\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:px|rem|em))$/.test(t) ? null : `${key}: "${t}" is not a spacing (a step number, or a length)`;
+    if (kind === 'family') return /^[A-Za-z0-9 ,'"_-]+$/.test(t) ? null : `${key}: "${t}" is not a list of font family names`;
+    return /^[a-z][a-z-]*$/.test(t) ? null : `${key}: "${t}" is not a density name`;
+  }
+  // A token value as plain CSS: a unitless space step is four pixels (the pack's space steps 0..8), a unitless 0 is 0.
+  const cssValue = (key, v) => { const t = String(v).trim(); return kindOf(key) === 'space' && /^\d+(?:\.\d+)?$/.test(t) ? `${+t * 4}px` : t; };
+  // flatTokens(doc): [{key, value}] for the W3C tokens document, only the groups above, only scalar values (a {value, unit} object is joined).
+  function flatTokens(doc) {
+    const out = [];
+    if (!isMap(doc)) return out;
+    const walk = (node, path) => {
+      for (const [k, v] of Object.entries(node)) {
+        if (k.startsWith('$') || !isMap(v)) continue;
+        if ('$value' in v) {
+          let val = v.$value;
+          if (isMap(val) && 'value' in val) val = `${val.value}${typeof val.unit === 'string' ? val.unit : ''}`;
+          if (typeof val === 'number') val = String(val);
+          if (typeof val === 'string') out.push({ key: [...path, k].join('.'), value: val });
+        } else walk(v, [...path, k]);
+      }
+    };
+    for (const g of [...GROUPS, 'density']) if (isMap(doc[g])) { if (g === 'density') { for (const k of Object.keys(doc[g])) if (!k.startsWith('$')) out.push({ key: `density.${k}`, value: k }); } else walk(doc[g], [g]); }
+    return out;
+  }
+  // lookProblems(look): [text], empty when spec.look is a valid map of token key to value.
+  function lookProblems(look) {
+    if (look === undefined) return [];
+    if (!isMap(look)) return ['must be an object of token key to value, like {"color.primary": "#0b5fff"}'];
+    const out = [];
+    for (const [k, v] of Object.entries(look)) {
+      if (!LOOK_KEY.test(k)) { out.push(`${JSON.stringify(k)} is not a token key (group.name from color, fontSize, radius, space, fontFamily, or density)`); continue; }
+      const m = validValue(k, v);
+      if (m) out.push(m);
+    }
+    return out;
+  }
+  // effectiveTokens(tokens, look): Map key -> value. The file's valid values, then the spec's look over them (invalid entries dropped).
+  function effectiveTokens(tokens, look) {
+    const m = new Map();
+    for (const { key, value } of flatTokens(tokens)) if (LOOK_KEY.test(key) && key !== 'density' && !validValue(key, value)) m.set(key, value.trim());
+    if (isMap(look)) for (const [k, v] of Object.entries(look)) if (LOOK_KEY.test(k) && !validValue(k, v)) m.set(k, String(v).trim());
+    return m;
+  }
+  // tokenCss(tokens, look): the :root rule the page carries. '' when nothing is set, so a page without tokens is byte-for-byte what it was.
+  function tokenCss(tokens, look) {
+    const eff = effectiveTokens(tokens, look), decl = [];
+    for (const [k, v] of eff) if (k !== 'density') decl.push(`--dc-${k.replace(/\./g, '-')}:${cssValue(k, v)}`);
+    const d = eff.get('density');
+    if (d && DENSITY[d] !== undefined) decl.push(`--dc-density:${DENSITY[d]}`);
+    const tint = (k, name, pct) => { if (eff.has(k)) decl.push(`--dc-${name}:color-mix(in srgb,${eff.get(k)} ${pct}%,#fff)`); };
+    tint('color.primary', 'primary-tint', 14); tint('color.warning', 'warning-tint', 12);
+    return decl.length ? `:root{${decl.join(';')}}` : '';
+  }
+  const stripLook = spec => { if (!isMap(spec) || !('look' in spec)) return spec; const o = { ...spec }; delete o.look; return o; };
+
+  // lookFields(tokens, look): the controls the Look section shows, only for tokens the frame reads and the file (or the density group) has.
+  // [{key, kind, base (the file's value, or the built-in when the file's is not plain CSS), value, changed, options?}]
+  function lookFields(tokens, look) {
+    const flat = new Map(flatTokens(tokens).map(t => [t.key, t.value]));
+    const ov = isMap(look) ? look : {}, out = [];
+    const add = (key, kind, base, extra = {}) => out.push({ key, kind, base, value: key in ov ? String(ov[key]) : base, changed: key in ov && String(ov[key]) !== base, ...extra });
+    for (const key of Object.keys(LOOK_LIVE)) {
+      const [kind, dflt] = LOOK_LIVE[key];
+      if (kind === 'density') { const opts = [...flat.keys()].filter(k => k.startsWith('density.')).map(k => k.slice(8)); if (opts.length) add(key, kind, '', { options: opts }); continue; }
+      if (kind === 'family') { const fams = [...flat].filter(([k]) => k.startsWith('fontFamily.')).map(([, v]) => v); if (fams.length) add(key, kind, flat.has(key) && !validValue(key, flat.get(key)) ? flat.get(key) : dflt, { options: [...new Set(fams)] }); continue; }
+      if (!flat.has(key)) continue;
+      const f = flat.get(key);
+      add(key, kind, validValue(key, f) ? dflt : f.trim());
+    }
+    return out;
+  }
+  // keepPlan({tokensText, look}): what writing the overrides into the tokens file changes. {changes: [{key, from, to}], skipped: [text], text}
+  // text is the new file; null when nothing changes or the file does not parse. Only tokens already in the file are changed; density is a
+  // name chosen among the density tokens, not a token value, so it stays in the mockup.
+  function keepPlan({ tokensText, look }) {
+    let doc; try { doc = JSON.parse(tokensText); } catch { return { changes: [], skipped: [], text: null, error: 'design-tokens/tokens.json does not parse as JSON.' }; }
+    if (!isMap(doc)) return { changes: [], skipped: [], text: null, error: 'design-tokens/tokens.json is not a JSON object.' };
+    const changes = [], skipped = [];
+    for (const [key, v] of Object.entries(isMap(look) ? look : {})) {
+      if (key === 'density') { skipped.push('density: a choice among the density tokens, not a token value, so it stays in the mockup'); continue; }
+      let node = doc; for (const part of key.split('.')) node = isMap(node) ? node[part] : undefined;
+      if (!isMap(node) || !('$value' in node)) { skipped.push(`${key}: not in the tokens file, so it stays in the mockup`); continue; }
+      const from = isMap(node.$value) && 'value' in node.$value ? `${node.$value.value}${node.$value.unit || ''}` : String(node.$value), to = String(v).trim();
+      if (from !== to) { changes.push({ key, from, to }); node.$value = to; }
+    }
+    return { changes, skipped, text: changes.length ? JSON.stringify(doc, null, 2) + '\n' : null };
+  }
+
+  const V = (name, fallback) => `var(--dc-${name},${fallback})`;
+  const BORDER = V('color-border', V('color-neutral', '#d0d7de')), MUTED = V('color-secondary', '#57606a');
+  const STYLE = `*{box-sizing:border-box}body{font-family:${V('fontFamily-body', 'system-ui,sans-serif')};font-size:${V('fontSize-sm', '14px')};margin:0;padding:calc(${V('space-4', '16px')}*${V('density', '1')});color:${V('color-text', '#1b1f24')};background:${V('color-background', '#fff')}}
+.mk-top{display:flex;gap:12px;align-items:baseline;border-bottom:1px solid ${BORDER};padding-bottom:8px;margin-bottom:12px}.mk-top span{color:${MUTED}}.mk-top b{color:${V('color-primary', 'inherit')}}
+.mk-st{background:${V('primary-tint', '#ddf4ff')};padding:1px 8px;border-radius:10px;color:${V('color-primary', '#0550ae')}!important}.mk-badge{background:${V('warning-tint', '#fff8c5')};color:#7d4e00!important;padding:1px 8px;border-radius:10px}
+.mk-slot{margin:0 0 14px}.mk-slot h3{font:600 11px system-ui;text-transform:none;color:${MUTED};margin:0 0 4px}
+.mk-pl{border:1px solid ${BORDER};border-radius:${V('radius-md', '6px')};padding:calc(${V('space-2', '8px')}*${V('density', '1')});margin:0 0 6px;background:${V('color-surface', '#f6f8fa')}}.mk-new{border:2px dashed ${V('color-warning', '#bf8700')};background:${V('warning-tint', '#fffdf0')}}
+.mk-pl a,.mk-pl button{color:${V('color-primary', 'revert')}}
+.mk-tag{font-size:11px;color:${MUTED};margin-bottom:4px}.mk-tag b{color:#7d4e00}.mk-props{font:11px ui-monospace,monospace;color:${MUTED};margin-top:4px}
+.mk-data{margin-top:6px;font-size:12px}.mk-bind{display:block;color:${MUTED};font-size:11px}.mk-none,.mk-empty{color:#6e7781;font-style:italic}.mk-error{color:${V('color-danger', '#cf222e')}}.mk-loading{color:${MUTED}}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid ${BORDER};padding:2px 6px;text-align:left}dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}dd{margin:0}
 button,input,select{font:inherit}.mk-generic{padding:4px;border:1px dashed #8c959f}
-body.mode-select{cursor:crosshair}body.mode-select .mk-pl:hover{outline:2px solid #0969da;background:#ddf4ff}body .mk-pl.mk-sel{outline:2px solid #0969da;background:#ddf4ff}`;
+body.mode-select{cursor:crosshair}body.mode-select .mk-pl:hover{outline:2px solid ${V('color-primary', '#0969da')};background:${V('primary-tint', '#ddf4ff')}}body .mk-pl.mk-sel{outline:2px solid ${V('color-primary', '#0969da')};background:${V('primary-tint', '#ddf4ff')}}`;
 
   // The one inline script, fixed text. Messages: host -> frame {type:'mockup-mode', mode:'use'|'select'}; frame -> host
   // {type:'mockup-select', ...} on a click in select mode, {type:'mockup-state', to} on a click that a transition names.
@@ -149,8 +268,8 @@ if(mode==='select'){if(!pl)return;e.preventDefault();e.stopPropagation();parent.
 if(!pl)return;var c=e.target.closest('button,a');if(c)e.preventDefault();var role=pl.getAttribute('data-role'),name=pl.getAttribute('data-name');
 for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&&t.name===name){parent.postMessage({type:'mockup-state',to:t.to},'*');return;}}},true);})();`;
 
-  function page(inner, data) {
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>${STYLE}</style></head><body class="mode-use">${inner}<script type="application/json" id="mk-data">${jsonData({ state: data.state || null, transitions: data.transitions || [] })}</script><script>${SCRIPT}</script></body></html>`;
+  function page(inner, data, vars = '') {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>${vars}${STYLE}</style></head><body class="mode-use">${inner}<script type="application/json" id="mk-data">${jsonData({ state: data.state || null, transitions: data.transitions || [] })}</script><script>${SCRIPT}</script></body></html>`;
   }
 
   // The CSP the mockup: protocol sends with a page: inline style and script only (the fixed ones), nothing fetched, no frames, no forms.
@@ -180,7 +299,9 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
     if (doc.screen !== name) return { error: `spec.screen is ${JSON.stringify(doc.screen)} but the mockup is ${name}; they must match.` };
     // Every failing clause at once, each with its rule, so a draft is fixed in one turn.
-    const clauses = Ui.validate('ui-screen-spec', doc).map(e => `${e.at}: ${e.msg}${e.rule ? `. Rule: ${e.rule}` : ''}`);
+    const { look, ...rest } = doc; // look is the mockup's own (a draft-only key, never part of a real spec), checked below
+    const clauses = Ui.validate('ui-screen-spec', rest).map(e => `${e.at}: ${e.msg}${e.rule ? `. Rule: ${e.rule}` : ''}`);
+    for (const m of lookProblems(look)) clauses.push(`/look: ${m}`);
     const init = isMap(doc.states) ? Object.values(doc.states).filter(s => isMap(s) && s.initial).length : 0;
     if (init !== 1 && isMap(doc.states)) clauses.push(`/states: Exactly one state must be initial, found ${init}. Mark one state with "initial": true.`);
     if (clauses.length) return { error: `The spec fails the screen spec schema (${clauses.length} to fix; read_ui_spec_schema shows the schema and a full valid example):\n${clauses.slice(0, 40).map(c => `- ${c}`).join('\n')}` };
@@ -198,8 +319,9 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
   function previewSession(nextRevision) {
     let key = null, pending = null, observed = null, supported = false;
     return {
-      matches(spec, state) { return key === JSON.stringify([spec, state]); },
+      matches(spec, state) { return key === JSON.stringify([stripLook(spec), state]); },
       request(spec, state) {
+        spec = stripLook(spec);
         const k = JSON.stringify([spec, state]);
         if (k !== key) { key = k; pending = { type: 'mockup-update', spec, state, revision: nextRevision() }; }
         return pending;
@@ -226,7 +348,7 @@ else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undef
   function relayPage(spec, state, url) {
     const origin = originOf(url);
     if (!origin) return { error: 'ui.preview.url must be an http or https URL.' };
-    const data = jsonData({ spec, state: state || null, origin });
+    const data = jsonData({ spec: stripLook(spec), state: state || null, origin });
     return { origin, csp: `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src ${origin}`,
       html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mockup</title><style>html,body,iframe{margin:0;border:0;width:100%;height:100%}</style></head><body><iframe id="mk-real" src="${esc(url)}"></iframe><script type="application/json" id="mk-data">${data}</script><script>${RELAY}</script></body></html>` };
   }
@@ -297,7 +419,7 @@ else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undef
   // The draft's own element never survives: it is written only when it differs from the component.
   function specFor(spec, { screen, element, component, requirement }) {
     const out = { ...spec, screen, component: component || element, status: 'minted' };
-    delete out.element;
+    delete out.element; delete out.look; // the Look overrides belong to the mockup, not to a real spec
     if (element && element !== out.component) out.element = element;
     if (requirement) out.ticket = requirement; else delete out.ticket;
     return out;
@@ -442,6 +564,6 @@ else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undef
     else L.push('- none yet');
     return L.join('\n') + '\n';
   }
-  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, seed, blank, slug, previewSession, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, validValue, lookProblems, tokenCss, effectiveTokens, lookFields, keepPlan, flatTokens, stripLook, LOOK_LIVE, seed, blank, slug, previewSession, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

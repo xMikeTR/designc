@@ -134,6 +134,8 @@ graph TD
     app --> canvas[renderer/canvas/*]
     app --> mockview[renderer/mockupview.js]
     mockview --> mock[renderer/mockup.js]
+    mockview --> mockedit[renderer/mockupeditview.js]
+    mockedit --> mockops[renderer/mockup-edit.js]
     app --> sessionView[renderer/factory-session-view.js]
     agent[renderer/agent.js] --> app
     agent --> core
@@ -230,6 +232,7 @@ Used by structural-centrality-guard to determine escalation threshold.
 | System | Protocol | Direction | Canonical Name | Notes |
 |--------|---------|-----------|---------------|-------|
 | Real components | Sandboxed iframe and postMessage | Both | Factory preview kit | The relay sends validated drafts and state. A matching React commit confirms the revision. Older kits redraw on change. See [Mockups](docs/mockups.md). |
+| Mockup edit panel | `renderer/mockup-edit.js` (pure `MockupEdit`), `renderer/mockupeditview.js` | Renderer | Mockups view | Hands-on edits of a mockup spec: add from the pack palette, move, duplicate, delete, switch template, props. Writes through the same `mvWrite` and `Mockup.checkDraft` as `edit_mockup`. Test: `test/mockup-edit.test.js`. |
 | Source session | Trusted CLI, JSON v1 | Read | Factory | [Build](docs/factory-source-session.md) shows runtime status and advisory checks of declared files separately. A user action opens a ready local loopback URL. Detach leaves the runtime running. |
 | Registry folder | File system | Read, write, watch | Registry | Scoped by `inside()`; watcher is recursive, debounced 200 ms, skips `.git`, `node_modules`, `bin`, `obj` |
 | Codebase | File system | Read | Codebase | `codebaseDir()` resolves against the registry root; no write handler |
