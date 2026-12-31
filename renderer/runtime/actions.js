@@ -33,7 +33,11 @@ const RuntimeActions = (() => {
           return t.rule.slots ? t.rule.slots(t, { p, held: hh.slots }) : Infinity;
         }));
         const par = (e.fanout || (n.parallel ? 'parallel' : 'sequential')) === 'parallel';
-        times.push(par ? Math.ceil(rows / Math.max(1, slots)) * one.ms : rows * one.ms);
+        // A holder's remaining time is waited out once, when the chain starts: after that a slot is free for every call. So take the wait
+        // out of each call and add it once (the same call with the holder's time left at 0 is the call without the wait).
+        const keep = {}; for (const k of [e.dst, ...one.touched]) { const sl = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 }; keep[k] = { slots: sl.slots, leftMs: 0 }; }
+        const free = timeCall(g, state, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next), wait = Math.max(0, one.ms - free.ms);
+        times.push(wait + (par ? Math.ceil(rows / Math.max(1, slots)) * free.ms : rows * free.ms));
         calls += rows * one.calls; touched.push(...one.touched);
       } else {
         const k = timeCall(g, state, e.dst, rows, o, next);

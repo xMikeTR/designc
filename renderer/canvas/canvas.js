@@ -189,9 +189,13 @@
         const on = S.sel && S.sel.kind === 'element' && S.sel.id === b.el.id;
         h += `<g class="dcv-boundary${on ? ' is-sel' : ''}" data-id="${esc(b.el.id)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="6"/><text x="${b.x + 12}" y="${b.y + 21}" class="dcv-blabel">${esc(b.el.name)} <tspan class="dcv-bkind">[${KIND_LABEL[b.el.kind]}]</tspan></text></g>`;
       }
+      const lanes = new Map(), lane = new Map();   // arrows between the same two boxes run side by side, so each can be seen and clicked
+      m.rels.forEach(r => { const k = [r.src, r.dst].sort().join('\0'); lane.set(r, lanes.get(k) || 0); lanes.set(k, (lanes.get(k) || 0) + 1); });
       m.rels.forEach((r, i) => {
         const a = S.pos.get(r.src), b = S.pos.get(r.dst); if (!a || !b || r.src === r.dst) return;
-        const ac = [a.x + W / 2, a.y + H / 2], bc = [b.x + W / 2, b.y + H / 2];
+        let ac = [a.x + W / 2, a.y + H / 2], bc = [b.x + W / 2, b.y + H / 2];
+        const nl = lanes.get([r.src, r.dst].sort().join('\0'));
+        if (nl > 1) { const dx = bc[0] - ac[0], dy = bc[1] - ac[1], d = Math.hypot(dx, dy) || 1, o = (lane.get(r) - (nl - 1) / 2) * 18 * (r.src < r.dst ? 1 : -1); ac = [ac[0] - dy / d * o, ac[1] + dx / d * o]; bc = [bc[0] - dy / d * o, bc[1] + dx / d * o]; }
         const p1 = clip(ac[0], ac[1], bc[0], bc[1], W + 8, H + 8), p2 = clip(bc[0], bc[1], ac[0], ac[1], W + 14, H + 14);
         const isSel = sel && S.sel.kind === 'rel' && sel === r.orig, sev = relSev.get(r.id), async_ = Core.interaction(r) === 'async';
         const color = isSel ? 'var(--accent,#2c5aa0)' : sev ? SEV[sev] : 'var(--ink3,#7b8899)';

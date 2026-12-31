@@ -74,3 +74,12 @@ test('the popover for a per-item edge carries the sweep and the before/after of 
   const html2 = Overlay.popoverHtml(fixed.rt, { type: 'node', id: idOf(fixed.m, 'Clerk') }, fixed.ov, { rows: 500, base: { m: rt.metrics(), values: ov.values } });
   assert.match(html2, /before/);
 });
+
+test('a sequential chain waits out a running job once, not once per call', () => {
+  const idle = play(DSL, 5, false), busy = play(DSL, 5, true);
+  const a = idle.rt.action({ from: idOf(idle.m, 'Clerk'), items: 500 }), b = busy.rt.action({ from: idOf(busy.m, 'Clerk'), items: 500 });
+  const left = busy.rt.state.s[idOf(busy.m, 'Nightly Order Import')].runLeft * 1000;
+  assert.ok(left > 60000, 'the job is still running');
+  assert.ok(b.ms > a.ms, 'it does wait');
+  assert.ok(b.ms <= a.ms + left + 1000, `about the job's time left plus the idle time, not 500 times it (${b.ms} vs ${a.ms} + ${left})`);
+});

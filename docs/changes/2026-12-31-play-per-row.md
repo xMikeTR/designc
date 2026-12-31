@@ -25,3 +25,9 @@
 - Decisions: jobs are not started by ▶ (a held warehouse makes every other call queue and hides the per-row number); press Start jobs to see the hold. The canvas edits single-file models only, so a model with `!include` plays without overlays. Canvas layout writes are deferred while playing. The Keep-this to work item flow and the sandbox knob sliders went with the Play tab (no sandbox overrides remain); `Runtime`'s `overrides`/`keep` API is unchanged.
 - Tests: `test/runtime-overlay.test.js` (overlay text, check to mark, fork diff); `e2e/play.spec.js` rewritten for the canvas (the three old Play-tab tests were replaced on purpose, by decision).
 
+
+## Follow-up
+
+- A sequential per-item chain waits out a running job once (until the run frees a slot), not once per call.
+- After a fix, the edge shows the outcome against the state at the start of Play ("500 rows in 2.9 s (was 168 s)") with the sweep chart, and the tick sits on the edge itself.
+- Arrows between the same two boxes now run side by side so each can be clicked; the e2e clicks the real arrow.

@@ -3,7 +3,7 @@
 //
 // The fork is the Monaco buffers the app already holds. Every edit (canvas, DSL editor, properties) lands in a buffer and A.modelText / A.modelFiles;
 // disk is written only by save(), which is blocked while playing. ▶ snapshots the text of the model files; ■ either keeps the edits (save) or puts the snapshot back.
-const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, rows: 50, sel: null, popHtml: '' };
+const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '' };
 A.play = { on: false, snap: null };
 const PLAY_DRAW_MS = 250;   // the overlay is redrawn about four times a second; the run itself ticks every Runtime.DT
 
@@ -43,7 +43,7 @@ function playSync(force) {
 }
 function playCollect() {
   const V = PlayView; if (!V.rt) return null;
-  V.ov = RuntimeOverlay.collect(V.rt, { rows: V.rows, base: V.base });
+  V.ov = RuntimeOverlay.collect(V.rt, { rows: V.rows, base: V.base, start: V.start });
   return V.ov;
 }
 // What the canvas asks for each time it draws (host.overlay): the numbers and marks, or null when nothing plays.
@@ -118,7 +118,7 @@ function playEnsurePop(stage) {
 }
 function playPopover() {
   const V = PlayView, stage = playStage(); if (!stage) return;
-  const pop = playEnsurePop(stage), body = V.sel && V.rt && V.ov ? RuntimeOverlay.popoverHtml(V.rt, V.sel, V.ov, { rows: V.rows, base: V.base }) : '';
+  const pop = playEnsurePop(stage), body = V.sel && V.rt && V.ov ? RuntimeOverlay.popoverHtml(V.rt, V.sel, V.ov, { rows: V.rows, base: V.base || V.start }) : '';
   if (!body) { pop.hidden = true; V.popHtml = ''; return; }
   const html = `<button type="button" class="x" data-plclose aria-label="Close">✕</button>${body}`;
   if (html !== V.popHtml) { V.popHtml = html; pop.innerHTML = html; }
@@ -149,9 +149,10 @@ function playBegin() {
   const V = PlayView;
   if (!A.root || !A.model || !A.model.elements.size) return toast('Open a folder with a design model first: there is nothing to play.', 'warning');
   A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
-  V.rt = null; V.model = null; V.ov = null; V.base = null; V.sel = null; V.popHtml = '';
+  V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
   if (!playSync()) { A.play = { on: false, snap: null }; return toast('The model does not load for Play yet.', 'warning'); }
+  { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
   document.body.classList.add('playing');
   playButton(); renderTabs(); renderStatus();
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
@@ -161,7 +162,7 @@ function playBegin() {
 function playHalt() {
   playStop();
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
-  Object.assign(PlayView, { rt: null, model: null, ov: null, base: null, sel: null, popHtml: '' });
+  Object.assign(PlayView, { rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '' });
   document.body.classList.remove('playing');
 }
 async function playEnd() {

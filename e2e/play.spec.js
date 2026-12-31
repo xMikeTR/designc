@@ -55,7 +55,24 @@ test('Play marks a per-item edge not met; fixing it during Play updates within a
   await expect(label).toContainText(/×500 calls · 16\d s/, { timeout: 15000 });
   await expect(page.locator('#special .dcv-ov-mark[data-mark="bad"]').first()).toBeVisible();
   // Click the arrow: why, the numbers, the log-scale sweep
-  await page.evaluate(() => { const r = [...A.model.rels].find(x => x.description === 'Imports one dropped row'); playSelect({ kind: 'rel', id: r.id }); });
+  await page.evaluate(() => A.canvasApi.fit()); await page.waitForTimeout(400);   // the whole design in view, so the arrow is under the pointer
+  // the canvas redraws under us, so find the arrow and its screen position in one step, then click there with the real mouse
+  const at = await page.evaluate(() => {
+    const g = [...document.querySelectorAll('#special .dcv-edge')].find(x => /Imports one/.test(x.textContent)), l = g && g.querySelector('.dcv-hit');
+    if (!l) return null;
+    const m = l.getScreenCTM(), len = l.getTotalLength ? l.getTotalLength() : 0;
+    // two arrows join the same boxes, so walk along this one until the topmost thing under the pointer is it
+    for (const f of [.5, .4, .6, .3, .7, .2, .8, .15, .85]) {
+      let x, y;
+      if (l.getPointAtLength) { const q = l.getPointAtLength(len * f); x = q.x * m.a + q.y * m.c + m.e; y = q.x * m.b + q.y * m.d + m.f; }
+      else { const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1'), x2 = +l.getAttribute('x2'), y2 = +l.getAttribute('y2'), px = x1 + (x2 - x1) * f, py = y1 + (y2 - y1) * f; x = px * m.a + py * m.c + m.e; y = px * m.b + py * m.d + m.f; }
+      const top = document.elementFromPoint(x, y);
+      if (top && g.contains(top)) return { x, y };
+    }
+    return null;
+  });
+  expect(at).toBeTruthy();
+  await page.mouse.click(at.x, at.y);   // a real click on the arrow, not a call into the controller
   await expect(page.locator('#plPop')).toBeVisible();
   await expect(page.locator('#plPop #plCurve')).toBeVisible();
   await expect(page.locator('#plPop #plRead')).toContainText('500 rows');
@@ -65,6 +82,11 @@ test('Play marks a per-item edge not met; fixing it during Play updates within a
   await editModel(page, '"d.calls" "per-item"', '"d.calls" "once"');
   await expect(page.locator('#special .dcv-ov-line', { hasText: '×500 calls' })).toHaveCount(0, { timeout: 10000 });
   await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]').first()).toBeVisible();
+  // the arrow itself now has the tick and its popover says what changed, against the design as it stood at ▶ (no pinned baseline)
+  await expect(page.locator('#plPop')).toContainText(/✓ 500 rows in 2\.\d s \(was 16\d s\)/);
+  await expect(page.locator('#plPop #plCurve')).toBeVisible();
+  await expect(page.locator('#special .dcv-ov-line', { hasText: /\(was 16\d s\)/ })).toBeVisible();
+  await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]')).toHaveCount(2);   // Clerk and the arrow
   await expect(page.locator('#plRead2')).toContainText('latency');
   const t = await page.evaluate(() => A.play.on && PlayView.rt.state.t);
   await expect.poll(() => page.evaluate(() => PlayView.rt.state.t), { timeout: 5000 }).toBeGreaterThan(t);   // the clock carried on through the rebuild

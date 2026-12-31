@@ -43,7 +43,7 @@ const RuntimeOverlay = (() => {
   }
 
   // ---------- the checks ----------
-  function collect(rt, { rows = 50, base = null } = {}) {
+  function collect(rt, { rows = 50, base = null, start = null } = {}) {
     const g = rt.graph, st = rt.state, checks = [], values = {}, scenarios = rt.scenarios || [];
     const byName = name => g.nodes.find(n => n.name === name || n.id === name);
     const eName = e => `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`;
@@ -105,7 +105,18 @@ const RuntimeOverlay = (() => {
       }
       edges[e.id] = { label: parts.join(' · '), mark: mark('edge', e.id) };
     }
-    return { nodes, edges, checks, values };
+    // What each per-item edge cost as the design stood (so ▶ can keep it), and what a fixed one costs now: an edge that was marked not met at
+    // the start and no longer is gets its own tick and "N rows in 2.9 s (was 168 s)".
+    const perItem = {};
+    for (const e of g.edges.filter(x => x.calls === 'per-item')) { const a = rt.action({ from: e.src, items: rows }); perItem[e.id] = { rows, ms: a ? a.ms : null, bad: !!(edges[e.id].mark && edges[e.id].mark.status === 'bad'), from: e.src }; }
+    for (const [id, was] of Object.entries((start && start.perItem) || {})) {
+      const e = g.edges.find(x => x.id === id), cur = edges[id]; if (!e || !was.bad || !Number.isFinite(was.ms) || (cur.mark && cur.mark.status === 'bad')) continue;
+      const a = rt.action({ from: e.src, items: was.rows }); if (!a || !(a.ms < was.ms)) continue;
+      const why = `✓ ${f(was.rows)} rows in ${t(a.ms)} (was ${t(was.ms)})`;
+      add({ key: `fix:${id}`, status: 'ok', target: { type: 'edge', id }, title: 'Fixed', why, value: a.ms, unit: 'ms' });
+      cur.mark = { status: 'ok', why, glyph: GLYPH.ok }; cur.label = `${f(was.rows)} rows · ${t(a.ms)} (was ${t(was.ms)})`; cur.fixed = { rows: was.rows, ms: a.ms, wasMs: was.ms };
+    }
+    return { nodes, edges, checks, values, perItem };
   }
 
   // ---------- the popover ----------
@@ -133,7 +144,7 @@ const RuntimeOverlay = (() => {
   }
   const valText = (v, unit) => (unit === '%' ? `${f(v, 2)} %` : t(v));
   function checkHtml(c, base) {
-    const was = base && base.values && base.values[c.key];
+    const was = !c.key.startsWith('fix:') && base && base.values && base.values[c.key];
     return `<li class="pl-${c.status}"><b>${GLYPH[c.status]}</b> ${esc(c.title)}: ${esc(c.why)}${Number.isFinite(was) && Number.isFinite(c.value) && was !== c.value ? ` <span class="pl-base">before ${valText(was, c.unit)} → now ${valText(c.value, c.unit)}</span>` : ''}</li>`;
   }
   // target {type: 'node'|'edge', id}; res = collect(...).
@@ -149,7 +160,8 @@ const RuntimeOverlay = (() => {
     const e = g.edges.find(x => x.id === target.id); if (!e) return '';
     const name = `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`;
     let body = '';
-    if (e.calls === 'per-item') {
+    const fixed = res.edges[e.id] && res.edges[e.id].fixed;
+    if (e.calls === 'per-item' || fixed) {
       const sw = rt.sweep({ from: e.src, items: [...new Set([...X.DEFAULT_ROWS, rows])].sort((a, b) => a - b) }), at = sw && sw.rows.find(r => r.items === rows);
       if (sw && at) body += `<p id="plRead"><b>${f(rows)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>${curveSvg(sw, at)}
         <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls per-item, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
