@@ -53,3 +53,14 @@ test('a cold warehouse is resumed once per drop, not once per row', () => {
   // warm: 500 × (300 ms + 5 ms) = 152.5 s plus the API; cold adds the 2 s resume once
   assert.ok(w.value > 160000 && w.value < 180000, w.text);
 });
+const SCEN2 = [...SCEN, { id: 'QAS-told-after-job', artifact: 'Nightly Order Import', attribute: 'responsiveness', measure: { metric: 'notification delay after the job ends', op: '<=', value: 5, unit: 's' } }];
+const explore2 = dsl => { const m = Core.parse(dsl); assert.deepEqual(m.errors, []); return Ex.run(Runtime.load({ model: m, scenarios: SCEN2 })); };
+const told = r => r.rows.find(x => x.key === 'sc:QAS-told-after-job');
+test('a check on a job applies only if someone is around when it ends', () => {
+  const away = told(explore2(withSched('daily 02:00')));
+  assert.equal(away.status, 'ok'); assert.ok(away.notApplicable);
+  assert.match(away.text, /does not apply · Nightly Order Import ends at 02:\d\d, when Clerk is away \(active 08:00-18:00\)/);
+  const hourly = told(explore2(withSched('every 1h')));
+  assert.equal(hourly.status, 'bad'); assert.equal(hourly.conditions.timeText, '08:00');
+  assert.equal(told(explore2(DSL)).status, 'bad');
+});

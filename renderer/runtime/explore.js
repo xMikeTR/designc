@@ -65,7 +65,9 @@ const RuntimeExplore = (() => {
       else if (sched.kind === 'every') { for (let s = 0; s < DAY; s += sched.every) starts.push(s); occ = merge(starts.flatMap(s => segs(s, s + Dm))); }
       else if (sched.kind === 'window') occ = merge(segs(sched.from, sched.to <= sched.from ? sched.to + DAY : sched.to));
       else occ = [[0, DAY]];   // on demand: someone can start it any time
-      return { id: n.id, name: n.name, mode, sched: sched || null, assumed: !sched, D, Dm, starts, occ, calls: g.kids(n.id).map(k => k.dst) };
+      // when a run ends (null: any time, so it can end while anyone is around)
+      const ends = sched && sched.kind === 'window' ? [sched.to % DAY] : starts.length ? starts.map(s => (s + Dm) % DAY) : null;
+      return { id: n.id, name: n.name, mode, sched: sched || null, assumed: !sched, D, Dm, starts, ends, occ, calls: g.kids(n.id).map(k => k.dst) };
     });
     // per-item edges and the item counts they can carry
     const edges = g.edges.filter(e => e.calls === 'per-item').map(e => {
@@ -177,8 +179,12 @@ const RuntimeExplore = (() => {
       const id = c.target.type === 'node' ? c.target.id : (g.edges.find(e => e.id === c.target.id) || {}).src;
       // who is affected: whoever reaches the target; for a job, whoever uses what the job calls (they are the ones it holds up or tells)
       const job = w.jobs.find(j => j.id === id), actors = w.sources.filter(s => s.id === id || s.reach.has(id) || (job && job.calls.some(k => s.reach.has(k))));
-      return !actors.length || actors.some(s => !s.active || SCH.inWindow(s.active, t));
+      // a check on a job is about when it ends (that is when someone is told or let go): it applies only if someone is around then
+      const here = s => !s.active || (SCH.inWindow(s.active, t) && (!job || !job.ends || job.ends.some(x => SCH.inWindow(s.active, x))));
+      if (job && job.ends && actors.length && !actors.some(s => !s.active || job.ends.some(x => SCH.inWindow(s.active, x)))) { skipped.set(c.key, { c, job, actors }); return false; }
+      return !actors.length || actors.some(here);
     };
+    const skipped = new Map();
     const worst = new Map(), order = [];
     const better = (a, b) => (!a || RANK[b.c.status] > RANK[a.c.status] || (RANK[b.c.status] === RANK[a.c.status] && Number.isFinite(b.c.value) && (!Number.isFinite(a.c.value) || (b.c.unit === '%' ? b.c.value < a.c.value : b.c.value > a.c.value))));
     const note = (c, cond, rows, jobs, coldIds) => {
@@ -217,13 +223,13 @@ const RuntimeExplore = (() => {
     const m = {
       done: !conds.length, total: conds.length,
       step(budgetMs = Infinity) { const end = now() + budgetMs; while (i < conds.length && now() < end) stepOne(); m.done = i >= conds.length; return m; },
-      result() { return finish(m, sc, w, g, scenarios, worst, order, { evaluations, conditions: conds.length, times: times.length, rows: rowsL, ms: Math.round(now() - t0) }); },
+      result() { return finish(m, sc, w, g, scenarios, worst, order, skipped, { evaluations, conditions: conds.length, times: times.length, rows: rowsL, ms: Math.round(now() - t0) }); },
       world: w, rowsList: rowsL,
     };
     return m;
   }
 
-  function finish(ex, sc, w, g, scenarios, worst, order, stats) {
+  function finish(ex, sc, w, g, scenarios, worst, order, skipped, stats) {
     const rows = order.map(key => {
       const { c, cond } = worst.get(key), s = scenarios.find(x => `sc:${x.id}` === key), m = s && s.measure;
       const ms = c.unit === 'ms';
@@ -241,6 +247,10 @@ const RuntimeExplore = (() => {
     // a check that rests on an assumption the model does not make is also a question: say so in the row
     for (const r of rows) if (r.assumed) r.text += ' · assumed: no d.schedule';
     rows.sort((a, b) => RANK[b.status] - RANK[a.status] || (b.value || 0) - (a.value || 0));
+    // a check that never applies in the simulated day is said, not dropped: nobody is around when the job ends
+    for (const [key, { c, job, actors }] of skipped) if (!worst.has(key)) rows.push({ key, status: 'ok', title: c.title, why: c.why,
+      text: `${c.title}: does not apply · ${job.name} ends at ${job.ends.map(hh).join(', ')}, when ${actors.map(a => `${a.name} is away (active ${hh(a.active.from)}-${hh(a.active.to)})`).join(' and ')}`,
+      value: null, unit: null, limit: null, limitText: null, target: c.target || null, screen: null, assumed: false, notApplicable: true, conditions: null });
     const unknowns = w.unknowns.map(text => ({ key: `unk:${text}`, status: 'unknown', title: 'The model does not say', why: text, text, value: null, unit: null, limit: null, limitText: null, target: null, screen: null, assumed: false, conditions: null }));
     const all = [...rows.filter(r => r.status === 'bad'), ...unknowns, ...rows.filter(r => r.status !== 'bad')];
     const timeline = {
