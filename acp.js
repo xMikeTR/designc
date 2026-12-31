@@ -12,10 +12,10 @@ const fsp = fs.promises;
 const PROTOCOL_VERSION = 1;
 
 class AcpConnection {
-  constructor({ key, command, args = [], env = {}, inherit = [], cwd, onUpdate, onRequest, onExit, onLog }) {
+  constructor({ key, command, args = [], env = {}, inherit = [], baseEnv = process.env, cwd, onUpdate, onRequest, onExit, onLog }) {
     Object.assign(this, { key, onUpdate, onRequest, onExit, onLog });
     this.nextId = 1; this.pending = new Map(); this.buf = '';
-    this.proc = spawn(command, args, { cwd, env: { ...childEnv(process.env, inherit), ...env }, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawn(command, args, { cwd, env: { ...childEnv(baseEnv, inherit), ...env }, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', d => this.onData(d));
     this.proc.stderr.on('data', d => onLog && onLog(String(d)));
@@ -55,8 +55,8 @@ class AcpConnection {
 
 // Manages one connection per configured agent and routes agent→client requests.
 class AcpHub {
-  constructor({ getRoot, getCodeBases, codebaseProblem, mcpServer, ui }) {
-    Object.assign(this, { getRoot, getCodeBases, codebaseProblem, mcpServer, ui });
+  constructor({ getRoot, getCodeBases, codebaseProblem, mcpServer, ui, baseEnv }) {
+    Object.assign(this, { getRoot, getCodeBases, codebaseProblem, mcpServer, ui, baseEnv });   // baseEnv(inherit) -> the environment the child starts from (default process.env)
     this.conns = new Map();
   }
   // The real path an agent may read (the registry and the checked code folders; symlinks followed, secret files refused), or a throw.
@@ -82,7 +82,7 @@ class AcpHub {
     if (existing && !existing.conn.dead) return existing.info;
     const root = this.getRoot();
     const conn = new AcpConnection({
-      key, command: spec.command, args: spec.args || [], env: spec.env || {}, inherit: spec.inherit || [], cwd: root,
+      key, command: spec.command, args: spec.args || [], env: spec.env || {}, inherit: spec.inherit || [], baseEnv: this.baseEnv ? this.baseEnv(spec.inherit || []) : process.env, cwd: root,
       onUpdate: p => this.ui('acp:update', key, p),
       onLog: t => this.ui('acp:log', key, t),
       onExit: e => { this.conns.delete(key); this.ui('acp:exit', key, e.message); },
