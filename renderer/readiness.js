@@ -33,7 +33,10 @@ const Readiness = (() => {
     { id: 'agent', feature: 'Agent', label: 'An agent is available', kinds: ANY,
       fix: { label: 'Choose a model in Set up', action: 'setup:llm', terminal: false },
       check: f => {
-        const c = cfgOf(f), llm = c.llm, acpN = Array.isArray(f.acp) ? f.acp.length : null;
+        const c = cfgOf(f), llm = c.llm;
+        // acp:agents also lists the built-in presets, so only the agents designc.json names (and has not disabled) count as chosen.
+        const decl = obj(c.acpAgents) ? c.acpAgents : {};
+        const acpN = Array.isArray(f.acp) ? f.acp.filter(k => obj(decl[k]) && decl[k].enabled !== false).length : null;
         if (acpN > 0) return ok(`${acpN} ACP agent${acpN === 1 ? '' : 's'} listed.`);
         const prov = L.provider(llm);
         if (prov === 'claude-code') return unknown('Set to your Claude subscription. Whether you are signed in cannot be checked from here.', { label: 'Sign in to Claude', action: 'claudelogin', terminal: false });
@@ -77,15 +80,14 @@ const Readiness = (() => {
       fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
       check: f => {
         if (!has(f.cfg)) return unknown('designc.json could not be read.');
-        const d = F.derive(cfgOf(f).dispatch);
-        return d.unconfigured ? missing('No Dispatch command is set, so a handover cannot be built.') : d.error ? missing(d.error) : ok('A Dispatch command is set.');
+        return dispatchProgram(cfgOf(f).dispatch) ? ok('A Dispatch command is set.') : missing('No Dispatch command is set, so a handover cannot be built.');
       } },
     { id: 'program', feature: 'Factory', label: 'The Factory program is installed', kinds: DESIGN,
-      applies: f => !has(f.cfg) || !F.derive(cfgOf(f).dispatch).unconfigured,
+      applies: f => !has(f.cfg) || !!dispatchProgram(cfgOf(f).dispatch),
       fix: { label: 'Choose the program…', action: 'chooseprogram', terminal: false },
       check: f => {
-        const d = F.derive(cfgOf(f).dispatch);
-        if (d.error) return unknown('The Dispatch command does not name a program yet.');
+        const d = { exe: dispatchProgram(cfgOf(f).dispatch) };
+        if (!d.exe || /[{}]/.test(d.exe)) return unknown('The Dispatch command does not name a program yet.');
         if (!obj(f.cmd) || f.cmd.error) return unknown(`Could not look for ${d.exe} on this machine.`);
         return f.cmd.programFound ? ok(`${d.exe} is on this machine.`) : missing(`${d.exe} is not on this machine's PATH. Install it or give its full path in Dispatch.`);
       } },
@@ -94,7 +96,7 @@ const Readiness = (() => {
       fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
       check: f => {
         const r = f.repo, name = cfgOf(f).codebase;
-        if (!obj(r)) return unknown(`Could not look at ${name}.`);
+        if (!obj(r)) return unknown(`Could not look at ${name || 'the build repo'}.`);
         return !r.exists ? missing(`${name} does not exist.`) : !r.repo ? missing(`${name} is not a git repo.`) : !r.base ? missing(`${name} has no commits yet.`) : ok(`${name} is a git repo with a commit.`);
       } },
     { id: 'deps', feature: 'Acceptance tests', label: 'Test dependencies are installed', kinds: DESIGN,
@@ -146,9 +148,20 @@ const Readiness = (() => {
 
   // The dispatch section with its program replaced: every command whose first word is `exe` now starts with `abs` (double-quoted when it has a
   // space). -> the new section, or null when nothing named exe. Pure; the caller writes it through the same save path as Set up.
+  // The program a Dispatch setting starts: the first word of its command (the command itself, else the first enabled named one, else the
+  // check command), or null. Read from the raw text: Factory's own derivation needs a `run` word, which a command like `./build.sh {handover}` lacks.
+  function dispatchProgram(d) {
+    if (!obj(d)) return null;
+    const ok1 = t => typeof t === 'string' && t.trim();
+    let cmd = ok1(d.command) ? d.command : null;
+    if (!cmd) for (const k of Object.keys(d)) { const t = d[k]; if (obj(t) && t.enabled !== false && ok1(t.command)) { cmd = t.command; break; } }
+    if (!cmd && ok1(d.check)) cmd = d.check;
+    return cmd ? F.words(cmd)[0] || null : null;
+  }
+
   function withProgram(dispatch, exe, abs) {
     if (!obj(dispatch) || typeof exe !== 'string' || typeof abs !== 'string' || !abs || /["\r\n]/.test(abs)) return null;
-    const lead = /^(\s*)("[^"]*"|'[^']*'|\S+)/, q = /\s/.test(abs) ? `"${abs}"` : abs;
+    const lead = /^(\s*)("[^"]*"|'[^']*'|\S+)/, q = /[\s']/.test(abs) ? `"${abs}"` : abs;
     let changed = false;
     const fixCmd = c => {
       const m = typeof c === 'string' ? lead.exec(c) : null;
@@ -178,7 +191,7 @@ const Readiness = (() => {
     return { groups, rows, summary: { missing: count('missing'), unknown: count('unknown'), ok: count('ok') } };
   }
 
-  const m = { NEEDS, evaluate, missingScreens, withProgram };
+  const m = { NEEDS, evaluate, missingScreens, withProgram, dispatchProgram };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

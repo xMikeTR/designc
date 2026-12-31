@@ -25,7 +25,7 @@ test('missing designc.json is missing with a Set up fix', () => {
 });
 
 test('an ACP agent alone makes the agent need ok', () => {
-  const f = good(); f.cfg.llm = {}; f.acp = ['claude'];
+  const f = good(); f.cfg.llm = {}; f.cfg.acpAgents = { claude: { command: 'claude-acp' } }; f.acp = ['claude', 'codex', 'gemini', 'copilot'];
   assert.strictEqual(row(R.evaluate(f), 'agent').state, 'ok');
 });
 
@@ -118,7 +118,7 @@ test('fix ids per state: chromium, claude sign-in, program, scanners', () => {
   assert.strictEqual(row(R.evaluate(f), 'program').fix.action, 'chooseprogram');
   f = good(); f.cfg.audit = {}; f.scanners = [{ tool: 'gitleaks', state: 'missing' }, { tool: 'semgrep', state: 'missing' }];
   assert.strictEqual(row(R.evaluate(f), 'scanners').fix.action, 'setup:scanners');
-  f.scannerPlan = { gitleaks: null, osv: null, semgrep: 'python3 -m pip install semgrep' };
+  f.scannerPlan = { gitleaks: null, osv: null, semgrep: 'pipx install semgrep' };
   assert.strictEqual(row(R.evaluate(f), 'scanners').fix.action, 'installscanner:semgrep');
 });
 
@@ -139,4 +139,29 @@ test('withProgram swaps the program in every dispatch command that starts with i
   assert.strictEqual(R.withProgram(d, 'nope', '/p'), null);
   assert.strictEqual(R.withProgram(d, 'factory-s2', '/p"; rm'), null);
   assert.strictEqual(R.withProgram(undefined, 'factory-s2', '/p'), null);
+});
+
+test('the built-in ACP presets alone do not satisfy the agent need', () => {
+  const f = good(); f.env = { ANTHROPIC_API_KEY: false }; f.acp = ['claude', 'codex', 'gemini', 'copilot'];
+  assert.strictEqual(row(R.evaluate(f), 'agent').state, 'missing');
+  f.cfg.acpAgents = { codex: { command: 'x', enabled: false } };
+  assert.strictEqual(row(R.evaluate(f), 'agent').state, 'missing');
+});
+
+test('a dispatch command without run is still configured, and its first word is the program', () => {
+  const f = good(); f.cfg.dispatch = { command: './build.sh {handover}' };
+  const r = R.evaluate(f);
+  assert.strictEqual(row(r, 'dispatch').state, 'ok');
+  assert.match(row(r, 'program').why, /\.\/build\.sh/);
+  assert.strictEqual(R.dispatchProgram({ a: { command: '"my x/f" go' } }), 'my x/f');
+  assert.strictEqual(R.dispatchProgram({}), null);
+});
+
+test('withProgram double-quotes a path with an apostrophe', () => {
+  assert.strictEqual(R.withProgram({ command: 'f run' }, 'f', "/o'k/f").command, '"/o\'k/f" run');
+});
+
+test('the repo row has words before settings load', () => {
+  const f = good(); f.cfg = undefined; f.repo = undefined;
+  assert.ok(!/undefined/.test(R.evaluate(f).rows.map(x => x.why || '').join('|')));
 });

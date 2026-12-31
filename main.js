@@ -1219,8 +1219,8 @@ handle('setup:pickProgram', async () => {
 });
 // A fix button asks first, showing the exact line (like deps:install). Only these kinds can be asked about, with fixed wording.
 const CONFIRM_KINDS = {
-  'parity-chromium': { title: 'Download the browser?', message: 'Parity needs Chromium, which Playwright downloads.', note: 'This downloads about 150 MB into Playwright\'s own cache folder.' },
-  'scanner-install': { title: 'Install the scanner?', message: 'The security scan needs this program.', note: 'This installs it with your package manager.' },
+  'parity-chromium': { title: 'Download the browser?', button: 'Download', message: 'Parity needs Chromium, which Playwright downloads.', note: 'This downloads about 150 MB into Playwright\'s own cache folder.' },
+  'scanner-install': { title: 'Install the scanner?', button: 'Install', message: 'The security scan needs this program.', note: 'This installs it with your package manager.' },
 };
 handle('tool:run', async req => {
   if (!root) return { error: 'No folder is open.' };
@@ -1238,9 +1238,9 @@ handle('tool:run', async req => {
     nodeExe: electronNode ? process.execPath : 'node', nodeEnv: electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : null, platform: process.platform, has: onPath };
   const b = ToolRun.build(kind, req.params, ctx);
   if (b.error) return { error: b.error };
-  if (req.confirm === true && CONFIRM_KINDS[kind]) {
+  if (CONFIRM_KINDS[kind]) {
     const c = CONFIRM_KINDS[kind];
-    const r = await dialog.showMessageBox(win, { type: 'question', buttons: ['Install', 'Cancel'], defaultId: 1, cancelId: 1, title: c.title, message: c.message, detail: `${c.note}\n\nCommand:\n${b.display}` });
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: [c.button, 'Cancel'], defaultId: 1, cancelId: 1, title: c.title, message: c.message, detail: `${c.note}\n\nCommand:\n${b.display}` });
     if (r.response !== 0) return { cancelled: true };
   }
   if (kind === 'preview') { const blocked = await gateProgram('factory', b.display); if (blocked) return { error: blocked }; }

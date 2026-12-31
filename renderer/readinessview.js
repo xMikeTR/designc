@@ -5,14 +5,15 @@
 const RD_PROBE_MS = 10000, RD_THROTTLE_MS = 60000;
 const rdProbe = (fn) => Promise.race([Promise.resolve().then(fn), new Promise((resolve, reject) => setTimeout(() => reject(new Error('timeout')), RD_PROBE_MS))]).catch(() => undefined);
 
-let rdBusy = null;
+let rdBusy = null, rdBusyRoot = null, rdDirty = false;
 function gatherReadiness() {
   if (!A.root) return Promise.resolve(null);
-  if (rdBusy) return rdBusy;
+  if (rdBusy && rdBusyRoot === A.root) { rdDirty = true; return rdBusy; }   // same folder: coalesce, but run once more after it
   const root = A.root;
-  rdBusy = (async () => {
+  rdDirty = false; rdBusyRoot = root;
+  const run = rdBusy = (async () => {
     const cfg = A.cfg || {}, kind = A.kind || 'design';
-    const dispatch = FactoryCheck.derive(cfg.dispatch);
+    const exe = Readiness.dispatchProgram(cfg.dispatch);
     const modelRel = cfg.model || 'model/workspace.dsl';
     const [cfgExists, modelExists, status, env, acp, cmd, repo, deps, parity, scanners, scannerPlan] = await Promise.all([
       rdProbe(() => host.exists('designc.json')),
@@ -20,7 +21,7 @@ function gatherReadiness() {
       rdProbe(() => host.settingsStatus()),
       rdProbe(() => host.setupEnv(Setup.envNames({ llm: cfg.llm, langfuse: cfg.langfuse }))),
       rdProbe(() => host.acpAgents()),
-      dispatch.exe ? rdProbe(() => host.setupCommand(dispatch.exe)) : undefined,
+      exe ? rdProbe(() => host.setupCommand(exe)) : undefined,
       cfg.codebase ? rdProbe(() => host.repoCheck(cfg.codebase)) : undefined,
       cfg.codebase ? rdProbe(() => host.depsCheck()) : undefined,
       rdProbe(() => host.parityTools()),
@@ -29,7 +30,7 @@ function gatherReadiness() {
     ]);
     // Reused, not recomputed: the gate's DC015 clauses and the feature reader's FM001 problems already say which named screens have no spec.
     const missingScreens = A.gate ? Readiness.missingScreens({ gate: A.gate, featureProblems: A.featureProblems }) : undefined;
-    const specs = A.ui && Array.isArray(A.ui.specs) ? A.ui.specs.map(f => { let o = null; try { o = JSON.parse(f.text); } catch { /* not JSON */ } return { path: f.path, ok: !!o && typeof o === 'object' && !Array.isArray(o) }; }) : (A.ui === null ? [] : undefined);
+    const specs = A.ui && Array.isArray(A.ui.specs) ? A.ui.specs.map(f => { let o = null; try { o = JSON.parse(f.text); } catch { /* not JSON */ } return { path: f.path, ok: !!o && typeof o === 'object' && !Array.isArray(o) }; }) : undefined;
     const facts = { cfgExists, cfg: A.cfg, kind, modelExists, settingsPending: status ? !!status.needsApproval : undefined, env, acp: acp ? Object.keys(acp) : undefined, specs, missingScreens, cmd, repo, deps, parity, scanners, scannerPlan };
     if (A.root !== root) return null;   // another folder opened meanwhile
     const r = Readiness.evaluate(facts);
@@ -38,8 +39,12 @@ function gatherReadiness() {
     if (A.active === 'special:readiness') renderSpecial();
     if (A.active === 'special:setup' && typeof renderSetup === 'function' && SU.draft) renderSetup();
     return A.ready;
-  })().finally(() => { rdBusy = null; });
-  return rdBusy;
+  })().finally(() => {
+    if (rdBusy !== run) return;   // a newer folder's gather owns the slot
+    rdBusy = null;
+    if (rdDirty && A.root) { rdDirty = false; gatherReadiness(); }
+  });
+  return run;
 }
 
 const RD_MARK = { ok: ['✓', 'ok'], missing: ['✗', 'bad'], unknown: ['?', 'unk'] };
