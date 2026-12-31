@@ -1,6 +1,6 @@
 // Play mode view (special:play): runs the loaded design in a sandbox. A classic script loaded after app.js and the runtime scripts (runtime/index.js)
 // (shared global scope with app.js: A, esc, $, openSpecial are used only after boot). Nothing is written back to the model.
-const PlayView = { sim: null, state: null, model: null, domModel: null, over: {}, sel: null, paused: false, timer: null, hist: {}, last: '', base: null, active: new Set(), mult: 1, ticks: 0 };
+const PlayView = { sim: null, state: null, model: null, domModel: null, over: {}, sel: null, paused: false, timer: null, hist: {}, last: '', base: null, active: new Set(), mult: 1, ticks: 0, panel: null, rows: 50, panelHtml: '' };
 // The window-wide play state: ▶ forks the design into a sandbox, ■ drops it. `over` is the sandbox (same object as PlayView.over).
 A.play = { on: false, startedAt: 0, over: {} };
 const PLAY_W = 136, PLAY_H = 58, PLAY_GAP_X = 70, PLAY_GAP_Y = 24, PLAY_HIST = 120;
@@ -100,15 +100,13 @@ function playDraw() {
     const col = n.down || s.drop > .5 ? 'var(--err)' : u > .8 ? 'var(--warn)' : 'var(--ok)';
     let sub = n.label;
     if (n.down) sub = 'Failed';
-    else if (n.rule.source) sub += ` · ${Runtime.fmt(n.params.rps.value * (state.mult || 1))} req/s`;
-    else if (n.kind === 'queue') sub += ` · depth ${Runtime.fmt(s.backlog)}`;
-    else if (n.kind === 'snowflake') sub = `${n.params.size.options[n.params.size.value].label} · ${s.susp ? 'suspended' : s.resumeLeft > 0 ? 'resuming' : `${s.clusters || 1}x · ${Runtime.fmt(u * 100)}%`}`;
+    else if (n.rule.sub) sub = n.rule.sub(n, s, { fmt: Runtime.fmt, p: Runtime.p, util: u, mult: state.mult || 1 });
     else sub += ` · ${Runtime.fmt(u * 100)}%`;
     h += `<g data-pl="${esc(n.id)}" style="cursor:pointer" opacity="${n.down ? .55 : 1}">${V.sel === n.id ? `<rect x="${x - 4}" y="${y - 4}" width="${PLAY_W + 8}" height="${PLAY_H + 8}" rx="8" fill="none" stroke="var(--accent)" stroke-width="2"/>` : ''}
       <rect x="${x}" y="${y}" width="${PLAY_W}" height="${PLAY_H}" rx="6" fill="var(--node)" stroke="${n.down ? 'var(--err)' : 'var(--edge)'}" stroke-width="1.5"/>
       <text x="${x + 10}" y="${y + 22}" font-size="13" font-weight="600" fill="var(--fg)">${esc(n.name.length > 17 ? n.name.slice(0, 16) + '…' : n.name)}</text>
       <text x="${x + 10}" y="${y + 40}" font-size="11" fill="var(--fg2)">${esc(sub)}</text>
-      ${n.kind !== 'client' ? `<rect x="${x + 1}" y="${y + PLAY_H - 6}" width="${(PLAY_W - 2) * (n.down ? 1 : u)}" height="5" rx="2" fill="${col}"/>` : ''}</g>`;
+      ${!n.rule.source ? `<rect x="${x + 1}" y="${y + PLAY_H - 6}" width="${(PLAY_W - 2) * (n.down ? 1 : u)}" height="5" rx="2" fill="${col}"/>` : ''}</g>`;
   }
   const svg = document.getElementById('plSvg'); if (svg) svg.innerHTML = h;
   const mt = V.rt.metrics();
@@ -123,16 +121,58 @@ function playDraw() {
   });
   const fi = V.rt.findings(), html = fi.map(([c, t]) => `<li class="pl-${c}">${esc(t)}</li>`).join('');
   if (html !== V.last) { document.getElementById('plFind').innerHTML = html; V.last = html; }
-  playLive(); playStrip();
+  playLive(); playStrip(); playPanel(false);
+}
+
+// The panel under the bar: the open action (Drop N rows: time against rows, as modelled and as one batch call) or the long run's readout.
+// Plain SVG on the theme's variables; the numbers come from rt.sweep / rt.job, nothing here knows a kind.
+function playCurve(sw, rows) {
+  const W = 420, H = 150, L = 46, R = 8, T = 8, B = 22, xs = sw.rows.map(r => r.items), x1 = Math.max(...xs), lim = sw.limits.filter(l => l.items <= x1 * 2);
+  const y1 = Math.max(...sw.rows.map(r => r.ms), ...lim.map(l => l.ms), 1), X = v => L + v / x1 * (W - L - R), Y = v => H - B - v / y1 * (H - B - T);
+  const line = (k, c, d) => `<polyline fill="none" stroke="var(${c})" stroke-width="2" ${d || ''} points="${sw.rows.map(r => `${X(r.items).toFixed(1)},${Y(r[k]).toFixed(1)}`).join(' ')}"/>`;
+  const f = Runtime.fmt, t = v => (v >= 1000 ? `${f(v / 1000, 1)} s` : `${f(v)} ms`);
+  return `<svg id="plCurve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Time against rows, as modelled and as one batch call"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - B - T}" fill="var(--paper)" stroke="var(--edge)"/>
+    ${lim.map(l => `<line x1="${L}" x2="${W - R}" y1="${Y(l.ms).toFixed(1)}" y2="${Y(l.ms).toFixed(1)}" stroke="var(--err)" stroke-dasharray="4 3"/><text x="${W - R - 2}" y="${(Y(l.ms) - 3).toFixed(1)}" text-anchor="end" font-size="9" fill="var(--err)">${esc(l.op)} ${t(l.ms)} at ${f(l.items)} rows</text>`).join('')}
+    ${line('ms', '--warn')}${line('batchMs', '--accent')}
+    <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${t(y1)}</text><text x="${L - 4}" y="${H - B}" text-anchor="end" font-size="9" fill="var(--fg2)">0</text>
+    <text x="${L}" y="${H - 8}" font-size="9" fill="var(--fg2)">1</text><text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="9" fill="var(--fg2)">${f(x1)} rows</text>
+    ${rows ? `<line x1="${X(rows.items).toFixed(1)}" x2="${X(rows.items).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--fg2)" stroke-dasharray="2 3"/>` : ''}</svg>`;
+}
+function playPanelHtml(c) {
+  const V = PlayView, f = Runtime.fmt, t = v => (v >= 1000 ? `${f(v / 1000, 1)} s` : `${f(v)} ms`);
+  if (c.mode === 'action') {
+    const ctl = c.action, n = V.rows = Math.max(ctl.min, Math.min(ctl.max, V.rows || ctl.default));
+    const sw = V.rt.sweep({ items: [...new Set([...Runtime.DEFAULT_ROWS, n])].sort((a, b) => a - b) });
+    if (!sw) return `<h3>${esc(c.label)}</h3><p class="note">Nothing in the design starts this action.</p>`;
+    const at = sw.rows.find(r => r.items === n), pe = sw.edges.length ? sw.edges.map(e => `${esc(e.name)} (${esc(e.fanout)})`).join(', ') : 'none: every call carries all the rows';
+    return `<h3>${esc(c.label)}</h3><label>${esc(ctl.label)} <input type="number" id="plRows" min="${ctl.min}" max="${ctl.max}" step="${ctl.step}" value="${n}"></label>
+      <p id="plRead"><b>${f(n)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>
+      ${playCurve(sw, at)}<p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· one call per row on: ${pe}</p>`;
+  }
+  const j = V.rt.job(); if (!j) return `<h3>${esc(c.label)}</h3><p class="note">Nothing in the design is a long run.</p>`;
+  const st = V.state.s[j.id] || {}, nt = j.notify;
+  return `<h3>${esc(c.label)}: ${esc(j.name)}</h3><ul id="plJob"><li>Runs ${f(j.minS / 60, 1)} to ${f(j.maxS / 60, 1)} min${st.runLeft > 0 ? `, ${f(st.runLeft)} s left` : ''}; holds ${f(j.holds.slots)} slots of ${esc(j.holds.on.join(', ') || 'nothing')}</li>
+    ${nt ? `<li>The person is told by ${nt.mode}${nt.interval ? ` every ${f(nt.interval)} s` : ''} (${esc(nt.edge)}): ${t(nt.delayMs)} after it ends</li>
+    <li>${f(nt.polls)} polls during the run, ${t(nt.pollMs)} each when idle, ${t(nt.pollMsDuringRun)} while it runs${nt.touches.length ? ` (they load ${esc(nt.touches.join(', '))})` : ''}</li>
+    <li>User must keep the window open: <b>${nt.mustStayOpen ? 'yes' : 'no'}</b></li>` : '<li>Nothing is told: no relationship says how the person learns it ended (d.notify)</li>'}</ul>`;
+}
+function playPanel(force) {
+  const V = PlayView, el = document.getElementById('plPanel'); if (!el) return;
+  const c = V.panel && Runtime.controls().find(x => x.id === V.panel);
+  if (!c) { el.hidden = true; V.panelHtml = ''; return; }
+  if (!force && (V.pt = (V.pt || 0) + 1) % 5) return;
+  if (document.activeElement && document.activeElement.id === 'plRows' && !force) return;   // do not rebuild under the field being typed in
+  const h = playPanelHtml(c);
+  if (h === V.panelHtml && !el.hidden) return;
+  V.panelHtml = h; el.innerHTML = h; el.hidden = false;
+  const inp = document.getElementById('plRows');
+  if (inp) inp.addEventListener('change', () => { V.rows = Number(inp.value) || V.rows; playPanel(true); });
 }
 
 function playLive() {
   const V = PlayView, n = V.sel && V.sim.byId.get(V.sel), el = document.getElementById('plLive'); if (!n || !el) return;
   const s = V.state.s[n.id], f = Runtime.fmt;
-  el.textContent = n.kind === 'client' ? `Sending ${f(s.inR, 1)} req/s`
-    : n.kind === 'snowflake' ? `In ${f(s.inR, 1)} q/s · slots for ${f(s.full || 0, 1)} q/s · queued ${f(s.backlog)} · ${f(s.credits || 0)} credits/h`
-      : n.kind === 'apim' ? `In ${f(s.inR, 1)}/s · rejected ${f(s.thr, 1)}/s · capacity ${f(s.cap)}/s`
-        : `In ${f(s.inR)}/s · capacity ${f(s.cap)}/s · backlog ${f(s.backlog)} · dropping ${f(s.drop)}/s`;
+  el.textContent = n.rule.live ? n.rule.live(n, s, { fmt: f, p: Runtime.p }) : `In ${f(s.inR)}/s · capacity ${f(s.cap)}/s · backlog ${f(s.backlog)} · dropping ${f(s.drop)}/s`;
 }
 
 function playParamText(n, k) {
@@ -153,7 +193,7 @@ function playInspector() {
   playLive();
 }
 
-function playSetOver(id, k, v) { (PlayView.over[id] ||= {})[k] = v; playBuild(true); }
+function playSetOver(id, k, v) { (PlayView.over[id] ||= {})[k] = v; playBuild(true); playPanel(true); }
 
 // Keep this: never writes. A model edit becomes a diff card in the agent panel (Approve writes it, Decline changes nothing);
 // a value the model has no property for becomes a work item card. Both are the cards the app already shows for proposals.
@@ -189,18 +229,24 @@ function renderPlay() {
   if (!V.sim.nodes.length) { el.innerHTML = '<div class="note" style="padding:16px">The model has no elements at container level.</div>'; return; }
   el.innerHTML = `<div class="pl" id="plRoot"><div class="pl-bar"><button type="button" id="plPlay"></button><button type="button" id="plReset" title="Drop every sandbox change and restart the run">Reset sandbox</button>
       <button type="button" id="plPin"></button>
-      ${Runtime.controls().map(c => `<button type="button" data-plsc="${esc(c.id)}" ${c.mode === 'toggle' ? 'aria-pressed="false"' : ''} title="${esc(c.what)}">${esc(c.label)}</button>`).join('')}<span class="spacer"></span>
+      ${Runtime.controls().map(c => `<button type="button" data-plsc="${esc(c.id)}" data-plmode="${c.mode}" ${c.mode === 'toggle' || c.mode === 'action' ? 'aria-pressed="false"' : ''} title="${esc(c.what)}">${esc(c.label)}</button>`).join('')}<span class="spacer"></span>
       <span class="note">Runs a copy of ${esc(A.root ? A.root.name : 'the design')} in memory. Uncalibrated: kind defaults fill what the model does not say.</span></div>
+    <div class="pl-panel" id="plPanel" hidden></div>
     <div class="pl-main"><svg id="plSvg" viewBox="0 0 ${V.size[0]} ${V.size[1]}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="The design running"></svg><aside id="plInsp"></aside></div>
     <div class="pl-metrics">${PLAY_METRICS.map(([k, label]) => `<div class="pl-m"><div class="note">${esc(label)}</div><b id="plM_${k}">-</b><span id="plB_${k}" class="pl-base"></span><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline id="plS_${k}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('')}</div>
     <div class="pl-cols"><section><h3>Findings</h3><ul id="plFind"></ul></section>
       <section><h3>What each element is treated as</h3><ul class="pl-kinds">${V.sim.kinds.map(k => `<li><b>${esc(k.name)}</b>: ${esc(k.why)}</li>`).join('')}</ul></section></div></div>`;
-  const label = () => { $('#plPlay').textContent = V.paused ? 'Resume' : 'Pause'; $('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline'; document.querySelectorAll('[data-plsc][aria-pressed]').forEach(b => { const on = V.active.has(b.dataset.plsc); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }); };
+  const label = () => { $('#plPlay').textContent = V.paused ? 'Resume' : 'Pause'; $('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline'; document.querySelectorAll('[data-plsc][aria-pressed]').forEach(b => { const on = b.dataset.plmode === 'action' ? V.panel === b.dataset.plsc : V.active.has(b.dataset.plsc); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }); };
   label();
   $('#plPlay').addEventListener('click', () => { V.paused = !V.paused; label(); if (V.paused) playStop(); else playStart(); });
-  $('#plReset').addEventListener('click', () => { for (const k of Object.keys(V.over)) delete V.over[k]; V.active = new Set(); V.mult = 1; playBuild(false); V.last = ''; label(); playInspector(); playDraw(); });
+  $('#plReset').addEventListener('click', () => { for (const k of Object.keys(V.over)) delete V.over[k]; V.active = new Set(); V.mult = 1; playBuild(false); V.last = ''; V.panel = null; V.panelHtml = ''; label(); playInspector(); playDraw(); });
   $('#plPin').addEventListener('click', () => { V.base = V.base ? null : { ...V.rt.metrics() }; label(); playDraw(); });
-  document.querySelectorAll('[data-plsc]').forEach(b => b.addEventListener('click', () => { V.rt.press(b.dataset.plsc); V.mult = V.state.mult; label(); playDraw(); }));
+  document.querySelectorAll('[data-plsc]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.plsc, mode = b.dataset.plmode;
+    if (mode === 'action') V.panel = V.panel === id ? null : id;       // an action asks for a count: its panel opens and closes
+    else { V.rt.press(id); V.mult = V.state.mult; if (mode === 'run') V.panel = id; }
+    V.panelHtml = ''; label(); playPanel(true); playDraw();
+  }));
   // pointerdown, not click: the canvas is redrawn every tick, so a click's mouse down and up would land on different elements.
   $('#plSvg').addEventListener('pointerdown', ev => { const g = ev.target.closest('[data-pl]'); V.sel = g ? g.dataset.pl : null; playInspector(); playDraw(); });
   const insp = $('#plInsp');

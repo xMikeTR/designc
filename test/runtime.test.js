@@ -244,8 +244,10 @@ test('the scenario toolbox is data: the view\'s controls come from Runtime.SCENA
   const ctl = Runtime.controls();
   assert.deepEqual(ctl.map(c => c.id), Runtime.SCENARIOS.map(s => s.id));
   assert.deepEqual(ctl.map(c => c.label), Runtime.SCENARIOS.map(s => s.label));
-  assert.deepEqual(ctl.map(c => c.id), ['traffic3', 'coldstart']);
-  for (const c of ctl) assert.ok(c.what && ['toggle', 'once'].includes(c.mode));
+  assert.deepEqual(ctl.map(c => c.id), ['traffic3', 'coldstart', 'droprows', 'jobleave']);
+  for (const c of ctl) assert.ok(c.what && ['toggle', 'once', 'action', 'run'].includes(c.mode));
+  assert.deepEqual(ctl.map(c => c.mode), ['toggle', 'once', 'action', 'run']);
+  assert.equal(ctl.find(c => c.id === 'droprows').action.default, 50);
   const m = parse(`u = person "User"\ns = softwareSystem "S" {\n  w = container "Wh" "" "Snowflake"\n}\nu -> w "q"`);
   const rt = load(m);
   rt.press('traffic3'); assert.equal(rt.state.mult, 3); assert.ok(rt.active.has('traffic3'));
@@ -384,7 +386,7 @@ test('the metamodel kinds are what Play always had: every d.kind value has a kin
   assert.deepEqual(Object.keys(T).sort(), [...enumValues].sort(), 'd.kind values and kinds: say the same');
   const kinds = Kinds.fromMetamodel(MM.load());
   for (const n of kinds.names) assert.ok(kinds.rule(n), n);
-  assert.deepEqual(Object.keys(T.snowflake.params), ['size', 'clusters', 'concurrency', 'queryTime', 'autoSuspend', 'resume']);
+  assert.deepEqual(Object.keys(T.snowflake.params), ['size', 'clusters', 'concurrency', 'queryTime', 'autoSuspend', 'resume', 'callOverhead', 'workPerRow']);
   assert.deepEqual([T.service.params.capacity.default, T.service.params.latency.default, T.service.params.errors.default], [300, 40, 0.5]);
   assert.deepEqual(T.snowflake.params.size.options.map(o => [o.label, o.credits]), [['XS', 1], ['S', 2], ['M', 4], ['L', 8]]);
   assert.equal(kinds.rule('queue'), Kinds.RULES.workerPull); assert.equal(kinds.rule('apim'), Kinds.RULES.rateLimit429);
@@ -442,6 +444,133 @@ test('scenarios.evaluate: unknown says why instead of passing or failing', () =>
   for (const id of ['N1', 'N2', 'N3']) assert.equal(rt.evaluate(id).status, 'unknown');
   assert.equal(rt.evaluate('N0').status, 'not-met', 'once it has run, a 1 ms target is not met');
   assert.equal(Scenarios.evaluate(rt, null).status, 'unknown');
+});
+
+// ---------- per-item calls, sweep, long runs, poll against push ----------
+// A shop: Shopper -> Web UI -> Orders API -> Warehouse (import edge, calls/fanout from the caller), Nightly Import -> Warehouse, Web UI -> Orders API status.
+const shop = ({ calls = 'per-item', fanout = 'sequential', notify = 'poll', every = 10, extra = '', wh = '' } = {}) => parse(`u = person "Shopper"
+s = softwareSystem "Shop" {
+  ui = container "Web UI" "" "React" ${P({ 'd.latency.max': '20' })}
+  api = container "Orders API" "" ".NET" ${P({ 'd.latency.max': '30' })}
+  wh = container "Warehouse" "" "Snowflake" ${wh}
+  imp = container "Nightly Import" "" ""
+}
+u -> ui "uses"
+ui -> api "import rows" ${P({ 'd.calls': calls, 'd.fanout': fanout, ...JSON.parse(extra || '{}') })}
+api -> wh "calls sproc"
+imp -> wh "loads"
+${notify ? `ui -> api "status" ${P({ 'd.notify': notify, 'd.poll.interval': every })}` : ''}`);
+const WH = P({ 'd.latency.max': '1500' });
+
+test('per-item calls: sequential time adds up, one batch call is overhead plus rows x work', () => {
+  const rt = load(shop());
+  const o = Kinds.paramsOf(rt.kinds, 'snowflake'), call = o.callOverhead.def, work = o.workPerRow.def;
+  const one = rt.action({ items: 1 }).ms, rows = n => rt.action({ items: n }), batch = n => rt.action({ items: n, batch: true });
+  assert.equal(one, 20 + 30 + call + work, 'one row: UI + API own latency + one call');
+  assert.ok(Math.abs(rows(50).ms - (20 + 50 * (one - 20))) < 1e-6, 'sequential: the UI once, then N x (API + one call)'); assert.equal(rows(50).calls, 1 + 1 + 50 * 2, 'user, UI, then API and warehouse once per row');
+  assert.ok(Math.abs(batch(50).ms - (20 + 30 + call + 50 * work)) < 1e-6, 'batch: one call, N rows');
+  assert.ok(rows(500).ms > 100 * batch(500).ms / 4, 'at 500 rows the per-row route is far slower');
+  assert.equal(batch(500).calls, 4, 'user, UI, API, warehouse: one call each');
+});
+
+test('per-item calls: once with items is one call carrying them, parallel is bounded by the callee slots', () => {
+  const once = load(shop({ calls: 'once' })), par = load(shop({ fanout: 'parallel', wh: WH }));
+  assert.equal(once.action({ items: 500 }).ms, once.action({ items: 500, batch: true }).ms, 'a once edge is already a batch');
+  const slots = 8, one = par.action({ items: 1 }).ms, seq = load(shop()).action({ items: 64 }).ms;
+  assert.ok(Math.abs(par.action({ items: 64 }).ms - (20 + Math.ceil(64 / slots) * (one - 20))) < 1e-6, 'parallel is waves of the callee slots');
+  assert.ok(par.action({ items: 64 }).ms < seq, 'faster than sequential, not free');
+  assert.ok(par.action({ items: 64 }).ms > par.action({ items: 1 }).ms, 'bounded by slots, not unlimited');
+});
+
+test('actions leave the old behaviour alone: the latency of a call with no items is as before', () => {
+  const a = load(shop()), b = load(shop(), { wh: { callOverhead: 0, workPerRow: 0 } }); run(a, 20); run(b, 20);
+  assert.equal(a.call('wh').L, b.call('wh').L, 'queryTime still drives the call latency, callOverhead and workPerRow only the action');
+  assert.deepEqual(a.metrics(), b.metrics());
+});
+
+test('sweep: per row count, as modelled and as a batch; deterministic and pure', () => {
+  const rt = load(shop()), a = rt.sweep({ items: [1, 10, 50, 100, 500, 1000] }), b = rt.sweep({ items: [1, 10, 50, 100, 500, 1000] });
+  assert.deepEqual(a, b); assert.deepEqual(a.rows.map(r => r.items), [1, 10, 50, 100, 500, 1000]);
+  const [r1, , r50, , r500] = a.rows;
+  assert.ok(Math.abs(r1.ms - r1.batchMs) < 1e-9, 'one row: the same either way');
+  assert.ok(r500.ms / r50.ms > 9 && r500.ms / r50.ms < 10.1, 'sequential grows with N');
+  assert.ok(r500.batchMs < r500.ms / 20 && r50.batchMs < r50.ms / 5);
+  assert.deepEqual(a.edges.map(e => [e.name, e.fanout]), [['Web UI → Orders API', 'sequential']]);
+  assert.equal(rt.state.t, 0, 'the sweep does not run the sim');
+  assert.deepEqual(load(shop({ calls: 'once' })).sweep({ items: [500] }).edges, []);
+  assert.equal(rt.sweep().rows.length, 6, 'default counts');
+});
+
+test('sweep carries the quality scenarios that give a time for a count, for the threshold line', () => {
+  const rt = Runtime.load({ model: shop(), scenarios: [scen('QAS-drop', 'Shopper', 'performance', { metric: 'latency', items: 500, op: '<=', value: 3, unit: 's' })] });
+  assert.deepEqual(rt.sweep({ items: [500] }).limits, [{ id: 'QAS-drop', items: 500, ms: 3000, op: '<=', artifact: 'Shopper' }]);
+  assert.equal(rt.evaluate('QAS-drop').status, 'not-met');
+  assert.match(rt.evaluate('QAS-drop').why, /500 items from Shopper takes .* ms in .* calls; wanted <= 3,000 ms/);
+  const batch = Runtime.load({ model: shop({ calls: 'once' }), scenarios: rt.scenarios });
+  assert.equal(batch.evaluate('QAS-drop').status, 'met', 'the same scenario is met once the edge is a batch');
+});
+
+test('a long run holds slots of what it calls, so other calls to it queue behind it', () => {
+  const rt = load(shop({ wh: P({ 'd.instances': '1' }) })), idle = rt.action({ items: 1 }).ms;
+  assert.equal(rt.graph.byId.get('imp').kind, 'job'); assert.match(rt.graph.byId.get('imp').why, /job, from name/);
+  assert.equal(rt.startRuns(), 1);
+  assert.equal(rt.state.s.wh.held, 8, 'it holds its slots on the warehouse');
+  assert.ok(Math.abs(rt.action({ items: 1 }).ms - idle - 7.5 * 60 * 1000) < 1, 'every slot held: the call waits for the run to end (mean of 5 and 10 min)');
+  run(rt, 60);
+  assert.ok(rt.state.s.imp.runLeft < 7.5 * 60 - 59.9, 'the run counts down');
+  assert.ok(rt.findings().some(f => /holds 8 slots/.test(f[1])) && rt.findings().some(f => /slots are held by a long run/.test(f[1])));
+  const few = load(shop({ wh: P({ 'd.instances': '2' }) })); few.startRuns();
+  assert.ok(few.action({ items: 1 }).ms < idle + 100, 'a second cluster leaves free slots: no wait');
+  rt.state.s.imp.runLeft = 0.05; run(rt, 1);
+  assert.equal(rt.state.s.wh.held, 0, 'let go when it ends');
+});
+
+test('poll or push: who is told when a run ends, the polls made and whether the window must stay open', () => {
+  const poll = load(shop({ every: 10 })).job(), push = load(shop({ notify: 'push' })).job(), none = load(shop({ notify: null })).job();
+  assert.equal(poll.name, 'Nightly Import'); assert.deepEqual([poll.minS, poll.maxS, poll.meanS], [300, 600, 450]);
+  assert.equal(poll.notify.mode, 'poll'); assert.equal(poll.notify.mustStayOpen, true); assert.equal(poll.notify.polls, 45);
+  assert.ok(poll.notify.delayMs >= 10000 && poll.notify.delayMs < 11000, 'up to one interval, plus the poll call');
+  assert.equal(poll.notify.edge, 'Web UI → Orders API'); assert.deepEqual(poll.notify.touches, ['Warehouse']);
+  assert.ok(poll.notify.pollMsDuringRun > poll.notify.pollMs * 100, 'a poll to the warehouse waits behind the run that holds every slot');
+  assert.equal(push.notify.mustStayOpen, false); assert.equal(push.notify.polls, 0); assert.ok(push.notify.delayMs < 1000);
+  assert.equal(none.notify, null);
+  assert.equal(load(shop({ every: 2 })).job().notify.polls, 225, 'a shorter interval polls more');
+  assert.equal(load(shop({ extra: '{}', every: 10 })).job().notify.interval, 10);
+});
+
+test('the poll follows the model: a status edge that does not reach the warehouse does not load it', () => {
+  const m = parse(`u = person "U"\ns = softwareSystem "S" {\n  ui = container "Web UI" "" ""\n  st = container "Status Cache" "" "" ${P({ 'd.latency.max': '5' })}\n  wh = container "Warehouse" "" "Snowflake"\n  imp = container "Nightly Import" "" ""\n}\nu -> ui "uses"\nui -> st "status" ${P({ 'd.notify': 'poll' })}\nimp -> wh "loads"`);
+  const j = load(m).job();
+  assert.deepEqual(j.notify.touches, []); assert.equal(j.notify.interval, 10, 'default interval'); assert.ok(j.notify.pollMsDuringRun < 100);
+});
+
+test('quality scenarios: a drop of N rows within a time, told within a time of the end of a run', () => {
+  const rt = Runtime.load({ model: shop({ every: 10 }), scenarios: [
+    scen('Q1', 'Shopper', 'performance', { metric: 'latency', items: 500, op: '<=', value: 3, unit: 's' }),
+    scen('Q2', 'Nightly Import', 'responsiveness', { metric: 'notification delay after the job ends', op: '<=', value: 5, unit: 's' }),
+    scen('Q3', 'Nightly Import', 'responsiveness', { metric: 'notification delay after the job ends', op: '<=', value: 15, unit: 's' }),
+    scen('Q4', 'Warehouse', 'responsiveness', { metric: 'told', op: '<=', value: 5, unit: 's' }),
+  ] });
+  assert.equal(rt.evaluate('Q1').status, 'not-met'); assert.equal(rt.evaluate('Q2').status, 'not-met'); assert.equal(rt.evaluate('Q3').status, 'met');
+  assert.equal(rt.evaluate('Q4').status, 'unknown');
+  const push = Runtime.load({ model: shop({ notify: 'push' }), scenarios: rt.scenarios });
+  assert.equal(push.evaluate('Q2').status, 'met');
+  const quiet = Runtime.load({ model: shop({ notify: null }), scenarios: rt.scenarios });
+  assert.equal(quiet.evaluate('Q2').status, 'unknown'); assert.match(quiet.evaluate('Q2').why, /d\.notify/);
+});
+
+test('the toolbox presses: a run starts from the scenario, Drop N rows needs no state', () => {
+  const rt = load(shop());
+  assert.equal(rt.press('droprows'), true); assert.equal(rt.state.s.imp.runLeft || 0, 0);
+  assert.equal(rt.press('jobleave'), true); assert.equal(rt.state.s.imp.runLeft, 450);
+});
+
+test('metamodel: d.calls, d.fanout, d.notify and d.poll.interval are relationship properties; job is a kind', () => {
+  const sp = MM.load().SPECS.relationship;
+  assert.deepEqual(sp['d.calls'].v, ['once', 'per-item']); assert.deepEqual(sp['d.fanout'].v, ['sequential', 'parallel']);
+  assert.deepEqual(sp['d.notify'].v, ['poll', 'push']); assert.equal(sp['d.poll.interval'].k, 'int');
+  assert.equal(MM.load().KINDS.job.rule, 'longJob');
+  assert.equal(Core.check(shop()).filter(d => d.code === 'DC000').length, 0, 'the new properties are known to the checker');
 });
 
 // ---------- the engine stays free of kind names ----------

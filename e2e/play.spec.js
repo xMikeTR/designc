@@ -79,3 +79,25 @@ test('Keep this proposes a model edit or a work item; nothing is written until A
   await wcard.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(nWork).toBe(w0 + 1);
 });
+
+test('Drop N rows draws time against rows (as modelled vs one batch call); the job scenario reads out who is told when', async () => {
+  const { reg } = copyRegistry('fixtures/play-rows-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const shots = '/tmp/claude-1000/-home-mike/7cb84722-2413-4024-aee1-68616e7c6d2e/scratchpad';
+  await page.keyboard.press('F5');
+  await expect(page.locator('#plRoot')).toBeVisible();
+  await page.locator('[data-plsc="droprows"]').click();
+  await expect(page.locator('#plCurve')).toBeVisible();
+  await expect(page.locator('#plCurve polyline')).toHaveCount(2);
+  await expect(page.locator('#plCurve line[stroke="var(--err)"]')).toHaveCount(1);   // the "drop 500 rows <= 3 s" limit
+  await page.locator('#plRows').fill('500');
+  await page.locator('#plRows').dispatchEvent('change');
+  await expect(page.locator('#plRead')).toContainText('500 rows');
+  await expect(page.locator('#plRead')).toContainText('1,002 calls');
+  await page.screenshot({ path: `${shots}/play-rows.png` });
+  await page.locator('[data-plsc="jobleave"]').click();
+  await expect(page.locator('#plJob')).toContainText('User must keep the window open: yes');
+  await expect(page.locator('#plJob')).toContainText('polls during the run');
+  await page.screenshot({ path: `${shots}/play-job.png` });
+});

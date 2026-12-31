@@ -1,0 +1,100 @@
+/* designc runtime: actions. What one thing a person does costs end to end, worked out from the design as it stands (no ticks):
+     action({from, items, batch})   one action carrying `items` rows from an element: {ms, calls, path}
+     sweep({from, items: [..]})     the same for each count, as modelled and with every per-item edge flipped to one call (batch)
+     job({id})                      one long run: how long, who is told and when, the polls made while waiting, whether the window must stay open
+   Counts come from the caller (a scenario), behaviour from the rules (kinds.js: callTime, slots, holds, duration), the shape from the model
+   (d.calls, d.fanout on a relationship, d.notify and d.poll.interval). Nothing here names a kind. Nominal: no failures, retries or timeouts.
+   Pure, no DOM, no I/O. Dual-load: <script src="runtime/actions.js"> after engine.js, require() from tests and scripts. */
+const RuntimeActions = (() => {
+  const E = typeof module === 'object' && module.exports ? require('./engine.js') : RuntimeEngine;
+  const { p, MAXMS } = E;
+  const DEFAULT_ROWS = [1, 10, 50, 100, 500, 1000];
+  const DEFAULT_POLL_S = 10;   // d.poll.interval when the relationship says nothing
+
+  // Time of one call into `id` carrying `rows`: {ms, calls, touched (ids of nodes whose rule times calls by rows)}. `o.batch` makes every
+  // per-item edge one call. `o.hold` ({id: {slots, leftMs}}) overrides what is held now, to ask "while the long run is going".
+  function timeCall(g, state, id, rows, o, seen = new Set()) {
+    const n = g.byId.get(id), s = state.s[id] || { backlog: 0 };
+    if (n.down) return { ms: MAXMS, calls: 1, touched: [] };
+    const h = (o.hold && o.hold[id]) || { slots: s.held || 0, leftMs: s.heldLeftMs || 0 };
+    const c = { p, rows, MAXMS, held: h.slots, heldLeftMs: h.leftMs };
+    if (n.rule.latency && !n.rule.callTime) return { ms: n.rule.latency(n, s, { p, MAXMS }).L, calls: 1, touched: [] };
+    const own = n.rule.callTime ? n.rule.callTime(n, s, c) : n.rule.source ? 0 : p(n, 'latency') + s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
+    const times = []; let calls = 1; const touched = n.rule.callTime ? [id] : [];
+    const next = new Set(seen).add(id);
+    for (const e of g.kids(id)) {
+      if (e.handoff) { times.push(1); continue; }   // a hand-off ends the call
+      if (next.has(e.dst)) continue;
+      if (e.calls === 'per-item' && !o.batch) {
+        const one = timeCall(g, state, e.dst, 1, o, next);
+        // all at once, but no more than the slowest-to-grow pool beneath the callee runs together
+        const slots = Math.min(Infinity, ...[e.dst, ...one.touched].map(k => {
+          const t = g.byId.get(k), hh = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 };
+          return t.rule.slots ? t.rule.slots(t, { p, held: hh.slots }) : Infinity;
+        }));
+        const par = (e.fanout || (n.parallel ? 'parallel' : 'sequential')) === 'parallel';
+        times.push(par ? Math.ceil(rows / Math.max(1, slots)) * one.ms : rows * one.ms);
+        calls += rows * one.calls; touched.push(...one.touched);
+      } else {
+        const k = timeCall(g, state, e.dst, rows, o, next);
+        times.push(k.ms); calls += k.calls; touched.push(...k.touched);
+      }
+    }
+    const kids = n.parallel ? times.reduce((x, y) => Math.max(x, y), 0) : times.reduce((x, y) => x + y, 0);
+    return { ms: own + kids, calls, touched: [...new Set(touched)] };
+  }
+
+  const entryOf = (g, from) => (from != null ? g.byId.get(from) : g.sources.find(n => !n.down)) || null;
+
+  function action(g, state, { from, items = 1, batch = false, hold } = {}) {
+    const n = entryOf(g, from); if (!n) return null;
+    const r = timeCall(g, state, n.id, items, { batch, hold });
+    const path = [n.name]; let at = n.id;
+    for (const seen = new Set([at]); ;) { const e = g.kids(at).find(x => !x.handoff && !seen.has(x.dst)); if (!e) break; at = e.dst; seen.add(at); path.push(g.byId.get(at).name); }
+    return { from: n.id, items, ms: r.ms, calls: r.calls, path };
+  }
+
+  // The per-item edges on the path an action takes, as "A → B" (what the batch alternative flips).
+  function perItemEdges(g, from) {
+    const n = entryOf(g, from), out = [], seen = new Set();
+    const walk = id => { if (seen.has(id)) return; seen.add(id); for (const e of g.kids(id)) { if (e.handoff) continue; if (e.calls === 'per-item') out.push({ id: e.id, name: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, fanout: e.fanout || (g.byId.get(e.src).parallel ? 'parallel' : 'sequential') }); walk(e.dst); } };
+    if (n) walk(n.id);
+    return out;
+  }
+
+  function sweep(g, state, { from, items = DEFAULT_ROWS, limits = [] } = {}) {
+    const n = entryOf(g, from); if (!n) return null;
+    const rows = items.map(k => { const a = action(g, state, { from: n.id, items: k }), b = action(g, state, { from: n.id, items: k, batch: true }); return { items: k, ms: a.ms, calls: a.calls, batchMs: b.ms, batchCalls: b.calls }; });
+    return { from: n.id, name: n.name, rows, edges: perItemEdges(g, n.id), limits };
+  }
+
+  // One long run on the first node whose rule has a duration (or `id`). While it runs it holds slots on what it calls; the first
+  // d.notify relationship (a poll one first) says how the person is told: a poll is a real call to the callee every interval, and
+  // is timed with the slots held (a poll behind a run that holds every slot waits until it ends).
+  function job(g, state, { id } = {}) {
+    const j = id != null ? g.byId.get(id) : g.nodes.find(n => n.rule.duration);
+    if (!j || !j.rule.duration) return null;
+    const d = j.rule.duration(j, { p }), meanS = (d.minS + d.maxS) / 2;
+    const h = j.rule.holds ? j.rule.holds(j, { runLeft: meanS }, { p }) : { slots: 0, leftS: 0 };
+    const hold = {}; if (h.slots > 0) for (const e of g.kids(j.id)) hold[e.dst] = { slots: h.slots, leftMs: h.leftS * 1000 };
+    const heldNames = Object.keys(hold).map(k => g.byId.get(k).name);
+    const out = { id: j.id, name: j.name, minS: d.minS, maxS: d.maxS, meanS, holds: { slots: h.slots, on: heldNames }, notify: null };
+    const ne = g.edges.filter(e => e.notify), e = ne.find(x => x.notify === 'poll') || ne[0];
+    if (!e) return out;
+    const idle = timeCall(g, state, e.dst, 1, {}), busy = timeCall(g, state, e.dst, 1, { hold });
+    const poll = e.notify === 'poll', every = poll ? (e.pollEvery > 0 ? e.pollEvery : DEFAULT_POLL_S) : null;
+    out.notify = {
+      mode: e.notify, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
+      delayMs: poll ? every * 1000 + idle.ms : idle.ms,   // worst case: the run ends just after a poll, the next one lands a whole interval later
+      expectedMs: poll ? every * 500 + idle.ms : idle.ms,
+      polls: poll ? Math.floor(meanS / every) : 0, pollMs: idle.ms, pollMsDuringRun: busy.ms,
+      touches: idle.touched.map(k => g.byId.get(k).name),
+      mustStayOpen: poll,
+    };
+    return out;
+  }
+
+  const m = { DEFAULT_ROWS, DEFAULT_POLL_S, action, sweep, job, timeCall, perItemEdges };
+  if (typeof module === 'object' && module.exports) module.exports = m;
+  return m;
+})();
