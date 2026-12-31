@@ -105,6 +105,19 @@
    "d.latency.max": {
     "k": "int"
    },
+   "d.kind": {
+    "k": "enum",
+    "v": [
+     "client",
+     "frontdoor",
+     "apim",
+     "service",
+     "queue",
+     "worker",
+     "db",
+     "snowflake"
+    ]
+   },
    "d.fanout": {
     "k": "enum",
     "v": [
@@ -344,6 +357,24 @@
    ],
    "group": "Design",
    "doc": "Is a data store.",
+   "source": "designc"
+  },
+  {
+   "key": "d.kind",
+   "target": "element",
+   "kind": "enum",
+   "values": [
+    "client",
+    "frontdoor",
+    "apim",
+    "service",
+    "queue",
+    "worker",
+    "db",
+    "snowflake"
+   ],
+   "group": "Design",
+   "doc": "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name.",
    "source": "designc"
   },
   {

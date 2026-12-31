@@ -178,3 +178,71 @@ test('the sample registry plays: sensible numbers, no NaN', () => {
   assert.ok(mt.lat > 0 && mt.ok > 90 && Number.isFinite(mt.thr), JSON.stringify(mt));
   assert.equal(kindOf(sim, 'escalations'), 'worker');
 });
+
+test('an explicit d.kind beats inference and says so; inference stays the fallback', () => {
+  const m = parse(`u = person "User"
+s = softwareSystem "S" {
+  a = container "Thing" "" ".NET" ${P({ 'd.kind': 'queue' })}
+  b = container "Other" "" "Azure API Management"
+  c = container "Odd" "" ".NET" ${P({ 'd.kind': 'bogus' })}
+}
+u -> a "calls"
+u -> b "calls"
+u -> c "calls"`);
+  const sim = Play.fromModel(m);
+  assert.equal(kindOf(sim, 'a'), 'queue'); assert.match(sim.byId.get('a').why, /from d\.kind$/); assert.equal(sim.byId.get('a').explicit, true);
+  assert.equal(kindOf(sim, 'b'), 'apim'); assert.equal(sim.byId.get('b').explicit, false);
+  assert.equal(kindOf(sim, 'c'), 'service');
+});
+
+test('traffic x3 triples what the clients send', () => {
+  const m = parse(`u = person "User"\ns = softwareSystem "S" {\n  a = container "Api" "" ".NET"\n}\nu -> a "calls"`);
+  const sim = Play.fromModel(m), one = Play.newState(sim), three = Play.newState(sim); three.mult = 3;
+  run(sim, one, 30); run(sim, three, 30);
+  assert.ok(Math.abs(one.s.a.inR - 20) < 1 && Math.abs(three.s.a.inR - 60) < 3, `${one.s.a.inR} ${three.s.a.inR}`);
+  assert.ok(Play.metrics(sim, three).thr > 2.5 * Play.metrics(sim, one).thr);
+});
+
+test('keep maps a sandbox value to a model property where one is clean, else to a work item', () => {
+  const m = parse(`u = person "User"
+s = softwareSystem "S" {
+  api = container "Fares API" "" ".NET"
+  wh = container "Warehouse" "" "Snowflake"
+  gw = container "Gateway" "" "Azure API Management"
+}
+u -> gw "calls"
+gw -> api "calls"
+api -> wh "queries"`);
+  const sim = Play.fromModel(m, { api: { capacity: 900, latency: 120.4, errors: 2 }, wh: { clusters: 3, queryTime: 2.5, size: 1 }, gw: { rateLimit: 80 } });
+  const k = (id, key) => Play.keep(sim, id, key, { rps: 20 });
+  assert.deepEqual([k('api', 'capacity').prop, k('api', 'capacity').value], ['d.instances', '3']);   // 900 / 300 per instance
+  assert.deepEqual([k('api', 'latency').prop, k('api', 'latency').value], ['d.latency.max', '120']);
+  assert.deepEqual([k('api', 'errors').prop, k('api', 'errors').value], ['d.availability', '0.98']);
+  assert.deepEqual([k('wh', 'clusters').prop, k('wh', 'clusters').value], ['d.instances', '3']);
+  assert.deepEqual([k('wh', 'queryTime').prop, k('wh', 'queryTime').value], ['d.latency.max', '2500']);
+  assert.equal(k('api', 'capacity').type, 'edit'); assert.equal(k('api', 'capacity').name, 'Fares API');
+  const w = k('gw', 'rateLimit'); assert.equal(w.type, 'work'); assert.match(w.text, /^Play: Gateway needed rate limit per key 80 req\/s at 20 req\/s$/);
+  assert.equal(k('wh', 'size').type, 'work'); assert.match(k('wh', 'size').text, /warehouse size S/);
+  assert.deepEqual([k('api', 'kind').prop, k('api', 'kind').value], ['d.kind', 'service']);
+  assert.equal(k('api', 'nope'), null);
+});
+
+test('delta says better or worse by the direction of each metric', () => {
+  assert.equal(Play.delta('lat', 100, 150).cls, 'worse'); assert.equal(Play.delta('lat', 100, 50).cls, 'better');
+  assert.equal(Play.delta('ok', 99, 90).cls, 'worse'); assert.equal(Play.delta('thr', 10, 30).cls, 'better');
+  assert.equal(Play.delta('lat', 100, 100).cls, 'same');
+  assert.equal(Play.delta('lag', 5, Infinity).cls, 'worse'); assert.equal(Play.delta('lag', Infinity, 5).cls, 'better');
+});
+
+test('the scenario toolbox is data: the view\'s controls come from Play.SCENARIOS', () => {
+  const ctl = Play.scenarioControls();
+  assert.deepEqual(ctl.map(c => c.id), Play.SCENARIOS.map(s => s.id));
+  assert.deepEqual(ctl.map(c => c.label), Play.SCENARIOS.map(s => s.label));
+  assert.deepEqual(ctl.map(c => c.id), ['traffic3', 'coldstart']);
+  for (const c of ctl) assert.ok(c.what && ['toggle', 'once'].includes(c.mode));
+  const m = parse(`u = person "User"\ns = softwareSystem "S" {\n  w = container "Wh" "" "Snowflake"\n}\nu -> w "q"`);
+  const sim = Play.fromModel(m), st = Play.newState(sim), on = new Set();
+  Play.runScenario('traffic3', st, on); assert.equal(st.mult, 3); assert.ok(on.has('traffic3'));
+  Play.runScenario('traffic3', st, on); assert.equal(st.mult, 1);
+  run(sim, st, 5); Play.runScenario('coldstart', st, on); assert.equal(st.s.w.susp, true);
+});

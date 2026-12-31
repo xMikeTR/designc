@@ -138,6 +138,21 @@ const MetamodelData = {
   "d.latency.max": {
    "kind": "int"
   },
+  "d.kind": {
+   "kind": "enum",
+   "values": [
+    "client",
+    "frontdoor",
+    "apim",
+    "service",
+    "queue",
+    "worker",
+    "db",
+    "snowflake"
+   ],
+   "group": "Design",
+   "doc": "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name."
+  },
   "d.fanout": {
    "kind": "enum",
    "values": [

@@ -2450,6 +2450,7 @@ function renderStatus() {
   st.innerHTML = `<button data-s="folder" title="${esc(A.root.root)}">${esc(A.root.name)}</button>
     <button data-s="problems" title="Problems"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>${e}<svg viewBox="0 0 16 16"><path d="M8 2l6.5 12h-13z"/><path d="M8 6.5v3.5M8 12v.5"/></svg>${w}</button>
     ${A.running ? '<button data-s="output">Running checks…</button>' : ''}
+    ${playStatusHtml()}
     ${gitStatusButton()}
     <div class="spacer"></div>
     ${pos ? `<button>${pos}</button>` : ''}${lang ? `<button>${lang}</button>` : ''}
@@ -3787,6 +3788,8 @@ document.addEventListener('click', async e => {
     if (d.s === 'problems') return showPanel('problems');
     if (d.s === 'output') return showPanel('output');
     if (d.s === 'gate') return showActivity('design');
+    if (d.s === 'play') return openSpecial('special:play');
+    if (d.s === 'playstop') return playToggle();
     if (d.s === 'llm') return Setup.llmReady(A.cfg.llm) ? openFile('designc.json') : openSetup();
     if (d.s === 'lfstart') {
       toast('Starting Langfuse… (the first start can take a minute)', 'info');
@@ -3879,7 +3882,6 @@ document.addEventListener('input', e => { if (e.target.dataset.ans != null) A.gr
 $('#panelClose').addEventListener('click', () => { A.panelOpen = false; $('#workbench').classList.add('nopanel'); });
 $('#panelClear').addEventListener('click', () => { A.output = ''; renderPanel(); });
 $('#sheetClose').addEventListener('click', () => { setSheetOpen(false); renderSheet(); });
-$('#sheetPlay').addEventListener('click', () => { if (A.root) openSpecial('special:play'); });
 $('#sheetCanvas').addEventListener('click', () => showActivity('canvas'));   // the same path as the Canvas icon: the merged map when there is a code map
 $('#sheetFit').addEventListener('click', () => { A.zoom = 'fit'; renderSheet(); });
 $('#sheetBadges').addEventListener('change', e => { A.badges = e.target.value; renderSheet(); });

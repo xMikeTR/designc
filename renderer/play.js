@@ -36,6 +36,7 @@ const Play = (() => {
   function infer(e, workerHint) {
     const pick = (kind, label, re) => { const f = fieldsOf(e).find(([, v]) => re.test(v)); return f ? [kind, `${label}, from ${f[0]} '${f[1]}'`] : null; };
     if (e.kind === 'person') return ['client', 'client, a person in the model'];
+    const dk = get(e, 'd.kind'); if (dk && SPECS[dk] && dk !== 'client') return [dk, `${SPECS[dk].label}, from d.kind`];   // explicit beats inference
     return pick('apim', 'APIM', /api management|apim/i) || pick('frontdoor', 'Front Door', /front ?door/i) || pick('snowflake', 'Snowflake', /snowflake/i)
       || pick('queue', 'queue', /queue|service bus|topic|kafka|event ?hub/i)
       || (get(e, 'd.store') === 'yes' ? ['db', 'database, from d.store: yes'] : null)
@@ -63,7 +64,7 @@ const Play = (() => {
       setModel(kind === 'snowflake' ? 'clusters' : 'capacity', inst == null ? null : kind === 'snowflake' ? inst : params.capacity && params.capacity.def * inst);
       setModel('errors', av == null ? null : Math.round((1 - av) * 100000) / 1000);
       for (const [k, v] of Object.entries(ov)) if (params[k] && Number.isFinite(+v)) { params[k].value = +v; params[k].from = 'sandbox'; }
-      return { id: e.id, name: e.name, kind, why, params, parallel: get(e, 'd.fanout') === 'parallel', down: !!ov.down, line: e.line };
+      return { id: e.id, name: e.name, kind, why, explicit: /from d\.kind$/.test(why), params, parallel: get(e, 'd.fanout') === 'parallel', down: !!ov.down, line: e.line };
     });
     const byId = new Map(nodes.map(n => [n.id, n]));
     const edges = rels.map(r => {
@@ -89,7 +90,7 @@ const Play = (() => {
   function newState(sim) {
     const s = {};
     for (const n of sim.nodes) s[n.id] = { kind: n.kind, backlog: 0, inR: 0, util: 0, fail: 0, drop: 0, cap: 0, thr: 0, flow: 0 };
-    return { t: 0, s, e: Object.fromEntries(sim.edges.map(e => [e.id, { fail: 0 }])) };
+    return { t: 0, mult: 1, s, e: Object.fromEntries(sim.edges.map(e => [e.id, { fail: 0 }])) };
   }
 
   // Latency, success and per-attempt failure of each call, from the current state. Sync calls add latency in sequence
@@ -126,7 +127,7 @@ const Play = (() => {
   function step(sim, state, dt = DT) {
     const arr = {}, w = walk(sim, state);
     sim.nodes.forEach(n => arr[n.id] = 0);
-    sim.clients.filter(n => !n.down).forEach(n => arr[n.id] += p(n, 'rps') * dt);
+    sim.clients.filter(n => !n.down).forEach(n => arr[n.id] += p(n, 'rps') * (state.mult || 1) * dt);
     for (const id of sim.order) {
       const n = sim.byId.get(id), s = state.s[id], a = arr[id];
       const limit = n.kind === 'apim' ? p(n, 'rateLimit') : 0;
@@ -170,7 +171,7 @@ const Play = (() => {
   function metrics(sim, state) {
     const w = walk(sim, state), cl = sim.clients.filter(n => !n.down), tot = cl.reduce((t, n) => t + p(n, 'rps'), 0) || 1;
     let lat = 0, ok = 0, thr = 0;
-    for (const n of cl) { const f = p(n, 'rps') / tot, r = w.visit(n.id); lat += f * r.L; ok += f * r.S; thr += p(n, 'rps') * r.S; }
+    for (const n of cl) { const f = p(n, 'rps') / tot, r = w.visit(n.id); lat += f * r.L; ok += f * r.S; thr += p(n, 'rps') * (state.mult || 1) * r.S; }
     let lag = 0;
     for (const n of sim.nodes.filter(x => x.kind === 'queue' || sim.asyncTarget.has(x.id))) {
       const s = state.s[n.id]; lag = Math.max(lag, s.backlog < 1 ? 0 : s.cap > 0 ? s.backlog / s.cap : Infinity);
@@ -212,7 +213,56 @@ const Play = (() => {
     for (const s of Object.values(state.s)) if (s.kind === 'snowflake') { s.susp = true; s.resumeLeft = 0; s.idle = 1e9; s.clusters = 0; s.backlog = 0; s.credits = 0; }
   }
 
-  const m = { SPECS, SIZES, CREDITS, DT, infer, fromModel, newState, step, metrics, findings, coldStart, fmt };
+  // The scenario toolbox: system-design situations to try on the running sandbox, as data, so the Play view's controls come from this
+  // list and a later slice can load more (scenarios/*.yaml) without touching the view. One entry:
+  //   {id, label, what: one line shown as the tooltip,
+  //    traffic: {multiply: n}   a held scenario: toggled on and off, every client sends n times as much while on,
+  //    coldStart: true}         a one-shot: suspends every Snowflake warehouse, the next query pays the resume time.
+  // A held scenario has `traffic` (state it keeps); a one-shot has `coldStart` (an action it runs once).
+  const SCENARIOS = [
+    { id: 'traffic3', label: 'Traffic ×3', what: 'Every client sends three times as much while this is on (a spike)', traffic: { multiply: 3 } },
+    { id: 'coldstart', label: 'First user of the morning', what: 'Suspend every Snowflake warehouse: the next query pays the resume time', coldStart: true },
+  ];
+  const scenarioControls = () => SCENARIOS.map(sc => ({ id: sc.id, label: sc.label, what: sc.what, mode: sc.coldStart ? 'once' : 'toggle' }));
+  const trafficOf = active => SCENARIOS.filter(sc => sc.traffic && active.has(sc.id)).reduce((t, sc) => t * (sc.traffic.multiply || 1), 1);
+  // Press a scenario: a held one flips in `active` (a Set of ids) and the state's traffic follows; a one-shot runs now.
+  function runScenario(id, state, active) {
+    const sc = SCENARIOS.find(x => x.id === id); if (!sc) return;
+    if (sc.coldStart) coldStart(state);
+    if (sc.traffic) { active.has(id) ? active.delete(id) : active.add(id); state.mult = trafficOf(active); }
+  }
+
+  // What Keep this does with one sandbox change: a model edit (element id, d.* property, value) where the model has a clean
+  // property for it, else a work item text. Pure: the caller shows the proposal, the person accepts it. `ctx.rps` is the traffic.
+  function keep(sim, id, key, ctx = {}) {
+    const n = sim.byId.get(id); if (!n) return null;
+    const edit = (prop, value, what) => ({ type: 'edit', id, name: n.name, prop, value: String(value), title: `Set ${prop} ${value} on ${n.name}`, detail: `Play: ${what}. Approving writes ${prop} ${value} on ${n.name}.` });
+    if (key === 'kind') return edit('d.kind', n.kind, `${n.name} behaves as ${SPECS[n.kind].label} (${n.why}); say so in the model`);
+    const q = n.params[key]; if (!q) return null;
+    const v = q.value, per = SPECS[n.kind].params.capacity;
+    if (key === 'latency') return edit('d.latency.max', Math.round(v), `${n.name} latency ${fmt(v)} ms in the sandbox`);
+    if (key === 'queryTime') return edit('d.latency.max', Math.round(v * 1000), `${n.name} query time ${fmt(v, 1)} s in the sandbox`);
+    if (key === 'capacity' && per) { const k = Math.max(1, Math.round(v / per.def)); return edit('d.instances', k, `${n.name} needed ${fmt(v)} req/s (${k} x ${fmt(per.def)} per instance)`); }
+    if (key === 'clusters') return edit('d.instances', Math.max(1, Math.round(v)), `${n.name} max clusters ${fmt(v)} in the sandbox`);
+    if (key === 'errors') return edit('d.availability', Math.round((1 - v / 100) * 1e5) / 1e5, `${n.name} errors ${fmt(v, 1)} % in the sandbox`);
+    const shown = key === 'size' ? SIZES[v] : `${fmt(v, q.step < 1 ? 1 : 0)} ${q.unit}`.trim();
+    const text = `Play: ${n.name} needed ${q.label.toLowerCase()} ${shown}${ctx.rps != null ? ` at ${fmt(ctx.rps)} req/s` : ''}`;
+    return { type: 'work', id, name: n.name, title: text, text, detail: `${text} (found by running the design in the Play sandbox; the model has no property for it).` };
+  }
+
+  // Better or worse than a pinned baseline. dir: +1 higher is better, -1 lower is better.
+  const BETTER = { lat: -1, ok: 1, thr: 1, lag: -1, cost: -1 };
+  function delta(key, base, now) {
+    const dir = BETTER[key] || 1;
+    if (!Number.isFinite(base) && !Number.isFinite(now)) return { text: '', cls: 'same' };
+    if (!Number.isFinite(now)) return { text: 'no longer settles', cls: dir < 0 ? 'worse' : 'better' };
+    if (!Number.isFinite(base)) return { text: 'now settles', cls: dir < 0 ? 'better' : 'worse' };
+    const d = now - base, tol = Math.max(Math.abs(base) * 0.005, 0.05);
+    if (Math.abs(d) < tol) return { text: 'same', cls: 'same' };
+    return { text: `${d > 0 ? '+' : '-'}${fmt(Math.abs(d), Math.abs(d) < 10 ? 1 : 0)}`, cls: d * dir > 0 ? 'better' : 'worse' };
+  }
+
+  const m = { keep, delta, SCENARIOS, scenarioControls, trafficOf, runScenario, SPECS, SIZES, CREDITS, DT, infer, fromModel, newState, step, metrics, findings, coldStart, fmt };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

@@ -1,6 +1,8 @@
 // Play mode view (special:play): runs the loaded design in a sandbox. A classic script loaded after app.js and play.js
 // (shared global scope with app.js: A, esc, $, openSpecial are used only after boot). Nothing is written back to the model.
-const PlayView = { sim: null, state: null, model: null, over: {}, sel: null, paused: false, timer: null, hist: {}, last: '' };
+const PlayView = { sim: null, state: null, model: null, domModel: null, over: {}, sel: null, paused: false, timer: null, hist: {}, last: '', base: null, active: new Set(), mult: 1, ticks: 0 };
+// The window-wide play state: ▶ forks the design into a sandbox, ■ drops it. `over` is the sandbox (same object as PlayView.over).
+A.play = { on: false, startedAt: 0, over: {} };
 const PLAY_W = 136, PLAY_H = 58, PLAY_GAP_X = 70, PLAY_GAP_Y = 24, PLAY_HIST = 120;
 const PLAY_METRICS = [['lat', 'End-to-end latency', v => (Number.isFinite(v) ? `${Play.fmt(v)} ms` : '-')], ['ok', 'Success', v => (Number.isFinite(v) ? `${Play.fmt(v, 1)} %` : '-')],
   ['thr', 'Throughput', v => `${Play.fmt(v)} req/s`], ['lag', 'Event lag', v => (Number.isFinite(v) ? `${Play.fmt(v, 1)} s` : 'never catches up')], ['cost', 'Snowflake', v => `${Play.fmt(v, 1)} credits/h`]];
@@ -10,7 +12,7 @@ function playReduced() { return typeof matchMedia === 'function' && matchMedia('
 function playBuild(keepState) {
   const V = PlayView; V.model = A.model;
   V.sim = Play.fromModel(A.model, V.over);
-  if (!keepState || !V.state) { V.state = Play.newState(V.sim); V.hist = {}; }
+  if (!keepState || !V.state) { V.state = Play.newState(V.sim); V.state.mult = V.mult; V.hist = {}; }
   // Layers: a node sits one column right of its deepest caller, so calls read left to right.
   const depth = {}; for (const id of V.sim.order) { depth[id] = depth[id] || 0; for (const e of V.sim.kids(id)) depth[e.dst] = Math.max(depth[e.dst] || 0, depth[id] + 1); }
   const cols = []; for (const id of V.sim.order) (cols[depth[id]] ||= []).push(id);
@@ -21,13 +23,61 @@ function playBuild(keepState) {
 }
 
 function playStop() { if (PlayView.timer) clearInterval(PlayView.timer); PlayView.timer = null; }
-function playStart() { if (!PlayView.timer && !PlayView.paused) PlayView.timer = setInterval(playTick, Play.DT * 1000); }
+function playStart() { if (A.play.on && !PlayView.timer && !PlayView.paused && !document.hidden) PlayView.timer = setInterval(playTick, Play.DT * 1000); }
+const playShown = () => A.active === 'special:play' && !!document.getElementById('plRoot');
+// The sim steps while playing whatever is in front; only drawing waits for the Play view to be showing.
 function playTick() {
   const V = PlayView;
-  if (!document.getElementById('plRoot') || A.active !== 'special:play') return playStop();   // closed or another tab is in front
-  Play.step(V.sim, V.state); playDraw();
+  if (!A.play.on) return playStop();
+  if (!A.model || !A.model.elements.size) return;
+  if (V.model !== A.model) playBuild(false);   // the model was edited: rebuild, the sandbox overrides stay
+  Play.step(V.sim, V.state);
+  if (playShown() && V.domModel === A.model) playDraw(); else if (++V.ticks % 5 === 0) playStrip();
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) playStop(); else if (document.getElementById('plRoot') && A.active === 'special:play') playStart(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) playStop(); else playStart(); });
+
+// The status bar pieces: the running state and a live strip (latency, success, worst finding) readable from any view.
+function playStripText() {
+  const V = PlayView; if (!A.play.on || !V.sim) return '';
+  const mt = Play.metrics(V.sim, V.state), fi = Play.findings(V.sim, V.state), w = fi.find(f => f[0] === 'bad') || fi.find(f => f[0] === 'warn') || fi[0];
+  return `${Number.isFinite(mt.lat) ? Play.fmt(mt.lat) + ' ms' : '-'} · ${Number.isFinite(mt.ok) ? Play.fmt(mt.ok, 1) + ' %' : '-'} ok · ${w ? w[1] : ''}`;
+}
+function playStatusHtml() {
+  if (!A.play.on) return '';
+  return `<button data-s="playstop" class="play-on" title="Stop the run and discard the sandbox (F5)">▶ Playing · Stop (F5)</button><button data-s="play" id="plStrip" class="play-strip" title="Open Play">${esc(playStripText())}</button>`;
+}
+function playStrip() { const b = document.getElementById('plStrip'); if (b) { const t = playStripText(); if (b.textContent !== t) b.textContent = t; } }
+
+function playButton() {
+  const b = document.getElementById('playToggle'); if (!b) return;
+  b.textContent = A.play.on ? '■ Stop' : '▶ Play'; b.classList.toggle('on', A.play.on);
+  b.title = A.play.on ? 'Stop the run and discard the sandbox (F5)' : 'Play: fork the design into a sandbox and run it (F5)'; b.setAttribute('aria-pressed', String(A.play.on));
+}
+const playOverCount = () => Object.values(PlayView.over).reduce((t, o) => t + Object.keys(o).length, 0);
+
+function playBegin() {
+  const V = PlayView;
+  if (!A.root || !A.model || !A.model.elements.size) return toast('Open a folder with a design model first: there is nothing to play.', 'warning');
+  A.play = { on: true, startedAt: Date.now(), over: {} };
+  V.over = A.play.over; V.paused = false; V.base = null; V.active = new Set(); V.mult = 1; V.sel = null; V.last = '';
+  document.body.classList.add('playing');
+  playBuild(false); playButton(); renderStatus();
+  openSpecial('special:play');   // renders the view, which starts the timer
+  playStart();
+}
+async function playEnd() {
+  const V = PlayView, n = playOverCount();
+  if (n) { const r = await askChoice(`Discard ${n} sandbox change${n === 1 ? '' : 's'}?`, [{ value: 'discard', label: 'Discard', primary: true }, { value: 'cancel', label: 'Cancel' }]); if (r !== 'discard') return; }
+  playStop(); A.play = { on: false, startedAt: 0, over: {} };
+  V.over = A.play.over; V.sim = null; V.state = null; V.model = null; V.domModel = null; V.base = null; V.active = new Set(); V.mult = 1; V.sel = null; V.hist = {}; V.last = '';
+  document.body.classList.remove('playing');
+  playButton(); renderStatus();
+  if (A.active === 'special:play') renderSpecial();
+}
+const playToggle = () => (A.play.on ? playEnd() : playBegin());
+document.addEventListener('keydown', ev => { if (ev.key === 'F5' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); playToggle(); } });
+document.getElementById('playToggle').addEventListener('click', playToggle);
+playButton();
 
 function playBorder(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, t = Math.min((PLAY_W / 2 + 6) / Math.abs(dx || 1e-9), (PLAY_H / 2 + 6) / Math.abs(dy || 1e-9), 1);
@@ -49,7 +99,7 @@ function playDraw() {
     const col = n.down || s.drop > .5 ? 'var(--err)' : u > .8 ? 'var(--warn)' : 'var(--ok)';
     let sub = Play.SPECS[n.kind].label;
     if (n.down) sub = 'Failed';
-    else if (n.kind === 'client') sub += ` · ${Play.fmt(n.params.rps.value)} req/s`;
+    else if (n.kind === 'client') sub += ` · ${Play.fmt(n.params.rps.value * (state.mult || 1))} req/s`;
     else if (n.kind === 'queue') sub += ` · depth ${Play.fmt(s.backlog)}`;
     else if (n.kind === 'snowflake') sub = `${Play.SIZES[n.params.size.value]} · ${s.susp ? 'suspended' : s.resumeLeft > 0 ? 'resuming' : `${s.clusters || 1}x · ${Play.fmt(u * 100)}%`}`;
     else sub += ` · ${Play.fmt(u * 100)}%`;
@@ -65,12 +115,14 @@ function playDraw() {
     const hs = V.hist[k] ||= []; hs.push(Number.isFinite(mt[k]) ? mt[k] : 0); if (hs.length > PLAY_HIST) hs.shift();
     const v = document.getElementById('plM_' + k), sp = document.getElementById('plS_' + k); if (!v) return;
     v.textContent = fmt(mt[k]);
+    const bl = document.getElementById('plB_' + k);
+    if (bl) { if (V.base) { const d = Play.delta(k, V.base[k], mt[k]); bl.textContent = `baseline ${fmt(V.base[k])}${d.text ? ' · ' + d.text : ''}`; bl.className = 'pl-base pl-d-' + d.cls; } else { bl.textContent = ''; bl.className = 'pl-base'; } }
     const lo = Math.min(...hs), hi = Math.max(...hs), r = hi - lo || 1;
     sp.setAttribute('points', hs.map((y, i) => `${(i / (PLAY_HIST - 1) * 100).toFixed(1)},${(22 - (y - lo) / r * 20).toFixed(1)}`).join(' '));
   });
   const fi = Play.findings(sim, state), html = fi.map(([c, t]) => `<li class="pl-${c}">${esc(t)}</li>`).join('');
   if (html !== V.last) { document.getElementById('plFind').innerHTML = html; V.last = html; }
-  playLive();
+  playLive(); playStrip();
 }
 
 function playLive() {
@@ -91,9 +143,10 @@ function playInspector() {
   const V = PlayView, n = V.sel && V.sim.byId.get(V.sel), el = document.getElementById('plInsp'); if (!el) return;
   if (!n) { el.innerHTML = '<p class="note">Click an element to change it. Changes apply to the running sandbox only.</p>'; return; }
   const rows = Object.entries(n.params).map(([k, q]) => `<label for="plp_${k}">${esc(q.label)} <span class="pl-from pl-from-${q.from}" id="plf_${k}">${q.from}</span></label>
-    <div class="pl-row"><input type="range" id="plp_${k}" data-plk="${k}" min="${q.min}" max="${Math.max(q.max, Math.ceil(q.value * 2))}" step="${q.step}" value="${q.value}"><output id="plo_${k}">${esc(playParamText(n, k))}</output></div>`).join('');
+    <div class="pl-row"><input type="range" id="plp_${k}" data-plk="${k}" min="${q.min}" max="${Math.max(q.max, Math.ceil(q.value * 2))}" step="${q.step}" value="${q.value}"><output id="plo_${k}">${esc(playParamText(n, k))}</output><button type="button" class="lnk" data-plkeep="${k}" ${q.from === 'sandbox' ? '' : 'hidden'} title="Propose this value for the model, or a work item where the model has no property for it">Keep this</button></div>`).join('');
+  const kindRow = n.kind !== 'client' && !n.explicit ? `<div class="note">Treated as ${esc(Play.SPECS[n.kind].label)}, inferred. <button type="button" class="lnk" data-plkeep="kind" title="Propose d.kind ${esc(n.kind)} on this element">Set d.kind</button></div>` : '';
   const calls = V.sim.kids(n.id).map(e => `<li>${esc(V.sim.byId.get(e.dst).name)}: ${e.async ? 'async' : 'sync'}${e.timeout != null ? `, timeout ${e.timeout} ms` : ''}${e.retries ? `, ${e.retries} retries` : ''}</li>`).join('');
-  el.innerHTML = `<h3>${esc(n.name)}</h3><div class="note">${esc(n.why)}</div><div class="note pl-sandbox">Sandbox: changes are not saved to the model</div>${rows}
+  el.innerHTML = `<h3>${esc(n.name)}</h3><div class="note">${esc(n.why)}</div><div class="note pl-sandbox">Sandbox: changes are not saved to the model</div>${kindRow}${rows}
     <label class="check"><input type="checkbox" id="plDown" ${n.down ? 'checked' : ''}> Fail this element</label>
     ${calls ? `<div class="note">Calls (from the model)</div><ul class="pl-calls">${calls}</ul>` : ''}<div class="note" id="plLive"></div>`;
   playLive();
@@ -101,32 +154,62 @@ function playInspector() {
 
 function playSetOver(id, k, v) { (PlayView.over[id] ||= {})[k] = v; playBuild(true); }
 
+// Keep this: never writes. A model edit becomes a diff card in the agent panel (Approve writes it, Decline changes nothing);
+// a value the model has no property for becomes a work item card. Both are the cards the app already shows for proposals.
+async function playKeep(id, key) {
+  const V = PlayView, rps = V.sim.clients.reduce((t, n) => t + n.params.rps.value, 0) * (V.state.mult || 1), k = Play.keep(V.sim, id, key, { rps });
+  if (!k) return;
+  if (k.type === 'edit') {
+    if (modelSpans()) return toast(spansRefusal(), 'warning');
+    const el = A.model.elements.get(id), before = A.modelText; let after;
+    try { after = DesigncCanvas.dsl.setProperty(before, { kind: 'element', ref: el.ident || { line: el.line, name: el.name } }, k.prop, k.value).text; }
+    catch (e) { return toast(`Cannot propose it: ${e.message}`, 'warning'); }
+    return proposeCard('play_keep', { title: k.title, detail: k.detail, dsl: { before, after },
+      preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`,
+      apply: async () => {
+        if (A.modelText !== before) throw new Error('The model changed since this was proposed. Press Keep this again.');
+        canvasHostFor().setText(after, { label: k.title }); AG.approved.set(A.cfg.model, Date.now()); await save(A.cfg.model); A.modelText = after; recompile(); renderAll({ keepEditor: true });
+        return `${k.title}. Play keeps running on the new model.`;
+      } });
+  }
+  const wid = Core.slugId(`W ${k.title}`, new Set((A.work || []).map(i => i.id)));
+  const text = WORK_TEMPLATE(wid).replace('title: ""', `title: ${yamlStr(k.title)}`).replace('elements: []', `elements: ${JSON.stringify([k.name])}`) + `# ${k.detail}\n`;
+  return proposeCard('play_keep', { title: `New work item ${wid}`, detail: k.detail, preview: `<pre class="yamlprev">${esc(text)}</pre>`,
+    apply: async () => { AG.approved.set(`work/${wid}.yaml`, Date.now()); await host.write(`work/${wid}.yaml`, text); A.tree = await host.tree(); await loadWork(); renderAll({ keepEditor: true }); return `Created work/${wid}.yaml. Set its requirement and gate, then Start it from Work.`; } });
+}
+
 function renderPlay() {
   const V = PlayView, el = $('#special');
+  if (!A.play.on) { el.innerHTML = '<div class="note" style="padding:16px">Not running. Press ▶ Play (F5) in the tab bar to fork the design into a sandbox and run it.</div>'; return; }
   if (!A.model || !A.model.elements.size) { playStop(); el.innerHTML = '<div class="note" style="padding:16px">No model is loaded, so there is nothing to play. Open a folder with a design model (or use Set up this folder) and press Play again.</div>'; return; }
-  if (document.getElementById('plRoot') && V.model === A.model) { playStart(); return; }
-  playBuild(false);
+  if (document.getElementById('plRoot') && V.domModel === A.model) { playStart(); return; }
+  if (!V.sim || V.model !== A.model) playBuild(false);
+  V.domModel = A.model;
   if (!V.sim.nodes.length) { el.innerHTML = '<div class="note" style="padding:16px">The model has no elements at container level.</div>'; return; }
   el.innerHTML = `<div class="pl" id="plRoot"><div class="pl-bar"><button type="button" id="plPlay"></button><button type="button" id="plReset" title="Drop every sandbox change and restart the run">Reset sandbox</button>
-      <button type="button" id="plCold" title="Suspend every Snowflake warehouse: the next query pays the resume time">First user of the morning</button><span class="spacer"></span>
+      <button type="button" id="plPin"></button>
+      ${Play.scenarioControls().map(c => `<button type="button" data-plsc="${esc(c.id)}" ${c.mode === 'toggle' ? 'aria-pressed="false"' : ''} title="${esc(c.what)}">${esc(c.label)}</button>`).join('')}<span class="spacer"></span>
       <span class="note">Runs a copy of ${esc(A.root ? A.root.name : 'the design')} in memory. Uncalibrated: kind defaults fill what the model does not say.</span></div>
     <div class="pl-main"><svg id="plSvg" viewBox="0 0 ${V.size[0]} ${V.size[1]}" preserveAspectRatio="xMinYMin meet" role="img" aria-label="The design running"></svg><aside id="plInsp"></aside></div>
-    <div class="pl-metrics">${PLAY_METRICS.map(([k, label]) => `<div class="pl-m"><div class="note">${esc(label)}</div><b id="plM_${k}">-</b><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline id="plS_${k}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('')}</div>
+    <div class="pl-metrics">${PLAY_METRICS.map(([k, label]) => `<div class="pl-m"><div class="note">${esc(label)}</div><b id="plM_${k}">-</b><span id="plB_${k}" class="pl-base"></span><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polyline id="plS_${k}" fill="none" stroke="var(--accent)" stroke-width="1.5" vector-effect="non-scaling-stroke" points=""/></svg></div>`).join('')}</div>
     <div class="pl-cols"><section><h3>Findings</h3><ul id="plFind"></ul></section>
       <section><h3>What each element is treated as</h3><ul class="pl-kinds">${V.sim.kinds.map(k => `<li><b>${esc(k.name)}</b>: ${esc(k.why)}</li>`).join('')}</ul></section></div></div>`;
-  const label = () => { $('#plPlay').textContent = V.paused ? 'Play' : 'Pause'; };
+  const label = () => { $('#plPlay').textContent = V.paused ? 'Resume' : 'Pause'; $('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline'; document.querySelectorAll('[data-plsc][aria-pressed]').forEach(b => { const on = V.active.has(b.dataset.plsc); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }); };
   label();
   $('#plPlay').addEventListener('click', () => { V.paused = !V.paused; label(); if (V.paused) playStop(); else playStart(); });
-  $('#plReset').addEventListener('click', () => { V.over = {}; playBuild(false); V.last = ''; playInspector(); playDraw(); });
-  $('#plCold').addEventListener('click', () => { Play.coldStart(V.state); playDraw(); });
+  $('#plReset').addEventListener('click', () => { for (const k of Object.keys(V.over)) delete V.over[k]; V.active = new Set(); V.mult = 1; playBuild(false); V.last = ''; label(); playInspector(); playDraw(); });
+  $('#plPin').addEventListener('click', () => { V.base = V.base ? null : { ...Play.metrics(V.sim, V.state) }; label(); playDraw(); });
+  document.querySelectorAll('[data-plsc]').forEach(b => b.addEventListener('click', () => { Play.runScenario(b.dataset.plsc, V.state, V.active); V.mult = V.state.mult; label(); playDraw(); }));
   // pointerdown, not click: the canvas is redrawn every tick, so a click's mouse down and up would land on different elements.
   $('#plSvg').addEventListener('pointerdown', ev => { const g = ev.target.closest('[data-pl]'); V.sel = g ? g.dataset.pl : null; playInspector(); playDraw(); });
   const insp = $('#plInsp');
+  insp.addEventListener('click', ev => { const b = ev.target.closest('[data-plkeep]'); if (b && V.sel) playKeep(V.sel, b.dataset.plkeep); });
   insp.addEventListener('input', ev => {
     const n = V.sel && V.sim.byId.get(V.sel); if (!n) return;
     if (ev.target.id === 'plDown') { playSetOver(n.id, 'down', ev.target.checked ? 1 : 0); return; }
     const k = ev.target.dataset.plk; if (!k) return;
     playSetOver(n.id, k, +ev.target.value);
+    const kb = insp.querySelector(`[data-plkeep="${k}"]`); if (kb) kb.hidden = false;
     const m = V.sim.byId.get(n.id); $('#plo_' + k).textContent = playParamText(m, k);
     const tag = $('#plf_' + k); tag.textContent = 'sandbox'; tag.className = 'pl-from pl-from-sandbox';
   });
