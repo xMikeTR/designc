@@ -27,11 +27,6 @@ const RuntimeActions = (() => {
       if (next.has(e.dst)) continue;
       if (e.calls === 'per-item' && !o.batch) {
         const one = timeCall(g, state, e.dst, 1, o, next);
-        // all at once, but no more than the slowest-to-grow pool beneath the callee runs together
-        const slots = Math.min(Infinity, ...[e.dst, ...one.touched].map(k => {
-          const t = g.byId.get(k), hh = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 };
-          return t.rule.slots ? t.rule.slots(t, { p, held: hh.slots }) : Infinity;
-        }));
         const par = (e.fanout || (n.parallel ? 'parallel' : 'sequential')) === 'parallel';
         // A holder's remaining time (and a cold pool's resume) is waited out once, when the chain starts: after that a slot is free for every call. So take the wait
         // out of each call and add it once (the same call with the holder's time left at 0 is the call without the wait).
@@ -39,6 +34,11 @@ const RuntimeActions = (() => {
         // A suspended pool resumes once too: the first call wakes it, the rest find it running.
         const warm = { ...state, s: { ...state.s } }; for (const k of Object.keys(keep)) if (warm.s[k]) warm.s[k] = { ...warm.s[k], susp: false, resumeLeft: 0 };
         const free = timeCall(g, warm, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next), wait = Math.max(0, one.ms - free.ms);
+        // all at once, but no more than the slowest-to-grow pool beneath the callee runs together. Once the holder's time is waited out its slots are free again
+        const slots = Math.min(Infinity, ...[e.dst, ...one.touched].map(k => {
+          const t = g.byId.get(k), hh = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 };
+          return t.rule.slots ? t.rule.slots(t, { p, held: wait > 0 ? 0 : hh.slots }) : Infinity;
+        }));
         times.push(wait + (par ? Math.ceil(rows / Math.max(1, slots)) * free.ms : rows * free.ms));
         calls += rows * one.calls; touched.push(...one.touched);
       } else {
@@ -77,15 +77,28 @@ const RuntimeActions = (() => {
   // One long run on the first node whose rule has a duration (or `id`). While it runs it holds slots on what it calls; the first
   // d.notify relationship (a poll one first) says how the person is told: a poll is a real call to the callee every interval, and
   // is timed with the slots held (a poll behind a run that holds every slot waits until it ends).
-  function job(g, state, { id } = {}) {
-    const j = id != null ? g.byId.get(id) : g.nodes.find(n => n.rule.duration);
+  // The d.notify relationship that tells about job `jobId`: one from the job, or touching what it calls (from or to something it reaches);
+  // a poll one first. With one job in the design, a notify edge that touches nothing it reaches still tells about it.
+  function notifyEdge(g, jobId) {
+    const ne = g.edges.filter(e => e.notify); if (!ne.length) return null;
+    const reach = new Set([jobId]), q = [jobId];
+    while (q.length) { const cur = q.shift(); for (const e of g.edges) if (e.src === cur && !e.notify && !reach.has(e.dst)) { reach.add(e.dst); q.push(e.dst); } }
+    let mine = ne.filter(e => reach.has(e.src) || reach.has(e.dst));
+    if (!mine.length && g.nodes.filter(n => n.rule.duration).length === 1) mine = ne;
+    return mine.find(x => x.notify === 'poll') || mine[0] || null;
+  }
+
+  // `id` names the job; `edge` (a d.notify relationship id) finds the job it tells about; with neither, the first job.
+  function job(g, state, { id, edge } = {}) {
+    const jobs = g.nodes.filter(n => n.rule.duration);
+    const j = id != null ? g.byId.get(id) : edge != null ? jobs.find(n => { const e = notifyEdge(g, n.id); return e && e.id === edge; }) : jobs[0];
     if (!j || !j.rule.duration) return null;
     const d = j.rule.duration(j, { p }), meanS = (d.minS + d.maxS) / 2;
     const h = j.rule.holds ? j.rule.holds(j, { runLeft: meanS }, { p }) : { slots: 0, leftS: 0 };
     const hold = {}; if (h.slots > 0) for (const e of g.kids(j.id)) hold[e.dst] = { slots: h.slots, leftMs: h.leftS * 1000 };
     const heldNames = Object.keys(hold).map(k => g.byId.get(k).name);
     const out = { id: j.id, name: j.name, minS: d.minS, maxS: d.maxS, meanS, holds: { slots: h.slots, on: heldNames }, notify: null };
-    const ne = g.edges.filter(e => e.notify), e = ne.find(x => x.notify === 'poll') || ne[0];
+    const e = notifyEdge(g, j.id);
     if (!e) return out;
     const free = {}; for (const k of Object.keys(hold)) free[k] = { slots: 0, leftMs: 0 };
     // idle = after the run has ended (whatever the run state is now), so the notify delay never depends on when it is read
@@ -93,7 +106,7 @@ const RuntimeActions = (() => {
     const idle = timeCall(g, after, e.dst, 1, { hold: free }), busy = timeCall(g, state, e.dst, 1, { hold });
     const poll = e.notify === 'poll', every = poll ? (e.pollEvery > 0 ? e.pollEvery : DEFAULT_POLL_S) : null;
     out.notify = {
-      mode: e.notify, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
+      mode: e.notify, edgeId: e.id, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
       delayMs: poll ? every * 1000 + idle.ms : idle.ms,   // worst case: the run ends just after a poll, the next one lands a whole interval later
       expectedMs: poll ? every * 500 + idle.ms : idle.ms,
       queuedMs: Math.max(0, busy.ms - idle.ms),
@@ -104,7 +117,7 @@ const RuntimeActions = (() => {
     return out;
   }
 
-  const m = { DEFAULT_ROWS, DEFAULT_POLL_S, action, sweep, job, timeCall, perItemEdges };
+  const m = { DEFAULT_ROWS, DEFAULT_POLL_S, action, sweep, job, notifyEdge, timeCall, perItemEdges };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

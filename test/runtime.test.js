@@ -588,3 +588,31 @@ test('the notify delay after a job ends is the same at the start and in the midd
   assert.ok(mid.delayMs <= 10 * 1000 + 1000, 'at most the interval plus one idle poll');
   assert.equal(mid.pollMs, t0.pollMs); assert.ok(mid.queuedMs > 0, 'a poll made during the run is a separate, queued cost');
 });
+
+test('job(): each job takes the notify edge tied to it, not the first one in the graph', () => {
+  const m = parse(`u = person "U"
+s = softwareSystem "S" {
+  ui = container "UI" "" ""
+  a = container "Nightly Import A" "" ""
+  b = container "Nightly Import B" "" ""
+  wa = container "Store A" "" ""
+  wb = container "Store B" "" ""
+}
+u -> ui "uses"
+a -> wa "loads"
+b -> wb "loads"
+ui -> wa "poll A" ${P({ 'd.notify': 'poll', 'd.poll.interval': '10' })}
+ui -> wb "push B" ${P({ 'd.notify': 'push' })}`);
+  const rt = load(m), ja = rt.job({ id: 'a' }), jb = rt.job({ id: 'b' });
+  assert.equal(ja.notify.edge, 'UI → Store A'); assert.equal(ja.notify.mode, 'poll');
+  assert.equal(jb.notify.edge, 'UI → Store B'); assert.equal(jb.notify.mode, 'push');
+  assert.equal(rt.job({ edge: jb.notify.edgeId }).id, 'b');
+});
+
+test('a parallel fan-out behind a holder of every slot: wait once, then rows / all slots', () => {
+  const idle = load(shop({ fanout: 'parallel', wh: P({ 'd.instances': '1' }) })).action({ items: 1 }).ms;
+  const rt = load(shop({ fanout: 'parallel', wh: P({ 'd.instances': '1' }) })); rt.startRuns();
+  assert.equal(rt.state.s.wh.held, 8);
+  const call = idle - 20;   // one row through API and warehouse, with the UI once on top
+  assert.ok(Math.abs(rt.action({ items: 500 }).ms - (20 + 7.5 * 60 * 1000 + Math.ceil(500 / 8) * call)) < 1);
+});

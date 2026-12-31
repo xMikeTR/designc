@@ -91,7 +91,7 @@ function playApplyCase(cond, cold) { RuntimeExplore.apply(PlayView.rt, cond, { c
 function playClockStep() {
   const V = PlayView; if (!V.rt || !V.ex) return;
   const w = V.ex.world, DAY = playDay();
-  if (V.case) { playApplyCase(V.case.cond, V.case.cold); return; }   // a replay holds its conditions
+  if (V.case) { playApplyCase(V.case.cond, []); return; }   // a replay holds its conditions; cold nodes were made cold once, when it started
   if (!V.live) return;
   const prev = V.clock; V.clock = (V.clock + Runtime.DT) % DAY;   // one simulated minute per real second
   const cur = RuntimeExplore.conditionAt(w, V.clock, { assumed: false }), key = `${cur.traffic}|${cur.jobs.map(j => j.id).sort()}`;
@@ -102,13 +102,14 @@ function playClockStep() {
 function playReplay(i) {
   const V = PlayView, row = V.ex && V.ex.rows[i]; if (!row || !row.conditions || !V.rt) return;
   const c = row.conditions;
-  V.live = false; V.clock = c.t; if (c.rows != null) V.rows = c.rows;
+  V.live = false; V.clock = c.t; if (!V.case) V.rowsBefore = V.rows; if (c.rows != null) V.rows = c.rows;
   V.case = { key: row.key, cond: { t: c.t, jobs: c.jobs.map(j => ({ id: j.id, leftS: j.leftS })), traffic: c.traffic }, cold: c.coldIds };
   playApplyCase(V.case.cond, V.case.cold); V.barKey = '';
   for (let k = 0; k < 100; k++) { playApplyCase(V.case.cond, k ? [] : V.case.cold); V.rt.step(); }
   playDraw(); PlayApp.replayFor(row);
 }
-function playGoLive() { const V = PlayView; V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.ov = null; V.case = null; V.live = true; V.appliedKey = null; V.barKey = ''; playDraw(); }
+function playRestoreRows() { const V = PlayView; if (V.rowsBefore != null) { V.rows = V.rowsBefore; V.rowsBefore = null; } }
+function playGoLive() { const V = PlayView; playRestoreRows(); V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.ov = null; V.case = null; V.live = true; V.appliedKey = null; V.barKey = ''; playDraw(); }
 function playSetClock(min) { const V = PlayView; V.case = null; V.live = false; V.clock = ((min % playDay()) + playDay()) % playDay(); V.appliedKey = null; V.barKey = ''; if (V.ex) { playApplyCase(RuntimeExplore.conditionAt(V.ex.world, V.clock, { assumed: false }), RuntimeExplore.coldAt(V.ex.world, Math.floor(V.clock))); } playDraw(); }
 
 // The one-day strip: usage windows (shaded), job bands, peaks, cold starts, and the cursor at the simulated time.
@@ -172,7 +173,7 @@ function playEnsureBar(stage) {
     if (id === 'plPin') V.base = V.base ? null : { m: { ...V.rt.metrics() }, values: { ...(V.ov ? V.ov.values : {}) } };
     else if (id === 'plRun') return playGoLive();
     else if (id === 'plLive') PlayApp.toggle();
-    else if (id === 'plReset') { V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; playExploreSoon(0); }
+    else if (id === 'plReset') { playRestoreRows(); V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; playExploreSoon(0); }
     else return;
     playDraw();
   });

@@ -19,7 +19,7 @@
 const RuntimeExplore = (() => {
   const node = typeof module === 'object' && module.exports;
   const C = node ? require('../core.js') : Core, SCH = node ? require('../schedule.js') : Schedule, R = node ? require('./index.js') : Runtime;
-  const E = node ? require('./engine.js') : RuntimeEngine, O = node ? require('./overlay.js') : RuntimeOverlay, S = node ? require('./scenarios.js') : RuntimeScenarios;
+  const A = node ? require('./actions.js') : RuntimeActions, E = node ? require('./engine.js') : RuntimeEngine, O = node ? require('./overlay.js') : RuntimeOverlay, S = node ? require('./scenarios.js') : RuntimeScenarios;
   const RS = node ? require('./screens.js') : RuntimeScreens;
   const get = C._shared.get, { p } = E;
   const DAY = 1440, GRID = 15, MAX_EVAL = 5000, SETTLE_TICKS = 100, DEFAULT_ROWS = 50;
@@ -29,6 +29,7 @@ const RuntimeExplore = (() => {
 
   // [from, to) in minutes of the day -> segments inside [0, DAY)
   const segs = (from, to) => { const a = ((from % DAY) + DAY) % DAY; const len = Math.min(DAY, to - from); if (len >= DAY) return [[0, DAY]]; return a + len <= DAY ? [[a, a + len]] : [[a, DAY], [0, a + len - DAY]]; };
+  const win = w => segs(w.from, w.to <= w.from ? w.to + DAY : w.to);   // a window that wraps midnight ends the next day
   const merge = list => { const s = list.map(x => [...x]).sort((x, y) => x[0] - y[0]); const out = []; for (const x of s) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push(x); } return out; };
   const inSegs = (list, t) => list.some(([a, b]) => t >= a && t < b);
 
@@ -52,7 +53,7 @@ const RuntimeExplore = (() => {
       if (b2) unknowns.push(`${n.name}: d.peak "${b2}" is not understood, so no peak is explored`);
       return { id: n.id, name: n.name, active: active || null, peak: peak || null, reach: reachOf(n.id) };
     });
-    const usage = sources.some(s => !s.active) || !sources.length ? [[0, DAY]] : merge(sources.flatMap(s => segs(s.active.from, s.active.to)));
+    const usage = sources.some(s => !s.active) || !sources.length ? [[0, DAY]] : merge(sources.flatMap(s => win(s.active)));
     const usageText = sources.length && sources.every(s => s.active) ? `while ${sources.map(s => `${s.name} is active (${hh(s.active.from)}-${hh(s.active.to)})`).join(' and ')}` : 'at any time';
     const jobs = g.nodes.filter(n => n.rule.duration).map(n => {
       const e = props(n.id), sched = get(e, 'd.schedule'), d = n.rule.duration(n, { p }), D = (d.minS + d.maxS) / 2, Dm = D / 60;
@@ -63,7 +64,7 @@ const RuntimeExplore = (() => {
         unknowns.push(badRaw ? `${n.name}: d.schedule "${badRaw}" is not understood: assumed it can run ${usageText}` : `${n.name} has no d.schedule: assumed it can run ${usageText}`);
       } else if (sched.kind === 'daily') { starts = [sched.at]; occ = merge(segs(sched.at, sched.at + Dm)); }
       else if (sched.kind === 'every') { for (let s = 0; s < DAY; s += sched.every) starts.push(s); occ = merge(starts.flatMap(s => segs(s, s + Dm))); }
-      else if (sched.kind === 'window') occ = merge(segs(sched.from, sched.to <= sched.from ? sched.to + DAY : sched.to));
+      else if (sched.kind === 'window') occ = merge(win(sched));
       else occ = [[0, DAY]];   // on demand: someone can start it any time
       // when a run ends (null: any time, so it can end while anyone is around)
       const ends = sched && sched.kind === 'window' ? [sched.to % DAY] : starts.length ? starts.map(s => (s + Dm) % DAY) : null;
@@ -77,7 +78,7 @@ const RuntimeExplore = (() => {
     });
     // nodes that can go cold: when they are first used after a gap long enough to suspend them
     const users = id => [
-      ...sources.filter(s => s.reach.has(id)).map(s => (s.active ? segs(s.active.from, s.active.to) : [[0, DAY]])),
+      ...sources.filter(s => s.reach.has(id)).map(s => (s.active ? win(s.active) : [[0, DAY]])),
       ...jobs.filter(j => j.calls.some(k => k === id || reachOf(k).has(id))).map(j => j.occ)].flat();
     const cold = [];
     for (const n of g.nodes) {
@@ -129,7 +130,7 @@ const RuntimeExplore = (() => {
     for (const n of scItems) out.add(n);
     if (!w.edges.length || w.edges.some(e => !e.range)) out.add(Math.max(DEFAULT_ROWS, ...scItems));
     let list = [...out].sort((a, b) => a - b);
-    while (list.length > 10) list = list.filter((x, i) => i === 0 || i === list.length - 1 || i % 2 === 0 || scItems.includes(x));
+    while (list.length > 10) { const next = list.filter((x, i) => i === 0 || i === list.length - 1 || i % 2 === 0 || scItems.includes(x)); if (next.length === list.length) break; list = next; }
     return list;
   }
 
@@ -146,7 +147,7 @@ const RuntimeExplore = (() => {
     for (const j of w.jobs) { for (const [a, b] of j.occ) if (a > 0 || b < DAY) { edge(a); edge(b); } if (j.starts.length <= 48) for (const s of j.starts) { fine.add(s); fine.add(Math.round(s + j.Dm) % DAY); } else fine.add(0); }
     for (const c of w.cold) for (const a of c.at) edge(a);
     let times = [...new Set([...grid, ...must, ...fine])].sort((a, b) => a - b);
-    while (times.length * rowsL.length > maxEval && times.length > must.size + 4) { const keep = t => must.has(t) || fine.has(t) || t % (GRID * 2) === 0; const next = times.filter(keep); times = next.length < times.length ? next : times.filter((t, i) => must.has(t) || i % 2 === 0); }
+    while (times.length * rowsL.length > maxEval && times.length > must.size + 4) { const keep = t => must.has(t) || fine.has(t) || t % (GRID * 2) === 0; const next = times.filter(keep); const cut = next.length < times.length ? next : times.filter((t, i) => must.has(t) || i % 2 === 0); if (cut.length === times.length) break; times = cut; }
     const conds = [];
     for (const t of times) for (const r of rowsL) conds.push({ t, r });
     // the scenario-covered per-item edges: a count at or under the scenario's own is judged by it; a bigger one nothing speaks for
@@ -178,7 +179,9 @@ const RuntimeExplore = (() => {
       if (!c.target) return true;
       const id = c.target.type === 'node' ? c.target.id : (g.edges.find(e => e.id === c.target.id) || {}).src;
       // who is affected: whoever reaches the target; for a job, whoever uses what the job calls (they are the ones it holds up or tells)
-      const job = w.jobs.find(j => j.id === id), actors = w.sources.filter(s => s.id === id || s.reach.has(id) || (job && job.calls.some(k => s.reach.has(k))));
+      // a notify check (the poller or edge is the target) is about the job that edge reports on
+      const ed = c.target.type === 'edge' ? g.edges.find(e => e.id === c.target.id) : null;
+      const job = w.jobs.find(j => j.id === id) || (ed && ed.notify ? w.jobs.find(j => { const ne = A.notifyEdge(g, j.id); return ne && ne.id === ed.id; }) : undefined), actors = w.sources.filter(s => s.id === id || s.reach.has(id) || (job && job.calls.some(k => s.reach.has(k))));
       // a check on a job is about when it ends (that is when someone is told or let go): it applies only if someone is around then
       const here = s => !s.active || (SCH.inWindow(s.active, t) && (!job || !job.ends || job.ends.some(x => SCH.inWindow(s.active, x))));
       if (job && job.ends && actors.length && !actors.some(s => !s.active || job.ends.some(x => SCH.inWindow(s.active, x)))) { skipped.set(c.key, { c, job, actors }); return false; }
@@ -255,9 +258,9 @@ const RuntimeExplore = (() => {
     const all = [...rows.filter(r => r.status === 'bad'), ...unknowns, ...rows.filter(r => r.status !== 'bad')];
     const timeline = {
       day: DAY,
-      sources: w.sources.map(s => ({ name: s.name, segs: s.active ? segs(s.active.from, s.active.to) : [[0, DAY]], assumed: !s.active })),
+      sources: w.sources.map(s => ({ name: s.name, segs: s.active ? win(s.active) : [[0, DAY]], assumed: !s.active })),
       jobs: w.jobs.map(j => ({ name: j.name, segs: j.occ, assumed: j.assumed, mode: j.mode })),
-      peaks: w.sources.filter(s => s.peak).flatMap(s => segs(s.peak.from, s.peak.to).map(([a, b]) => ({ from: a, to: b, mult: s.peak.mult, name: s.name }))),
+      peaks: w.sources.filter(s => s.peak).flatMap(s => win(s.peak).map(([a, b]) => ({ from: a, to: b, mult: s.peak.mult, name: s.name }))),
       cold: w.cold.flatMap(c => c.at.map(at => ({ t: at, name: c.name }))),
     };
     return { rows: all, unknowns: unknowns.map(u => u.text), timeline, stats: { ...stats, rows: stats.rows }, world: w };

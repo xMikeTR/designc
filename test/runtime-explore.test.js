@@ -64,3 +64,23 @@ test('a check on a job applies only if someone is around when it ends', () => {
   assert.equal(hourly.status, 'bad'); assert.equal(hourly.conditions.timeText, '08:00');
   assert.equal(told(explore2(DSL)).status, 'bad');
 });
+
+test('a window that wraps midnight is two segments, for d.active and d.peak', () => {
+  const night = DSL.replace('"d.active" "08:00-18:00"', '"d.active" "22:00-06:00"\n        "d.peak" "x3 23:00-01:00"');
+  const r = explore(night), clerk = r.timeline.sources.find(s => s.name === 'Clerk');
+  assert.deepEqual(clerk.segs, [[1320, 1440], [0, 360]]);
+  assert.deepEqual(r.timeline.peaks.map(k => [k.from, k.to]), [[1380, 1440], [0, 60]]);
+  assert.ok(r.timeline.sources.every(s => s.segs.every(([a, b]) => b > a)), 'no inverted segment');
+});
+test('rowsList ends when a pass removes nothing (12 scenarios with distinct item counts)', () => {
+  const scen = Array.from({ length: 12 }, (_, i) => ({ id: `S${i}`, artifact: 'Clerk', measure: { items: 100 + i } }));
+  const list = Ex.rowsList({ edges: [] }, scen);
+  assert.ok(list.length >= 12 && list.includes(111));
+});
+test('a notify check on a poll edge is skipped when nobody is around as the job ends', () => {
+  const r = explore(withSched('daily 02:00'));
+  const nt = r.rows.filter(x => x.title === 'Told when the job ends');
+  assert.ok(nt.length, 'the check is there');
+  assert.ok(nt.every(x => x.notApplicable && /does not apply/.test(x.text)), nt.map(x => x.text).join('\n'));
+  assert.ok(!r.rows.some(x => x.status === 'unknown' && /Told when the job ends.*08:00/.test(x.text)));
+});

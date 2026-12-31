@@ -62,7 +62,7 @@ const RuntimeScreens = (() => {
     const e = rt.graph.edges.find(x => x.id === rel.id), steps = [];
     let reason = null, mustStayOpen = false, risk = null;
     if (e.notify) {
-      const j = rt.job();
+      const j = rt.job({ edge: e.id });
       if (j && j.notify) {
         mustStayOpen = !!j.notify.mustStayOpen;
         steps.push({ kind: 'waiting', atMs: 0, ms: j.meanS * 1000, why: `${j.name} runs about ${f(j.meanS / 60, 1)} min${mustStayOpen ? '; the person polls and must keep the window open' : ''}` });
