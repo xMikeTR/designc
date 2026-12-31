@@ -389,6 +389,8 @@ pre.yamlprev{padding:6px 8px;white-space:pre-wrap}
 .su-skip,.su-check{display:flex;align-items:center;gap:6px;font-weight:400;color:var(--fg2)}
 .su-check{margin-top:10px}
 .su-env{margin-top:10px;color:var(--fg2);display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.su-keybox{display:flex;align-items:center;gap:6px;flex-basis:100%}
+.su-keywhy{flex-basis:100%;color:var(--fg2)}
 .su-env pre{flex-basis:100%;margin:4px 0 0;padding:6px 9px;background:var(--editor);border:1px solid var(--edge);border-radius:3px;user-select:text}
 .su-act{display:flex;align-items:center;gap:12px;margin-top:12px}
 .su-res{color:var(--fg2)} .su-res.ok{color:var(--ok)} .su-res.err{color:var(--err)}

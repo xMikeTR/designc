@@ -1,7 +1,7 @@
 // designc desktop: main process. Owns the file system, the ledger, check runs and model calls.
 const IpcGuard = require('./ipc-guard');
 const ToolRun = require('./tool-run.js');
-const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog: nativeDialog, Menu, shell: nativeShell, nativeTheme, protocol, powerMonitor, safeStorage } = require('electron');
 
 // e2e mode (DESIGNC_E2E=1, set by e2e/helpers.js): the window is never shown, no native dialog opens and
 // nothing is handed to the system browser or file manager. A test that needs a dialog sets
@@ -60,6 +60,16 @@ let win = null, root = null, watcher = null, watchTimer = null, changed = new Se
 let factorySession = null;
 const running = new Map();
 const STATE_FILE = () => path.join(app.getPath('userData'), 'state.json');
+// designc's own keys in the OS keychain (secrets-store.js). Every place main reads a key goes through secretValue / withSecrets:
+// process.env[name] if set (an override), else the keychain. Created on first use, after the app is ready.
+const SecretsStore = require('./secrets-store');
+let secretsStore = null;
+const secrets = () => secretsStore || (secretsStore = SecretsStore.create({ safeStorage, file: path.join(app.getPath('userData'), 'secrets.json') }));
+const keyring = () => SecretsStore.resolver(secrets(), process.env);
+const secretValue = name => keyring().secretValue(name);
+const withSecrets = (base, names) => keyring().withSecrets(base, names);
+// The environment a child process starts from: the filtered one (paths.js), with keychain values for the names it may inherit.
+const childEnvK = inherit => childEnv(withSecrets(process.env, inherit), inherit);
 let state = { recent: [], trusted: [] };
 
 function loadState() { try { state = { recent: [], trusted: [], ...JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) }; } catch { /* first run */ } }
@@ -487,14 +497,14 @@ handle('codebase:extract', async p => {
 // Security scan after Extract Code Map (designc.json audit.onExtract): gitleaks, osv-scanner, semgrep over the committed tree, rolled onto the model
 // as health.json. It runs programs from PATH over the code, so it waits for a trusted folder.
 // It runs as a child (Electron as node) so the window stays responsive; anything but a clean answer is {unavailable}, never blocking the map.
-handle('setup:scanners', async () => require('./audit/scanner-check.js').check({ env: childEnv(process.env, await inheritList()) }));   // Set up: is each scanner installed (a version call only)
+handle('setup:scanners', async () => require('./audit/scanner-check.js').check({ env: childEnvK(await inheritList()) }));   // Set up: is each scanner installed (a version call only)
 handle('audit:security', async () => {
   if (!root) return { unavailable: 'no folder is open' };
   if (!gitTrusted()) return { unavailable: 'this folder is not trusted yet (open Source control and trust it)' };
   const script = path.join(__dirname, 'audit', 'audit.js'), inh = await inheritList();
   return await new Promise(resolve => {
     execFile(process.execPath, [script, 'security', '--registry', root], { cwd: root, timeout: 10 * 60000, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8',
-      env: { ...childEnv(process.env, inh), ELECTRON_RUN_AS_NODE: '1' } }, (err, stdout, stderr) => {
+      env: { ...childEnvK(inh), ELECTRON_RUN_AS_NODE: '1' } }, (err, stdout, stderr) => {
       if (err && err.killed) return resolve({ unavailable: 'the security scan did not finish in 10 minutes' });
       try { resolve(JSON.parse(stdout)); }
       catch { resolve({ unavailable: String(stderr || (err && err.message) || 'the security scan printed nothing').trim().split('\n').filter(l => !/^audit: (gitleaks|osv|semgrep)$/.test(l)).slice(-2).join(' ').replace(/^audit: /, '') }); }
@@ -631,7 +641,7 @@ handle('telemetry:fetch', async () => {
   }
   // Nothing listening on the Langfuse port: say so (and whether designc.json can start it) instead of a bare "fetch failed".
   if (cfg.baseUrl && !cfg.sampleFile && !await portOpen(cfg.baseUrl)) return { error: 'unreachable', baseUrl: cfg.baseUrl, canStart: typeof cfg.start === 'string' && !!cfg.start.trim() };
-  return fetchTelemetry(root, cfg);
+  return fetchTelemetry(root, cfg, withSecrets(process.env, Setup.envNames({ langfuse: cfg })));
 });
 function portOpen(url) {
   return new Promise(resolve => {
@@ -664,7 +674,7 @@ handle('telemetry:trace', async (traceId, spanId) => {
   try { cfg = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')).langfuse || null; } catch { /* no settings */ }
   if (!cfg) return { error: 'not_configured' };
   if (cfg.baseUrl) { const g = await gateCheck('langfuse', { explicit: true }); if (!g.ok) return { error: 'http', ...gateErr(g) }; }   // the user clicked a trace
-  const r = await fetchTrace(root, cfg, traceId);
+  const r = await fetchTrace(root, cfg, traceId, withSecrets(process.env, Setup.envNames({ langfuse: cfg })));
   return r.error ? r : traceSteps(r.rows, String(spanId));
 });
 
@@ -677,7 +687,7 @@ handle('agent:chat', async (id, payload) => {
   let cfg = {}, agents = {};
   try { const j = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')); cfg = j.llm || {}; agents = j.agents || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
-  const key = process.env[cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY'];
+  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   const model = ((Agents.modelOverride(Agents.SCOPES.includes(payload.scope) ? payload.scope : 'project', agents) || {}).model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
@@ -819,6 +829,7 @@ function acpSpecs() {
 }
 const hub = new AcpHub({
   getRoot: () => root,
+  baseEnv: inherit => withSecrets(process.env, inherit),
   // Every declared code folder that passes the check, so a `codebase: ../..` gives the agent nothing.
   getCodeBases: () => agentCodeBases().bases,
   codebaseProblem: () => agentCodeBases().problem,
@@ -846,7 +857,7 @@ handle('acp:prompt', async (key, text) => {
 });
 handle('acp:cancel', key => { hub.cancel(key); return true; });
 handle('acp:disconnect', key => { hub.disconnect(key); return true; });
-const quitGuard = require('./run-control.js').install({ app, handle, getWin: () => win, getRoot: () => root, readSettings, ensureTrusted, powerMonitor, enabled: () => !E2E || global.designcE2eQuitGuard === true, envFor: async () => childEnv(process.env, await inheritList(false, true)) });   // run:control (Pause, Cancel) and the quit question
+const quitGuard = require('./run-control.js').install({ app, handle, getWin: () => win, getRoot: () => root, readSettings, ensureTrusted, powerMonitor, enabled: () => !E2E || global.designcE2eQuitGuard === true, envFor: async () => childEnvK(await inheritList(false, true)) });   // run:control (Pause, Cancel) and the quit question
 app.on('before-quit', e => { if (quitGuard.hold(e)) return; stopLsp(); peasyStop(); hub.disconnectAll(); if (terminals) terminals.closeAll(); });
 // Once node-pty has run a shell, or an ACP agent has been connected, Node's normal teardown never finishes (it hangs after 'exit' fires;
 // process.exit and app.exit hang the same way), so leave directly. Shells and agents are killed in before-quit, state.json is saved synchronously.
@@ -854,7 +865,7 @@ app.on('will-quit', () => { if (terminals || acpRan) process.reallyExit(0); });
 
 // ---------- AG-UI agents: remote agent services (e.g. MAF hosts via MapAGUIServer), HTTP POST + SSE ----------
 // Header values may reference environment variables as ${env:NAME}, so tokens never live in designc.json.
-const withEnv = v => String(v).replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, n) => process.env[n] || '');
+const withEnv = v => String(v).replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, n) => secretValue(n) || '');
 function aguiSpecs() { const cfg = readSettings().aguiAgents || {}; const out = {}; for (const [k, v] of Object.entries(cfg)) if (v && v.url && v.enabled !== false) out[k] = v; return out; }
 handle('agui:agents', () => Object.fromEntries(Object.entries(aguiSpecs()).map(([k, v]) => [k, { label: v.label || k, url: v.url, clientTools: v.clientTools !== false, sendState: v.sendState !== false }])));
 const aguiRuns = new Map();
@@ -924,7 +935,7 @@ async function gateLlm(cfg, prov) {
   return gateSettings('llm', { key: 'llm', explicit: true });
 }
 // A custom llm.command gets the filtered environment (inheritEnv only once approved), not the whole one.
-const llmEnv = (cfg, prov) => (prov === 'claude-code' && typeof cfg.command === 'string' && cfg.command.trim() ? childEnv(process.env, Array.isArray(readSettings().inheritEnv) ? readSettings().inheritEnv : []) : process.env);
+const llmEnv = (cfg, prov) => (prov === 'claude-code' && typeof cfg.command === 'string' && cfg.command.trim() ? childEnvK(Array.isArray(readSettings().inheritEnv) ? readSettings().inheritEnv : []) : withSecrets(process.env, Setup.envNames({ llm: cfg })));
 // inheritEnv from designc.json, or [] when the user declines the approval: the variables then simply are not handed over.
 // Check runs can start on their own, so by default this never asks (quiet): until the user approves (Approve this folder's settings, or any
 // explicit action that asks), the variables are simply not handed over. `explicit` is for a button the user pressed (the Factory check).
@@ -959,7 +970,7 @@ handle('check:run', async (runId, cmd, cwd, opts) => {
 async function runShell(runId, cmd, cwd, p = false) {
   const t0 = Date.now(), inh = await inheritList();   // secret variables the file asks to hand over: only once approved
   return new Promise(resolve => {
-    const child = spawn(cmd, { cwd, shell: true, env: p ? PRun.env(childEnv(process.env, inh)) : childEnv(process.env, inh) });
+    const child = spawn(cmd, { cwd, shell: true, env: p ? PRun.env(childEnvK(inh)) : childEnvK(inh) });
     running.set(runId, child);
     const out = chunk => win && win.webContents.send('check:output', runId, chunk.toString());
     child.stdout.on('data', out); child.stderr.on('data', out);
@@ -1137,7 +1148,7 @@ handle('llm:chat', async (messages) => {
   let cfg = {};
   try { cfg = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')).llm || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
-  const key = process.env[cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY'];
+  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   const model = cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
@@ -1162,7 +1173,30 @@ handle('llm:chat', async (messages) => {
 // "Set up this folder" (renderer/setup.js). The renderer learns only whether a variable is set. Test connection reads
 // a value here and sends it to the draft's host; unless that name and host are already in designc.json, the human
 // confirms in a native dialog first, so a draft cannot send any variable anywhere unseen.
-handle('setup:env', async names => Setup.envStatus(Array.isArray(names) ? names : [], process.env));
+handle('setup:env', async names => Setup.envSources(Array.isArray(names) ? names : [], process.env, n => secrets().has(n)));
+// designc's own keys in the OS keychain. Only names designc.json or the Set up defaults use are accepted; the value goes renderer -> main
+// once (secrets:set) and is never sent back: the renderer learns only {set, from}. Nothing here logs, returns or throws a value.
+function secretNames() {
+  const s = readSettings(), out = new Set([...Object.values(Setup.DEFAULTS), 'ANTHROPIC_API_KEY', ...Setup.envNames({ llm: s.llm || {}, langfuse: s.langfuse || {} })]);
+  for (const v of Object.values(s.llmProviders || {})) if (v && typeof v.apiKeyEnv === 'string' && v.apiKeyEnv.trim()) out.add(v.apiKeyEnv.trim());
+  for (const n of Array.isArray(s.inheritEnv) ? s.inheritEnv : []) out.add(String(n));
+  for (const sp of Object.values(acpSpecs())) for (const n of Array.isArray(sp.inherit) ? sp.inherit : []) out.add(String(n));
+  for (const sp of Object.values(s.aguiAgents || {})) for (const v of Object.values((sp && sp.headers) || {})) for (const m of String(v).matchAll(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) out.add(m[1]);
+  return [...out].filter(n => Setup.ENV_NAME.test(n));
+}
+const secretsStatus = () => ({ canStore: !secrets().problem(), reason: secrets().problem(), names: Setup.envSources(secretNames(), process.env, n => secrets().has(n)) });
+handle('secrets:status', async () => secretsStatus());
+handle('secrets:set', async (name, value) => {
+  if (typeof name !== 'string' || !Setup.ENV_NAME.test(name)) return { error: 'bad_name', message: 'Use capital letters, digits and underscores for the variable name.' };
+  if (!secretNames().includes(name)) return { error: 'unknown_name', message: 'designc.json does not use this variable yet. Save the setup first, then store the key.' };
+  const r = secrets().set(name, value);
+  return r.ok ? { ok: true, status: secretsStatus() } : r;
+});
+handle('secrets:remove', async name => {
+  if (typeof name !== 'string' || !Setup.ENV_NAME.test(name)) return { error: 'bad_name' };
+  const r = secrets().remove(name);
+  return r.ok ? { ok: true, status: secretsStatus() } : r;
+});
 // Whether Application Default Credentials are available through gcloud; the token itself never leaves main.
 handle('setup:command', async cmd => (typeof cmd === 'string' && root ? commandCheck(cmd, { cwd: root }) : { error: 'empty' }));
 // R2: what Factory would refuse. The draft handover (the freeze's own plan files, nothing written to the registry or ledger) goes to a temp
@@ -1195,7 +1229,7 @@ handle('factory:check', async req => {
     const repo = typeof req.repo === 'string' && req.repo && fs.existsSync(req.repo) ? req.repo : null;
     const argv = FactoryCheck.argv(d, { dir, registry: root, repo }), inh = await inheritList(false, true);
     return await new Promise(resolve => {
-      execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+      execFile(d.exe, argv, { cwd: root, timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnvK(inh) }, (err, stdout, stderr) => {
         if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
         if (err && err.killed) return resolve({ unavailable: 'it did not finish in 30 seconds' });
         if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
@@ -1235,7 +1269,7 @@ handle('tool:run', async req => {
     let code = 0;
     for (const st of b.steps) {
       code = await new Promise(resolve => {
-        const env = { ...childEnv(process.env, inh), ...(st.env || {}) };
+        const env = { ...childEnvK(inh), ...(st.env || {}) };
         const child = spawn(st.exe, st.args, { cwd: root, env, shell: false, windowsHide: true });
         running.set(runId, child);
         const emit = c => out(c.toString());
@@ -1277,7 +1311,7 @@ handle('factory:kit', async req => {
   const argv = action === 'status' ? FactoryCheck.kitStatusArgv(d, app) : FactoryCheck.kitAddArgv(d, app, !!req.update);
   const auto = action === 'status' && req.explicit !== true, inh = await inheritList(auto, !auto);   // the automatic read never opens a dialog
   return new Promise(resolve => {
-    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnv(process.env, inh) }, (err, stdout, stderr) => {
+    execFile(d.exe, argv, { cwd: root, timeout: 60000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', env: childEnvK(inh) }, (err, stdout, stderr) => {
       if (err && err.code === 'ENOENT') return resolve({ unavailable: `${d.exe} was not found (Set up, Dispatch)${winHint}` });
       if (err && err.killed) return resolve({ unavailable: 'it did not finish in 60 seconds' });
       if (err && typeof err.code === 'string') return resolve({ unavailable: `${d.exe} could not start (${err.code})${winHint}` });
@@ -1361,7 +1395,7 @@ async function peasyConnect(force, quiet) {
   if (peasy && peasy.key === key && !peasy.client.exited) return peasy;
   if (peasy) { try { peasy.client.close(); } catch { /* gone */ } peasy = null; }
   if (!force && peasyFail && peasyFail.key === key && Date.now() - peasyFail.at < 10000) return { unavailable: peasyFail.reason };
-  const c = await PeasyAI.connect({ command: cfg.command, args: cfg.args, cwd: root, env: PRun.env(childEnv(process.env, await inheritList(quiet))) });   // the filtered environment: credentials the server needs live in ~/.peasyai/settings.json, or are listed in designc.json inheritEnv
+  const c = await PeasyAI.connect({ command: cfg.command, args: cfg.args, cwd: root, env: PRun.env(childEnvK(await inheritList(quiet))) });   // the filtered environment: credentials the server needs live in ~/.peasyai/settings.json, or are listed in designc.json inheritEnv
   if (c.unavailable) { peasyFail = { at: Date.now(), reason: c.unavailable, key }; return { unavailable: c.unavailable }; }
   peasyFail = null; peasy = { client: c.client, tools: c.tools, env: c.env, key };
   return peasy;
@@ -1455,11 +1489,12 @@ handle('llm:models', async () => {
   if (!gw) return { models: [] };
   // Opening the picker is not a request to send a key: quiet. The picker shows "Approve this folder's settings" (settings:approve).
   const g = await gateCheck('llm', { key: own ? 'llm' : 'llmProviders.openai', quiet: true }); if (!g.ok) return { error: 'blocked', ...gateErr(g) };
-  return LlmNet.gatewayModels(gw);
+  return LlmNet.gatewayModels(gw, { env: withSecrets(process.env, Setup.envNames({ llm: gw })) });
 });
 handle('setup:test', async (kind, draft) => {
   const d = draft && typeof draft === 'object' ? draft : {};
-  const p = Setup.probe(kind, d, process.env);
+  const env = withSecrets(process.env, Setup.envNames({ [kind]: d[kind] }));
+  const p = Setup.probe(kind, d, env);
   if (p.error) return p;
   const host = new URL(p.url).host, names = Setup.envNames({ [kind]: d[kind] });
   const saved = readSettings()[kind] || {};
@@ -1474,7 +1509,7 @@ handle('setup:test', async (kind, draft) => {
   }
   if (p.vertex) {
     const sec = { ...d.llm, maxTokens: 1 };
-    const r = await LlmNet.call(sec, { model: String(sec.model).trim(), messages: [{ role: 'user', content: 'Reply with OK.' }], env: process.env, signal: AbortSignal.timeout(30000) });
+    const r = await LlmNet.call(sec, { model: String(sec.model).trim(), messages: [{ role: 'user', content: 'Reply with OK.' }], env, signal: AbortSignal.timeout(30000) });
     if (r.error === 'no_gcloud' || r.error === 'no_adc') return { error: r.error === 'no_gcloud' ? 'gcloud is not installed.' : 'Google credentials are not set up.', hint: r.hint };
     if (r.error === 'http') return Setup.verdict(kind, d, { status: r.status, body: { error: { message: r.message } } });
     if (r.error === 'network' || r.cancelled) return Setup.verdict(kind, d, { network: r.message || 'no answer in 30 seconds' });
