@@ -384,7 +384,7 @@ test('Set up offers to save a key in the system keychain, or says plainly why it
   await page.evaluate(() => openSetup());
   const box = page.locator('#suEnv-llm');
   await expect(box).toContainText('DESIGNC_LLM_API_KEY');
-  const real = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable() && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'));
+  const real = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable() && !(process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())));
   if (real) { await expect(box.getByText('Save key on this computer')).toBeVisible(); return; }   // do not write into a real keyring from a test
   await expect(box).toContainText('No system keyring is running, so designc will not store the key in plain text. Set the variable in your environment instead.');
   await expect(box.getByText('Save key on this computer')).toHaveCount(0);

@@ -82,8 +82,8 @@ async function setupKeyAction(t) {
   const save = t.matches('[data-su-keysave]'), n = save ? t.dataset.suKeysave : t.dataset.suKeyrm; SU.keyErr = SU.keyErr || {};
   const input = save ? document.getElementById(`suKey-${n}`) : null;
   let r; try { r = save ? await host.secretsSet(n, input ? input.value : '') : await host.secretsRemove(n); } catch { r = { error: 'failed', message: 'designc could not reach the keychain.' }; }
-  if (input) input.value = '';
-  SU.keyErr[n] = r && r.error ? (r.message || 'Could not save the key.') : '';
+  if (input && r && r.ok) { input.value = ''; delete (SU.pendingKeys || {})[n]; }
+  SU.keyErr[n] = r && r.error ? (r.message || (save ? 'Could not save the key.' : 'Could not remove the key.')) : '';
   await setupRefreshEnv(); renderSetup();
 }
 function setupAdcHtml() {
@@ -104,7 +104,7 @@ function setupKeyHtml(n) {
   if (st.from === 'env') return `<div class="su-env ok"><span class="dot pass"></span><code>${esc(n)}</code> is set. Set in your environment</div>`;
   if (st.from === 'keychain') return `<div class="su-env ok"><span class="dot pass"></span><code>${esc(n)}</code> is set. Stored in the system keychain<button class="l" data-su-keyrm="${esc(n)}">Remove</button></div>`;
   const why = err || (keys && !keys.canStore ? keys.reason : '');
-  const save = keys && keys.canStore ? `<label class="su-keybox">Save key on this computer <input type="password" id="suKey-${esc(n)}" autocomplete="off" spellcheck="false" aria-label="Key for ${esc(n)}"><button class="l" data-su-keysave="${esc(n)}">Save</button></label>` : '';
+  const save = keys && keys.canStore ? `<label class="su-keybox">Save key on this computer <input type="password" id="suKey-${esc(n)}" autocomplete="off" spellcheck="false" aria-label="Key for ${esc(n)}" value="${esc((SU.pendingKeys || {})[n] || '')}"><button class="l" data-su-keysave="${esc(n)}">Save</button></label>` : '';
   return `<div class="su-env"><span class="dot fail"></span><code>${esc(n)}</code> is not set.${save}${why ? `<div class="su-keywhy">${esc(why)}</div>` : ''} To use your environment instead, add this line to <code>~/.profile</code>, then log out and in (or restart designc from a shell that has it):<pre>${esc(Setup.exportLine(n) || '')}</pre></div>`;
 }
 function setupResultHtml(kind) {
@@ -345,6 +345,10 @@ async function setupTest(kind) {
   SU.busy = ''; await setupRefreshEnv(); renderSetup();
 }
 
+// A typed but unsaved key survives re-renders (kept here in the page, cleared on a successful save).
+document.addEventListener('input', e => {
+  const k = e.target.id && /^suKey-/.test(e.target.id) ? e.target : null; if (k) (SU.pendingKeys = SU.pendingKeys || {})[k.id.slice(6)] = k.value;
+});
 document.addEventListener('input', e => {
   const t = e.target.closest('[data-su]'); if (!t || !SU.draft) return;
   const [kind, f, g] = t.dataset.su.split('.');

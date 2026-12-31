@@ -30,6 +30,8 @@ function create({ safeStorage, file, platform = process.platform, fsImpl = fs })
     return null;
   }
   const has = name => ENV_NAME.test(String(name)) && typeof read()[name] === 'string';
+  // True only when get() would return a value: a blob exists, the keyring is real and the blob decrypts. What Set up reports.
+  const readable = name => has(name) && get(name) !== null;
   function set(name, value) {
     if (!ENV_NAME.test(String(name))) return { error: 'bad_name' };
     if (typeof value !== 'string' || !value.trim()) return { error: 'empty', message: 'Enter the key first.' };
@@ -47,14 +49,14 @@ function create({ safeStorage, file, platform = process.platform, fsImpl = fs })
     if (!has(name) || problem()) return null;
     try { const v = safeStorage.decryptString(Buffer.from(read()[name], 'base64')); return v || null; } catch { return null; }
   }
-  return { has, set, remove, get, problem };
+  return { has, readable, set, remove, get, problem };
 }
 
 // Resolution order, one place: process.env[name] if set (an override), else the keychain.
 function resolver(store, env = process.env) {
   const blank = v => v == null || String(v).trim() === '';
   const secretValue = name => (blank(env[name]) ? (store && store.get(name)) || undefined : env[name]);
-  const source = name => (!ENV_NAME.test(String(name)) ? null : !blank(env[name]) ? 'env' : store && store.has(name) ? 'keychain' : null);
+  const source = name => (!ENV_NAME.test(String(name)) ? null : !blank(env[name]) ? 'env' : store && (store.readable || store.has)(name) ? 'keychain' : null);
   // A copy of an environment with the keychain values of `names` filled in where the variable is not already set.
   const withSecrets = (base, names) => { const out = { ...base }; for (const n of names || []) { const v = secretValue(n); if (v !== undefined) out[n] = v; } return out; };
   return { secretValue, source, withSecrets };

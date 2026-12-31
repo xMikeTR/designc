@@ -687,11 +687,11 @@ handle('agent:chat', async (id, payload) => {
   let cfg = {}, agents = {};
   try { const j = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')); cfg = j.llm || {}; agents = j.agents || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
-  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   const model = ((Agents.modelOverride(Agents.SCOPES.includes(payload.scope) ? payload.scope : 'project', agents) || {}).model) || cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
   { const blocked = await gateLlm(cfg, prov); if (blocked) return { error: 'blocked', message: blocked }; }   // before any key is read or program started
+  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   if (prov !== 'openai') {
     const ac = new AbortController(); streams.set(id, ac);
     try { return { model, ...(await LlmNet.call(cfg, { model, messages: payload.messages, tools: payload.tools, stream: true, signal: ac.signal, env: llmEnv(cfg, prov), onText: t => win.webContents.send('agent:delta', id, t) })) }; }
@@ -1148,11 +1148,11 @@ handle('llm:chat', async (messages) => {
   let cfg = {};
   try { cfg = JSON.parse(await fsp.readFile(inside('designc.json'), 'utf8')).llm || {}; } catch { /* no settings */ }
   const baseUrl = cfg.baseUrl || process.env.DESIGNC_LLM_BASE_URL;
-  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   const model = cfg.model || process.env.DESIGNC_LLM_MODEL;
   const prov = Llm.provider(cfg);
   if (!prov) return { error: 'not_configured' };
   { const blocked = await gateLlm(cfg, prov); if (blocked) return { error: 'blocked', message: blocked }; }
+  const key = secretValue(cfg.apiKeyEnv || 'DESIGNC_LLM_API_KEY');
   if (prov !== 'openai') {
     const r = await LlmNet.call(cfg, { model, messages, env: llmEnv(cfg, prov) });
     return r.message ? { text: r.message.content || '' } : r;
@@ -1173,7 +1173,7 @@ handle('llm:chat', async (messages) => {
 // "Set up this folder" (renderer/setup.js). The renderer learns only whether a variable is set. Test connection reads
 // a value here and sends it to the draft's host; unless that name and host are already in designc.json, the human
 // confirms in a native dialog first, so a draft cannot send any variable anywhere unseen.
-handle('setup:env', async names => Setup.envSources(Array.isArray(names) ? names : [], process.env, n => secrets().has(n)));
+handle('setup:env', async names => Setup.envSources(Array.isArray(names) ? names : [], process.env, n => secrets().readable(n)));
 // designc's own keys in the OS keychain. Only names designc.json or the Set up defaults use are accepted; the value goes renderer -> main
 // once (secrets:set) and is never sent back: the renderer learns only {set, from}. Nothing here logs, returns or throws a value.
 function secretNames() {
@@ -1184,7 +1184,7 @@ function secretNames() {
   for (const sp of Object.values(s.aguiAgents || {})) for (const v of Object.values((sp && sp.headers) || {})) for (const m of String(v).matchAll(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g)) out.add(m[1]);
   return [...out].filter(n => Setup.ENV_NAME.test(n));
 }
-const secretsStatus = () => ({ canStore: !secrets().problem(), reason: secrets().problem(), names: Setup.envSources(secretNames(), process.env, n => secrets().has(n)) });
+const secretsStatus = () => ({ canStore: !secrets().problem(), reason: secrets().problem(), names: Setup.envSources(secretNames(), process.env, n => secrets().readable(n)) });
 handle('secrets:status', async () => secretsStatus());
 handle('secrets:set', async (name, value) => {
   if (typeof name !== 'string' || !Setup.ENV_NAME.test(name)) return { error: 'bad_name', message: 'Use capital letters, digits and underscores for the variable name.' };
@@ -1193,7 +1193,8 @@ handle('secrets:set', async (name, value) => {
   return r.ok ? { ok: true, status: secretsStatus() } : r;
 });
 handle('secrets:remove', async name => {
-  if (typeof name !== 'string' || !Setup.ENV_NAME.test(name)) return { error: 'bad_name' };
+  if (typeof name !== 'string' || !Setup.ENV_NAME.test(name)) return { error: 'bad_name', message: 'Use capital letters, digits and underscores for the variable name.' };
+  if (!secretNames().includes(name)) return { error: 'unknown_name', message: 'designc.json does not use this variable, so there is nothing to remove.' };
   const r = secrets().remove(name);
   return r.ok ? { ok: true, status: secretsStatus() } : r;
 });

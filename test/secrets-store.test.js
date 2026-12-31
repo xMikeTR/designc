@@ -57,10 +57,15 @@ test('bad names and empty values are refused without echoing the value', () => {
 test('an encrypt or decrypt failure says nothing about the value', () => {
   const e = make({ throwOn: 'encrypt' }).store.set('MY_KEY', VALUE);
   assert.equal(e.error, 'store_failed'); assert.ok(!JSON.stringify(e).includes(VALUE));
-  const { store } = make();
+  const { file, store } = make();
   store.set('MY_KEY', VALUE);
-  const bad = S.create({ safeStorage: stub({ throwOn: 'decrypt' }), file: (() => { const f = tmp(); fs.mkdirSync(path.dirname(f), { recursive: true }); return f; })(), platform: 'linux' });
+  const bad = S.create({ safeStorage: stub({ throwOn: 'decrypt' }), file, platform: 'linux' });
+  assert.equal(bad.has('MY_KEY'), true);
   assert.equal(bad.get('MY_KEY'), null);
+  assert.equal(bad.readable('MY_KEY'), false);
+  assert.equal(S.resolver(bad, {}).source('MY_KEY'), null);
+  assert.equal(store.readable('MY_KEY'), true);
+  assert.equal(S.resolver(store, {}).source('MY_KEY'), 'keychain');
 });
 
 test('resolution order: process.env wins, else the keychain; source says which', () => {
