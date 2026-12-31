@@ -43,7 +43,7 @@ const RuntimeOverlay = (() => {
   }
 
   // ---------- the checks ----------
-  function collect(rt, { rows = 50, base = null, start = null } = {}) {
+  function collect(rt, { rows = 50, base = null, start = null, extra = [] } = {}) {
     const g = rt.graph, st = rt.state, checks = [], values = {}, scenarios = rt.scenarios || [];
     const byName = name => g.nodes.find(n => n.name === name || n.id === name);
     const eName = e => `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`;
@@ -88,6 +88,8 @@ const RuntimeOverlay = (() => {
       if (target) add({ key: `fd:${i}`, status: 'bad', sev: cls, target, title: 'Finding', why: text, value: null });
     });
 
+    const scenarioBad = new Set(checks.filter(c => c.status === 'bad' && c.target && c.target.type === 'edge').map(c => c.target.id));   // not met by the model's own scenarios, findings and checks: what a fix is measured against
+    for (const c of extra) add(c);   // checks the host works out itself (a screen the model reaches in a state it does not design)
     const marks = { node: new Map(), edge: new Map() };
     for (const c of checks) if (c.target && c.target.id != null) marks[c.target.type].set(c.target.id, worse(marks[c.target.type].get(c.target.id), c));
     const mark = (type, id) => { const c = marks[type].get(id); return c ? { status: c.status, why: c.why, glyph: GLYPH[c.status] } : null; };
@@ -108,9 +110,9 @@ const RuntimeOverlay = (() => {
     // What each per-item edge cost as the design stood (so ▶ can keep it), and what a fixed one costs now: an edge that was marked not met at
     // the start and no longer is gets its own tick and "N rows in 2.9 s (was 168 s)".
     const perItem = {};
-    for (const e of g.edges.filter(x => x.calls === 'per-item')) { const a = rt.action({ from: e.src, items: rows }); perItem[e.id] = { rows, ms: a ? a.ms : null, bad: !!(edges[e.id].mark && edges[e.id].mark.status === 'bad'), from: e.src }; }
+    for (const e of g.edges.filter(x => x.calls === 'per-item')) { const a = rt.action({ from: e.src, items: rows }); perItem[e.id] = { rows, ms: a ? a.ms : null, bad: scenarioBad.has(e.id), from: e.src }; }
     for (const [id, was] of Object.entries((start && start.perItem) || {})) {
-      const e = g.edges.find(x => x.id === id), cur = edges[id]; if (!e || !was.bad || !Number.isFinite(was.ms) || (cur.mark && cur.mark.status === 'bad')) continue;
+      const e = g.edges.find(x => x.id === id), cur = edges[id]; if (!e || !was.bad || !Number.isFinite(was.ms) || scenarioBad.has(id)) continue;
       const a = rt.action({ from: e.src, items: was.rows }); if (!a || !(a.ms < was.ms)) continue;
       const why = `${f(was.rows)} rows in ${t(a.ms)} (was ${t(was.ms)})`;
       add({ key: `fix:${id}`, status: 'ok', target: { type: 'edge', id }, title: 'Fixed', why, value: a.ms, unit: 'ms' });

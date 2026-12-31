@@ -23,7 +23,8 @@ function mvEditApply(fn, { pick, notice = '' } = {}) {
     if (root !== mvRootKey() || MV.name !== name) return;
     MV.editError = ''; MV.notice = r.notice || notice || '';
     MV.pick = pick !== undefined ? pick : (r.id || (r.next !== undefined ? r.next : MV.pick));
-    renderMockups();
+    if (r.state) MV.state = r.state;
+    mvRefresh();
     return true;
   }).catch(e => console.error('mockup edit failed', e));
   return MV.queue;
@@ -128,6 +129,7 @@ function mvEdit(name) {
   if (MV.editError) h += `<div class="note mk-edit-err" role="alert">${esc(MV.editError)}</div>`;
   if (MV.notice) h += `<div class="note mk-edit-note" role="status">${esc(MV.notice)}</div>`;
   h += `<label class="mk-f">Layout (template)<select data-me="tpl" aria-label="Template"${dis}>${(pack.templates.length ? pack.templates.map(t => t.name) : [spec.template]).map(n => `<option ${n === spec.template ? 'selected' : ''}>${esc(n)}</option>`).join('')}${pack.templates.some(t => t.name === spec.template) || !pack.templates.length ? '' : `<option selected>${esc(spec.template)}</option>`}</select></label>`;
+  h += typeof PlayApp !== 'undefined' ? PlayApp.sourceHtml(spec, dis) : '';
   h += `<div class="mk-edit-h">Placements</div><div class="mk-pls" role="listbox" aria-label="Placements">${pls.length ? pls.map(p => `<button class="mk-pl-row ${p.id === MV.pick ? 'on' : ''}" role="option" aria-selected="${p.id === MV.pick}" data-me="pick" data-id="${esc(p.id)}"><span>${esc(p.pl.component)}</span> <span class="hint">${esc(p.slot)}</span></button>`).join('') : '<div class="hint">No placements yet. Add one below.</div>'}</div>`;
   if (sel) {
     const m = mvManifest(sel.pl.component), fields = MockupEdit.fieldsFor(m, sel.pl), props = sel.pl.props || {};
@@ -193,6 +195,7 @@ document.addEventListener('change', e => {
   } else if (a === 'moveslot' && id) mvEditApply(s => MockupEdit.moveToSlot(s, id, t.value));
   else if (a === 'component' && id) { if (t.value.trim()) mvEditApply(s => MockupEdit.setProps(s, id, {}, { component: t.value.trim() })); }
   else if (a === 'prop' && id) mvEditApply(s => MockupEdit.setProps(s, id, { [t.dataset.key]: t.value }, { types: { [t.dataset.key]: t.dataset.type } }));
+  else if (a === 'source') mvEditApply(s => MockupEdit.setSource(s, t.value));
   else if (a === 'look' || a === 'look-n' || a === 'look-u') mvLookSet(t);
   else if (a === 'locator' && id) mvEditApply(s => MockupEdit.setLocator(s, id, t.value));
   else if (a === 'slot' || a === 'comp' || a === 'at') { MV.form = { ...MV.form, [a]: t.value }; if (a === 'comp') MV.form.custom = ''; mvEdit(MV.name); } // the Position choices depend on the slot

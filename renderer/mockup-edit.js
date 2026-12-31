@@ -200,6 +200,25 @@ const MockupEdit = (() => {
     return { spec: out };
   }
   const clearLook = spec => { const out = clone(spec); delete out.look; return { spec: out }; };
-  return { setLook, clearLook, idOf, withIds, freshId, list, find, slotsFor, newPlacement, add, moveBy, moveToSlot, duplicate, remove, setProps, setLocator, switchTemplate, palette, fieldsFor };
+  // setSource(spec, ref): spec.source = {relationship: ref}, the model relationship that feeds the screen; '' removes it.
+  function setSource(spec, ref) {
+    const out = clone(spec), r = typeof ref === 'string' ? ref.trim() : '';
+    if (r) out.source = { relationship: r }; else delete out.source;
+    return { spec: out };
+  }
+  // addState(spec, kind): the state a screen lacks, named for its kind (loading, waiting, error, empty, ready) and made of what the data says:
+  // loading holds back every data key, error marks every data key failed. An existing state of that name is an error, never overwritten.
+  const STATE_MSG = { error: 'Something went wrong. Try again.' };
+  function addState(spec, kind) {
+    if (!/^[a-z][a-z0-9-]*$/.test(kind || '')) return { error: 'a state is named in lower case letters, digits and hyphens.' };
+    if (isMap(spec.states) && spec.states[kind]) return { error: `the screen already has a ${kind} state.` };
+    const out = clone(spec), keys = Object.keys(isMap(out.data) ? out.data : {}), st = {};
+    if (kind === 'loading' && keys.length) st.pending = keys;
+    if (kind === 'error') { if (keys.length) st.failed = keys; st.error = STATE_MSG.error; }
+    out.states = isMap(out.states) ? out.states : {};
+    out.states[kind] = st;
+    return { spec: out, state: kind };
+  }
+  return { setSource, addState, setLook, clearLook, idOf, withIds, freshId, list, find, slotsFor, newPlacement, add, moveBy, moveToSlot, duplicate, remove, setProps, setLocator, switchTemplate, palette, fieldsFor };
 })();
 if (typeof module !== 'undefined') module.exports = MockupEdit;
