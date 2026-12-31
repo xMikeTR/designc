@@ -393,7 +393,7 @@ window.addEventListener('message', e => {
     MV.sel = t.list;
     if (box && t.added) box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${line}`;
     if (box && t.removed) box.value = Mockup.removeLine(box.value, t.removed);
-    MV.pick = m.id; MV.pickFor = MV.name;
+    if (t.added) { MV.pick = m.id; MV.pickFor = MV.name; } else if (MV.pick === m.id) MV.pick = null;
     mvPostSel(); if (typeof mvEdit === 'function') mvEdit(MV.name);
   } else if (d.type === 'mockup-state' && typeof d.to === 'string') { MV.state = d.to; renderMockups(); }
 });
