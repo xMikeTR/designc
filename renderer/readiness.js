@@ -1,0 +1,142 @@
+/* designc desktop: Readiness. Pure, no I/O, no dependencies beyond setup.js and factorycheck.js. Dual-load like renderer/setup.js.
+   A need is one thing a feature of designc or Factory cannot work without. `evaluate(facts)` judges every need against the facts the
+   view gathered (readinessview.js). A fact that is absent (its probe failed, timed out, or does not apply) makes the need 'unknown',
+   never 'missing': the page must not claim something is wrong that it could not look at.
+   facts: {cfgExists, cfg, kind, modelExists, settingsPending, env: {NAME: bool}, acp: [key], specs: [{path, ok}],
+           cmd: {programFound}, repo: {exists, repo, base}, deps: depsCheck(), parity: parityTools(), scanners: [{tool, state}]} */
+const Readiness = (() => {
+  const S = typeof module === 'object' && module.exports ? require('./setup.js') : Setup;
+  const F = typeof module === 'object' && module.exports ? require('./factorycheck.js') : FactoryCheck;
+  const L = typeof module === 'object' && module.exports ? require('./llm.js') : Llm;
+
+  const ok = why => ({ state: 'ok', why });
+  const missing = (why, fix) => ({ state: 'missing', why, ...(fix ? { fix } : {}) });
+  const unknown = (why, fix) => ({ state: 'unknown', why, ...(fix ? { fix } : {}) });
+  const has = v => v !== undefined && v !== null;
+  const obj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const cfgOf = f => (obj(f.cfg) ? f.cfg : {});
+  // Which kinds a need applies to (a study notebook has no model, no factory, no screens).
+  const DESIGN = ['design'], MODEL = ['design'], ANY = null;
+  const kindOf = f => f.kind || 'design';
+  const envUnset = (f, names) => names.filter(n => f.env[n] !== true);
+
+  const NEEDS = [
+    { id: 'config', feature: 'Design', label: 'designc.json exists', kinds: ANY,
+      fix: { label: 'Open Set up', action: 'setup', terminal: false },
+      check: f => (!has(f.cfgExists) ? unknown('Could not look for designc.json.') : f.cfgExists ? ok('designc.json is in this folder.') : missing('This folder has no designc.json yet. Set up creates it.')) },
+    { id: 'model', feature: 'Design', label: 'Model file exists', kinds: MODEL,
+      fix: { label: 'Open Set up', action: 'setup', terminal: false },
+      check: f => (!has(f.modelExists) ? unknown('Could not look for the model file.') : f.modelExists ? ok('The model file is there.') : missing('The model file is not there. Set up can add a starter model.')) },
+    { id: 'approval', feature: 'Design', label: 'Folder settings approved', kinds: ANY,
+      fix: { label: 'Review and approve', action: 'approve', terminal: false },
+      check: f => (!has(f.settingsPending) ? unknown('Could not read the approval state.') : f.settingsPending ? missing('designc.json names programs or addresses that need your approval before they run.') : ok('Nothing in designc.json waits for approval.')) },
+    { id: 'agent', feature: 'Agent', label: 'An agent is available', kinds: ANY,
+      fix: { label: 'Choose a model in Set up', action: 'setup:llm', terminal: false },
+      check: f => {
+        const c = cfgOf(f), llm = c.llm, acpN = Array.isArray(f.acp) ? f.acp.length : null;
+        if (acpN > 0) return ok(`${acpN} ACP agent${acpN === 1 ? '' : 's'} listed.`);
+        const prov = L.provider(llm);
+        if (prov === 'claude-code') return unknown('Set to your Claude subscription. Whether you are signed in cannot be checked from here.', { label: 'Run claude login once in a terminal', action: null, terminal: true });
+        if (S.llmReady(llm)) {
+          const names = S.envNames({ llm });
+          if (!obj(f.env)) return unknown('A model is set, but the key variable could not be checked.');
+          const un = envUnset(f, names);
+          return un.length ? missing(`A model is set, but ${un.join(', ')} is not set in the environment.`, { label: `Set ${un.join(', ')} outside the app`, action: 'setup:llm', terminal: true }) : ok('A model is set and its key variable is set.');
+        }
+        if (acpN === null) return unknown('A model is not set, and the ACP agent list could not be read.');
+        return missing('No model is set and no ACP agent is listed.');
+      } },
+    { id: 'langfuse', feature: 'Telemetry', label: 'Langfuse keys are set', kinds: ANY,
+      applies: f => obj(cfgOf(f).langfuse),
+      fix: { label: 'Show the variable names', action: 'setup:langfuse', terminal: true },
+      check: f => {
+        if (!obj(f.env)) return unknown('The key variables could not be checked.');
+        const un = envUnset(f, S.envNames({ langfuse: cfgOf(f).langfuse }));
+        return un.length ? missing(`${un.join(', ')} ${un.length === 1 ? 'is' : 'are'} not set in the environment.`) : ok('Both key variables are set.');
+      } },
+    { id: 'screens', feature: 'Screens', label: 'Screen specs read cleanly', kinds: ['design', 'ui'],
+      fix: { label: 'Open the spec', action: 'file', terminal: false },
+      check: f => {
+        if (!Array.isArray(f.specs)) return unknown('The screen specs could not be listed.');
+        if (!f.specs.length) return ok('No screen specs in ui/specs yet.');
+        const bad = f.specs.filter(s => !s.ok);
+        if (!bad.length) return ok(`${f.specs.length} screen spec${f.specs.length === 1 ? '' : 's'} read cleanly.`);
+        const names = bad.map(s => String(s.path).split('/').pop().replace(/\.json$/, ''));
+        return missing(`Cannot read the spec for ${names.join(', ')}.`, { label: `Open ${names[0]}`, action: `file:${bad[0].path}`, terminal: false });
+      } },
+    { id: 'dispatch', feature: 'Factory', label: 'Dispatch is configured', kinds: DESIGN,
+      fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
+      check: f => {
+        if (!has(f.cfg)) return unknown('designc.json could not be read.');
+        const d = F.derive(cfgOf(f).dispatch);
+        return d.unconfigured ? missing('No Dispatch command is set, so a handover cannot be built.') : d.error ? missing(d.error) : ok('A Dispatch command is set.');
+      } },
+    { id: 'program', feature: 'Factory', label: 'The Factory program is installed', kinds: DESIGN,
+      applies: f => !has(f.cfg) || !F.derive(cfgOf(f).dispatch).unconfigured,
+      fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
+      check: f => {
+        const d = F.derive(cfgOf(f).dispatch);
+        if (d.error) return unknown('The Dispatch command does not name a program yet.');
+        if (!obj(f.cmd) || f.cmd.error) return unknown(`Could not look for ${d.exe} on this machine.`);
+        return f.cmd.programFound ? ok(`${d.exe} is on this machine.`) : missing(`${d.exe} is not on this machine's PATH. Install it or give its full path in Dispatch.`);
+      } },
+    { id: 'repo', feature: 'Factory', label: 'The build repo exists', kinds: DESIGN,
+      applies: f => !has(f.cfg) || !!cfgOf(f).codebase,
+      fix: { label: 'Open Set up at Dispatch', action: 'setup:dispatch', terminal: false },
+      check: f => {
+        const r = f.repo, name = cfgOf(f).codebase;
+        if (!obj(r)) return unknown(`Could not look at ${name}.`);
+        return !r.exists ? missing(`${name} does not exist.`) : !r.repo ? missing(`${name} is not a git repo.`) : !r.base ? missing(`${name} has no commits yet.`) : ok(`${name} is a git repo with a commit.`);
+      } },
+    { id: 'deps', feature: 'Acceptance tests', label: 'Test dependencies are installed', kinds: DESIGN,
+      applies: f => !has(f.cfg) || !!cfgOf(f).codebase,
+      fix: { label: 'Install them', action: 'installdeps', terminal: false },
+      check: f => {
+        const d = f.deps;
+        if (!obj(d)) return unknown('The codebase could not be checked.');
+        if (d.error) return unknown(d.error);
+        return d.missing && d.missing.length ? missing(`${d.missing.join(' and ')} ${d.missing.length === 1 ? 'is' : 'are'} not installed in the codebase.`) : ok('Playwright and axe-core are installed in the codebase.');
+      } },
+    { id: 'parity', feature: 'Parity', label: 'Playwright and Chromium are available', kinds: DESIGN,
+      fix: { label: 'Needs a terminal', action: null, terminal: true },
+      check: f => {
+        const p = f.parity;
+        if (!obj(p)) return unknown('Could not check the parity tools.');
+        if (!p.playwright) return missing('Playwright is not installed with this copy of designc. Run npm install in the designc folder.');
+        if (!p.chromium) return missing(`Chromium is not downloaded.${p.install ? ` Run: node ${p.install} install chromium` : ''}`);
+        return ok('Playwright and Chromium are installed.');
+      } },
+    { id: 'scanners', feature: 'Security scan', label: 'Code scanners are installed', kinds: DESIGN,
+      applies: f => { const a = cfgOf(f).audit; return obj(a) && a.onExtract !== false; },
+      fix: { label: 'Open Set up at Code scanners', action: 'setup:scanners', terminal: false },
+      check: f => {
+        if (!Array.isArray(f.scanners)) return unknown('The scanners could not be checked.');
+        const bad = f.scanners.filter(s => s.state === 'missing');
+        const failed = f.scanners.filter(s => s.state === 'failed');
+        if (bad.length) return missing(`${bad.map(s => s.tool).join(', ')} ${bad.length === 1 ? 'is' : 'are'} not installed.`);
+        return failed.length ? unknown(`${failed.map(s => s.tool).join(', ')} did not answer.`) : ok('gitleaks, osv-scanner and semgrep are installed.');
+      } },
+  ];
+
+  const applicable = (n, f) => (!n.kinds || n.kinds.includes(kindOf(f))) && (!n.applies || n.applies(f));
+
+  // -> {groups: [{feature, rows: [{id, feature, label, state, why, fix}]}], rows, summary: {missing, unknown, ok}}
+  function evaluate(facts) {
+    const f = facts || {}, rows = [], groups = [];
+    for (const n of NEEDS) {
+      if (!applicable(n, f)) continue;
+      let r; try { r = n.check(f); } catch (e) { r = unknown(`Could not judge this (${e.message}).`); }
+      const row = { id: n.id, feature: n.feature, label: n.label, state: r.state, why: r.why, fix: r.state === 'ok' ? null : (r.fix || n.fix) };
+      rows.push(row);
+      let g = groups.find(x => x.feature === n.feature);
+      if (!g) groups.push(g = { feature: n.feature, rows: [] });
+      g.rows.push(row);
+    }
+    const count = s => rows.filter(r => r.state === s).length;
+    return { groups, rows, summary: { missing: count('missing'), unknown: count('unknown'), ok: count('ok') } };
+  }
+
+  const m = { NEEDS, evaluate };
+  if (typeof module === 'object' && module.exports) module.exports = m;
+  return m;
+})();
