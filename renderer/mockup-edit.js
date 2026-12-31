@@ -190,6 +190,16 @@ const MockupEdit = (() => {
     for (const k of Object.keys(isMap(pl && pl.props) ? pl.props : {})) if (!seen.has(k)) out.push({ key: k, type: 'string', values: [] });
     return out;
   }
-  return { idOf, withIds, freshId, list, find, slotsFor, newPlacement, add, moveBy, moveToSlot, duplicate, remove, setProps, setLocator, switchTemplate, palette, fieldsFor };
+  // setLook(spec, key, value): spec.look[key] = value; '' or null removes the override (and spec.look when it is empty). The value is checked as plain CSS.
+  function setLook(spec, key, value) {
+    const clear = value === '' || value === null || value === undefined;
+    if (!clear) { const m = MK.validValue(key, value); if (m) return { error: m }; }
+    const out = clone(spec), look = isMap(out.look) ? out.look : {};
+    if (clear) delete look[key]; else look[key] = String(value).trim();
+    if (Object.keys(look).length) out.look = look; else delete out.look;
+    return { spec: out };
+  }
+  const clearLook = spec => { const out = clone(spec); delete out.look; return { spec: out }; };
+  return { setLook, clearLook, idOf, withIds, freshId, list, find, slotsFor, newPlacement, add, moveBy, moveToSlot, duplicate, remove, setProps, setLocator, switchTemplate, palette, fieldsFor };
 })();
 if (typeof module !== 'undefined') module.exports = MockupEdit;

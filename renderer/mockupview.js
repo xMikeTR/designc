@@ -161,6 +161,7 @@ function mockupsSidebar() {
 
 function mvFrameUrl() {
   const q = new URLSearchParams(); if (MV.state) q.set('state', MV.state); if (MV.real) q.set('real', '1'); q.set('v', String(MV.rev));
+  const pin = A.tokens == null ? Ui.latestPin(A.ledger || []) : null; if (pin && pin.registry) q.set('tokens', pin.registry); // no tokens file here: the page reads the pinned pack registry's (mockup-serve.js)
   return `mockup://m/${MV.name}?${q}`;
 }
 function mvPostMode() { const f = $('#mkFrame'); if (f && f.contentWindow) { f.contentWindow.postMessage({ type: 'mockup-mode', mode: MV.mode }, '*'); mvPostSel(); } }

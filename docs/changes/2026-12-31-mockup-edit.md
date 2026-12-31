@@ -9,4 +9,4 @@ Date: 2026-12-31
 - "Start from a screen spec" copies `ui/specs/<screen>.json` into a new mockup.
 - Every edit goes through the same write path, schema check and one undo step as `edit_mockup`, then redraws the frame (about 60 ms measured, no agent call). Ctrl/Cmd+Z and Shift+Z undo and redo.
 - Pure logic in `renderer/mockup-edit.js` (`MockupEdit`); UI in `renderer/mockupeditview.js`. Tests: `test/mockup-edit.test.js`, `e2e/mockup-edit.spec.js`.
-- Limits: the frame shows labelled boxes with plain controls unless Real components is on. No Look step (tokens, theme): the renderer reads none. No drag and drop.
+- Limits: the frame shows labelled boxes with plain controls unless Real components is on. The Look step came after (docs/changes/2026-12-31-mockup-look.md). No drag and drop.

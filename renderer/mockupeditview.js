@@ -29,6 +29,83 @@ function mvEditApply(fn, { pick, notice = '' } = {}) {
   return MV.queue;
 }
 
+// ---- Look: the design tokens the frame draws with. Project design-tokens/tokens.json, else the pinned pack registry's (what Ui.pinTokens uses).
+// mvTokens(): {doc, text, source: 'project'|'registry', registry} or null. The registry's file is read once per registry (and pin) and cached.
+const MV_TOKENS = 'design-tokens/tokens.json';
+function mvTokens() {
+  const parse = t => { try { const d = JSON.parse(t); return d && typeof d === 'object' && !Array.isArray(d) ? d : null; } catch { return null; } };
+  if (A.tokens != null) { const doc = parse(A.tokens); return doc ? { doc, text: A.tokens, source: 'project' } : null; }
+  const pin = Ui.latestPin(A.ledger || []), t = MV.tok;
+  if (!pin || !pin.registry) return null;
+  if (!t || t.root !== mvRootKey() || t.registry !== pin.registry) {
+    const root = mvRootKey(), registry = pin.registry;
+    MV.tok = { root, registry, text: null, loading: true };
+    const apply = text => { if (root !== mvRootKey()) return; MV.tok = { root, registry, text }; if (text != null) { MV.rev++; renderMockups(); } };
+    host.registryRead(registry, MV_TOKENS).then(text => { apply(text); return text; }, () => { apply(null); return null; }).catch(e => console.error('mockup tokens failed', e));
+    return null;
+  }
+  const doc = t.text != null ? parse(t.text) : null;
+  return doc ? { doc, text: t.text, source: 'registry', registry: t.registry } : null;
+}
+const mvHex = v => { const t = String(v).trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(t) ? t : /^#[0-9a-f]{3}$/.test(t) ? `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}` : '#000000'; };
+const mvLen = v => { const m = /^(\d+(?:\.\d+)?)(px|rem|em|%)?$/.exec(String(v).trim()); return m ? { n: m[1], u: m[2] || '' } : { n: '', u: 'px' }; };
+function mvLookHtml(spec, dis) {
+  const tk = mvTokens();
+  if (!tk) return `<div class="mk-edit-h">Look</div><div class="hint">No design-tokens/tokens.json in this project${A.tokens == null && Ui.latestPin(A.ledger || []) ? ' or its pinned pack registry' : ''}, so the frame keeps its built-in look.</div>`;
+  const fields = Mockup.lookFields(tk.doc, spec.look);
+  if (!fields.length) return `<div class="mk-edit-h">Look</div><div class="hint">The tokens file has no token the frame reads (color, fontSize, radius, space, fontFamily, density).</div>`;
+  const rows = fields.map(f => {
+    const a = `data-me="look" data-key="${esc(f.key)}" data-kind="${esc(f.kind)}" aria-label="${esc(f.key)}"`;
+    let ctl;
+    if (f.kind === 'color') ctl = `<input type="color" ${a} value="${esc(mvHex(f.value))}"${dis}>`;
+    else if (f.kind === 'length' || f.kind === 'space') {
+      const { n, u } = mvLen(f.value), units = f.kind === 'space' ? ['', 'px', 'rem', 'em'] : ['px', 'rem', 'em', '%'];
+      ctl = `<span class="mk-len"><input type="number" min="0" step="any" data-me="look-n" data-key="${esc(f.key)}" data-kind="${esc(f.kind)}" aria-label="${esc(f.key)}" value="${esc(n)}"${dis}><select data-me="look-u" data-key="${esc(f.key)}" data-kind="${esc(f.kind)}" aria-label="${esc(f.key)} unit"${dis}>${units.map(x => `<option value="${x}" ${x === u ? 'selected' : ''}>${x || 'step'}</option>`).join('')}</select></span>`;
+    } else ctl = `<select ${a}${dis}>${f.kind === 'density' ? `<option value="">default</option>` : ''}${[...new Set([...(f.kind === 'density' ? [] : [f.base]), ...(f.options || []), ...(f.changed || f.kind === 'density' ? [f.value] : [])])].filter(x => x !== '' || f.kind === 'density').map(x => `<option ${x === f.value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    return `<label class="mk-f mk-look${f.changed ? ' on' : ''}"><span>${esc(f.key)}${f.changed ? ' <b class="tag warning">changed</b>' : ''}</span>${ctl}${f.changed ? `<button class="btn" data-me="look-reset" data-key="${esc(f.key)}" title="Back to the tokens file's value"${dis}>Reset</button>` : ''}</label>`;
+  }).join('');
+  const n = Object.keys(spec.look || {}).length;
+  return `<div class="mk-edit-h">Look</div><div class="hint">Token values from ${tk.source === 'project' ? 'this project\'s tokens file' : `the ${esc(tk.registry)} pack registry`}. A change is kept in this mockup (spec.look) only.</div>${rows}
+    <div class="mk-edit-row"><button class="btn" data-me="look-keep" title="Write the changed tokens into the tokens file, after you confirm"${dis}${n ? '' : ' disabled'}>Keep in tokens file</button><button class="btn" data-me="look-clear"${dis}${n ? '' : ' disabled'}>Reset all</button></div>`;
+}
+// Keep in tokens file: the changed tokens as a diff, then (only after OK) written to the project's file. A pack registry's file is never written here.
+async function mvLookKeep() {
+  const name = MV.name, c = MV.cache[name], tk = mvTokens();
+  if (!c || !c.spec || !tk || !c.spec.look) return;
+  const plan = Mockup.keepPlan({ tokensText: tk.text, look: c.spec.look });
+  if (plan.error) return toast(plan.error, 'error');
+  const list = plan.changes.map(x => `  ${x.key}: ${x.from} -> ${x.to}`).join('\n'), skipped = plan.skipped.map(x => `  ${x}`).join('\n');
+  if (!plan.changes.length) return toast(`Nothing to keep: the tokens file already has these values.${skipped ? `\n${plan.skipped.join('\n')}` : ''}`, 'info');
+  if (tk.source === 'registry') {
+    const snippet = JSON.stringify(Object.fromEntries(plan.changes.map(x => [x.key, x.to])), null, 2);
+    if (!confirm(`This project has no design-tokens/tokens.json: the tokens come from the ${tk.registry} pack registry, so the change belongs there (designc does not write into another registry from here).\n\n${list}\n\nCopy the changed values, to paste into that registry's tokens file?`)) return;
+    try { await navigator.clipboard.writeText(snippet); toast(`Copied ${plan.changes.length} changed token${plan.changes.length === 1 ? '' : 's'}. Change them in the ${tk.registry} pack registry, then re-pin the pack.`, 'info'); } catch { toast('Could not copy.', 'warning'); }
+    return;
+  }
+  if (!confirm(`Write these changes to ${MV_TOKENS}?\n\n${list}${skipped ? `\n\nStay in the mockup:\n${skipped}` : ''}\n\nThe file is written with two-space indentation. Every screen and mockup that uses the tokens changes with it. Git history keeps the old file; Undo in Mockups does not.`)) return;
+  try {
+    AG.approved.set(MV_TOKENS, Date.now() + 2000);
+    await host.write(MV_TOKENS, plan.text);
+    A.tokens = plan.text; A.tree = await host.tree();
+    if (typeof recompile === 'function') recompile();
+  } catch (e) { return toast(`Could not write ${MV_TOKENS}: ${e.message || e}`, 'error'); }
+  MV.rev++; MV.notice = `Kept ${plan.changes.length} token${plan.changes.length === 1 ? '' : 's'} in ${MV_TOKENS}.`;
+  toast(`Wrote ${plan.changes.length} token${plan.changes.length === 1 ? '' : 's'} to ${MV_TOKENS}.`, 'info');
+  renderMockups();
+}
+// A control's value for a token key: undefined when it is the file's own value (the override is removed).
+function mvLookSet(t) {
+  const key = t.dataset.key, kind = t.dataset.kind, el = $('#mkEdit');
+  let v;
+  if (t.dataset.me === 'look-n' || t.dataset.me === 'look-u') {
+    const n = el.querySelector(`[data-me=look-n][data-key="${CSS.escape(key)}"]`).value, u = el.querySelector(`[data-me=look-u][data-key="${CSS.escape(key)}"]`).value;
+    v = n === '' ? '' : `${n}${u}`;
+  } else v = t.value;
+  const tk = mvTokens(), f = tk ? Mockup.lookFields(tk.doc, {}).find(x => x.key === key) : null;
+  if (f && kind !== 'density' && v.toLowerCase() === String(f.base).toLowerCase()) v = '';
+  mvEditApply(s => MockupEdit.setLook(s, key, v), { pick: undefined });
+}
+
 const mvPick = id => { MV.pick = id; MV.pickFor = MV.name; mvPostSel(); mvEdit(MV.name); };
 const mvManifest = n => mvPack().components.find(c => c.name === n) || null;
 
@@ -69,6 +146,7 @@ function mvEdit(name) {
     if (sel.pl.locator && typeof sel.pl.locator === 'object') h += `<label class="mk-f">Control name (${esc(sel.pl.locator.role)})<input data-me="locator" value="${esc(sel.pl.locator.name)}" aria-label="Control name"${dis}></label>`;
     h += `<div class="mk-edit-row"><button class="btn" data-me="up" title="Move up in the slot"${dis}${sel.i === 0 ? ' disabled' : ''}>Up</button><button class="btn" data-me="down" title="Move down in the slot"${dis}${sel.i >= inSlot - 1 ? ' disabled' : ''}>Down</button><button class="btn" data-me="dup"${dis}>Duplicate</button><button class="btn" data-me="del" title="Delete (Delete key)"${dis}>Delete</button></div>`;
   } else if (pls.length) h += '<div class="hint">Pick a placement above, or press Select and click one in the page.</div>';
+  h += mvLookHtml(spec, dis);
   const cust = form.custom || '';
   h += `<div class="mk-edit-h" data-me-new>Add</div>
     <label class="mk-f">Component<select data-me="comp" aria-label="Component to add"${dis}>${cats.map(cat => `<optgroup label="${esc(cat || 'other')}">${pal.filter(p => p.category === cat).map(p => `<option value="${esc(p.name)}" ${p.name === form.comp ? 'selected' : ''} title="${esc(p.description)}">${esc(p.name)}${p.isNew ? ' (new)' : ''}</option>`).join('')}</optgroup>`).join('') || '<option value="">No pack: type a name</option>'}</select></label>
@@ -102,6 +180,9 @@ document.addEventListener('click', e => {
   else if (a === 'down' && id) mvEditApply(s => MockupEdit.moveBy(s, id, 1));
   else if (a === 'dup' && id) mvEditApply(s => MockupEdit.duplicate(s, id));
   else if (a === 'del') mvEditRemove();
+  else if (a === 'look-reset') mvEditApply(s => MockupEdit.setLook(s, b.dataset.key, ''));
+  else if (a === 'look-clear') mvEditApply(s => MockupEdit.clearLook(s));
+  else if (a === 'look-keep') mvLookKeep();
 });
 document.addEventListener('change', e => {
   const t = e.target; if (!t.closest || !t.closest('#mkEdit') || !t.dataset.me) return;
@@ -112,6 +193,7 @@ document.addEventListener('change', e => {
   } else if (a === 'moveslot' && id) mvEditApply(s => MockupEdit.moveToSlot(s, id, t.value));
   else if (a === 'component' && id) { if (t.value.trim()) mvEditApply(s => MockupEdit.setProps(s, id, {}, { component: t.value.trim() })); }
   else if (a === 'prop' && id) mvEditApply(s => MockupEdit.setProps(s, id, { [t.dataset.key]: t.value }, { types: { [t.dataset.key]: t.dataset.type } }));
+  else if (a === 'look' || a === 'look-n' || a === 'look-u') mvLookSet(t);
   else if (a === 'locator' && id) mvEditApply(s => MockupEdit.setLocator(s, id, t.value));
   else if (a === 'slot' || a === 'comp' || a === 'at') { MV.form = { ...MV.form, [a]: t.value }; if (a === 'comp') MV.form.custom = ''; mvEdit(MV.name); } // the Position choices depend on the slot
 });

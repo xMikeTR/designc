@@ -64,3 +64,55 @@ test('user can copy a screen spec to a mockup, add a table, move it, switch the 
   await special.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(count).toBe(n);
 });
+
+test('user can change a design token in the Look section, see the frame change at once, and undo it', async () => {
+  const { reg } = copyRegistry('fixtures/ui-project');
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Mockups' }).click();
+  await page.getByRole('button', { name: 'Start from a screen spec' }).first().click();
+  const form = page.locator('.askbox .askcard');
+  await form.locator('[data-fkey="name"]').fill('look-draft');
+  await form.getByRole('button', { name: 'Copy to a mockup' }).click();
+  const special = page.locator('#special'), edit = special.locator('#mkEdit');
+  await expect(special.getByRole('combobox', { name: 'Mockup' })).toHaveValue('look-draft');
+  const frame = page.frameLocator('#mkFrame');
+  const stColor = () => frame.locator('.mk-st').evaluate(e => getComputedStyle(e).color).catch(() => null); // the frame is replaced on each edit
+  await expect(frame.locator('.mk-st')).toBeVisible();
+  await expect.poll(stColor).toBe('rgb(5, 80, 174)'); // the built-in primary: the pack's colour names are not CSS colours
+
+  // The Look section lists the tokens of the project's file that the frame reads; a colour is a colour picker.
+  await expect(edit.getByText('Look', { exact: true })).toBeVisible();
+  await edit.getByLabel('color.primary', { exact: true }).fill('#ff0000');
+  await expect.poll(stColor).toBe('rgb(255, 0, 0)');
+  expect(readSpec(reg, 'look-draft').look).toEqual({ 'color.primary': '#ff0000' });
+  await expect(edit.locator('.mk-look.on')).toContainText('color.primary');
+  // The tokens file is untouched until Keep.
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'design-tokens/tokens.json'), 'utf8')).color.primary.$value).toBe('primary');
+
+  // A length: number and unit.
+  await edit.getByLabel('radius.md', { exact: true }).fill('12');
+  await expect.poll(() => frame.locator('.mk-pl').first().evaluate(e => getComputedStyle(e).borderTopLeftRadius)).toBe('12px');
+  expect(readSpec(reg, 'look-draft').look).toEqual({ 'color.primary': '#ff0000', 'radius.md': '12px' });
+  await expect(edit.locator('.mk-look.on')).toHaveCount(2);
+
+  // Undo is one step per change.
+  await special.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => readSpec(reg, 'look-draft').look).toEqual({ 'color.primary': '#ff0000' });
+  await special.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(stColor).toBe('rgb(5, 80, 174)');
+  expect(readSpec(reg, 'look-draft').look).toBeUndefined();
+  await special.getByRole('button', { name: 'Redo' }).click();
+  await expect.poll(stColor).toBe('rgb(255, 0, 0)');
+
+  // Keep in tokens file: a confirm shows the difference; Cancel writes nothing, OK writes the file.
+  const tokensPath = path.join(reg, 'design-tokens/tokens.json'), asked = [];
+  page.removeAllListeners('dialog'); // the launch helper accepts every dialog; this test answers them
+  page.on('dialog', d => { asked.push(d.message()); return asked.length === 1 ? d.dismiss() : d.accept(); });
+  await edit.getByRole('button', { name: 'Keep in tokens file' }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain('color.primary: primary -> #ff0000');
+  expect(JSON.parse(fs.readFileSync(tokensPath, 'utf8')).color.primary.$value).toBe('primary');
+  await edit.getByRole('button', { name: 'Keep in tokens file' }).click();
+  await expect.poll(() => JSON.parse(fs.readFileSync(tokensPath, 'utf8')).color.primary.$value).toBe('#ff0000');
+});
