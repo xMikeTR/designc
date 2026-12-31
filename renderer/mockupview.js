@@ -155,7 +155,7 @@ function mockupsSidebar() {
   const names = mvNames();
   const unknown = names.filter(n => !(n in MV.agreed) && !MV.loading.has('a:' + n));
   if (unknown.length) { unknown.forEach(n => MV.loading.add('a:' + n)); Promise.all(unknown.map(mvLoadAgreed)).catch(e => toast(`Could not read agreed mockups: ${e && e.message || e}`, 'warning')).finally(() => { unknown.forEach(n => MV.loading.delete('a:' + n)); if (A.activity === 'mockups') renderSidebar(); }).catch(e => console.error('mockup list refresh failed', e)); }
-  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
+  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="fromspec" title="Copy ui/specs/<screen>.json into a new mockup to edit">Start from a screen spec</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
     + (names.length ? names.map(n => `<div class="row ${n === MV.name ? 'active' : ''}" data-mk="open" data-name="${esc(n)}"><span class="lbl">${esc(n)}</span>${MV.agreed[n] ? `<span class="tag" data-mk-status>${esc(Mockup.statusOf(MV.agreed[n]))}</span>` : ''}</div>`).join('') : '<div class="hint">No mockups yet. Pick a screen on the Code map UI level and press Mock up, or make a new one.</div>'));
 }
 
@@ -248,6 +248,7 @@ function renderMockups() {
   const keep = sameFrame && (live.session.supported || live.session.matches(cached.spec, r.state));
   const html = `<div class="mk"><div class="mk-bar">${mvPicker(names)}
       <button class="btn" data-mk="new">New screen</button>
+      <button class="btn" data-mk="fromspec" title="Copy ui/specs/<screen>.json into a new mockup to edit">Start from a screen spec</button>
       <label class="chk">State <select data-mk-state aria-label="State">${r.states.map(s => `<option ${s === r.state ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
       <span class="mk-modes" role="group" aria-label="Mode"><button class="btn" data-mk="mode" data-mode="use" aria-pressed="${MV.mode === 'use'}" title="Click the page as a user would">Use</button><button class="btn" data-mk="mode" data-mode="select" aria-pressed="${MV.mode === 'select'}" title="Click an element to put its locator in the agent chat box">Select</button></span>
       <button class="btn" data-mk="undo" ${Mockup.canUndo(st) && !ag ? '' : 'disabled'}>Undo</button><button class="btn" data-mk="redo" ${Mockup.canRedo(st) && !ag ? '' : 'disabled'}>Redo</button>
@@ -263,7 +264,7 @@ function renderMockups() {
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
     ${r.graphNotes && r.graphNotes.length ? `<div class="note" style="padding:4px 12px" title="State graph checks (advice, nothing is blocked)"><b>State graph:</b> ${r.graphNotes.map(esc).join(' ')}</div>` : ''}
     <div class="mk-body"><iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe>
-    <aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
+    <aside id="mkEdit" class="mk-side mk-edit" aria-label="Edit"></aside><aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
   if (keep) {
     // Replace toolbar/notes only. Never detach, replace or reset src on the live iframe.
     const next = document.createElement('template'); next.innerHTML = html;
@@ -294,6 +295,7 @@ function renderMockups() {
     } else if (f) f.addEventListener('load', mvPostMode);
   }
   mvSide(name);
+  if (typeof mvEdit === 'function') mvEdit(name);
 }
 // ---- M4: acceptance and scenarios beside the mockup. Drafts live in mockups/<name>/acceptance/ and scenarios/ (the registry's own shapes), never in the registry's acceptance/ or test-scenarios/.
 // mockupDrafts(name) -> [{kind: 'acceptance'|'scenario', id, path (the draft), target (where the real writer puts it), text}]; Start change (M3) carries these over.
@@ -390,7 +392,8 @@ window.addEventListener('message', e => {
     MV.sel = t.list;
     if (box && t.added) box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${line}`;
     if (box && t.removed) box.value = Mockup.removeLine(box.value, t.removed);
-    mvPostSel();
+    MV.pick = m.id; MV.pickFor = MV.name;
+    mvPostSel(); if (typeof mvEdit === 'function') mvEdit(MV.name);
   } else if (d.type === 'mockup-state' && typeof d.to === 'string') { MV.state = d.to; renderMockups(); }
 });
 

@@ -6,7 +6,7 @@ A mockup is never read by the gate, a freeze, a handover or the model. It is jus
 
 ## Who writes it
 
-- The Mockups view: "New screen", "Mock up" (seeds from the code map controls via `legacyDraft`), Undo and Redo.
+- The Mockups view: "New screen", "Mock up" (seeds from the code map controls via `legacyDraft`), Undo and Redo, and the Edit panel beside the frame: pick a placement, edit props, add from the pack's components (a table too), move, duplicate, delete, switch the template, and "Start from a screen spec" (copies `ui/specs/<screen>.json`). Each edit is checked like `edit_mockup`, written at once as one undo step, and redraws the frame with no agent call. The frame draws labelled boxes unless Real components is on. The message contract is unchanged.
 - The agent: `edit_mockup {name, spec}`. Checked against the spec schema, then written at once and only inside `mockups/<name>/spec.json`, one undo step, no approval card. Every other agent write still asks. Allowed for the compose role.
 - An editor or ACP agent writing the file: the view sees the change and keeps it as a new undo step.
 
