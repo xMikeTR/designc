@@ -1243,6 +1243,20 @@ handle('factory:check', async req => {
 // Buttons that used to type a command into the Terminal run it here instead (tool-run.js builds fixed argument arrays; no shell).
 // Output streams to the Output pane through check:output, with a header (the exact command) and a finished line (exit code).
 const toolBusy = new Set();
+// Is a program on PATH (a file by that name in a PATH folder; .exe/.cmd too on Windows). Used to offer an install only when its package manager is here.
+const onPath = exe => (process.env.PATH || '').split(path.delimiter).filter(Boolean).some(d => (process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : ['']).some(x => fs.existsSync(path.join(d, exe + x))));
+// What a readiness fix would run, for the row to say: the exact install line per scanner, or null where no package manager is here. Reads only.
+handle('scanner:plan', async () => Object.fromEntries(['gitleaks', 'osv', 'semgrep'].map(t => { const r = ToolRun.build('scanner-install', { tool: t }, { platform: process.platform, has: onPath }); return [t, r.error ? null : r.display]; })));
+// Readiness: pick the Factory program in a native file picker. Returns its absolute path; the renderer saves it through the usual designc.json write.
+handle('setup:pickProgram', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Choose the Factory program', properties: ['openFile'] });
+  return r.canceled || !r.filePaths[0] ? { cancelled: true } : { path: r.filePaths[0] };
+});
+// A fix button asks first, showing the exact line (like deps:install). Only these kinds can be asked about, with fixed wording.
+const CONFIRM_KINDS = {
+  'parity-chromium': { title: 'Download the browser?', button: 'Download', message: 'Parity needs Chromium, which Playwright downloads.', note: 'This downloads about 150 MB into Playwright\'s own cache folder.' },
+  'scanner-install': { title: 'Install the scanner?', button: 'Install', message: 'The security scan needs this program.', note: 'This installs it with your package manager.' },
+};
 handle('tool:run', async req => {
   if (!root) return { error: 'No folder is open.' };
   const kind = req && typeof req.kind === 'string' ? req.kind : '';
@@ -1256,9 +1270,14 @@ handle('tool:run', async req => {
   try { install = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'cli.js'); codegen = install; } catch { /* not installed */ }
   const electronNode = !!process.versions.electron;
   const ctx = { root, factory: s.factory, repo, designc: __dirname, scripts: { record: scriptsDir('parity-record.js'), import: scriptsDir('parity-import.js'), codegen, install },
-    nodeExe: electronNode ? process.execPath : 'node', nodeEnv: electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : null };
+    nodeExe: electronNode ? process.execPath : 'node', nodeEnv: electronNode ? { ELECTRON_RUN_AS_NODE: '1' } : null, platform: process.platform, has: onPath };
   const b = ToolRun.build(kind, req.params, ctx);
   if (b.error) return { error: b.error };
+  if (CONFIRM_KINDS[kind]) {
+    const c = CONFIRM_KINDS[kind];
+    const r = await dialog.showMessageBox(win, { type: 'question', buttons: [c.button, 'Cancel'], defaultId: 1, cancelId: 1, title: c.title, message: c.message, detail: `${c.note}\n\nCommand:\n${b.display}` });
+    if (r.response !== 0) return { cancelled: true };
+  }
   if (kind === 'preview') { const blocked = await gateProgram('factory', b.display); if (blocked) return { error: blocked }; }
   else if (!await ensureTrusted({ button: 'Trust folder and run', title: 'Run a program from this folder?', message: 'designc is about to start a program.', detail: `Only trust ${root} if you trust whoever can edit its designc.json.\n\nCommand:\n${b.display}` })) return { error: 'This folder is not trusted, so the program was not started.' };
   const inh = await inheritList(false, true), runId = `tool-${kind}-${Date.now()}`, t0 = Date.now();

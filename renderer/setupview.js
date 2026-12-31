@@ -59,7 +59,9 @@ async function openSetup() {
 }
 
 // Set up opened at the UI pack section (the Pin toast and the screen-spec step lead here).
-const setupUiPackOpen = () => openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-uipack'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+// Set up opened at one section: llm, langfuse, dispatch, references, scanners, uipack, ux ...
+const openSetupAt = sec => openSetup().then(() => setTimeout(() => { const s = document.getElementById(`suSec-${sec}`); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+const setupUiPackOpen = () => openSetupAt('uipack');
 
 async function setupCheckModel() {
   SU.modelExists = !!SU.draft.model && Setup.validate({ model: SU.draft.model }).length === 0 && await host.exists(SU.draft.model.trim());
@@ -269,6 +271,7 @@ function renderSetup() {
   const modelErr = SU.errors.find(e => e.field === 'model');
   el.innerHTML = `<div class="dash su"><h1>Set up this folder</h1>
     <p class="lede">These settings go in <code>designc.json</code> in ${esc(A.root ? A.root.name : 'this folder')}. Keys stay in your environment: the file holds only the names of the variables, so it is safe to commit. Skip anything you don't need yet; you can come back from Help, Open settings.</p>
+    ${readinessSetupLink()}
     ${SU.invalid ? `<div class="su-res err">designc.json is not valid JSON (${esc(SU.invalid)}). Fix it in the editor before saving here, so nothing in it is lost. <button class="l" data-su-open>Open designc.json</button></div>` : ''}
     <div class="block su-sec"><h3>What this folder is</h3><div class="note">A design registry holds a model and its gate. A study notebook holds topics you are learning about before you decide; it has no model, and a project registry drafts decisions from its settled topics.</div><div class="su-body">
       <label class="su-check"><input type="radio" name="suKind" data-su-kind="design" ${SU.draft.kind === 'design' ? 'checked' : ''}> Design registry</label>

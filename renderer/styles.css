@@ -516,3 +516,18 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .mk-side{flex:none;width:260px;padding:8px 12px;border-left:1px solid var(--edge);overflow:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.mk-drafts{margin:0;padding-left:16px}
 .scv-hit{background:color-mix(in srgb,var(--warn) 22%,transparent);outline:1px solid var(--warn)}
 [data-scv-table] td{white-space:normal}[data-scv-table] .lnk{text-align:left;white-space:normal}
+/* Readiness (special:readiness) */
+.rd-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+.rd-group h3{margin-top:0}
+.rd-row{display:flex;align-items:flex-start;gap:12px;padding:8px 0;border-top:1px solid var(--edge)}
+.rd-row:first-of-type{border-top:0}
+.rd-mark{width:18px;text-align:center;font-weight:700;flex:none}
+.rd-row.ok .rd-mark{color:var(--ok)}
+.rd-row.bad .rd-mark{color:var(--err)}
+.rd-row.unk .rd-mark{color:var(--warn)}
+.rd-main{flex:1;min-width:0}
+.rd-label{font-weight:600}
+.rd-why{color:var(--fg2);margin-top:2px;user-select:text}
+.rd-act{display:flex;align-items:center;gap:8px;flex:none}
+.rd-tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:0 5px}
+.rd-link{margin:0 0 14px;color:var(--warn)}
