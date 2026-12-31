@@ -52,6 +52,91 @@ element:
   d.idempotent.p: {kind: str, note: "the P test case that proves d.idempotent in the model"}
   d.idempotency.key: {kind: str, note: "the request header carrying the idempotency key"}
 
+# Runtime kinds (Play and the headless runtime, renderer/runtime/): what each d.kind value is. One entry per kind; the runtime engine
+# knows ticks, queues and calls, never these names, so a kind is added or tuned here and not in code. The file order is the order
+# inference tries them (renderer/runtime/kinds.js: infer), so the specific patterns come before the broad ones and `service` is last.
+# Per kind:
+#   label:   shown in Play ("Treated as Front Door")
+#   rule:    the NAMED behaviour in renderer/runtime/kinds.js RULES that runs it: source | passThrough | rateLimit429 | workerPull | slotPool
+#   infer:   how a kind is picked when d.kind is not set (all optional; the first of technology, tags, name that matches is quoted):
+#              label    what the reason calls it ("APIM, from technology 'Azure API Management'")
+#              pattern  a case-insensitive regular expression tried against technology, tags and name
+#              prop     {d.store: yes}: this property value alone picks the kind (reason "database, from d.store: yes")
+#              unless   a property that, when set, switches the pattern off (d.store: no must not read as a database)
+#              needs    fed: only when a queue or an async call feeds the element (a worker)
+#              person   true: the kind of every person in the model, and never picked by d.kind
+#              default  true: the kind when nothing else matches
+#   params:  the knobs, in the order Play shows them. Per param: min, max, step, unit, default, label (required), and optional
+#              model    {prop, map}: the d.* property that sets it from the design, and the NAMED converter in kinds.js (BINDS) that
+#                       reads it and writes it back for Keep this: ms | msToSeconds | perInstance | count | availability
+#              options  stops of a stepped param, [{label, credits}] (index = value)
+kinds:
+  client:
+    label: Client
+    rule: source
+    infer: {label: client, person: true}
+    params:
+      rps: {min: 0, max: 1500, step: 1, unit: req/s, default: 20, label: Traffic}
+  apim:
+    label: APIM
+    rule: rateLimit429
+    infer: {label: APIM, pattern: "api management|apim"}
+    params:
+      capacity: {min: 10, max: 20000, step: 10, unit: req/s, default: 1000, label: Capacity (per instance), model: {prop: d.instances, map: perInstance}}
+      latency: {min: 1, max: 200, step: 1, unit: ms, default: 15, label: Own latency, model: {prop: d.latency.max, map: ms}}
+      errors: {min: 0, max: 50, step: 0.1, unit: "%", default: 0.1, label: Errors, model: {prop: d.availability, map: availability}}
+      rateLimit: {min: 0, max: 5000, step: 5, unit: req/s, default: 50, label: Rate limit per key}
+  frontdoor:
+    label: Front Door
+    rule: passThrough
+    infer: {label: Front Door, pattern: "front ?door"}
+    params:
+      capacity: {min: 10, max: 20000, step: 10, unit: req/s, default: 10000, label: Capacity (per instance), model: {prop: d.instances, map: perInstance}}
+      latency: {min: 1, max: 100, step: 1, unit: ms, default: 8, label: Own latency, model: {prop: d.latency.max, map: ms}}
+      errors: {min: 0, max: 50, step: 0.1, unit: "%", default: 0.1, label: Errors, model: {prop: d.availability, map: availability}}
+  snowflake:
+    label: Snowflake
+    rule: slotPool
+    infer: {label: Snowflake, pattern: snowflake}
+    params:
+      size: {min: 0, max: 3, step: 1, unit: "", default: 0, label: Warehouse size, options: [{label: XS, credits: 1}, {label: S, credits: 2}, {label: M, credits: 4}, {label: L, credits: 8}]}
+      clusters: {min: 1, max: 10, step: 1, unit: max, default: 1, label: Max clusters, model: {prop: d.instances, map: count}}
+      concurrency: {min: 1, max: 32, step: 1, unit: queries, default: 8, label: Concurrency per cluster}
+      queryTime: {min: 0.1, max: 30, step: 0.1, unit: s, default: 1.5, label: Query time on XS, model: {prop: d.latency.max, map: msToSeconds}}
+      autoSuspend: {min: 0, max: 600, step: 10, unit: s, default: 60, label: Auto-suspend after idle}
+      resume: {min: 0, max: 10, step: 0.5, unit: s, default: 2, label: Resume time}
+  queue:
+    label: Queue
+    rule: workerPull
+    infer: {label: queue, pattern: "queue|service bus|topic|kafka|event ?hub"}
+    params:
+      buffer: {min: 100, max: 50000, step: 100, unit: msgs, default: 10000, label: Buffer}
+  db:
+    label: Database
+    rule: passThrough
+    infer: {label: database, prop: {d.store: yes}, pattern: "sql|database|postgres|cosmos|mongo", unless: d.store}
+    params:
+      capacity: {min: 10, max: 20000, step: 10, unit: req/s, default: 600, label: Capacity (per instance), model: {prop: d.instances, map: perInstance}}
+      latency: {min: 1, max: 300, step: 1, unit: ms, default: 15, label: Own latency, model: {prop: d.latency.max, map: ms}}
+      errors: {min: 0, max: 50, step: 0.1, unit: "%", default: 0.1, label: Errors, model: {prop: d.availability, map: availability}}
+  worker:
+    label: Worker
+    rule: passThrough
+    infer: {label: "worker (fed by a queue or async calls)", pattern: "worker|function|job", needs: fed}
+    params:
+      capacity: {min: 10, max: 20000, step: 10, unit: req/s, default: 200, label: Capacity (per instance), model: {prop: d.instances, map: perInstance}}
+      latency: {min: 1, max: 1000, step: 1, unit: ms, default: 80, label: Own latency, model: {prop: d.latency.max, map: ms}}
+      errors: {min: 0, max: 50, step: 0.1, unit: "%", default: 0.5, label: Errors, model: {prop: d.availability, map: availability}}
+  service:
+    label: Service
+    rule: passThrough
+    infer: {label: service, default: true}
+    params:
+      capacity: {min: 10, max: 20000, step: 10, unit: req/s, default: 300, label: Capacity (per instance), model: {prop: d.instances, map: perInstance}}
+      latency: {min: 1, max: 500, step: 1, unit: ms, default: 40, label: Own latency, model: {prop: d.latency.max, map: ms}}
+      errors: {min: 0, max: 50, step: 0.1, unit: "%", default: 0.5, label: Errors, model: {prop: d.availability, map: availability}}
+
+
 # refs: every record field that names a model element or another record (MM2). Refs only, not full schemas.
 # The resolver (Core.resolveRef), the DC015 gate rule and the rename (renderer/refactor.js) all read this list.
 # Per entry:
