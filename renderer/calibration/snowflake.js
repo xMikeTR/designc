@@ -86,7 +86,22 @@ const CalibrationSnowflake = (() => {
   }
   const isAmbiguous = (index, field, v) => index.ambiguous.some(a => a.field === field && a.value === (field === 'warehouse' ? String(v).trim().toUpperCase() : String(v).trim()));
 
-  const m = { calibrate, SIZE_STEP };
+  // The telemetry names the rows mention: [{field, value, count}] for warehouse (WAREHOUSE_NAME) and queryTag (QUERY_TAG, when not empty).
+  function names(rows) {
+    const seen = new Map();
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || typeof r !== 'object') continue;
+      for (const [field, col] of [['warehouse', 'WAREHOUSE_NAME'], ['queryTag', 'QUERY_TAG']]) {
+        const v = r[col]; if (v == null || String(v).trim() === '') continue;
+        const k = `${field}\u0000${String(v).trim()}`;
+        if (!seen.has(k)) seen.set(k, { field, value: String(v).trim(), count: 0 });
+        seen.get(k).count++;
+      }
+    }
+    return [...seen.values()];
+  }
+
+  const m = { calibrate, names, SIZE_STEP };
   if (node) module.exports = m;
   return m;
 })();

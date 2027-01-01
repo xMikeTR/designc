@@ -75,7 +75,10 @@ const CalibrationNewRelic = (() => {
     return out;
   }
 
-  const m = { calibrate, normalise, spansOf };
+  // The service names the spans mention (the App Insights cloud_RoleName of the normalised requests and dependencies).
+  const names = input => { const n = normalise(input); return AppI.names({ requests: n.requests, dependencies: n.dependencies }); };
+
+  const m = { calibrate, normalise, spansOf, names };
   if (node) module.exports = m;
   return m;
 })();
