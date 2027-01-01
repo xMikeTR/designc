@@ -76,3 +76,23 @@ test('cli: --size-only passes on the committed baseline', () => {
   assert.strictEqual(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /Ratchet ok/);
 });
+
+test('crap: function ranges come from the real ESLint run (body end, nesting, same-line siblings), not the head', async () => {
+  const fs = require('fs'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(__dirname, '..', 'tmp-ratchet-'));
+  try {
+    const rel = path.relative(path.join(__dirname, '..'), path.join(dir, 's.js')).split(path.sep).join('/');
+    fs.writeFileSync(path.join(dir, 's.js'), 'function outer(a) {\n  const x = () => { if (a) return 1; return 2; };\n  return x();\n}\nclass K {\n  m(a) {\n    if (a) { return 1; }\n    return 2;\n  }\n}\nfunction b() {} function c() { return 1; }\n');
+    const fns = (await r.measureFunctions([rel]))[rel];
+    assert.deepStrictEqual(fns.map(f => [f.key, f.start, f.end]), [['outer', 1, 4], ['outer><anon>', 2, 2], ['m', 6, 9], ['b', 11, 11], ['c', 11, 11]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('size: walkFiles lists nested files and skips .git and node_modules (fallback when git cannot list)', () => {
+  const fs = require('fs'), path = require('path'), os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ratchet-walk-'));
+  try {
+    for (const f of ['a.js', 'sub/b.js', '.git/x.js', 'node_modules/m/c.js']) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), ''); }
+    assert.deepStrictEqual(r.walkFiles(dir).sort(), ['a.js', 'sub/b.js']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

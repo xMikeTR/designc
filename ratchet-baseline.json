@@ -1,17 +1,21 @@
 {
   "crap": {
+    "acp.js": {
+      "connect": 185.5,
+      "onData": 229.4
+    },
     "agent-assurance/compile.cjs": {
       "options": 90
     },
     "agent-assurance/monitor.cjs": {
-      "checkTrace": 82
+      "checkTrace": 82.2
     },
     "audit/audit.js": {
       "diff": 506,
       "knipRuns": 132,
       "rollup": 306,
       "security": 110,
-      "securityAudit": 38,
+      "securityAudit": 38.7,
       "toolsDir": 56
     },
     "extract/code-cs.js": {
@@ -28,17 +32,17 @@
       "edges": 37
     },
     "extract/components.js": {
-      "build": 54
+      "build": 54.1
     },
     "extract/csharp.js": {
-      "scan": 122
+      "scan": 122.1
     },
     "extract/data/dbt-files.js": {
       "constraintsOf": 31,
       "scan": 202
     },
     "extract/data/dbt-manifest.js": {
-      "scan": 127
+      "scan": 128.4
     },
     "extract/data/sql-ddl.js": {
       "scan": 76
@@ -46,173 +50,183 @@
     "extract/endpoints.js": {
       "blankJs": 38,
       "build": 40,
-      "callHandler": 31
+      "build>callHandler": 31
     },
     "extract/index.js": {
       "extract": 74
     },
     "extract/js-calls.js": {
-      "scan": 53
+      "scan": 53.4
     },
     "extract/js.js": {
       "scan": 59
     },
     "extract/link.js": {
-      "linkRouted": 33
+      "link>linkRouted": 33
     },
     "extract/ui.js": {
-      "control": 35
+      "screenScanner>control": 35
     },
     "factory-session.js": {
       "parseValidation": 33
     },
     "lsp/server.js": {
+      "<anon>#24": 61.2,
+      "<anon>#26": 60,
       "elementStrings": 90,
       "stateFor": 42
     },
     "paths.js": {
       "linkImages": 44
     },
+    "recorder/adapters/web.js": {
+      "create>open>act": 30.6
+    },
     "registry-pr.js": {
-      "<anon>#3": 42,
-      "readPr": 35
+      "readPr": 35,
+      "runTool><anon>><anon>": 42
     },
     "renderer/add-snippets.js": {
-      "screen": 34
+      "<anon>>screen": 34
     },
     "renderer/calibration/appinsights.js": {
-      "calibrateTables": 64
+      "<anon>>calibrateTables": 64
     },
     "renderer/calibration/shape.js": {
-      "validate": 54
+      "<anon>>validate": 54
     },
     "renderer/canvas/dsl-edit.js": {
-      "moveInto": 34
+      "<anon>>moveInto": 34
     },
     "renderer/canvas/vocabulary.js": {
-      "<anon>#8": 56
+      "<anon>>inspectorProps><anon>#2": 56
     },
     "renderer/core-areas.js": {
-      "build": 117,
-      "newAreas": 42
+      "<anon>>build": 117,
+      "<anon>>newAreas": 42
     },
     "renderer/core-gap.js": {
-      "gapStatus": 44
+      "<anon>>gapStatus": 44
     },
     "renderer/core-handover.js": {
-      "acceptanceSpecs": 35,
-      "buildBrief": 90,
-      "handoverPlan": 129,
-      "handoverScenarioTests": 56,
-      "handoverTests": 34,
-      "handoverUi": 44
+      "<anon>>acceptanceSpecs": 35,
+      "<anon>>buildBrief": 90,
+      "<anon>>handoverPlan": 129,
+      "<anon>>handoverScenarioTests": 56,
+      "<anon>>handoverTests": 34,
+      "<anon>>handoverUi": 44
     },
     "renderer/core-levels.js": {
-      "insertInBlock": 32
+      "<anon>>insertInBlock": 32
     },
     "renderer/core-refs.js": {
-      "refProblems": 42
+      "<anon>>refProblems": 42
     },
     "renderer/core-scenarios.js": {
-      "qualityScenario": 35
+      "<anon>>qualityScenario": 35
     },
     "renderer/core.js": {
-      "acceptanceClauses": 109,
-      "body": 46,
-      "deployBody": 48,
-      "diffModels": 37,
-      "gate": 168,
-      "tokenize": 45
+      "<anon>>acceptanceClauses": 109,
+      "<anon>>diffModels": 37,
+      "<anon>>gate": 168,
+      "<anon>>parse>body": 46,
+      "<anon>>parse>deployBody": 48,
+      "<anon>>tokenize": 45
     },
     "renderer/design-review.js": {
-      "findings": 44
+      "<anon>>findings": 45.2
     },
     "renderer/dispatch.js": {
-      "settings": 34
+      "<anon>>settings": 34
     },
     "renderer/domain.js": {
-      "clauses": 39
+      "<anon>>clauses": 39
     },
     "renderer/featuremap.js": {
-      "<anon>#26": 37
+      "<anon>>checkJourneys><anon>#5": 37
     },
     "renderer/flow.js": {
-      "of": 63
+      "<anon>>of": 63
     },
     "renderer/gaps.js": {
-      "builderRows": 73,
-      "poRows": 57
+      "<anon>>builderRows": 73.2,
+      "<anon>>poRows": 57
     },
     "renderer/gate-inputs.js": {
-      "assemble": 65
+      "<anon>>assemble": 65
     },
     "renderer/landing.js": {
-      "<anon>#70": 31,
-      "nextHops": 34,
-      "proposalCheck": 33,
-      "validate": 31
+      "<anon>>layerFor><anon>#13": 31,
+      "<anon>>nextHops": 34,
+      "<anon>>proposalCheck": 34.9,
+      "<anon>>setChangeRequirement": 45,
+      "<anon>>validate": 31
     },
     "renderer/leadtime.js": {
-      "compute": 39
+      "<anon>>compute": 39
     },
     "renderer/ledger.js": {
-      "<anon>#102": 42,
-      "reviewGrouping": 31,
-      "validate": 36,
-      "verify": 33
+      "<anon>>liveRuns><anon>#2": 42,
+      "<anon>>reviewGrouping": 31,
+      "<anon>>validate": 36,
+      "<anon>>verify": 33
     },
     "renderer/mergedmap.js": {
-      "merge": 35
+      "<anon>>merge": 35
     },
     "renderer/metamodel.js": {
-      "validateKinds": 40
+      "<anon>>validateKinds": 40
     },
     "renderer/mockup-edit.js": {
-      "<anon>#10": 56
+      "<anon>>slotsFor><anon>": 56
     },
     "renderer/mockup-setup.js": {
-      "checklist": 81
+      "<anon>>checklist": 81
     },
     "renderer/mockup.js": {
-      "render": 37
+      "<anon>>jiraText": 30.3,
+      "<anon>>render": 37
     },
     "renderer/parity.js": {
-      "walk": 53
+      "<anon>>diff>walk": 53
     },
     "renderer/parityscore.js": {
-      "proofs": 36
+      "<anon>>proofs": 36
     },
     "renderer/pgen.js": {
-      "analyse": 78,
-      "designDoc": 61
+      "<anon>>analyse": 78,
+      "<anon>>designDoc": 61
     },
     "renderer/policy.js": {
-      "writeVerdict": 35
+      "<anon>>writeVerdict": 35
     },
     "renderer/records-convert.js": {
-      "<anon>#9": 35
+      "<anon>>convert><anon>#5": 35
     },
     "renderer/records.js": {
-      "lint": 43,
-      "structuredScenarioErrors": 32,
-      "validate": 97
+      "<anon>>lint": 43,
+      "<anon>>structuredScenarioErrors": 32,
+      "<anon>>validate": 97
     },
     "renderer/refactor.js": {
-      "renamePlan": 86,
-      "yamlRefs": 34
+      "<anon>>renamePlan": 86,
+      "<anon>>yamlRefs": 34
+    },
+    "renderer/runtime/explore.js": {
+      "<anon>>apply": 92.1
     },
     "renderer/runtime/overlay.js": {
-      "collect": 71
+      "<anon>>collect": 72.9
     },
     "renderer/runtime/scenarios.js": {
-      "evaluate": 40
+      "<anon>>evaluate": 40
     },
     "renderer/runtime/screens.js": {
-      "timeline": 35
+      "<anon>>timeline": 35
     },
     "renderer/setup.js": {
-      "merge": 117,
-      "validate": 52
+      "<anon>>merge": 117,
+      "<anon>>validate": 52
     },
     "renderer/terminalview.js": {
       "confirmAndRun": 72,
@@ -224,30 +238,33 @@
       "runInTerminal": 420
     },
     "renderer/test-scenarios.js": {
-      "<anon>#27": 36,
-      "mintProblems": 43
+      "<anon>>mintProblems": 43,
+      "<anon>>requestProblems><anon>#5": 36
     },
     "renderer/ui-graph.js": {
-      "analyse": 73
+      "<anon>>analyse": 73
     },
     "renderer/ui.js": {
-      "<anon>#37": 43,
-      "check": 39,
-      "checkStates": 36,
-      "clauses": 45,
-      "overlayRules": 49,
-      "readPack": 31
+      "<anon>>check": 39,
+      "<anon>>checkSpec><anon>#4": 43,
+      "<anon>>checkStates": 36,
+      "<anon>>clauses": 45,
+      "<anon>>overlayRules": 49,
+      "<anon>>readPack": 31
     },
     "renderer/wizard.js": {
-      "of": 60
+      "<anon>>of": 60
     },
     "renderer/work.js": {
-      "<anon>#11": 34,
-      "digest": 78,
-      "doneProblems": 58,
-      "fromRequirement": 32,
-      "kindGate": 39,
-      "validate": 71
+      "<anon>>digest": 78,
+      "<anon>>doneProblems": 58,
+      "<anon>>fromRequirement": 32,
+      "<anon>>kindGate": 39,
+      "<anon>>validate": 71,
+      "<anon>>validate><anon>#4": 34
+    },
+    "run-control.js": {
+      "install><anon>#2": 594.7
     },
     "scripts/auth-save.js": {
       "main": 90
@@ -261,9 +278,10 @@
       "main": 306
     },
     "scripts/parity-import.js": {
-      "translate": 50
+      "translate": 50.2
     },
     "telemetry.js": {
+      "fetchTelemetry": 32.4,
       "fetchTrace": 240,
       "normalise": 756,
       "traceRows": 72
