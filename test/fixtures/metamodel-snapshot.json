@@ -180,6 +180,18 @@
    "d.repo": {
     "k": "str"
    },
+   "d.telemetry.service": {
+    "k": "str"
+   },
+   "d.telemetry.apim.api": {
+    "k": "str"
+   },
+   "d.telemetry.warehouse": {
+    "k": "str"
+   },
+   "d.telemetry.query_tag": {
+    "k": "str"
+   },
    "d.risk": {
     "k": "enum",
     "v": [
@@ -512,6 +524,42 @@
    "values": null,
    "group": "Design",
    "doc": "Repo paths or globs where this element's code lives (a coding agent's task scope).",
+   "source": "designc"
+  },
+  {
+   "key": "d.telemetry.service",
+   "target": "element",
+   "kind": "str",
+   "values": null,
+   "group": "Telemetry",
+   "doc": "OpenTelemetry service.name of this element (the same value is App Insights cloud_RoleName and New Relic appName). Matches measured data to it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.telemetry.apim.api",
+   "target": "element",
+   "kind": "str",
+   "values": null,
+   "group": "Telemetry",
+   "doc": "The APIM ApiId of this element. Matches measured gateway data to it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.telemetry.warehouse",
+   "target": "element",
+   "kind": "str",
+   "values": null,
+   "group": "Telemetry",
+   "doc": "The Snowflake WAREHOUSE_NAME of this element (not case sensitive). Matches measured query data to it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.telemetry.query_tag",
+   "target": "element",
+   "kind": "str",
+   "values": null,
+   "group": "Telemetry",
+   "doc": "The Snowflake QUERY_TAG this element sets on its queries. Says which element a measured query came from.",
    "source": "designc"
   },
   {

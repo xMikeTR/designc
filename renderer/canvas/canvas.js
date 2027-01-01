@@ -274,7 +274,7 @@
     }
     function propsHTML(target, node, isEl) {
       const props = V.inspectorProps(target, isEl ? node : null);
-      const groups = ['Design', 'Quality', 'Agentic'];
+      const groups = ['Design', 'Quality', 'Agentic', 'Telemetry'];
       const known = new Set(props.map(p => p.key));
       const extra = Object.entries(node.props).filter(([k]) => !known.has(k));
       return groups.map(g => { const ps = props.filter(p => p.group === g); return ps.length ? `<details class="dcv-pgroup"${g === 'Agentic' && isEl && node.tags.has('Agent') ? ' open' : g === 'Design' ? ' open' : ''}><summary>${g} <span class="dcv-count">${ps.filter(p => node.props[p.key] != null).length}/${ps.length}</span></summary>${ps.map(p => propControl(p, node.props[p.key])).join('')}</details>` : ''; }).join('') +
