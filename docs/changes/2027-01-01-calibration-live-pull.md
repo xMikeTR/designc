@@ -52,7 +52,7 @@ What is converted: App Insights tables (`{tables: [{columns, rows}]}`) become `{
 - Non-zero exit: the first line of stderr, prefixed with the program, capped at 300 characters. Environment is never logged; we pass no secret by argv or environment.
 - A result of exactly 500,000 rows (App Insights) or 200,000 (Snowflake), or a full New Relic window (5,000), is noted in the calibration's `source.notes` and the run bar ("lower days" or "lower windowMinutes"). A pull over 20 MB is refused before writing: lower `days`.
 - Success line: "appinsights: pulled 28 days (n=...)".
-- On Windows `az` is `az.cmd`, which cannot be started without a shell. designc runs the Python that ships with the Azure CLI (`%ProgramFiles%\Microsoft SDKs\Azure\CLI2\python.exe -IBm azure.cli`) instead, and reports "not installed" if it is not found there.
+- On Windows `az` is `az.cmd`, which cannot be started without a shell. designc does what `az.cmd` does: it finds `az.cmd` on PATH (per-user and winget installs included) and runs the `python.exe` one folder up with `-IBm azure.cli`, else the machine-wide `%ProgramFiles%\Microsoft SDKs\Azure\CLI2\python.exe`. It reports "not installed" if neither is there.
 
 ## Not pulled
 

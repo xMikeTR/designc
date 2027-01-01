@@ -657,10 +657,10 @@ handle('calibration:load', async () => { if (!root) return { files: [], bad: [],
 // command line shown, then the settings gate (feature calibrationLive). Never automatic. execFile with an argv array, no shell, our environment untouched (the CLI's own login).
 const cliPath = (file, args) => {   // az is az.cmd on Windows, which execFile cannot start without a shell: run the Python that ships with az instead
   if (process.platform !== 'win32' || file !== 'az') return [file, args];
-  for (const base of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]) {
-    const py = base && path.join(base, 'Microsoft SDKs', 'Azure', 'CLI2', 'python.exe');
-    if (py && fs.existsSync(py)) return [py, ['-IBm', 'azure.cli', ...args]];
-  }
+  // az.cmd itself runs "%~dp0..\python.exe" -IBm azure.cli: find az.cmd on PATH (covers per-user and winget installs), then the usual machine-wide places
+  const onPath = String(process.env.PATH || '').split(path.delimiter).filter(d => d && fs.existsSync(path.join(d, 'az.cmd'))).map(d => path.join(d, '..', 'python.exe'));
+  const machine = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map(b => path.join(b, 'Microsoft SDKs', 'Azure', 'CLI2', 'python.exe'));
+  for (const py of [...onPath, ...machine]) if (fs.existsSync(py)) return [py, ['-IBm', 'azure.cli', ...args]];
   return [file, args];
 };
 const runCli = (file, args, { timeout }) => new Promise((resolve, reject) => {
