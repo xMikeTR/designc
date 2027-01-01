@@ -27,8 +27,11 @@ const EXCLUDED_DIR = /^(node_modules|dist|docs|docker|fixtures|sample-codebase|s
 const TEST_FILE = /^(test|tests|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 
 function toPosix(p) { return p.split(path.sep).join('/'); }
-// Rounded up to 1 decimal: a stored CRAP is never below the score it came from, so an unchanged function cannot fail against it.
-function ceil1(n) { return Math.ceil(n * 10 - 1e-9) / 10; }
+// For messages only (the baseline stores CRAP exact): 1 decimal, or more when 1 would make a real rise look like no change.
+function fmt(n, other) {
+  if (n.toFixed(1) !== other.toFixed(1) || n === other) return n.toFixed(1);
+  return n.toFixed(4) !== other.toFixed(4) ? n.toFixed(4) : String(n); // full precision when 4 decimals still collapse them
+}
 
 // ---- size ----
 function isGenerated(text) { return /^\s*(\/\*|\/\/|#)\s*GENERATED\b/m.test(text.split('\n', 3).join('\n')); }
@@ -176,7 +179,7 @@ function coverageOf(lines, fn) {
   return total ? hit / total : null;
 }
 
-// Unrounded; the baseline stores it rounded up (ceil1). EPS absorbs floating-point error only (an exact 30 computes as 30.000000000000004).
+// Unrounded, and stored exact: rounding for storage would hide a rise smaller than its step. EPS absorbs floating-point error only (an exact 30 computes as 30.000000000000004).
 function crap(comp, cov) { return comp * comp * Math.pow(1 - cov, 3) + comp; }
 const EPS = 1e-9;
 // Complexity 5 scores exactly 30 even at 0% coverage, so it can never fail: only complexity 6 and up is tracked.
@@ -209,9 +212,10 @@ function checkCrap(scored, baseCrap) {
   const violations = [];
   for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
     const was = baseValue(baseCrap, file, key), now = judgedAt(fn, was);
-    const shown = fn.score === null ? `at least ${ceil1(now).toFixed(1)} (no coverage data)` : ceil1(now).toFixed(1);
+    const ref = was === undefined ? MAX_CRAP : Math.max(MAX_CRAP, was);
+    const shown = fn.score === null ? `at least ${fmt(now, ref)} (no coverage data)` : fmt(now, ref);
     if (was === undefined) { if (now > MAX_CRAP + EPS) violations.push(`${file} ${key}(): CRAP ${shown} > ${MAX_CRAP}, new function (crap ratchet)`); }
-    else if (now > Math.max(MAX_CRAP, was) + EPS) violations.push(`${file} ${key}(): CRAP ${shown} > baseline ${was.toFixed(1)} (crap ratchet)`);
+    else if (now > Math.max(MAX_CRAP, was) + EPS) violations.push(`${file} ${key}(): CRAP ${shown} > baseline ${fmt(was, now)} (crap ratchet)`);
   }
   return violations;
 }
@@ -223,14 +227,14 @@ function nextCrap(scored, baseCrap) {
   for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
     const was = baseValue(baseCrap, file, key);
     const v = fn.score !== null ? fn.score : (was !== undefined ? Math.max(was, fn.comp) : crap(fn.comp, 0));
-    (out[file] = out[file] || {})[key] = ceil1(v);
+    (out[file] = out[file] || {})[key] = was !== undefined && Math.abs(v - was) <= EPS ? was : v; // float noise does not rewrite a value
   }
   return out;
 }
 
 function countOver(crapSection) {
   let n = 0;
-  for (const fns of Object.values(crapSection)) for (const v of Object.values(fns)) if (v > MAX_CRAP) n++;
+  for (const fns of Object.values(crapSection)) for (const v of Object.values(fns)) if (v > MAX_CRAP + EPS) n++;
   return n;
 }
 
@@ -299,7 +303,7 @@ function improvedCount(m, base) {
   if (!m.haveLcov) return shrunk;
   const next = nextCrap(m.scored, base.crap);
   let fell = 0;
-  for (const [f, fns] of Object.entries(base.crap)) for (const [k, was] of Object.entries(fns)) { const now = baseValue(next, f, k); if (now === undefined || now < was) fell++; }
+  for (const [f, fns] of Object.entries(base.crap)) for (const [k, was] of Object.entries(fns)) { const now = baseValue(next, f, k); if (now === undefined || now < was - EPS) fell++; }
   return shrunk + fell;
 }
 

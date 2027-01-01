@@ -1,9 +1,9 @@
 {
   "crap": {
     "acp.js": {
-      "connect": 185.6,
-      "handle": 22.6,
-      "onData": 229.5,
+      "connect": 185.53020465192736,
+      "handle": 22.540263171264545,
+      "onData": 229.42886220232037,
       "readable": 6,
       "registryRel": 8
     },
@@ -12,17 +12,17 @@
       "options": 90
     },
     "agent-assurance/guard.cjs": {
-      "createGuard": 6.1,
-      "createGuard>approval": 18.6,
+      "createGuard": 6.0016399416909625,
+      "createGuard>approval": 18.520177529382757,
       "createGuard>dispatch": 27
     },
     "agent-assurance/ir.cjs": {
       "mapTool": 13,
-      "parseTopology": 11.2,
+      "parseTopology": 11.197028292285772,
       "validateGraph": 20
     },
     "agent-assurance/monitor.cjs": {
-      "checkTrace": 82.3,
+      "checkTrace": 82.22570575005874,
       "eventShape": 7
     },
     "agent-assurance/paths.cjs": {
@@ -33,20 +33,20 @@
     },
     "audit/audit.js": {
       "diff": 506,
-      "dotnetRuns": 9.1,
+      "dotnetRuns": 9.029518950437318,
       "gateTools": 9,
       "knipRuns": 132,
-      "materialize": 9.2,
+      "materialize": 9.13189497252188,
       "modelElements": 16,
       "parseArgs": 6,
       "record": 13,
       "relativise><anon>": 15,
       "rollup": 306,
       "sandboxed": 7,
-      "scanTree": 25.1,
+      "scanTree": 25.02314814814815,
       "scanTree><anon>#3": 14,
       "security": 110,
-      "securityAudit": 38.7,
+      "securityAudit": 38.65725989986345,
       "stamp": 12,
       "toolsDir": 56
     },
@@ -59,9 +59,9 @@
     },
     "audit/security.js": {
       "namespace": 25,
-      "osv": 16.9,
+      "osv": 16.81818181818182,
       "prefixUris": 10,
-      "scanWith": 6.2,
+      "scanWith": 6.104956268221574,
       "semgrep": 7
     },
     "calibration-io.js": {
@@ -98,7 +98,7 @@
       "start><anon>#2": 56
     },
     "designc-mcp.js": {
-      "handle": 23.3
+      "handle": 23.215007874815832
     },
     "dev/mock-acp-agent.js": {
       "<anon>": 240,
@@ -138,7 +138,7 @@
     },
     "extract/code-js.js": {
       "blank": 32,
-      "exprEnd": 24.1,
+      "exprEnd": 24.098765432098766,
       "importsOf": 8,
       "refsIn>add": 6,
       "typesIn": 13,
@@ -163,7 +163,7 @@
       "pathAliases": 8
     },
     "extract/components.js": {
-      "build": 54.1,
+      "build": 54.05875103060799,
       "build><anon>": 9,
       "build>addOut": 7,
       "build>componentFor": 6
@@ -180,7 +180,7 @@
       "blankComments": 30,
       "flatten": 8,
       "joinRoute": 6,
-      "scan": 122.2,
+      "scan": 122.11331147540983,
       "scanControllerRoutes": 8
     },
     "extract/data/dbt-files.js": {
@@ -198,13 +198,13 @@
     "extract/data/dbt-manifest.js": {
       "load": 7,
       "manifestPath": 7,
-      "scan": 128.4,
+      "scan": 128.39264902126416,
       "scan>colsOf": 8,
       "scan>evFile": 8
     },
     "extract/data/dbt-sql.js": {
       "findCalls": 15,
-      "splitArgs": 19.2,
+      "splitArgs": 19.13155976676385,
       "stripSqlComments": 14,
       "target": 9
     },
@@ -224,12 +224,12 @@
       "column": 14,
       "declaring": 7,
       "detect": 8,
-      "matching": 9.1,
+      "matching": 9.081,
       "scan": 76,
       "scan>find><anon>": 6,
       "scan>link": 6,
-      "stmtEnd": 12.2,
-      "tableConstraint": 7.1,
+      "stmtEnd": 12.108189331329827,
+      "tableConstraint": 7.049,
       "topSplit": 11
     },
     "extract/dsl.js": {
@@ -260,7 +260,7 @@
       "fetchMethod": 8,
       "fetchWrappers": 8,
       "resolvePathExpr": 8,
-      "scan": 53.5,
+      "scan": 53.44766691967463,
       "scan>pushHttpConsume": 12,
       "splitTopLevelArgs": 18
     },
@@ -276,7 +276,7 @@
     },
     "extract/ui-behaviour.js": {
       "earlyReturn": 6,
-      "isComponent": 15.2,
+      "isComponent": 15.169045830202855,
       "propsOf": 9,
       "whenOf": 17
     },
@@ -287,7 +287,7 @@
     "extract/ui-follow.js": {
       "componentFn": 12,
       "environment>propOf": 8,
-      "environment>spread": 7.1,
+      "environment>spread": 7.06721536351166,
       "propsBinding": 14,
       "resolveTag": 15
     },
@@ -299,7 +299,7 @@
       "importsOf": 12,
       "registerOf": 11,
       "rhfRule": 8,
-      "ruleValue": 10.1
+      "ruleValue": 10.04551661356395
     },
     "extract/ui-roles.js": {
       "roleOf": 22
@@ -310,7 +310,7 @@
       "buildRepos": 11,
       "compilerOptions": 7,
       "componentAt": 13,
-      "contentOf>visit": 15.1,
+      "contentOf>visit": 15.066666666666666,
       "i18nKey": 7,
       "joinFields": 7,
       "packRolesOf": 6,
@@ -326,7 +326,7 @@
       "open": 8,
       "parse": 21,
       "parseValidation": 33,
-      "safeModelInput><anon>": 7.3,
+      "safeModelInput><anon>": 7.226851851851852,
       "status><anon>><anon>": 6
     },
     "git.js": {
@@ -342,7 +342,7 @@
       "merge": 15,
       "pathspecs": 6,
       "publish": 6,
-      "rebase": 13.1,
+      "rebase": 13.050074074074073,
       "rebaseState": 11,
       "refs": 7,
       "resolveBase": 6,
@@ -353,7 +353,7 @@
     },
     "headless/index.js": {
       "applyOverlay": 6,
-      "approvedTrees": 9.2,
+      "approvedTrees": 9.160493827160494,
       "bundle": 26,
       "callTool": 25,
       "checkState": 11,
@@ -365,10 +365,10 @@
       "mcpCodeMap": 16,
       "open": 20,
       "readFilesInto": 9,
-      "readYamlDir": 7.1
+      "readYamlDir": 7.014518518518519
     },
     "headless/store.js": {
-      "build": 6.1
+      "build": 6.058619987787503
     },
     "ipc-guard.js": {
       "isOwnSender": 6
@@ -397,7 +397,7 @@
     "lsp/server.js": {
       "<anon>": 15,
       "<anon>#12": 61.2,
-      "<anon>#14": 60.1,
+      "<anon>#14": 60.00874635568515,
       "elementStrings": 90,
       "recompute": 9,
       "stateFor": 42
@@ -489,7 +489,7 @@
       "writeAtomic": 7
     },
     "peasyai-client.js": {
-      "_onData": 16.5,
+      "_onData": 16.483154296875,
       "_why": 9,
       "call": 6,
       "connect": 15,
@@ -510,8 +510,8 @@
       "axTree>build": 8,
       "axTree>extra": 6,
       "axTree>node": 8,
-      "create>open": 17.6,
-      "create>open>act": 30.6,
+      "create>open": 17.564453125,
+      "create>open>act": 30.565316340464264,
       "create>open>request": 6
     },
     "recorder/auth.js": {
@@ -534,7 +534,7 @@
     "registry-pr.js": {
       "approve": 22,
       "check": 19,
-      "explain": 8.2,
+      "explain": 8.125,
       "inspect": 9,
       "prUrlOf": 9,
       "readPr": 35,
@@ -575,7 +575,7 @@
       "<anon>>ac": 10,
       "<anon>>bug": 13,
       "<anon>>reqOf": 6,
-      "<anon>>scan>value": 10.1,
+      "<anon>>scan>value": 10.02962962962963,
       "<anon>>screen": 34,
       "<anon>>ts": 14
     },
@@ -876,7 +876,7 @@
       "<anon>>decision": 22,
       "<anon>>evalRow": 6,
       "<anon>>groupRows": 8,
-      "<anon>>keysOf": 11.4
+      "<anon>>keysOf": 11.352769679300291
     },
     "renderer/base-ref.js": {
       "<anon>>find": 8
@@ -920,7 +920,7 @@
       "<anon>>isoOf": 8,
       "<anon>>notes": 14,
       "<anon>>plan": 11,
-      "<anon>>read": 9.1,
+      "<anon>>read": 9.060856498873028,
       "<anon>>snowRow": 7,
       "<anon>>spansIn": 7,
       "<anon>>tableRows": 6,
@@ -1020,7 +1020,7 @@
       "<anon>#2>top": 8
     },
     "renderer/canvas/review.js": {
-      "<anon>": 7.3,
+      "<anon>": 7.226851851851852,
       "<anon>#2>generate": 14,
       "<anon>#2>generate><anon>#5": 20,
       "<anon>#2>role": 6,
@@ -1186,7 +1186,7 @@
       "<anon>>driftComponents": 29,
       "<anon>>driftComponents>mapEnd": 6,
       "<anon>>driftModels": 11,
-      "<anon>>fromExtraction": 8.2,
+      "<anon>>fromExtraction": 8.125,
       "<anon>>intentDrift": 6,
       "<anon>>resolveElementDetail": 9
     },
@@ -1271,7 +1271,7 @@
       "<anon>>scoreEval": 17
     },
     "renderer/core.js": {
-      "<anon>": 19.1,
+      "<anon>": 19.00001310648917,
       "<anon>>acceptanceClauses": 109,
       "<anon>>amplificationFrom>dfs": 6,
       "<anon>>assumptionClauses": 11,
@@ -1306,13 +1306,13 @@
       "<anon>>isTextSizePath><anon>#2": 6,
       "<anon>>isoDay": 6,
       "<anon>>pClauses": 15,
-      "<anon>>parse": 11.1,
+      "<anon>>parse": 11.000078530690775,
       "<anon>>parse><anon>#4": 6,
       "<anon>>parse>body": 46,
-      "<anon>>parse>deployBody": 48.1,
+      "<anon>>parse>deployBody": 48.04548595344797,
       "<anon>>parse>deployRel": 7,
       "<anon>>parse>element": 18,
-      "<anon>>parse>environment": 6.1,
+      "<anon>>parse>environment": 6.049382716049383,
       "<anon>>parse>expand": 12,
       "<anon>>parse>props": 10,
       "<anon>>parse>relationship": 15,
@@ -1355,8 +1355,8 @@
       "renderTopology>nodeStyle": 42
     },
     "renderer/design-review.js": {
-      "<anon>": 7.1,
-      "<anon>>findings": 45.2,
+      "<anon>": 7.000690549884027,
+      "<anon>>findings": 45.178309369507105,
       "<anon>>landingEvidence": 6,
       "<anon>>landingReasons": 24,
       "<anon>>modelReasons": 23,
@@ -1413,7 +1413,7 @@
       "<anon>>run": 156
     },
     "renderer/earlier-questions.js": {
-      "<anon>>approveWhy": 15.2,
+      "<anon>>approveWhy": 15.130208333333334,
       "<anon>>candidates": 6,
       "<anon>>inputsOf": 8,
       "<anon>>judge": 15,
@@ -1496,10 +1496,10 @@
       "<anon>>uiSignals": 6
     },
     "renderer/gaps.js": {
-      "<anon>>builderRows": 73.2,
+      "<anon>>builderRows": 73.15523714155667,
       "<anon>>flowAct": 6,
       "<anon>>forRequirement": 9,
-      "<anon>>homeOf": 6.6,
+      "<anon>>homeOf": 6.5625,
       "<anon>>poRows": 57,
       "<anon>>poRows><anon>#13": 6,
       "<anon>>poRows>hidden": 14,
@@ -1602,19 +1602,19 @@
       "<anon>>parseFile": 12,
       "<anon>>prepareApprove": 16,
       "<anon>>prepareSave": 16,
-      "<anon>>proposalCheck": 35,
+      "<anon>>proposalCheck": 34.93939393939394,
       "<anon>>resolve": 28,
       "<anon>>reviewCheck": 7,
       "<anon>>screenHomes": 11,
       "<anon>>screenPicture": 19,
       "<anon>>searchNodes": 11,
-      "<anon>>setChangeRequirement": 45.1,
+      "<anon>>setChangeRequirement": 45.03703703703704,
       "<anon>>setNodeChange": 7,
       "<anon>>shortNote": 8,
       "<anon>>splitNode": 11,
       "<anon>>startChips": 19,
       "<anon>>statusText": 7,
-      "<anon>>unitTarget": 8.1,
+      "<anon>>unitTarget": 8.048247610377787,
       "<anon>>validate": 31,
       "<anon>>validate><anon>#2": 9
     },
@@ -1651,7 +1651,7 @@
     },
     "renderer/leadtime.js": {
       "<anon>>compute": 39,
-      "<anon>>summaryLine": 7.4
+      "<anon>>summaryLine": 7.333333333333334
     },
     "renderer/leadtimeview.js": {
       "leadTimeHtml": 72,
@@ -1742,7 +1742,7 @@
     },
     "renderer/lsp-client.js": {
       "<anon>>bindMonaco>attach><anon>": 6,
-      "<anon>>bindMonaco>closeModel": 24.5,
+      "<anon>>bindMonaco>closeModel": 24.432000000000006,
       "<anon>>bindMonaco>detach": 6,
       "<anon>>bindMonaco>provideCodeActions": 7,
       "<anon>>bindMonaco>provideCompletionItems": 8,
@@ -1772,7 +1772,7 @@
       "<anon>>merge": 35,
       "<anon>>patternFor": 8,
       "<anon>>pendingFrom": 26,
-      "<anon>>stateOf": 9.3
+      "<anon>>stateOf": 9.236151603498543
     },
     "renderer/mergedview.js": {
       "<anon>": 110,
@@ -1823,8 +1823,8 @@
       "<anon>>matchNames": 10,
       "<anon>>pickModule": 8,
       "<anon>>portOf": 12,
-      "<anon>>props": 11.1,
-      "<anon>>registryKeys": 9.1,
+      "<anon>>props": 11.055075102412381,
+      "<anon>>registryKeys": 9.010125,
       "<anon>>serverBlock": 7,
       "<anon>>verdict": 12,
       "<anon>>viteCors": 11,
@@ -1842,7 +1842,7 @@
       "<anon>>flatTokens": 7,
       "<anon>>flatTokens>walk": 10,
       "<anon>>jiraKeyFor": 18,
-      "<anon>>jiraText": 30.4,
+      "<anon>>jiraText": 30.32798833819242,
       "<anon>>keepPlan": 17,
       "<anon>>lookFields": 11,
       "<anon>>lookProblems": 6,
@@ -1851,7 +1851,7 @@
       "<anon>>prefill": 13,
       "<anon>>render": 37,
       "<anon>>render><anon>#6": 28,
-      "<anon>>sampleHtml": 7.1,
+      "<anon>>sampleHtml": 7.022303140646335,
       "<anon>>scenarioPrefill": 7,
       "<anon>>seed": 22,
       "<anon>>slotOrder": 6,
@@ -1998,9 +1998,9 @@
       "<anon>>requirementStage": 11,
       "<anon>>resultEvent": 6,
       "<anon>>runsCompatible": 7,
-      "<anon>>sameShape": 22.1,
+      "<anon>>sameShape": 22.030976,
       "<anon>>scenarioProblems": 27,
-      "<anon>>shape": 23.1,
+      "<anon>>shape": 23.024098032069972,
       "<anon>>snapshot><anon>": 9,
       "<anon>>stepCalls": 16,
       "<anon>>stepProblem": 28,
@@ -2010,7 +2010,7 @@
     "renderer/parityscore.js": {
       "<anon>>beyond": 13,
       "<anon>>draftDrop": 6,
-      "<anon>>draftScenario": 12.1,
+      "<anon>>draftScenario": 12.015549076773567,
       "<anon>>dropsOf": 25,
       "<anon>>inventory": 9,
       "<anon>>proofs": 36,
@@ -2073,14 +2073,14 @@
     },
     "renderer/peasyai.js": {
       "<anon>>designDoc": 6,
-      "<anon>>diagnose": 19.2,
+      "<anon>>diagnose": 19.179790623577606,
       "<anon>>draft": 19,
       "<anon>>draft>gen": 12,
       "<anon>>fallbackDesignDoc": 20,
       "<anon>>machineNames": 8,
       "<anon>>planSave": 8,
       "<anon>>report": 19,
-      "<anon>>resume": 11.1,
+      "<anon>>resume": 11.090909090909092,
       "<anon>>runVerification": 13,
       "<anon>>savePlan": 15,
       "<anon>>settings": 12,
@@ -2099,16 +2099,16 @@
       "<anon>>simpleCommands": 18
     },
     "renderer/pgen.js": {
-      "<anon>>analyse": 78.1,
-      "<anon>>ascii": 8.1,
+      "<anon>>analyse": 78.00807355909397,
+      "<anon>>ascii": 8.037037037037036,
       "<anon>>designDoc": 61,
       "<anon>>draft": 14,
       "<anon>>driverFile": 10,
       "<anon>>eventsFile": 8,
       "<anon>>fieldType": 7,
       "<anon>>linksFile": 11,
-      "<anon>>machineFile": 24.1,
-      "<anon>>machineFile>entryHandlers": 11.3
+      "<anon>>machineFile": 24.065254607096104,
+      "<anon>>machineFile>entryHandlers": 11.268513191419414
     },
     "renderer/playapp.js": {
       "<anon>>act": 306,
@@ -2248,8 +2248,8 @@
       "<anon>>decisionDraft": 28,
       "<anon>>definition": 7,
       "<anon>>fixesFor": 20,
-      "<anon>>flowItems": 12.4,
-      "<anon>>jsonEntries": 23.1,
+      "<anon>>flowItems": 12.341333333333333,
+      "<anon>>jsonEntries": 23.057121261202894,
       "<anon>>recordAction": 12,
       "<anon>>references": 14,
       "<anon>>renamePlan": 86,
@@ -2257,7 +2257,7 @@
       "<anon>>resolveYaml": 12,
       "<anon>>scalarAt": 22,
       "<anon>>scan": 7,
-      "<anon>>symbolAt": 25.4,
+      "<anon>>symbolAt": 25.32,
       "<anon>>textEditFrom": 6,
       "<anon>>yamlRefs": 34,
       "<anon>>yamlScalar": 6
@@ -2271,7 +2271,7 @@
       "<anon>>choiceFor": 8,
       "<anon>>dropRef": 17,
       "<anon>>flowTokens": 10,
-      "<anon>>plan": 8.2,
+      "<anon>>plan": 8.125,
       "<anon>>planBug": 9,
       "<anon>>planElement": 30,
       "<anon>>planRecord": 6,
@@ -2283,7 +2283,7 @@
       "<anon>>add": 15
     },
     "renderer/requirement-import.js": {
-      "<anon>>decode><anon>": 9.6,
+      "<anon>>decode><anon>": 9.583984375,
       "<anon>>imageMatches": 6,
       "<anon>>jiraMeta": 8,
       "<anon>>mapJira>apply": 12,
@@ -2352,16 +2352,16 @@
       "<anon>>walk>visit": 16
     },
     "renderer/runtime/explore.js": {
-      "<anon>": 11.1,
-      "<anon>>apply": 92.1,
+      "<anon>": 11.007297344158733,
+      "<anon>>apply": 92.060546875,
       "<anon>>conditionAt": 15,
       "<anon>>finish": 6,
       "<anon>>finish><anon>": 18,
       "<anon>>rowsList": 8,
-      "<anon>>start": 30.1,
+      "<anon>>start": 30.0274658203125,
       "<anon>>start>applicable": 13,
       "<anon>>start>better": 7,
-      "<anon>>start>stepOne": 23.8,
+      "<anon>>start>stepOne": 23.72565157750343,
       "<anon>>start>variant": 6,
       "<anon>>world": 11,
       "<anon>>world><anon>#11": 11,
@@ -2382,11 +2382,11 @@
       "<anon>>serve#4": 15
     },
     "renderer/runtime/overlay.js": {
-      "<anon>": 6.1,
+      "<anon>": 6.005402185835599,
       "<anon>>checkHtml": 7,
-      "<anon>>collect": 73,
+      "<anon>>collect": 72.90430352561356,
       "<anon>>collect><anon>#7": 6,
-      "<anon>>deltaText><anon>": 17.6,
+      "<anon>>deltaText><anon>": 17.583999999999996,
       "<anon>>forkDiff": 15,
       "<anon>>jobHtml": 8,
       "<anon>>nodeInfo": 18,
@@ -2555,7 +2555,7 @@
       "<anon>>combined": 29,
       "<anon>>combined>edgesFrom": 14,
       "<anon>>combined>machine": 25,
-      "<anon>>eventName": 10.5,
+      "<anon>>eventName": 10.462962962962962,
       "<anon>>loadGaps": 14,
       "<anon>>mermaid>label": 7,
       "<anon>>named": 7,
@@ -2567,7 +2567,7 @@
       "<anon>>visible": 11
     },
     "renderer/ui-layout.js": {
-      "<anon>>codeOf><anon>": 17.6,
+      "<anon>>codeOf><anon>": 17.53869271224643,
       "<anon>>plan": 27,
       "<anon>>setting": 7
     },
@@ -2645,7 +2645,7 @@
       "<anon>>screen": 11
     },
     "renderer/verdicts.js": {
-      "<anon>#2>elementsOf": 8.1,
+      "<anon>#2>elementsOf": 8.0480841472577,
       "<anon>#2>query><anon>#9": 11,
       "<anon>#2>summary": 6
     },
@@ -2677,7 +2677,7 @@
       "wzStepBody><anon>#7": 42
     },
     "renderer/work.js": {
-      "<anon>>addToList": 13.1,
+      "<anon>>addToList": 13.01222511574074,
       "<anon>>bugLines><anon>": 7,
       "<anon>>bugOf": 6,
       "<anon>>causeProblems": 19,
@@ -2706,7 +2706,7 @@
       "<anon>>reproFillTarget": 21,
       "<anon>>reproFillText": 11,
       "<anon>>reproMatches": 7,
-      "<anon>>reproStub": 9.1,
+      "<anon>>reproStub": 9.029518950437318,
       "<anon>>reviewGate": 6,
       "<anon>>setKind": 7,
       "<anon>>setList": 13,
@@ -2775,8 +2775,8 @@
       "workWhy": 110
     },
     "run-control.js": {
-      "install><anon>#2": 594.7,
-      "install><anon>#3": 6.2,
+      "install><anon>#2": 594.663552,
+      "install><anon>#3": 6.104956268221574,
       "install>ask": 7,
       "runLine><anon>><anon>": 7
     },
@@ -2786,8 +2786,8 @@
       "refusePath": 6
     },
     "scripts/designc-core.js": {
-      "checkCommand": 27.3,
-      "describe": 21.8,
+      "checkCommand": 27.2798833819242,
+      "describe": 21.785374405209115,
       "domainRegistryCheck": 9,
       "evalCommand": 34,
       "main": 40,
@@ -2809,45 +2809,45 @@
     },
     "scripts/parity-import.js": {
       "blank": 20,
-      "closing": 13.2,
+      "closing": 13.126972201352366,
       "drafts": 11,
       "literal": 6,
       "main": 23,
       "pageObjects": 14,
-      "parseArgs": 17.8,
+      "parseArgs": 17.765134274010013,
       "roleLocator": 11,
       "splitArgs": 13,
       "statements": 16,
-      "translate": 50.3,
+      "translate": 50.22442920173027,
       "walk": 10
     },
     "scripts/parity-qa.js": {
       "main": 14,
       "oneScreen": 8,
-      "parseArgs": 14.4
+      "parseArgs": 14.3828125
     },
     "scripts/parity-record.js": {
       "describe": 6,
       "loadScenarios><anon>": 6,
       "main": 18,
-      "parseArgs": 19.2,
+      "parseArgs": 19.106962962962964,
       "runOne": 28,
       "visualStage><anon>": 8
     },
     "scripts/ratchet.js": {
-      "checkCrap": 7,
+      "checkCrap": 8,
       "coverageOf": 6,
       "fnName": 10,
-      "improvedCount": 10.5,
+      "improvedCount": 21.1875,
       "main": 10,
-      "nextCrap": 6,
+      "nextCrap": 8,
       "parseLcov": 6,
       "scoreFunctions": 6,
       "walkFiles": 7
     },
     "scripts/records-convert.js": {
       "main": 10,
-      "parseArgs": 9.4
+      "parseArgs": 9.375
     },
     "secrets-store.js": {
       "create>set": 6,
@@ -2859,13 +2859,13 @@
       "read": 7
     },
     "telemetry.js": {
-      "checkHealth": 19.1,
-      "diagnoseUnreachable": 13.1,
-      "fetchRows": 8.1,
+      "checkHealth": 19.088134765625,
+      "diagnoseUnreachable": 13.068688716150993,
+      "fetchRows": 8.009330806239976,
       "fetchScores": 7,
-      "fetchTelemetry": 32.4,
+      "fetchTelemetry": 32.384,
       "fetchTrace": 240,
-      "getJson": 8.2,
+      "getJson": 8.125,
       "messages": 10,
       "messages><anon>": 13,
       "normalise": 756,

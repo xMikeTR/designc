@@ -65,16 +65,21 @@ test('crap: a new function over 30 fails', () => {
   const scored = score('a.js', [['foo', 7, 1, 5]], { 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 }); // cov .2 -> 49*.512+7 = 32.1
   assert.deepStrictEqual(r.checkCrap(scored, {}), ['a.js foo(): CRAP 32.1 > 30, new function (crap ratchet)']);
 });
-test('crap: compared unrounded (30.04 is over), and stored rounded up so an unchanged function never fails against it', () => {
+test('crap: compared unrounded (30.04 is over), and stored exact so an unchanged function never fails against it', () => {
   const scored = { 'a.js': { foo: { comp: 6, score: 30.04 } } };
-  assert.deepStrictEqual(r.checkCrap(scored, {}), ['a.js foo(): CRAP 30.1 > 30, new function (crap ratchet)']);
+  assert.deepStrictEqual(r.checkCrap(scored, {}), ['a.js foo(): CRAP 30.0400 > 30, new function (crap ratchet)']);
   const base = r.nextCrap(scored, {});
-  assert.deepStrictEqual(base, { 'a.js': { foo: 30.1 } });
+  assert.deepStrictEqual(base, { 'a.js': { foo: 30.04 } });
   assert.deepStrictEqual(r.checkCrap(scored, base), []);
+  // a rise smaller than any rounding step still fails
+  const was = r.crap(6, 1 / 107), now = r.crap(6, 1 / 108); // about 41.00006 and 41.00923
+  assert.deepStrictEqual(r.checkCrap({ 'a.js': { foo: { comp: 6, score: now } } }, { 'a.js': { foo: was } }),
+    ['a.js foo(): CRAP 41.0092 > baseline 41.0001 (crap ratchet)']);
+  assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 6, score: was + 1e-12 } } }, { 'a.js': { foo: was } }), { 'a.js': { foo: was } }); // noise is not written
   assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 7, score: 51.2 } } }, {}), { 'a.js': { foo: 51.2 } }); // exact values stay exact
 });
 test('crap: a function stored at 30 (from under 30) fails when it goes even slightly over', () => {
-  assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 30, score: 29.98 } } }, {}), { 'a.js': { foo: 30 } });
+  assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 30, score: 29.98 } } }, {}), { 'a.js': { foo: 29.98 } }); // stored exact
   assert.strictEqual(r.checkCrap({ 'a.js': { foo: { comp: 30, score: r.crap(30, 26 / 27) } } }, { 'a.js': { foo: 30 } }).length, 1); // 30.0457
 });
 test('crap: an exact 30 passes despite floating-point error', () => {
