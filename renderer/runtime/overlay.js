@@ -154,7 +154,7 @@ const RuntimeOverlay = (() => {
   // "as modelled | as push" for a run told by poll or push (wait.js compare); '' when the run has no starter or no notify
   function waitHtml(rt, o) {
     const c = W.compare(rt, o); if (!c) return '';
-    const cell = (k, v) => k === 'ms' ? t(v) : k === 'count' ? f(v) : k === 'min' ? `${f(v / 60, 1)} min` : k === 'bool' ? `<b>${v ? 'yes' : 'no'}</b>` : v.touches.length ? `${esc(v.touches.join(', '))} · ${t(v.ms)}` : '-';
+    const cell = (k, v) => k === 'ms' ? t(v) : k === 'count' ? f(v) : k === 'min' ? `${f(v / 60, 1)} min` : k === 'bool' ? `<b>${v ? 'yes' : 'no'}</b>` : v.touches.length ? `${esc(v.touches.join(', '))} · ${t(v.ms)}` : t(v.ms);
     return `<table id="plWait" class="pl-wait"><thead><tr><th></th><th>as modelled (${esc(c.mode)})</th><th>as ${esc(c.altMode)}</th></tr></thead><tbody>${c.rows.map(r => `<tr><td>${esc(r.label)}</td><td>${cell(r.kind, r.now)}</td><td>${cell(r.kind, r.alt)}</td></tr>`).join('')}</tbody></table>`;
   }
   const valText = (v, unit) => (unit === '%' ? `${f(v, 2)} %` : t(v));
