@@ -9,6 +9,11 @@
                                heldS: how long they are held, present ? mean run + the worst wait to be told : 0.
                                alt: the same run told the other way (d.notify flipped poll <-> push). A push is 0 s held; a poll holds as present would (on demand, on the starter's path).
      checks(rt, fmtTime)       check rows for overlay.collect: for every run with present true a 'bad' "<starter> held at <poller>" on the poll relationship.
+     compare(rt, {id}|{edge})  null unless wait() has a starter and a notify, else {mode, altMode, rows: [{key, label, kind, now, alt}]} as plain data for the
+                               "as modelled | as <other way>" table. kind: 'ms' (told after it ends), 'count' (polls), 'load' ({touches, ms} each poll), 'min' (held, in
+                               seconds), 'bool' (must keep the window open).
+     snapshot(rt)              {notifyEdgeId: {heldS, starter}} for every run whose person is held now (what ▶ keeps as the start).
+     fixes(rt, start, fmtTime) 'ok' check rows "Fixed" for every relationship held at the start (snapshot) and not held now, with `label` for the edge.
    Nominal, like actions.js: no failures, retries or timeouts. Pure, no DOM, no I/O.
    Dual-load: <script src="runtime/wait.js"> after actions.js, require() from tests and scripts. */
 const RuntimeWait = (() => {
@@ -50,7 +55,35 @@ const RuntimeWait = (() => {
     return out;
   }
 
-  const m = { wait, checks };
+  const touchesOf = n => (n && n.touches) || [];
+  function compare(rt, o = {}) {
+    const w = wait(rt, o); if (!w || !w.starter || !w.job.notify || !w.alt) return null;
+    const a = rt.job({ id: w.job.id, mode: w.alt.mode }).notify, n = w.job.notify;
+    return { mode: n.mode, altMode: a.mode, rows: [
+      { key: 'told', label: 'Told after it ends', kind: 'ms', now: n.delayMs, alt: a.delayMs },
+      { key: 'polls', label: 'Polls during the run', kind: 'count', now: n.polls, alt: a.polls },
+      { key: 'poll', label: 'Each poll loads', kind: 'load', now: { touches: touchesOf(n), ms: n.pollMs }, alt: { touches: touchesOf(a), ms: a.pollMs } },
+      { key: 'held', label: `${w.starter.name} held at the screen`, kind: 'min', now: w.heldS, alt: w.alt.heldS },
+      { key: 'open', label: 'Must keep the window open', kind: 'bool', now: n.mustStayOpen, alt: a.mustStayOpen }] };
+  }
+
+  function snapshot(rt) {
+    const out = {};
+    for (const n of rt.graph.nodes.filter(x => x.rule.duration)) { const w = wait(rt, { id: n.id }); if (w && w.present) out[w.job.notify.edgeId] = { heldS: w.heldS, starter: w.starter.name }; }
+    return out;
+  }
+
+  function fixes(rt, start, t = plainTime) {
+    const now = snapshot(rt), out = [];
+    for (const [id, was] of Object.entries(start || {})) {
+      if (!(was.heldS > 0) || (now[id] && now[id].heldS > 0) || !rt.graph.edges.some(e => e.id === id)) continue;
+      const label = `${was.starter} held 0 min (was ${f(was.heldS / 60, 1)} min)`;
+      out.push({ key: `fix:held:${id}`, status: 'ok', target: { type: 'edge', id }, title: 'Fixed', why: label, label, value: 0, unit: 'ms' });
+    }
+    return out;
+  }
+
+  const m = { wait, checks, compare, snapshot, fixes };
   if (node) module.exports = m;
   return m;
 })();

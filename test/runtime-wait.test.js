@@ -74,3 +74,50 @@ test('Explore still reports the held check', () => {
   const r = Ex.run(load(DSL)), row = r.rows.find(x => /^held:/.test(x.key));
   assert.ok(row); assert.equal(row.status, 'bad'); assert.equal(row.title, 'Clerk held at Orders UI');
 });
+
+// ---- compare, snapshot, fixes ----
+const pushDSL = DSL.replace('"d.notify" "poll"', '"d.notify" "push"');
+const edgeOf = rt => rt.wait().job.notify.edgeId;
+
+test('compare gives the poll and push columns as plain data', () => {
+  const rt = load(DSL), c = require('../renderer/runtime/wait.js').compare(rt, {});
+  assert.equal(c.mode, 'poll'); assert.equal(c.altMode, 'push');
+  const by = Object.fromEntries(c.rows.map(r => [r.key, r]));
+  assert.deepEqual(Object.keys(by), ['told', 'polls', 'poll', 'held', 'open']);
+  assert.ok(by.told.now > by.told.alt); assert.equal(by.polls.now, 45); assert.equal(by.polls.alt, 0);
+  assert.equal(by.open.now, true); assert.equal(by.open.alt, false); assert.equal(by.held.alt, 0); assert.ok(by.held.now > 0);
+  assert.equal(require('../renderer/runtime/wait.js').compare(rt, { edge: edgeOf(rt) }).mode, 'poll');
+});
+
+test('snapshot names the held edge; push holds nobody', () => {
+  const W = require('../renderer/runtime/wait.js'), rt = load(DSL), s = W.snapshot(rt);
+  assert.deepEqual(Object.keys(s), [edgeOf(rt)]); assert.equal(s[edgeOf(rt)].starter, 'Clerk'); assert.ok(s[edgeOf(rt)].heldS > 0);
+  assert.deepEqual(W.snapshot(load(pushDSL)), {});
+});
+
+test('fixes: a held person who is not held now is a Fixed tick; nothing when nothing changed', () => {
+  const W = require('../renderer/runtime/wait.js'), a = load(DSL), start = W.snapshot(a), b = load(pushDSL);
+  assert.deepEqual(W.fixes(a, start), []);
+  const [c] = W.fixes(b, start);
+  assert.equal(c.key, `fix:held:${edgeOf(a)}`); assert.equal(c.status, 'ok'); assert.equal(c.title, 'Fixed');
+  assert.match(c.why, /^Clerk held 0 min \(was 7\.\d min\)$/);
+});
+
+test('collect with start.held ticks the edge and reads the fix on its label', () => {
+  const a = load(DSL), start = { held: Overlay.collect(a).held }, b = load(pushDSL), ov = Overlay.collect(b, { start }), id = edgeOf(a);
+  assert.ok(ov.checks.some(c => c.key === `fix:held:${id}`));
+  assert.equal(ov.edges[id].mark.status, 'ok'); assert.match(ov.edges[id].label, /Clerk held 0 min \(was 7\.\d min\)/);
+  assert.equal(Overlay.collect(a, { start }).edges[id].mark.status, 'bad');
+});
+
+test('the poll edge label says who is held', () => {
+  const rt = load(DSL), ov = Overlay.collect(rt);
+  assert.match(ov.edges[edgeOf(rt)].label, /poll every 10 s · told ≤ 10 s · Clerk held 7\.\d min/);
+});
+
+test('popover: #plWait with both columns beside #plJob; without a starter only #plJob', () => {
+  const rt = load(DSL), ov = Overlay.collect(rt), html = Overlay.popoverHtml(rt, { type: 'edge', id: edgeOf(rt) }, ov);
+  assert.match(html, /id="plWait"/); assert.match(html, /as modelled \(poll\)/); assert.match(html, /as push/); assert.match(html, /id="plJob"/);
+  const jn = Overlay.popoverHtml(rt, { type: 'node', id: rt.wait().job.id }, ov); assert.match(jn, /id="plWait"/);
+  assert.equal(Overlay.waitHtml(rt, { id: 'nope' }), '');
+});

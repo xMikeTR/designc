@@ -103,6 +103,7 @@ const RuntimeOverlay = (() => {
         const j = jobs.find(x => notifyOf(x) === e);
         parts.push(`${e.notify}${j && j.notify.interval ? ` every ${f(j.notify.interval)} s` : ''}`);
         if (j) parts.push(`told ≤ ${t(j.notify.delayMs)}`);
+        const w = j && W.wait(rt, { id: j.id }); if (w && w.present) parts.push(`${w.starter.name} held ${f(w.heldS / 60, 1)} min`);
       } else {
         const flow = (st.s[e.src] || {}).flow || 0; if (flow > 0.05) parts.push(`${f(flow)} req/s`);
         if (e.calls === 'per-item') { const a = rt.action({ from: e.src, items: rows }); if (a) parts.push(`×${f(rows)} calls · ${t(a.ms)}`); }
@@ -120,7 +121,11 @@ const RuntimeOverlay = (() => {
       add({ key: `fix:${id}`, status: 'ok', target: { type: 'edge', id }, title: 'Fixed', why, value: a.ms, unit: 'ms' });
       cur.mark = { status: 'ok', why, glyph: GLYPH.ok }; cur.label = `${f(was.rows)} rows · ${t(a.ms)} (was ${t(was.ms)})`; cur.fixed = { rows: was.rows, ms: a.ms, wasMs: was.ms };
     }
-    return { nodes, edges, checks, values, perItem };
+    const held = W.snapshot(rt);   // who is held at a polling screen now (what ▶ keeps); a fix is one held at the start and not now
+    for (const c of W.fixes(rt, (start && start.held) || {}, t)) {
+      add(c); const cur = edges[c.target.id]; cur.mark = { status: 'ok', why: c.why, glyph: GLYPH.ok }; cur.label = [cur.label, c.label].filter(Boolean).join(' · ');
+    }
+    return { nodes, edges, checks, values, perItem, held };
   }
 
   // ---------- the popover ----------
@@ -146,6 +151,12 @@ const RuntimeOverlay = (() => {
     ${nt.queuedMs > 1 ? `<li>A poll made while the run holds the slots is queued until it frees one (up to ${t(nt.queuedMs)} behind it)</li>` : ''}
     <li>User must keep the window open: <b>${nt.mustStayOpen ? 'yes' : 'no'}</b></li>` : '<li>Nothing is told: no relationship says how the person learns it ended (d.notify)</li>'}</ul>`;
   }
+  // "as modelled | as push" for a run told by poll or push (wait.js compare); '' when the run has no starter or no notify
+  function waitHtml(rt, o) {
+    const c = W.compare(rt, o); if (!c) return '';
+    const cell = (k, v) => k === 'ms' ? t(v) : k === 'count' ? f(v) : k === 'min' ? `${f(v / 60, 1)} min` : k === 'bool' ? `<b>${v ? 'yes' : 'no'}</b>` : v.touches.length ? `${esc(v.touches.join(', '))} · ${t(v.ms)}` : t(v.ms);
+    return `<table id="plWait" class="pl-wait"><thead><tr><th></th><th>as modelled (${esc(c.mode)})</th><th>as ${esc(c.altMode)}</th></tr></thead><tbody>${c.rows.map(r => `<tr><td>${esc(r.label)}</td><td>${cell(r.kind, r.now)}</td><td>${cell(r.kind, r.alt)}</td></tr>`).join('')}</tbody></table>`;
+  }
   const valText = (v, unit) => (unit === '%' ? `${f(v, 2)} %` : t(v));
   function checkHtml(c, base) {
     const was = !c.key.startsWith('fix:') && base && base.values && base.values[c.key];
@@ -159,7 +170,7 @@ const RuntimeOverlay = (() => {
       const info = res.nodes[n.id], j = n.rule.duration ? rt.job({ id: n.id }) : null;
       return `<h3>${esc(n.name)} <span class="note">${esc(n.label)}</span></h3><div class="note">${esc(n.why)}</div>
         <ul>${info.lines.map(l => `<li class="pl-${l.cls || 'plain'}">${esc(l.text)}</li>`).join('')}</ul>
-        ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : '<div class="note">Nothing to flag here.</div>'}${jobHtml(j)}`;
+        ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : '<div class="note">Nothing to flag here.</div>'}${n.rule.duration ? waitHtml(rt, { id: n.id }) : ''}${jobHtml(j)}`;
     }
     const e = g.edges.find(x => x.id === target.id); if (!e) return '';
     const name = `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`;
@@ -170,7 +181,7 @@ const RuntimeOverlay = (() => {
       if (sw && at) body += `<p id="plRead"><b>${f(rows)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>${curveSvg(sw, at)}
         <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls ${esc(e.calls)}${fixed && e.calls !== 'per-item' ? ' (was per-item)' : ''}, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
     }
-    if (e.notify) body += jobHtml(rt.job({ edge: e.id }));
+    if (e.notify) body += waitHtml(rt, { edge: e.id }) + jobHtml(rt.job({ edge: e.id }));
     return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>
       ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : ''}${body}`;
   }
@@ -201,7 +212,7 @@ const RuntimeOverlay = (() => {
     return { count, files };
   }
 
-  const m = { collect, popoverHtml, curveSvg, jobHtml, forkDiff, stripText, deltaText, nodeInfo, fmtTime: t, GLYPH };
+  const m = { collect, popoverHtml, curveSvg, jobHtml, waitHtml, forkDiff, stripText, deltaText, nodeInfo, fmtTime: t, GLYPH };
   if (node) module.exports = m;
   return m;
 })();
