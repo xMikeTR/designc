@@ -1,0 +1,122 @@
+// Play on the Design canvas: ▶ Play (F5) runs the real canvas, edits go to a sandbox, ■ Stop keeps or discards them (like a game engine's Play button).
+// The old Play tab (a separate mini graph, scenario buttons and knob sliders) is gone; these journeys replace its three tests, by the person's decision.
+const { test, expect } = require('@playwright/test');
+const fs = require('fs'), path = require('path');
+const { copyRegistry, launch, cleanup } = require('./helpers');
+let session;
+test.afterEach(async () => { if (session) await session.app.close(); session = null; cleanup(); });
+
+const MODEL = 'model/workspace.dsl';
+// Edit the model the way the DSL editor does: through the model's buffer. Nothing here touches disk.
+const editModel = (page, from, to) => page.evaluate(([a, b]) => { const m = ensureModelBuffer().model, t = m.getValue(); if (!t.includes(a)) throw new Error('no ' + a); m.setValue(t.replace(a, b)); }, [from, to]);
+const shot = async (page, name) => { if (process.env.PLAY_SHOTS) { await page.setViewportSize({ width: 1900, height: 1000 }); await page.evaluate(() => A.canvasApi && A.canvasApi.fit()); await page.waitForTimeout(500); await page.screenshot({ path: path.join(process.env.PLAY_SHOTS, name) }); } };   // PLAY_SHOTS: a directory to keep screenshots in
+
+test('Play on the sample design: the canvas comes alive, saving is paused, Stop with no edits just stops', async () => {
+  const { reg } = copyRegistry('sample-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await expect(page.locator('#playToggle')).toHaveText('▶ Play');
+  await expect(page.locator('.dcv-ov')).toHaveCount(0);   // not playing: the canvas is as it was
+  await page.keyboard.press('F5');
+  await expect(page.locator('body')).toHaveClass(/playing/);
+  await expect(page.locator('#playToggle')).toHaveText('■ Stop');
+  await expect(page.locator('#status')).toContainText('▶ Playing · Stop (F5)');
+  await expect(page.locator('#plBar')).toBeVisible();
+  await expect(page.locator('[data-tab="special:canvas"]')).toContainText('(sandbox)');
+  await expect(page.locator('#special .dcv-ov-line').first()).toBeVisible({ timeout: 15000 });   // load and req/s on boxes and arrows
+  await expect(page.locator('#plStrip')).toContainText(/ms · .* ok/);
+  // A canvas edit applies to the sandbox: the buffer changes, the file does not, and Save says why
+  const file = path.join(reg, MODEL), before = fs.readFileSync(file, 'utf8');
+  await page.evaluate(() => { const m = ensureModelBuffer().model; m.setValue(m.getValue() + '\n'); });
+  await page.evaluate(() => save('model/workspace.dsl'));
+  await expect(page.locator('body')).toContainText('Saving is paused while Play runs');
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  await page.keyboard.press('F5');   // the only change is a blank line: it is still a change, so it asks
+  await page.locator('.askcard [data-choice="1"]').click();   // Discard
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  await expect(page.locator('#playToggle')).toHaveText('▶ Play');
+  await expect(page.locator('.dcv-ov')).toHaveCount(0);
+  await expect(page.locator('#status')).not.toContainText('Playing');
+  expect(await page.evaluate(() => A.play.on)).toBe(false);
+  await page.keyboard.press('F5'); await expect(page.locator('body')).toHaveClass(/playing/);
+  await page.keyboard.press('F5');   // no edits: nothing to ask
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  await expect(page.locator('.askcard')).toHaveCount(0);
+});
+
+test('Play marks a per-item edge not met; fixing it during Play updates within a tick, never touches disk, and Discard restores', async () => {
+  const { reg } = copyRegistry('fixtures/play-rows-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const file = path.join(reg, MODEL), before = fs.readFileSync(file, 'utf8');
+  await page.keyboard.press('F5');
+  await expect(page.locator('#plBar')).toBeVisible();
+  const label = page.locator('#special .dcv-ov-line', { hasText: '×500 calls' });
+  await expect(label).toContainText(/×500 calls · 16\d s/, { timeout: 15000 });
+  await expect(page.locator('#special .dcv-ov-mark[data-mark="bad"]').first()).toBeVisible();
+  // Click the arrow: why, the numbers, the log-scale sweep
+  await page.evaluate(() => A.canvasApi.fit()); await page.waitForTimeout(400);   // the whole design in view, so the arrow is under the pointer
+  // the canvas redraws under us, so find the arrow and its screen position in one step, then click there with the real mouse
+  const at = await page.evaluate(() => {
+    const g = [...document.querySelectorAll('#special .dcv-edge')].find(x => /Imports one/.test(x.textContent)), l = g && g.querySelector('.dcv-hit');
+    if (!l) return null;
+    const m = l.getScreenCTM(), len = l.getTotalLength ? l.getTotalLength() : 0;
+    // two arrows join the same boxes, so walk along this one until the topmost thing under the pointer is it
+    for (const f of [.5, .4, .6, .3, .7, .2, .8, .15, .85]) {
+      let x, y;
+      if (l.getPointAtLength) { const q = l.getPointAtLength(len * f); x = q.x * m.a + q.y * m.c + m.e; y = q.x * m.b + q.y * m.d + m.f; }
+      else { const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1'), x2 = +l.getAttribute('x2'), y2 = +l.getAttribute('y2'), px = x1 + (x2 - x1) * f, py = y1 + (y2 - y1) * f; x = px * m.a + py * m.c + m.e; y = px * m.b + py * m.d + m.f; }
+      const top = document.elementFromPoint(x, y);
+      if (top && g.contains(top)) return { x, y };
+    }
+    return null;
+  });
+  expect(at).toBeTruthy();
+  await page.mouse.click(at.x, at.y);   // a real click on the arrow, not a call into the controller
+  await expect(page.locator('#plPop')).toBeVisible();
+  await expect(page.locator('#plPop #plCurve')).toBeVisible();
+  await expect(page.locator('#plPop #plRead')).toContainText('500 rows');
+  await expect(page.locator('#plPop')).toContainText(/not met|Dropping 500 rows/i);
+  await shot(page, 'play-canvas.png');
+  // Fix it in the DSL editor's buffer: d.calls once
+  await editModel(page, '"d.calls" "per-item"', '"d.calls" "once"');
+  await expect(page.locator('#special .dcv-ov-line', { hasText: '×500 calls' })).toHaveCount(0, { timeout: 10000 });
+  await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]').first()).toBeVisible();
+  // the arrow itself now has the tick and its popover says what changed, against the design as it stood at ▶ (no pinned baseline)
+  await expect(page.locator('#plPop')).toContainText(/✓ Fixed: 500 rows in 2\.\d s \(was 16\d s\)/);
+  await expect(page.locator('#plPop #plCurve')).toBeVisible();
+  await expect(page.locator('#special .dcv-ov-line', { hasText: /\(was 16\d s\)/ })).toBeVisible();
+  await expect(page.locator('#special .dcv-ov-mark[data-mark="ok"]')).toHaveCount(2);   // Clerk and the arrow
+  await expect(page.locator('#plRead2')).toContainText('latency');
+  const t = await page.evaluate(() => A.play.on && PlayView.rt.state.t);
+  await expect.poll(() => page.evaluate(() => PlayView.rt.state.t), { timeout: 5000 }).toBeGreaterThan(t);   // the clock carried on through the rebuild
+  expect(await page.evaluate(() => { const a = PlayView.rt.action({ from: 'clerk', items: 500 }); return a ? a.ms : null; })).toBeLessThan(4000);
+  await shot(page, 'play-canvas-fixed.png');
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);   // the sandbox is not written
+  // Stop, Discard: the design is as it was
+  await page.keyboard.press('F5');
+  await expect(page.locator('.askcard')).toContainText('1 change');
+  await page.locator('.askcard [data-choice="1"]').click();
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  expect(await page.evaluate(() => A.modelText)).toBe(before);
+  await expect(page.locator('#special .dcv-ov')).toHaveCount(0);
+});
+
+test('Stop, Keep writes the sandbox edits to the model file', async () => {
+  const { reg } = copyRegistry('fixtures/play-rows-registry');
+  session = await launch(reg);
+  const { page } = session;
+  const file = path.join(reg, MODEL), before = fs.readFileSync(file, 'utf8');
+  await page.keyboard.press('F5');
+  await expect(page.locator('#special .dcv-ov-line', { hasText: '×500 calls' })).toBeVisible({ timeout: 15000 });
+  await editModel(page, '"d.calls" "per-item"', '"d.calls" "once"');
+  await expect(page.locator('#special .dcv-ov-line', { hasText: '×500 calls' })).toHaveCount(0, { timeout: 10000 });
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  await page.locator('#playToggle').click();
+  await expect(page.locator('.askcard')).toContainText('Keep 1 change');
+  await page.locator('.askcard [data-choice="0"]').click();
+  await expect.poll(() => fs.readFileSync(file, 'utf8')).toContain('"d.calls" "once"');
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  expect(fs.readFileSync(file, 'utf8')).not.toContain('per-item');
+});

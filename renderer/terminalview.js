@@ -182,17 +182,18 @@ async function dispatchRepoReady(item) {
 // finished line with the exit code. `btn` (optional) is disabled and relabelled while it runs; a second press of the same kind says so.
 // Resolves to the main process's {code, command} or null (refused, busy, or failed to start). Build and Resume use confirmAndRun.
 const TOOL_BUSY = new Set();
-async function runCommand(kind, params, { label = 'Running', done = 'Done', fail = 'The command', btn = null } = {}) {
+async function runCommand(kind, params, { label = 'Running', done = 'Done', fail = 'The command', btn = null, confirm = false } = {}) {
   if (TOOL_BUSY.has(kind)) { toast(`${label}... it is still running. Its output is in the Output pane.`, 'warning'); return null; }
   TOOL_BUSY.add(kind);
   const text = btn ? btn.textContent : null;
   if (btn) { btn.disabled = true; btn.textContent = `${label}…`; }
   showPanel('output');
   let r;
-  try { r = await host.toolRun(kind, params); } catch (e) { r = { error: String(e && e.message || e) }; }
+  try { r = await host.toolRun(kind, params, confirm); } catch (e) { r = { error: String(e && e.message || e) }; }
   finally { TOOL_BUSY.delete(kind); if (btn && document.contains(btn)) { btn.disabled = false; btn.textContent = text; } }
   if (!r || r.error) { toast(r && r.error ? r.error : 'Nothing was run.', 'error'); return null; }
   if (r.busy) { toast(`${label}... it is already running.`, 'warning'); return null; }
+  if (r.cancelled) { toast('Nothing was run.', 'info'); return null; }
   toast(r.code === 0 ? `${done}.` : `${fail} failed with exit code ${r.code}. See the Output pane.`, r.code === 0 ? undefined : 'error');
   return r;
 }

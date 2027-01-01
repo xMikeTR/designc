@@ -15,6 +15,10 @@ test('built tables deep-equal the pre-MM1 hand-written SPECS and CORE_PROPS', ()
   assert.deepEqual(b.CORE_PROPS, snap.CORE_PROPS);
 });
 
+test('the runtime kinds table (kinds: in the YAML) is the one the snapshot pins: params, defaults, rules, inference', () => {
+  assert.deepEqual(MM.load().KINDS, snap.KINDS);
+});
+
 test('vocabulary CORE_PROPS and core specs come from the same file', () => {
   const V = require('../renderer/canvas/vocabulary.js');
   assert.deepEqual(V.CORE_PROPS, snap.CORE_PROPS);

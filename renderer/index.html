@@ -34,7 +34,7 @@
   <section class="workbench" id="workbench">
     <div class="editors" id="editors">
       <div class="group" id="g1">
-        <div class="tabbar" id="tabs" role="tablist"></div>
+        <div class="tabrow"><button type="button" id="playToggle" class="playtoggle" aria-pressed="false">▶ Play</button><div class="tabbar" id="tabs" role="tablist"></div></div>
         <div class="crumbs" id="crumbs"></div>
         <div class="host">
           <div id="monaco"></div>
@@ -154,6 +154,7 @@
 <script src="problems.js"></script>
 <script src="dsl-assist.js"></script>
 <script src="setup.js"></script>
+<script src="readiness.js"></script>
 <script src="study.js"></script>
 <script src="canvas/vocabulary.js"></script>
 <script src="canvas/layout.js"></script>
@@ -182,6 +183,13 @@
 <script src="gapsview.js"></script>
 <script src="invariantsview.js"></script>
 <script src="deployview.js"></script>
+<script src="runtime/kinds.js"></script>
+<script src="runtime/engine.js"></script>
+<script src="runtime/actions.js"></script>
+<script src="runtime/scenarios.js"></script>
+<script src="runtime/index.js"></script>
+<script src="runtime/overlay.js"></script>
+<script src="playview.js"></script>
 <script src="change.js"></script>
 <script src="premerge.js"></script>
 <script src="earlier-questions.js"></script>
@@ -214,6 +222,7 @@
 <script src="reviewview.js"></script>
 <script src="studyview.js"></script>
 <script src="setupview.js"></script>
+<script src="readinessview.js"></script>
 <script src="terminalview.js"></script>
 <script src="runcontrolview.js"></script>
 <script src="contractsview.js"></script>
