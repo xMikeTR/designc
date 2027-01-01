@@ -72,7 +72,7 @@ test('a d.notify relationship waits out the run, says the window must stay open,
   const rt = play(DSL, 5, undefined, true), tl = Screens.timeline(rt, bound('Asks whether the import is done'));
   assert.deepEqual(tl.steps.map(s => s.kind), ['waiting', 'ready']);
   assert.equal(tl.mustStayOpen, true);
-  assert.match(Screens.chip(tl, Screens.headline(tl)), /^waiting · .*keep this window open$/);
+  assert.match(Screens.chip(tl, Screens.headline(tl)), /^waiting · 7\.5 min · keep this window open$/);
   assert.match(Screens.chip(tl, tl.steps[1]), /^told after /);
 });
 

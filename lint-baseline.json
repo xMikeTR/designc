@@ -275,7 +275,7 @@
     "no-useless-assignment": 1,
     "no-useless-escape": 1,
     "promise/always-return": 1,
-    "promise/param-names": 2
+    "promise/param-names": 1
   },
   "renderer/test-scenarios.js": {
     "no-unused-vars": 1,
