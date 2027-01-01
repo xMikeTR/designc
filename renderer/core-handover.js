@@ -315,7 +315,7 @@ ${F.response || "    page.on('response', r => { if (r.status() >= 400 && r.reque
     await use();
 ${F.close}    const serious = (await new AxeBuilder({ page }).analyze()).violations.filter(v => v.impact === 'serious' || v.impact === 'critical');
     for (const v of serious) problems.push(\`accessibility (\${v.impact}): \${v.id}, \${v.nodes.length} element(s)\`);
-${F.last}    expect(problems, 'the page must run clean').toEqual([]);
+${F.last}${F.release ? `    try {\n      expect(problems, 'the page must run clean').toEqual([]);\n    } finally {\n  ${F.release}\n    }` : "    expect(problems, 'the page must run clean').toEqual([]);"}
   }, { auto: true }],
 });
 
