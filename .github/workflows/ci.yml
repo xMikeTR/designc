@@ -56,4 +56,4 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
       - name: Scan history
-        run: "$RUNNER_TEMP/gitleaks" git --redact -v --config .gitleaks.toml .
+        run: $RUNNER_TEMP/gitleaks git --redact -v --config .gitleaks.toml .
