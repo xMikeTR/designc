@@ -24,7 +24,7 @@ const Metamodel = (() => {
       if (!isObj(data[t])) bad(t, 'missing or not a map of properties');
       for (const [key, p] of Object.entries(data[t])) {
         const where = `${t} ${key}`;
-        if (!/^d\.[a-z][a-z0-9.]*$/.test(key)) bad(where, `"${key}" is not a d.* property name`);
+        if (!/^d\.[a-z][a-z0-9._]*$/.test(key)) bad(where, `"${key}" is not a d.* property name`);
         if (!isObj(p)) bad(where, 'expected a map (kind, values, ...)');
         for (const f of Object.keys(p)) if (!FIELDS.includes(f)) bad(where, `unknown field "${f}" (expected ${FIELDS.join(', ')})`);
         if (!KINDS.includes(p.kind)) bad(where, `field "kind" must be one of ${KINDS.join(' | ')}, got ${JSON.stringify(p.kind)}`);

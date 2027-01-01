@@ -236,6 +236,26 @@ const MetamodelData = {
   "d.repo": {
    "kind": "str"
   },
+  "d.telemetry.service": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "OpenTelemetry service.name of this element (the same value is App Insights cloud_RoleName and New Relic appName). Matches measured data to it."
+  },
+  "d.telemetry.apim.api": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The APIM ApiId of this element. Matches measured gateway data to it."
+  },
+  "d.telemetry.warehouse": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The Snowflake WAREHOUSE_NAME of this element (not case sensitive). Matches measured query data to it."
+  },
+  "d.telemetry.query_tag": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The Snowflake QUERY_TAG this element sets on its queries. Says which element a measured query came from."
+  },
   "d.risk": {
    "kind": "enum",
    "values": [
