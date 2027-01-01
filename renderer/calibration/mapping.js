@@ -47,7 +47,45 @@ const CalibrationMapping = (() => {
   // The ambiguity as the strings that go in a calibration file's `unmapped`.
   const ambiguousNotes = index => index.ambiguous.map(a => `ambiguous ${a.field} "${a.value}": claimed by ${a.keys.join(', ')}`);
 
-  const m = { FIELDS, build, relationships, ambiguousNotes };
+  // ---- suggest: which element a telemetry name probably belongs to, for elements that have no d.telemetry.* property yet ----
+  // Which element kinds a field's name may be proposed for (the kinds of metamodel/designc.yaml d.kind).
+  const KIND_FIT = { warehouse: ['snowflake'], api: ['apim'], service: ['service', 'worker', 'frontdoor', 'apim', 'db'], queryTag: ['job', 'worker', 'service'] };
+  const squash = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '');
+  // 2 = the same after squashing, 1 = one contains the other and the shorter is 4+ characters, 0 = no match
+  function strengthOf(value, label) {
+    const a = squash(value), b = squash(label);
+    if (!a || !b) return 0;
+    if (a === b) return 2;
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+    return s.length >= 4 && l.includes(s) ? 1 : 0;
+  }
+
+  // names: [{field, value, count}] as a source's names(data) gives; elements: [{key, kind, name, props}]; fit: optional {field: [kind]} replacing KIND_FIT.
+  // Returns {suggestions: [{field, value, key, prop, strength: 'strong'|'weak', count}], unsure: [{field, value, keys}]}. A suggestion needs exactly
+  // one best candidate at the best strength; a name already claimed by an element, or a field an element already sets, is left alone.
+  function suggest(names, elements, fit) {
+    const kindFit = fit || KIND_FIT, index = build(elements || []), out = { suggestions: [], unsure: [] }, seen = new Set(), drafts = [];
+    for (const n of names || []) {
+      if (!n || !FIELDS[n.field] || n.value == null || String(n.value).trim() === '') continue;
+      const id = `${n.field}\u0000${norm(n.field, n.value)}`; if (seen.has(id)) continue; seen.add(id);
+      if (index.lookup(n.field, n.value) || index.ambiguous.some(a => a.field === n.field && a.value === norm(n.field, n.value))) continue;
+      const cands = (elements || []).filter(e => (kindFit[n.field] || []).includes(e.kind) && !(e.props && e.props[FIELDS[n.field]] != null && String(e.props[FIELDS[n.field]]).trim() !== ''))
+        .map(e => ({ e, s: Math.max(strengthOf(n.value, e.key), strengthOf(n.value, e.name)) })).filter(c => c.s > 0);
+      if (!cands.length) continue;
+      const best = Math.max(...cands.map(c => c.s)), top = cands.filter(c => c.s === best);
+      drafts.push({ field: n.field, value: String(n.value).trim(), keys: top.map(c => c.e.key), strength: best === 2 ? 'strong' : 'weak', count: n.count || 0 });
+    }
+    // two names proposing the same element for the same field cannot both be right: both become unsure
+    const taken = new Map();
+    for (const d of drafts) if (d.keys.length === 1) { const k = `${d.field}\u0000${d.keys[0]}`; taken.set(k, (taken.get(k) || 0) + 1); }
+    for (const d of drafts) {
+      if (d.keys.length === 1 && taken.get(`${d.field}\u0000${d.keys[0]}`) === 1) out.suggestions.push({ field: d.field, value: d.value, key: d.keys[0], prop: FIELDS[d.field], strength: d.strength, count: d.count });
+      else out.unsure.push({ field: d.field, value: d.value, keys: d.keys });
+    }
+    return out;
+  }
+
+  const m = { FIELDS, KIND_FIT, build, relationships, ambiguousNotes, suggest };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

@@ -5,9 +5,9 @@
 // disk is written only by save(), which is blocked while playing. ▶ snapshots the text of the model files; ■ either keeps the edits (save) or puts the snapshot back.
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
-  cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
+  sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
 A.play = { on: false, snap: null };
-A.calibration = { files: [], bad: [], sources: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
+A.calibration = { files: [], bad: [], sources: [], notes: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
 const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
 const PLAY_DRAW_MS = 250;   // the overlay is redrawn about four times a second; the run itself ticks every Runtime.DT
@@ -147,8 +147,8 @@ function playClockText() {
 // play/calibration/*.json (main: calibration-io.js) are read when ▶ starts and after a refresh. A file that does not validate against the
 // model is ignored and named in a warning; entries that map to no element are listed in the run bar.
 async function playCalLoad() {
-  try { const r = await host.calibrationLoad(); A.calibration = { files: r.files || [], bad: r.bad || [], sources: r.sources || [] }; }
-  catch { A.calibration = { files: [], bad: [], sources: [] }; }
+  try { const r = await host.calibrationLoad(); A.calibration = { files: r.files || [], bad: r.bad || [], sources: r.sources || [], notes: r.notes || [] }; }
+  catch { A.calibration = { files: [], bad: [], sources: [], notes: [] }; }
 }
 function playCalWarn(cal) {
   const V = PlayView, bad = [...cal.bad, ...(A.calibration.bad || []).map(b => ({ name: b.name, errors: [b.error] }))];
@@ -160,13 +160,38 @@ function playCalWarn(cal) {
 async function playCalRefresh() {
   const V = PlayView; if (!A.play.on || !A.model) return;
   const g0 = Runtime.load({ model: A.model }).graph, els = CalibrationPlay.elementsOf(g0, A.model), rels = CalibrationPlay.relationsOf(g0);
+  const sug = { suggestions: [], unsure: [] };
+  await playCalLoad();   // detect again first: an export dropped in telemetry/ while Play runs is picked up by this click
+  if (!(A.calibration.sources || []).length) toast('No telemetry export found in telemetry/ (Snowflake QUERY_HISTORY, App Insights or New Relic).', 'warning');
   for (const source of A.calibration.sources || []) {
     let r; try { r = await host.calibrationRefresh(source, els, rels); } catch (e) { r = { error: e.message }; }
     if (r.error) { toast(`Calibration from ${source}: ${r.error}${r.errors ? ' ' + r.errors.slice(0, 3).join('; ') : ''}`, 'warning'); continue; }
+    if (r.suggest) for (const k of ['suggestions', 'unsure']) for (const x of r.suggest[k] || []) if (!sug[k].some(y => y.field === x.field && y.value === x.value)) sug[k].push(x);
     const n = Object.values(r.file.elements).reduce((t, p) => t + Object.keys(p).length, 0);
     toast(`Calibrated from ${source}: ${n} measured param${n === 1 ? '' : 's'}. Play now runs on them; the model is not changed.`, 'info');
   }
+  V.sug = sug;
   await playCalLoad(); V.calKey = ''; playSync(true); playDraw();
+}
+// Map a suggested name onto its element: the d.telemetry.* property goes into the sandbox buffer through the same approval card as Keep this. Nothing is written without the card.
+// Edits go from the bottom of the file up so a line-addressed element is not moved by the one before it. After they land, the refresh runs again so the measured values appear.
+async function playMap(items) {
+  const V = PlayView; if (!V.rt || !items.length) return;
+  if (modelSpans()) return toast(spansRefusal(), 'warning');
+  const before = ensureModelBuffer().model.getValue(); let after = before;
+  const ordered = [...items].sort((a, b) => ((A.model.elements.get(b.key) || {}).line || 0) - ((A.model.elements.get(a.key) || {}).line || 0));
+  try { for (const x of ordered) { const el = A.model.elements.get(x.key); after = DesigncCanvas.dsl.setProperty(after, { kind: 'element', ref: el.ident || { line: el.line, name: el.name } }, x.prop, x.value).text; } }
+  catch (e) { return toast(`Cannot propose it: ${e.message}`, 'warning'); }
+  const title = items.length === 1 ? `Set ${items[0].prop} "${items[0].value}" on ${items[0].key}` : `Map ${items.length} telemetry names to elements`;
+  return proposeCard('play_map', { title, detail: `${items.map(x => `${x.key}: ${x.prop} = ${x.value}`).join('; ')}. Matched by name from the telemetry export; it goes to the sandbox, and Stop, then Keep, writes it to the model.`, dsl: { before, after },
+    preview: `<div class="diffhead">${esc(A.cfg.model)}</div>${diffHTML(...croppedDiff(before, after))}`,
+    apply: async () => {
+      if (ensureModelBuffer().model.getValue() !== before) throw new Error('The model changed since this was proposed. Press Map again.');
+      canvasHostFor().setText(after, { label: title });
+      for (let i = 0; i < 40 && items.some(x => ((A.model.elements.get(x.key) || { props: {} }).props[x.prop] || '') !== x.value); i++) await new Promise(resolve => setTimeout(resolve, 50));
+      playCalRefresh();
+      return `${title}. It is in the sandbox; the measured values follow.`;
+    } });
 }
 // The provenance of each param Play shows for an element, with Keep this on a measured one. The popover carries it (the runtime's popover stays pure).
 function playCalHtml(sel) {
@@ -182,13 +207,15 @@ function playCalHtml(sel) {
 // The run bar's calibration line: which files are in, what is measured, what mapped to nothing. Rebuilt only when it changes (a details box stays open).
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
-  const cfgd = (A.calibration.sources || []).length, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
-  const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes]);
+  const cfgd = (A.calibration.sources || []).length, notes = A.calibration.notes || [], sug = V.sug || { suggestions: [], unsure: [] }, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
+  const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes, notes, sug]);
   if (key === V.calKey) return; V.calKey = key;
-  if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = ''; return; }
+  if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = `<span class="note">No telemetry yet: put a Snowflake QUERY_HISTORY, App Insights or New Relic export in telemetry/, then Refresh.</span> <button type="button" id="plCalRefresh" title="Look in telemetry/ for exports and calibrate from them; the model is not changed">Refresh calibration</button>${notes.length ? `<ul class="pl-calnotes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`; return; }
   const src = cal.sources.map(s => `${s.kind} ${s.from} to ${s.to}`).join(', ') || 'none yet';
-  const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`)].join('');
-  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? ' <button type="button" id="plCalRefresh" title="Read the telemetry export named in designc.json calibration and rewrite play/calibration; the model is not changed">Refresh calibration</button>' : ''}`;
+  const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
+  const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };
+  const sugHtml = sug.suggestions.length || sug.unsure.length ? `<div class="pl-sug"><b>Suggested mappings</b>${sug.suggestions.length > 1 ? ' <button type="button" id="plMapAll">Map all</button>' : ''}<ul>${sug.suggestions.map((x, i) => `<li>${esc(x.value)} → ${esc(x.key)}${nameOf(x.key)} <span class="note">${esc(x.prop)}, ${x.strength} match, n=${x.count}</span> <button type="button" data-plmap="${i}">Map</button></li>`).join('')}${sug.unsure.map(x => `<li class="warn">${esc(x.value)}: ${esc(x.field)} of ${x.keys.map(esc).join(' or ')}? <span class="note">set d.telemetry on the right one yourself</span></li>`).join('')}</ul></div>` : '';
+  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>' : ''}${sugHtml}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
 // the person approves the diff card; a value the model has no property for becomes a work item card.
@@ -246,6 +273,8 @@ function playEnsureBar(stage) {
   bar.addEventListener('click', ev => {
     const id = ev.target.id; if (!V.rt) return;
     if (id === 'plCalRefresh') { playCalRefresh(); return; }
+    if (id === 'plMapAll') { playMap([...((V.sug || {}).suggestions || [])]); return; }
+    const mp = ev.target.closest('[data-plmap]'); if (mp) { const x = ((V.sug || {}).suggestions || [])[Number(mp.dataset.plmap)]; if (x) playMap([x]); return; }
     const rp = ev.target.closest('[data-plrp]'); if (rp) return playReplay(Number(rp.dataset.plrp));
     const tl = ev.target.closest('#plTl');
     if (tl) { const r = tl.getBoundingClientRect(); return playSetClock(((ev.clientX - r.left) / r.width) * playDay()); }
@@ -307,7 +336,7 @@ async function playBegin() {
   V.beginning = true; await playCalLoad(); V.beginning = false;
   if (A.play.on) return;
   A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
-  V.calStart = null; V.cal = null; V.calKey = ''; V.calWarn = '';
+  V.calStart = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
@@ -322,7 +351,7 @@ async function playBegin() {
 function playHalt() {
   playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
-  Object.assign(PlayView, { cal: null, calStart: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
+  Object.assign(PlayView, { sug: null, cal: null, calStart: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
 async function playEnd() {

@@ -146,7 +146,21 @@ const CalibrationAppInsights = (() => {
 
   const calibrate = (data, elements, kinds, opts = {}) => calibrateTables(data, elements, kinds, { ...opts, sourceKind: 'appinsights' });
 
-  const m = { calibrate, calibrateTables, unionLength, ownTime };
+  // The telemetry names the tables mention: [{field, value, count}] for service (cloud_RoleName of requests and dependencies) and api (gatewayLogs ApiId).
+  function names(data) {
+    const d = data && typeof data === 'object' ? data : {}, seen = new Map();
+    const add = (field, v) => {
+      if (v == null || String(v).trim() === '') return;
+      const k = `${field}\u0000${String(v).trim()}`;
+      if (!seen.has(k)) seen.set(k, { field, value: String(v).trim(), count: 0 });
+      seen.get(k).count++;
+    };
+    for (const r of [...arr(d.requests), ...arr(d.dependencies)]) if (r) add('service', r.cloud_RoleName);
+    for (const r of arr(d.gatewayLogs)) if (r) add('api', r.ApiId);
+    return [...seen.values()];
+  }
+
+  const m = { calibrate, calibrateTables, names, unionLength, ownTime };
   if (node) module.exports = m;
   return m;
 })();

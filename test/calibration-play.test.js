@@ -68,7 +68,9 @@ test('refresh: a sampleFile outside the folder (path, symlink) or a secret file 
 test('refresh: unknown source, missing config, a bad rows file; load tolerates a broken file and reports it', async () => {
   const { root, settings } = folder();
   assert.match((await Io.refresh(root, settings, '../x', elements())).error, /unknown calibration source/);
-  assert.match((await Io.refresh(root, {}, 'snowflake', elements())).error, /no calibration\.snowflake/);
+  // no designc.json block: the export in telemetry/ is detected; with none there the error says where to put one
+  assert.equal((await Io.refresh(root, {}, 'snowflake', elements())).error, undefined);
+  assert.match((await Io.refresh(fs.mkdtempSync(path.join(os.tmpdir(), 'dc-none-')), {}, 'snowflake', elements())).error, /No snowflake export: put one in telemetry\//);
   fs.writeFileSync(path.join(root, 'telemetry', 'bad.json'), '{"nope":1}');
   assert.match((await Io.refresh(root, { calibration: { snowflake: { sampleFile: 'telemetry/bad.json' } } }, 'snowflake', elements())).error, /array of rows/);
   fs.writeFileSync(path.join(root, 'telemetry', 'arr.json'), JSON.stringify(require(SAMPLE).rows));

@@ -11,8 +11,8 @@ const CalibrationPlay = (() => {
 
   // {id: {param: value}} for every param the model itself sets (the engine's from === 'model').
   const modelParams = graph0 => Object.fromEntries(graph0.nodes.map(n => [n.id, Object.fromEntries(Object.entries(n.params).filter(([, q]) => q.from === 'model').map(([k, q]) => [k, q.value]))]));
-  // [{key, kind, props}]: the design as calibration sees it (Play's inferred kind, the element's properties).
-  const elementsOf = (graph0, model) => graph0.nodes.map(n => { const e = model.elements.get(n.id); return { key: n.id, kind: n.kind, props: e ? { ...e.props } : {} }; });
+  // [{key, kind, name, props}]: the design as calibration sees it (Play's inferred kind, the element's properties).
+  const elementsOf = (graph0, model) => graph0.nodes.map(n => { const e = model.elements.get(n.id); return { key: n.id, kind: n.kind, name: e ? e.name : n.name, props: e ? { ...e.props } : {} }; });
 
   // [{from, to}]: the model's relationships by element id (live traffic edges), which the App Insights adapter needs to place a call.
   const relationsOf = graph0 => { const seen = new Set(); return graph0.edges.filter(e => { const k = `${e.src}>${e.dst}`; return seen.has(k) ? false : seen.add(k); }).map(e => ({ from: e.src, to: e.dst })); };
