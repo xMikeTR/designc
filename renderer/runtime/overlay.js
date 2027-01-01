@@ -6,13 +6,14 @@
      popoverHtml(rt, target, ...) the text and numbers for one clicked element, with the log-scale sweep for a per-item edge
      forkDiff(before, after)     how many lines differ between two {path: text} snapshots (what Stop offers to Keep)
      curveSvg(sweep, at)         time against rows, as modelled and as one batch call (log time axis)
-   Checks that always run: every per-item edge (sweep at the run bar's rows), every long job that holds slots others use, every d.notify edge, the
-   running findings, and every quality scenario (rt.evaluate). It suggests no variants. Pure. Dual-load: <script src="runtime/overlay.js"> after
+   Checks that always run: every per-item edge (sweep at the run bar's rows), every long job that holds slots others use, every d.notify edge, a person held at a polling screen
+   (wait.js), the running findings, and every quality scenario (rt.evaluate). It suggests no variants. Pure. Dual-load: <script src="runtime/overlay.js"> after
    index.js, require() from tests. */
 const RuntimeOverlay = (() => {
   const node = typeof module === 'object' && module.exports;
   const E = node ? require('./engine.js') : RuntimeEngine;
   const X = node ? require('./actions.js') : RuntimeActions;
+  const W = node ? require('./wait.js') : RuntimeWait;
   const { p, fmt: f } = E;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t = ms => (!Number.isFinite(ms) ? '-' : ms >= 1000 ? `${f(ms / 1000, ms < 10000 ? 1 : 0)} s` : `${f(ms)} ms`);
@@ -80,6 +81,7 @@ const RuntimeOverlay = (() => {
       if (shared && !j.notify) add({ key: `job:${j.id}`, status: 'unknown', target: { type: 'node', id: j.id }, title: 'Long job', why: `${holder.name} holds ${j.holds.slots} slots of ${j.holds.on.join(', ')} for ${f(j.minS / 60, 1)} to ${f(j.maxS / 60, 1)} min, and nothing says how the person learns it ended (d.notify).`, value: null });
       if (ne && !coveredNotify.has(ne.id)) add({ key: `nt:${ne.id}`, status: 'unknown', target: { type: 'edge', id: ne.id }, title: 'Told when the job ends', why: `No quality scenario says how soon the person must be told ${holder.name} ended. As modelled: ${t(j.notify.delayMs)} after it ends${j.notify.queuedMs > 1 ? `, a poll made while it runs waits up to ${t(j.notify.queuedMs)}` : ''}.`, value: j.notify.delayMs, unit: 'ms' });
     }
+    for (const c of W.checks(rt, t)) add(c);   // a person held at a screen while a long run is polled
     // the running findings
     rt.findings().forEach(([cls, text], i) => {
       if (cls === 'ok') return;

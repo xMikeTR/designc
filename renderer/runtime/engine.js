@@ -42,14 +42,15 @@ const RuntimeEngine = (() => {
     const edges = rels.map(r => {
       const dst = byId.get(r.dst), retryOff = get(r, 'd.retry') === 'none';
       const async = get(r, 'd.interaction') === 'async' || !!dst.rule.buffers;
-      return { id: r.id, src: r.src, dst: r.dst, async, handoff: async || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
+      const starts = !!dst.rule.duration;   // a relationship into a long run starts it: the call returns once the run is accepted
+      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
     });
     const out = id => edges.filter(e => e.src === id), col = {}, cyc = new Set();
     const dfs = id => { col[id] = 1; for (const e of out(id)) { if (col[e.dst] === 1) cyc.add(e); else if (!col[e.dst]) dfs(e.dst); } col[id] = 2; };
     const sources = nodes.filter(n => n.rule.source);
     sources.forEach(n => col[n.id] || dfs(n.id));
     nodes.forEach(n => col[n.id] || dfs(n.id));
-    const live = edges.filter(e => !cyc.has(e) && !e.notify);   // a d.notify edge is how someone is told, not traffic: actions.js reads it
+    const live = edges.filter(e => !cyc.has(e) && !e.notify && !e.starts);   // a d.notify edge is how someone is told, a starts edge begins a run: neither is traffic (actions.js and wait.js read them)
     const indeg = Object.fromEntries(nodes.map(n => [n.id, 0]));
     live.forEach(e => indeg[e.dst]++);
     const q = nodes.filter(n => !indeg[n.id]).map(n => n.id), order = [];
@@ -115,6 +116,12 @@ const RuntimeEngine = (() => {
     const ns = g.nodes.filter(n => n.rule.start && !n.down);
     ns.forEach(n => n.rule.start(n, state.s[n.id], { p }));
     applyHolds(g, state); return ns.length;
+  }
+
+  // Begins the run on one node (by id) through its rule's start. Returns whether it started.
+  function startRun(g, state, id) {
+    const n = g.byId.get(id); if (!n || !n.rule.start || n.down) return false;
+    n.rule.start(n, state.s[id], { p }); applyHolds(g, state); return true;
   }
 
   // ---------- one tick ----------
@@ -211,7 +218,7 @@ const RuntimeEngine = (() => {
     return { text: `${d > 0 ? '+' : '-'}${fmt(Math.abs(d), Math.abs(d) < 10 ? 1 : 0)}`, cls: d * dir > 0 ? 'better' : 'worse' };
   }
 
-  const m = { DT, MAXMS, build, newState, step, metrics, callOf, findings, coldStart, startRuns, applyHolds, delta, fmt, p, sumTries };
+  const m = { DT, MAXMS, build, newState, step, metrics, callOf, findings, coldStart, startRuns, startRun, applyHolds, delta, fmt, p, sumTries };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();
