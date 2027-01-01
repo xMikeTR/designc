@@ -3,12 +3,22 @@
 // validates them and builds the program and arguments. A renderer never supplies a program. Pure: no I/O, so it can be tested.
 // ctx: {root, factory (designc.json factory: a path or {command}), repo (absolute app folder or null), designc (this app's folder, for --designc), scripts {record, import, install}, nodeExe, nodeEnv, codegenDir (absolute)}.
 const path = require('path');
+const CodeIssues = require('./renderer/code-issues.js');
 
 const SAFE = /^[A-Za-z0-9._-]+$/;
 const oneLine = v => typeof v === 'string' && v !== '' && !/[\r\n\0]/.test(v);
 const factoryExe = f => { const c = typeof f === 'string' ? f : f && typeof f.command === 'string' ? f.command : null; return c && c.trim() ? c.trim() : 'factory-s2'; };
 // One line for the output header only: it is shown so the person can see exactly what runs. It is never executed.
 const show = (exe, args, win32) => [exe, ...args].map(p => (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(p) ? p : win32 ? `'${p.replace(/'/g, "''")}'` : `'${p.replace(/'/g, `'\\''`)}'`)).join(' ');
+
+// The one fixed install command for a scanner on this platform (the same table Set up shows), as {exe, args}, or null when the tool is unknown
+// or its package manager (the first word) is not on this machine. `has(exe)` says whether a program is on PATH; absent means assume it is.
+function scannerInstall(tool, platform, has) {
+  if (!CodeIssues.TOOLS.includes(tool)) return null;
+  const w = CodeIssues.installFor(tool, platform).split(' ').filter(Boolean);
+  if (!w.length || (typeof has === 'function' && !has(w[0]))) return null;
+  return { exe: w[0], args: w.slice(1) };
+}
 
 // {steps: [{exe, args, env?}], display} or {error}. Steps run in order and stop at the first that fails.
 function build(kind, p, ctx, win32 = process.platform === 'win32') {
@@ -47,8 +57,12 @@ function build(kind, p, ctx, win32 = process.platform === 'win32') {
   } else if (kind === 'parity-chromium') {
     const bad = need(ctx.scripts.install, 'Playwright'); if (bad) return bad;
     steps = [node(ctx.scripts.install, ['install', 'chromium'])];
+  } else if (kind === 'scanner-install') {
+    const c = scannerInstall(p.tool, ctx.platform || process.platform, ctx.has);
+    if (!c) return { error: `${CodeIssues.NAME[p.tool] || 'That scanner'} cannot be installed from here: no supported package manager was found on this machine. Set up, Code scanners shows the command to run yourself.` };
+    steps = [c];
   } else return { error: 'Unknown command.' };
   return { steps, mkdir: steps.mkdir || null, display: steps.map(s => show(s.exe === ctx.nodeExe ? 'node' : s.exe, s.args, win32)).join(win32 ? ' ; ' : ' && ') };
 }
 
-module.exports = { build, show, factoryExe };
+module.exports = { build, show, factoryExe, scannerInstall };

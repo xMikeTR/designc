@@ -16,8 +16,8 @@ const CodeIssues = (() => {
   // Shown with a Copy button. designc never runs these.
   const INSTALL = {
     gitleaks: { win32: 'scoop install gitleaks', darwin: 'brew install gitleaks', linux: 'brew install gitleaks' },
-    osv: { win32: 'scoop install osv-scanner', darwin: 'brew install osv-scanner', linux: 'go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest' },
-    semgrep: { win32: 'python -m pip install semgrep', darwin: 'brew install semgrep', linux: 'python3 -m pip install semgrep' },
+    osv: { win32: 'scoop install osv-scanner', darwin: 'brew install osv-scanner', linux: 'brew install osv-scanner' },
+    semgrep: { win32: 'python -m pip install semgrep', darwin: 'brew install semgrep', linux: 'pipx install semgrep' },
   };
   const installFor = (tool, platform) => (INSTALL[tool] || {})[platform] || (INSTALL[tool] || {}).linux || '';
   const RANK = { critical: 0, high: 1, medium: 2, low: 3 };

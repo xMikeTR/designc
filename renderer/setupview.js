@@ -59,7 +59,9 @@ async function openSetup() {
 }
 
 // Set up opened at the UI pack section (the Pin toast and the screen-spec step lead here).
-const setupUiPackOpen = () => openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-uipack'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+// Set up opened at one section: llm, langfuse, dispatch, references, scanners, uipack, ux ...
+const openSetupAt = sec => openSetup().then(() => setTimeout(() => { const s = document.getElementById(`suSec-${sec}`); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+const setupUiPackOpen = () => openSetupAt('uipack');
 
 async function setupCheckModel() {
   SU.modelExists = !!SU.draft.model && Setup.validate({ model: SU.draft.model }).length === 0 && await host.exists(SU.draft.model.trim());
@@ -73,10 +75,19 @@ async function setupLayoutPlan() {
 }
 async function setupRefreshEnv() {
   try { SU.env = await host.setupEnv(Setup.envNames(SU.draft)); } catch { SU.env = {}; }
+  try { SU.keys = await host.secretsStatus(); } catch { SU.keys = null; }
   SU.adc = !SU.skip.llm && Llm.provider(SU.draft.llm) === 'vertex' ? await host.setupAdc().catch(e => ({ error: 'no_adc', hint: e.message })) : null;
 }
 const setupDraft = () => ({ kind: SU.draft.kind, model: ['study', 'domain', 'ui'].includes(SU.draft.kind) ? '' : SU.draft.model, llm: SU.skip.llm ? null : SU.draft.llm, langfuse: SU.skip.langfuse ? null : SU.draft.langfuse, references: SU.draft.references, dispatch: SU.draft.dispatch, data: SU.draft.kind === 'design' ? SU.draft.data : null, uiPacks: SU.draft.kind === 'design' ? SU.draft.uiPacks : null, uiRequired: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiRequired : null, uiLayout: SU.draft.kind === 'design' && SU.draft.uiOk ? SU.draft.uiLayout : null, scanOnExtract: SU.draft.kind === 'design' && SU.draft.auditOk ? SU.draft.scanOnExtract : null, ux: ['design', 'ui'].includes(SU.draft.kind) && SU.draft.uxOk ? SU.draft.ux : null });
 
+async function setupKeyAction(t) {
+  const save = t.matches('[data-su-keysave]'), n = save ? t.dataset.suKeysave : t.dataset.suKeyrm; SU.keyErr = SU.keyErr || {};
+  const input = save ? document.getElementById(`suKey-${n}`) : null;
+  let r; try { r = save ? await host.secretsSet(n, input ? input.value : '') : await host.secretsRemove(n); } catch { r = { error: 'failed', message: 'designc could not reach the keychain.' }; }
+  if (input && r && r.ok) { input.value = ''; delete (SU.pendingKeys || {})[n]; }
+  SU.keyErr[n] = r && r.error ? (r.message || (save ? 'Could not save the key.' : 'Could not remove the key.')) : '';
+  await setupRefreshEnv(); renderSetup();
+}
 function setupAdcHtml() {
   const a = SU.adc; if (!a) return '';
   if (a.ok) return '<div class="su-env ok"><span class="dot pass"></span>Google credentials are available through <code>gcloud</code>.</div>';
@@ -86,9 +97,17 @@ function setupAdcHtml() {
 function setupEnvHtml(kind) {
   if (SU.skip[kind]) return '';
   if (kind === 'llm' && Llm.provider(SU.draft.llm) === 'vertex') return setupAdcHtml();
-  return Setup.envNames({ [kind]: SU.draft[kind] }).filter(n => Setup.ENV_NAME.test(n)).map(n => SU.env[n]
-    ? `<div class="su-env ok"><span class="dot pass"></span><code>${esc(n)}</code> is set</div>`
-    : `<div class="su-env"><span class="dot fail"></span><code>${esc(n)}</code> is not set. Add this line to <code>~/.profile</code>, then log out and in (or restart designc from a shell that has it):<pre>${esc(Setup.exportLine(n) || '')}</pre></div>`).join('');
+  return Setup.envNames({ [kind]: SU.draft[kind] }).filter(n => Setup.ENV_NAME.test(n)).map(setupKeyHtml).join('');
+}
+// One variable: set in the environment (an override), stored in the system keychain (Remove), or not set (save it here, or export it).
+// The key travels from the password box to main once; the page never gets it back.
+function setupKeyHtml(n) {
+  const st = SU.env[n] || { set: false, from: null }, keys = SU.keys, err = (SU.keyErr || {})[n];
+  if (st.from === 'env') return `<div class="su-env ok"><span class="dot pass"></span><code>${esc(n)}</code> is set. Set in your environment</div>`;
+  if (st.from === 'keychain') return `<div class="su-env ok"><span class="dot pass"></span><code>${esc(n)}</code> is set. Stored in the system keychain<button class="l" data-su-keyrm="${esc(n)}">Remove</button></div>`;
+  const why = err || (keys && !keys.canStore ? keys.reason : '');
+  const save = keys && keys.canStore ? `<label class="su-keybox">Save key on this computer <input type="password" id="suKey-${esc(n)}" autocomplete="off" spellcheck="false" aria-label="Key for ${esc(n)}" value="${esc((SU.pendingKeys || {})[n] || '')}"><button class="l" data-su-keysave="${esc(n)}">Save</button></label>` : '';
+  return `<div class="su-env"><span class="dot fail"></span><code>${esc(n)}</code> is not set.${save}${why ? `<div class="su-keywhy">${esc(why)}</div>` : ''} To use your environment instead, add this line to <code>~/.profile</code>, then log out and in (or restart designc from a shell that has it):<pre>${esc(Setup.exportLine(n) || '')}</pre></div>`;
 }
 function setupResultHtml(kind) {
   const r = SU.results[kind];
@@ -252,6 +271,7 @@ function renderSetup() {
   const modelErr = SU.errors.find(e => e.field === 'model');
   el.innerHTML = `<div class="dash su"><h1>Set up this folder</h1>
     <p class="lede">These settings go in <code>designc.json</code> in ${esc(A.root ? A.root.name : 'this folder')}. Keys stay in your environment: the file holds only the names of the variables, so it is safe to commit. Skip anything you don't need yet; you can come back from Help, Open settings.</p>
+    ${readinessSetupLink()}
     ${SU.invalid ? `<div class="su-res err">designc.json is not valid JSON (${esc(SU.invalid)}). Fix it in the editor before saving here, so nothing in it is lost. <button class="l" data-su-open>Open designc.json</button></div>` : ''}
     <div class="block su-sec"><h3>What this folder is</h3><div class="note">A design registry holds a model and its gate. A study notebook holds topics you are learning about before you decide; it has no model, and a project registry drafts decisions from its settled topics.</div><div class="su-body">
       <label class="su-check"><input type="radio" name="suKind" data-su-kind="design" ${SU.draft.kind === 'design' ? 'checked' : ''}> Design registry</label>
@@ -328,6 +348,10 @@ async function setupTest(kind) {
   SU.busy = ''; await setupRefreshEnv(); renderSetup();
 }
 
+// A typed but unsaved key survives re-renders (kept here in the page, cleared on a successful save).
+document.addEventListener('input', e => {
+  const k = e.target.id && /^suKey-/.test(e.target.id) ? e.target : null; if (k) (SU.pendingKeys = SU.pendingKeys || {})[k.id.slice(6)] = k.value;
+});
 document.addEventListener('input', e => {
   const t = e.target.closest('[data-su]'); if (!t || !SU.draft) return;
   const [kind, f, g] = t.dataset.su.split('.');
@@ -360,7 +384,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('click', e => {
   if (A.active !== 'special:setup') return;
-  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-sendoff], [data-su-scancheck], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest]'); if (!t) return;
+  const t = e.target.closest('[data-su-test], [data-su-save], [data-su-open], [data-su-adc], [data-su-sendoff], [data-su-scancheck], [data-su-refadd], [data-su-refdel], [data-su-refpick], [data-su-uipick], [data-su-s2], [data-su-cmdcheck], [data-su-manifest], [data-su-keysave], [data-su-keyrm]'); if (!t) return;
   if (t.matches('[data-su-refadd]')) { const data = t.dataset.suRefadd === 'data'; SU.draft.references.push({ key: SU.draft.references.length ? '' : data ? 'warehouse' : 'wpf', path: '', kind: data ? 'data' : 'legacy', adapter: 'auto', roots: '' }); return renderSetup(); }
   if (t.matches('[data-su-refdel]')) { SU.draft.references.splice(+t.dataset.suRefdel, 1); return renderSetup(); }
   if (t.matches('[data-su-manifest]')) return host.chooseManifest().then(p => { if (p) { SU.draft.data.manifest = p; SU.errors = []; renderSetup(); } });
@@ -380,6 +404,7 @@ document.addEventListener('click', e => {
   if (t.matches('[data-su-scancheck]')) return setupScannersCheck().then(renderSetup);
   if (t.matches('[data-su-sendoff]')) return setupSendOffCheck().then(renderSetup);
   if (t.matches('[data-su-adc]')) return setupRefreshEnv().then(renderSetup);
+  if (t.matches('[data-su-keysave], [data-su-keyrm]')) return setupKeyAction(t);
   if (t.dataset.suTest) return setupTest(t.dataset.suTest);
   if (t.matches('[data-su-save]')) return setupSave();
   if (t.matches('[data-su-open]')) return openFile('designc.json');

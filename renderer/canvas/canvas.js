@@ -164,14 +164,21 @@
     const MARK = { bad: 'var(--err,#b3392b)', unknown: 'var(--warn,#9e6310)', ok: 'var(--ok,#1a7f37)' }, GL = { bad: '✗', unknown: '?', ok: '✓' };
     const LNC = { bad: 'var(--err,#b3392b)', warn: 'var(--warn,#9e6310)' };
     function markSVG(mk, x, y) { return mk ? `<g class="dcv-ov-mark" data-mark="${mk.status}"><title>${esc(mk.why)}</title><circle cx="${x}" cy="${y}" r="9" fill="${MARK[mk.status]}"/><text x="${x}" y="${y + 4.5}" class="dcv-badge">${GL[mk.status]}</text></g>` : ''; }
+    // Zoomed out, a box keeps one line, the worst it has (all of them are in its popover), so the lines of boxes near each other do not run together.
+    const OV_FULL = 0.75;
+    const ovLines = o => (S.zoom >= OV_FULL || o.lines.length < 2 ? o.lines : [o.lines.find(l => l.cls === 'bad') || o.lines.find(l => l.cls === 'warn') || o.lines[0]]);
     function nodeOverlay(o, p) {
       const load = o.load == null ? '' : `<rect class="dcv-ov-bar" x="${p.x + 1}" y="${p.y + H - 5}" width="${(W - 2) * Math.min(1, o.load)}" height="4" rx="2" fill="${o.load > 0.9 ? MARK.unknown : 'var(--ok,#1a7f37)'}"/>`;
-      const lines = o.lines.map((l, i) => `<text x="${p.x + W / 2}" y="${p.y + H + 14 + i * 12}" class="dcv-ov-line"${l.cls && LNC[l.cls] ? ` style="fill:${LNC[l.cls]}"` : ''}>${esc(trunc(l.text, 44))}</text>`).join('');
+      const lines = ovLines(o).map((l, i) => `<text x="${p.x + W / 2}" y="${p.y + H + 14 + i * 12}" class="dcv-ov-line"${l.cls && LNC[l.cls] ? ` style="fill:${LNC[l.cls]}"` : ''}>${esc(trunc(l.text, 44))}</text>`).join('');
       return `<g class="dcv-ov">${load}${lines}${markSVG(o.mark, p.x + 2, p.y + 2)}</g>`;
     }
-    function edgeOverlay(o, mx, my) {
+    // An arrow's chip moves down past the chips and box lines already placed (`taken`, boxes in world units), so two never sit on top of each other.
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    function edgeOverlay(o, mx, my, taken) {
       if (!o.label && !o.mark) return '';
       const w = Math.min(300, o.label.length * 5.6 + 10);
+      for (let n = 0; n < 6 && taken.some(t => hits(t, { x: mx - w / 2 - 13, y: my + 4, w: w + 13, h: 15 })); n++) my += 17;
+      taken.push({ x: mx - w / 2 - 13, y: my + 4, w: w + 13, h: 15 });
       return `<g class="dcv-ov">${o.label ? `<rect x="${mx - w / 2}" y="${my + 4}" width="${w}" height="15" rx="7" class="dcv-ov-chip"/><text x="${mx}" y="${my + 15}" class="dcv-ov-line">${esc(o.label)}</text>` : ''}${markSVG(o.mark, mx - w / 2 - 4, my + 11)}</g>`;
     }
     function renderSVG() {
@@ -189,6 +196,8 @@
         const on = S.sel && S.sel.kind === 'element' && S.sel.id === b.el.id;
         h += `<g class="dcv-boundary${on ? ' is-sel' : ''}" data-id="${esc(b.el.id)}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="6"/><text x="${b.x + 12}" y="${b.y + 21}" class="dcv-blabel">${esc(b.el.name)} <tspan class="dcv-bkind">[${KIND_LABEL[b.el.kind]}]</tspan></text></g>`;
       }
+      const taken = [];   // the boxes' own overlay lines, so an arrow chip moves off them
+      if (ov) for (const [id, o] of Object.entries(ov.nodes)) { const p = S.pos.get(id); if (!p) continue; ovLines(o).forEach((l, i) => { const w = Math.min(44, l.text.length) * 5.6; taken.push({ x: p.x + W / 2 - w / 2, y: p.y + H + 4 + i * 12, w, h: 12 }); }); }
       const lanes = new Map(), lane = new Map();   // arrows between the same two boxes run side by side, so each can be seen and clicked
       m.rels.forEach(r => { const k = [r.src, r.dst].sort().join('\0'); lane.set(r, lanes.get(k) || 0); lanes.set(k, (lanes.get(k) || 0) + 1); });
       m.rels.forEach((r, i) => {
@@ -201,7 +210,7 @@
         const color = isSel ? 'var(--accent,#2c5aa0)' : sev ? SEV[sev] : 'var(--ink3,#7b8899)';
         const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
         h += `<g class="dcv-edge${m.outside.has(r.src) || m.outside.has(r.dst) ? ' is-outside' : ''}" data-rel="${i}"><line class="dcv-hit" x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}"/><line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${color}" stroke-width="${isSel ? 2.6 : sev ? 1.9 : 1.4}"${async_ ? ' stroke-dasharray="6 4"' : ''} marker-end="url(#dcv-mk-${isSel ? 'sel' : sev || 'n'})"/>${r.description ? `<text x="${mx}" y="${my - 6}" class="dcv-elabel" style="fill:${sev ? color : ''}">${esc(trunc(r.description, 30))}</text>` : ''}</g>`;
-        if (ov && ov.edges[r.id]) ovH += edgeOverlay(ov.edges[r.id], mx, my);
+        if (ov && ov.edges[r.id]) ovH += edgeOverlay(ov.edges[r.id], mx, my, taken);
       });
       for (const e of L.leavesOf(m)) {
         const p = S.pos.get(e.id); if (!p) continue;

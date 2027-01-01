@@ -166,7 +166,7 @@ const RuntimeOverlay = (() => {
     if (e.calls === 'per-item' || fixed) {
       const sw = rt.sweep({ from: e.src, items: [...new Set([...X.DEFAULT_ROWS, rows])].sort((a, b) => a - b) }), at = sw && sw.rows.find(r => r.items === rows);
       if (sw && at) body += `<p id="plRead"><b>${f(rows)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>${curveSvg(sw, at)}
-        <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls per-item, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
+        <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls ${esc(e.calls)}${fixed && e.calls !== 'per-item' ? ' (was per-item)' : ''}, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
     }
     if (e.notify) body += jobHtml(rt.job({ edge: e.id }));
     return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>

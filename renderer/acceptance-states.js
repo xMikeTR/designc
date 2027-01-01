@@ -153,7 +153,8 @@ export async function expectText(page: { locator(s: string): { innerText(): Prom
     types: '; declared: Declared[]; setUp: (state?: PageState) => Promise<void>',
     fixtures: String.raw`  declared: async ({}, use) => { await use([]); },
   // Puts the page in a state: each source answers as the state says, on whatever host serves it unless the spec names one (the page and its
-  // API are often on different ports, so the answers carry the cross-origin headers and the preflight is answered). Routes left held open are released when the test ends.
+  // API are often on different ports, so the answers carry the cross-origin headers and the preflight is answered). Routes left held open are released
+  // by watch, after it has judged the page: released earlier, a held request goes to the real host while the checks still listen.
   setUp: async ({ page, declared }, use) => {
     await use(async (state?: PageState) => {
       for (const r of [...(state?.routes ?? [])].reverse()) { // the first source listed wins, as in the page tests
@@ -174,11 +175,11 @@ export async function expectText(page: { locator(s: string): { innerText(): Prom
         });
       }
     });
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
   },
 `,
     watchArgs: ', declared',
     watchTail: ', testInfo',
+    release: "    await page.unrouteAll({ behavior: 'ignoreErrors' });",
     open: String.raw`    const loadFailures: { url: string; text: string }[] = []; // browser lines for a failed load, judged at the end
     const setUpFailures = new Set<string>(); // URLs the case itself made fail (declared method and URL, answered 500)
 `,
