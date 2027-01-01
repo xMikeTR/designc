@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /* Size and CRAP ratchet. Two rules, both "block on growth only"; the baseline is ratchet-baseline.json.
    1. Size: a source file over 1000 lines blocks when it is new. A file already over 1000 is frozen at its line count: it may shrink, never grow.
-   2. CRAP, per function: CRAP = comp^2 * (1 - cov)^3 + comp (comp = cyclomatic complexity from ESLint's `complexity` rule, cov = line coverage
-      of the function's lines, 0..1), limit 30. A function over 30 that is not in the baseline blocks. A function in the baseline may not score higher.
-      The baseline lists, per file, only the functions over 30 with their score, so the count of over-30 functions per file can only rise through a new key.
-   Function key = file + path of enclosing function names joined with ">" (`outer>inner`); an unnamed function is `<anon>`; a repeated path gets #2, #3 in source order.
+   2. CRAP, per function: CRAP = comp^2 * (1 - cov)^3 + comp (comp = cyclomatic complexity, measured by an in-process ESLint rule; cov = line
+      coverage of the function's lines, 0..1), limit 30. The baseline lists every function of complexity 6 or more (5 or less can never pass 30).
+      A function not in it that scores over 30 blocks; one in it may not score higher, nor cross 30.
+   Function key = file + path of enclosing function names joined with ">" (`outer>inner`); a function is named by its own name, or the variable,
+   property or assignment it is the value of; an unnamed one is `<anon>`; a repeated path gets #2, #3 in source order.
    Line numbers are never part of the key, so moving code does not matter; renaming a function, or adding a same-named sibling earlier in the file, does.
-   Coverage: node's lcov (coverage/lcov.info, from `npm run test:coverage`). A function with no coverage data is judged at cov 0 when its file is new to the baseline
-   (not in baseline.files), and skipped when the file is already known (as the Factory does).
+   Coverage: node's lcov (coverage/lcov.info, from `npm run test:coverage`). A function with no coverage data is judged at 0% when it is new, and at
+   its complexity (the least CRAP can be) when it is in the baseline.
    node scripts/ratchet.js                   check size, and CRAP when coverage/lcov.info exists (--require-coverage makes a missing file an error; --size-only skips CRAP)
    node scripts/ratchet.js --update          rewrite the baseline from the current state and print everything that ROSE, so a human notices
    node scripts/ratchet.js --coverage-run    run the unit tests with coverage (writes coverage/lcov.info); exits with the test exit code */
@@ -29,7 +30,7 @@ function toPosix(p) { return p.split(path.sep).join('/'); }
 function round1(n) { return Math.round(n * 10) / 10; }
 
 // ---- size ----
-function isGenerated(text) { return /GENERATED/.test(text.split('\n', 3).join('\n')); }
+function isGenerated(text) { return /^\s*(\/\*|\/\/|#)\s*GENERATED\b/m.test(text.split('\n', 3).join('\n')); }
 function lineCount(text) { let n = 0; for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++; return n; } // wc -l
 function isSourceFile(rel) { return SOURCE_EXT.test(rel) && !EXCLUDED_DIR.test(rel); }
 
@@ -46,7 +47,7 @@ function walkFiles(dir, rel = '') {
 
 function listSourceFiles() {
   let all;
-  try { all = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n'); }
+  try { all = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0'); }
   catch { all = walkFiles(ROOT); }
   return [...new Set(all.filter(Boolean))].filter(isSourceFile).filter(f => fs.existsSync(path.join(ROOT, f))).sort();
 }
@@ -71,62 +72,70 @@ function checkSize(sizes, baseSize) {
 function frozenSizes(sizes) { const o = {}; for (const [f, n] of Object.entries(sizes)) if (n > MAX_LINES) o[f] = n; return o; }
 
 // ---- complexity ----
-// ESLint reports `complexity` at the function HEAD only (endLine is the head's), so the body's end comes from RANGE_RULE, a tiny rule that reports
-// every function-like node's full range. An arrow's head is just its `=>` token, so it pairs with the innermost arrow range containing that token; any
-// other head pairs with the first range node starting inside the head (a method's head starts at its key, its function node at the `(`). Without a pair
-// the head's own end is used.
-const RANGE_RULE = 'ratchet/fn-range';
-const rangePlugin = { rules: { 'fn-range': { create(context) {
-  const report = (node) => context.report({ node, message: node.type });
-  return { FunctionDeclaration: report, FunctionExpression: report, ArrowFunctionExpression: report, StaticBlock: report, PropertyDefinition: (n) => { if (n.value) report(n); } };
-} } } };
-const before = (l1, c1, l2, c2) => l1 < l2 || (l1 === l2 && c1 <= c2);
+// One in-process ESLint rule measures every function: its cyclomatic complexity (1 + each if, ?:, &&, ||, ??, loop, case, catch, default
+// parameter, optional chain and logical assignment), its full line range and its key. Nesting comes from the syntax tree itself, so ranges
+// and parents are exact, and a child's key builds on its parent's full key (suffix included).
+const FN_RULE = 'ratchet/fn-metrics';
+const FN_TYPES = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
+const DECISIONS = ['IfStatement', 'ConditionalExpression', 'LogicalExpression', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement', 'CatchClause', 'AssignmentPattern'];
+const LOGICAL_ASSIGN = new Set(['&&=', '||=', '??=']);
+const NAMED_BY_KEY = new Set(['Property', 'MethodDefinition', 'PropertyDefinition']);
 
-// [{ name|null, comp, start, startCol, end, endCol }] in source order, from ESLint `complexity` messages (max 0 reports every function).
-function functionsFromMessages(messages) {
-  const fns = [];
-  const ranges = messages.filter(m => m.ruleId === RANGE_RULE).sort((a, b) => a.line - b.line || a.column - b.column);
-  for (const m of messages) {
-    if (m.ruleId !== 'complexity') continue;
-    const c = /^(.*?) has a complexity of (\d+)\./.exec(m.message);
-    if (!c) continue;
-    const nm = /'([^']+)'/.exec(c[1]);
-    const hEnd = m.endLine || m.line, hEndCol = m.endColumn || m.column;
-    const body = /arrow/i.test(c[1])
-      ? ranges.filter(r => r.message === 'ArrowFunctionExpression' && before(r.line, r.column, m.line, m.column) && before(hEnd, hEndCol, r.endLine, r.endColumn)).pop()
-      : ranges.find(r => r.message !== 'ArrowFunctionExpression' && before(m.line, m.column, r.line, r.column) && before(r.line, r.column, hEnd, hEndCol));
-    fns.push({ name: nm ? nm[1] : null, comp: Number(c[2]), start: m.line, startCol: m.column, end: body ? (body.endLine || body.line) : hEnd, endCol: body ? (body.endColumn || body.column) : hEndCol });
-  }
-  fns.sort((a, b) => a.start - b.start || a.startCol - b.startCol || b.end - a.end || b.endCol - a.endCol);
-  return fns;
+function keyName(k) {
+  if (k.type === 'Identifier' || k.type === 'PrivateIdentifier') return k.name;
+  return k.type === 'Literal' ? String(k.value) : null;
 }
 
-// Adds `key` to each function (see the header). Input in source order.
-function assignKeys(fns) {
+// The name a function is known by: its own, or the variable, property or assignment target it is the value of; null when unnamed.
+function fnName(node) {
+  if (node.id) return node.id.name;
+  const p = node.parent;
+  if (p.type === 'VariableDeclarator') return keyName(p.id);
+  if (NAMED_BY_KEY.has(p.type) && p.value === node && !p.computed) return keyName(p.key);
+  if (p.type === 'AssignmentExpression' && p.right === node) return p.left.type === 'MemberExpression' ? (p.left.computed ? null : keyName(p.left.property)) : keyName(p.left);
+  return null;
+}
+
+const fnPlugin = { rules: { 'fn-metrics': { create(context) {
   const stack = [], seen = new Map();
-  for (const f of fns) {
-    while (stack.length && !before(f.start, f.startCol || 0, stack[stack.length - 1].end, stack[stack.length - 1].endCol || Infinity)) stack.pop();
-    const parent = stack.length ? stack[stack.length - 1] : null;
-    const base = (parent ? parent.path + '>' : '') + (f.name || '<anon>');
+  const bump = () => { if (stack.length) stack[stack.length - 1].comp++; };
+  const enter = (node) => {
+    const parent = stack[stack.length - 1];
+    const base = (parent ? parent.key + '>' : '') + (fnName(node) || '<anon>');
     const n = (seen.get(base) || 0) + 1;
     seen.set(base, n);
-    f.path = base;
-    f.key = n === 1 ? base : `${base}#${n}`;
-    stack.push(f);
-  }
-  return fns;
+    stack.push({ node, key: n === 1 ? base : `${base}#${n}`, comp: 1 });
+  };
+  const exit = () => { const f = stack.pop(); context.report({ node: f.node, message: JSON.stringify({ key: f.key, comp: f.comp }) }); };
+  const h = {
+    SwitchCase: (n) => { if (n.test) bump(); },
+    AssignmentExpression: (n) => { if (LOGICAL_ASSIGN.has(n.operator)) bump(); },
+    MemberExpression: (n) => { if (n.optional) bump(); },
+    CallExpression: (n) => { if (n.optional) bump(); },
+  };
+  for (const t of DECISIONS) h[t] = bump;
+  for (const t of FN_TYPES) { h[t] = enter; h[`${t}:exit`] = exit; }
+  return h;
+} } } };
+
+// [{ key, comp, start, end }] in source order, from the fn-metrics messages (suppressed ones included: a lint disable must not hide a function).
+function functionsFromMessages(messages) {
+  return messages.filter(m => m.ruleId === FN_RULE)
+    .map(m => ({ ...JSON.parse(m.message), start: m.line, end: m.endLine || m.line }))
+    .sort((a, b) => a.start - b.start || b.end - a.end);
 }
 
 async function measureFunctions(files) {
   const { ESLint } = require(require.resolve('eslint', { paths: [ROOT] }));
-  const eslint = new ESLint({ cwd: ROOT, warnIgnored: false, overrideConfig: { plugins: { ratchet: rangePlugin }, rules: { complexity: ['warn', { max: 0 }], [RANGE_RULE]: 'warn' } } });
+  const eslint = new ESLint({ cwd: ROOT, warnIgnored: false, overrideConfig: { plugins: { ratchet: fnPlugin }, rules: { [FN_RULE]: 'warn' } } });
   const js = files.filter(f => /\.[cm]?js$/.test(f) && !TEST_FILE.test(f));
   const results = await eslint.lintFiles(js);
   const out = {};
   for (const r of results) {
     const rel = toPosix(path.relative(ROOT, r.filePath));
+    if (r.fatalErrorCount) throw new Error(`ratchet: cannot parse ${rel}: ${r.messages.find(m => m.fatal).message}`);
     if (isGenerated(fs.readFileSync(r.filePath, 'utf8'))) continue;
-    out[rel] = assignKeys(functionsFromMessages(r.messages));
+    out[rel] = functionsFromMessages([...r.messages, ...(r.suppressedMessages || [])]);
   }
   return out;
 }
@@ -151,44 +160,61 @@ function coverageOf(lines, fn) {
   return total ? hit / total : null;
 }
 
-function crap(comp, cov) { return round1(comp * comp * Math.pow(1 - cov, 3) + comp); }
+// Unrounded; the baseline stores it to 1 decimal, and a stored value is compared with TOLERANCE so unchanged code does not flap.
+function crap(comp, cov) { return comp * comp * Math.pow(1 - cov, 3) + comp; }
+const TOLERANCE = 0.05;
+// Complexity 5 scores exactly 30 even at 0% coverage, so it can never fail: only complexity 6 and up is tracked.
+const AT_RISK = 6;
 
-// { file: { key: score } } for every scored function; `skipped` lists { file, key } with no data in a known file.
-function scoreFunctions(funcs, lcov, knownFiles) {
-  const scores = {}, skipped = [];
-  for (const [file, fns] of Object.entries(funcs)) {
-    const known = knownFiles.has(file);
-    for (const f of fns) {
-      let cov = coverageOf(lcov[file], f);
-      if (cov === null) { if (known) { skipped.push({ file, key: f.key }); continue; } cov = 0; }
-      (scores[file] = scores[file] || {})[f.key] = crap(f.comp, cov);
-    }
+// { file: { key: { comp, score } } } for every tracked function; score is null when the lcov has no data for it.
+function scoreFunctions(funcs, lcov) {
+  const out = {};
+  for (const [file, fns] of Object.entries(funcs)) for (const f of fns) {
+    if (f.comp < AT_RISK) continue;
+    const cov = coverageOf(lcov[file], f);
+    (out[file] = out[file] || {})[f.key] = { comp: f.comp, score: cov === null ? null : crap(f.comp, cov) };
   }
-  return { scores, skipped };
+  return out;
 }
 
-function overLimit(scores) {
-  const o = {};
-  for (const [file, fns] of Object.entries(scores)) for (const [key, s] of Object.entries(fns)) if (s > MAX_CRAP) (o[file] = o[file] || {})[key] = s;
-  return o;
+// The baseline's value for a function, or undefined when it is new (own keys only: `constructor` is a real function name).
+function baseValue(baseCrap, file, key) {
+  const fns = baseCrap[file];
+  return fns && Object.hasOwn(fns, key) ? fns[key] : undefined;
 }
 
-function checkCrap(over, baseCrap) {
+// What a function is judged at now: its score; with no coverage data, 0% when it is new, and its complexity when it is not (CRAP is never below it).
+function judgedAt(fn, was) {
+  if (fn.score !== null) return fn.score;
+  return was === undefined ? crap(fn.comp, 0) : fn.comp;
+}
+
+function checkCrap(scored, baseCrap) {
   const violations = [];
-  for (const [file, fns] of Object.entries(over)) for (const [key, s] of Object.entries(fns)) {
-    const was = baseCrap[file] && baseCrap[file][key];
-    if (was === undefined) violations.push(`${file} ${key}(): CRAP ${s.toFixed(1)} > ${MAX_CRAP}, new function (crap ratchet)`);
-    else if (s > was) violations.push(`${file} ${key}(): CRAP ${s.toFixed(1)} > baseline ${was.toFixed(1)} (crap ratchet)`);
+  for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
+    const was = baseValue(baseCrap, file, key), now = judgedAt(fn, was);
+    const shown = fn.score === null ? `at least ${now.toFixed(1)} (no coverage data)` : now.toFixed(1);
+    if (was === undefined) { if (now > MAX_CRAP) violations.push(`${file} ${key}(): CRAP ${shown} > ${MAX_CRAP}, new function (crap ratchet)`); }
+    else if (now > Math.max(MAX_CRAP, was + TOLERANCE)) violations.push(`${file} ${key}(): CRAP ${shown} > baseline ${was.toFixed(1)} (crap ratchet)`);
   }
   return violations;
 }
 
-// Over-30 entries for the new baseline: current ones, plus old ones whose function still exists but had no coverage data this run.
-function nextCrap(over, baseCrap, skipped) {
+// The CRAP section of the next baseline: every tracked function at its score; one with no coverage data keeps its old value, or its worst case when new.
+function nextCrap(scored, baseCrap) {
   const out = {};
-  for (const [file, fns] of Object.entries(over)) out[file] = { ...fns };
-  for (const { file, key } of skipped) { const was = baseCrap[file] && baseCrap[file][key]; if (was !== undefined) (out[file] = out[file] || {})[key] = was; }
+  for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
+    const was = baseValue(baseCrap, file, key);
+    const v = fn.score !== null ? fn.score : (was !== undefined ? was : crap(fn.comp, 0));
+    (out[file] = out[file] || {})[key] = round1(v);
+  }
   return out;
+}
+
+function countOver(crapSection) {
+  let n = 0;
+  for (const fns of Object.values(crapSection)) for (const v of Object.values(fns)) if (v > MAX_CRAP) n++;
+  return n;
 }
 
 function sortedDeep(o) {
@@ -198,13 +224,8 @@ function sortedDeep(o) {
 
 function readBaseline() {
   const b = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {};
-  return { limits: {}, files: [], size: {}, crap: {}, ...b };
-}
-
-function worstOf(obj, n) {
-  const all = [];
-  for (const [file, fns] of Object.entries(obj)) for (const [key, s] of Object.entries(fns)) all.push({ file, key, s });
-  return all.sort((a, b) => b.s - a.s).slice(0, n);
+  delete b.files; // the old way to tell new from old; a function not in `crap` is new
+  return { limits: {}, size: {}, crap: {}, ...b };
 }
 
 function coverageRun() {
@@ -215,36 +236,43 @@ function coverageRun() {
   return spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' }).status ?? 1;
 }
 
-// Measures everything a run needs: { sizes, haveLcov, funcs, over, skipped } (funcs, over and skipped are null/empty without coverage).
+// Measures everything a run needs: { sizes, haveLcov, scored } (scored is null without coverage).
 async function measure(base, useCoverage) {
   const files = listSourceFiles();
   const sizes = measureSizes(files);
-  const m = { sizes, haveLcov: useCoverage, funcs: null, over: null, skipped: [] };
-  if (!useCoverage) return m;
-  m.funcs = await measureFunctions(files);
-  const scored = scoreFunctions(m.funcs, parseLcov(fs.readFileSync(LCOV, 'utf8')), new Set(base.files.length ? base.files : Object.keys(m.funcs))); // no baseline yet: every file is known, or the first baseline would freeze all uncovered code at cov 0
-  m.skipped = scored.skipped;
-  m.over = overLimit(scored.scores);
-  return m;
+  if (!useCoverage) return { sizes, haveLcov: false, scored: null };
+  const funcs = await measureFunctions(files);
+  return { sizes, haveLcov: true, scored: scoreFunctions(funcs, parseLcov(fs.readFileSync(LCOV, 'utf8'))) };
 }
 
 function violationsOf(m, base) {
-  return [...checkSize(m.sizes, base.size), ...(m.haveLcov ? checkCrap(m.over, base.crap) : [])];
+  return [...checkSize(m.sizes, base.size), ...(m.haveLcov ? checkCrap(m.scored, base.crap) : [])];
 }
 
 function printRose(rose) {
   if (!rose.length) return;
+  const SHOWN = 25;
   console.log(`ROSE: ${rose.length} value(s) went up and are now in the baseline. Check each is intended:`);
-  for (const r of rose) console.log(`  ${r}`);
+  for (const r of rose.slice(0, SHOWN)) console.log(`  ${r}`);
+  if (rose.length > SHOWN) console.log(`  ... and ${rose.length - SHOWN} more (git diff ratchet-baseline.json shows them all)`);
+}
+
+// "N measured over 30, U with no coverage data, of T tracked": the two are kept apart so the count stays honest.
+function crapSummary(scored) {
+  let tracked = 0, noData = 0, measuredOver = 0;
+  for (const fns of Object.values(scored)) for (const fn of Object.values(fns)) {
+    tracked++;
+    if (fn.score === null) noData++; else if (round1(fn.score) > MAX_CRAP) measuredOver++;
+  }
+  return `${measuredOver} function(s) measured over ${MAX_CRAP}, ${noData} with no coverage data (new ones stored at their worst case), of ${tracked} tracked`;
 }
 
 function runUpdate(m, base) {
-  const crapOut = m.haveLcov ? nextCrap(m.over, base.crap, m.skipped) : base.crap;
-  const next = { limits: { lines: MAX_LINES, crap: MAX_CRAP }, files: m.haveLcov ? Object.keys(m.funcs).sort() : base.files, size: frozenSizes(m.sizes), crap: crapOut };
+  const crapOut = m.haveLcov ? nextCrap(m.scored, base.crap) : base.crap;
+  const next = { limits: { lines: MAX_LINES, crap: MAX_CRAP }, size: frozenSizes(m.sizes), crap: crapOut };
   fs.writeFileSync(BASELINE, JSON.stringify(sortedDeep(next), null, 2) + '\n');
   printRose(violationsOf(m, base));
-  const nFns = Object.values(crapOut).reduce((a, f) => a + Object.keys(f).length, 0);
-  console.log(`ratchet-baseline.json written: ${Object.keys(next.size).length} frozen file(s), ${nFns} function(s) over ${MAX_CRAP}${m.haveLcov ? '' : ' (CRAP section unchanged: no coverage/lcov.info)'}.`);
+  console.log(`ratchet-baseline.json written: ${Object.keys(next.size).length} frozen file(s); ${m.haveLcov ? crapSummary(m.scored) : 'CRAP section unchanged: no coverage/lcov.info'}.`);
   return 0;
 }
 
@@ -252,9 +280,9 @@ function runUpdate(m, base) {
 function improvedCount(m, base) {
   const shrunk = Object.keys(base.size).filter(f => (m.sizes[f] || 0) < base.size[f]).length;
   if (!m.haveLcov) return shrunk;
-  const skipped = new Set(m.skipped.map(s => `${s.file}\0${s.key}`));
+  const next = nextCrap(m.scored, base.crap);
   let fell = 0;
-  for (const [f, fns] of Object.entries(base.crap)) for (const k of Object.keys(fns)) if (!(m.over[f] && m.over[f][k]) && !skipped.has(`${f}\0${k}`)) fell++;
+  for (const [f, fns] of Object.entries(base.crap)) for (const [k, was] of Object.entries(fns)) { const now = baseValue(next, f, k); if (now === undefined || now < was) fell++; }
   return shrunk + fell;
 }
 
@@ -267,7 +295,7 @@ function printFailure(violations) {
 function okMessage(m, base) {
   const n = improvedCount(m, base);
   const note = n ? ` ${n} baseline entr${n === 1 ? 'y is' : 'ies are'} now better: run npm run ratchet:update to lock that in.` : '';
-  return `Ratchet ok (size${m.haveLcov ? ' + CRAP' : ' only; CRAP skipped, no coverage/lcov.info: npm run test:coverage'}).${note}`;
+  return `Ratchet ok (size${m.haveLcov ? ' + CRAP' : (fs.existsSync(LCOV) ? ' only; CRAP not asked for' : ' only; CRAP skipped, no coverage/lcov.info: npm run test:coverage')}).${note}`;
 }
 
 function runCheck(m, base) {
@@ -288,4 +316,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c)).catch(e => { console.error(e.stack || e); process.exit(2); });
-module.exports = { measureFunctions, listSourceFiles, walkFiles, lineCount, isGenerated, isSourceFile, checkSize, frozenSizes, functionsFromMessages, assignKeys, parseLcov, coverageOf, crap, scoreFunctions, overLimit, checkCrap, nextCrap, worstOf, MAX_LINES, MAX_CRAP };
+module.exports = { measureFunctions, listSourceFiles, walkFiles, lineCount, isGenerated, isSourceFile, checkSize, frozenSizes, functionsFromMessages, parseLcov, coverageOf, crap, scoreFunctions, checkCrap, nextCrap, countOver, MAX_LINES, MAX_CRAP };
