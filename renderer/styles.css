@@ -608,3 +608,5 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .rd-act{display:flex;align-items:center;gap:8px;flex:none}
 .rd-tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:0 5px}
 .rd-link{margin:0 0 14px;color:var(--warn)}
+.pl-calbar{font-size:12px}.pl-calbar:empty{display:none}.pl-caldet{display:inline-block;vertical-align:top}.pl-caldet ul{margin:2px 0 4px;padding-left:18px}.pl-calbar button{margin-left:6px}
+.pl-pars ul{list-style:none;padding-left:0}.pl-par{margin:2px 0}.pl-from-calibration{color:var(--accent)}

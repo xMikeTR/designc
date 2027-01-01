@@ -1,0 +1,4 @@
+{
+  "model": "model/workspace.dsl",
+  "calibration": { "snowflake": { "sampleFile": "telemetry/snowflake-query-history-sample.json" } }
+}
