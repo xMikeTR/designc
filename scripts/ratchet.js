@@ -27,7 +27,8 @@ const EXCLUDED_DIR = /^(node_modules|dist|docs|docker|fixtures|sample-codebase|s
 const TEST_FILE = /^(test|tests|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 
 function toPosix(p) { return p.split(path.sep).join('/'); }
-function round1(n) { return Math.round(n * 10) / 10; }
+// Rounded up to 1 decimal: a stored CRAP is never below the score it came from, so an unchanged function cannot fail against it.
+function ceil1(n) { return Math.ceil(n * 10 - 1e-9) / 10; }
 
 // ---- size ----
 function isGenerated(text) { return /^\s*(\/\*|\/\/|#)\s*GENERATED\b/m.test(text.split('\n', 3).join('\n')); }
@@ -97,16 +98,26 @@ function fnName(node) {
 }
 
 const fnPlugin = { rules: { 'fn-metrics': { create(context) {
-  const stack = [], seen = new Map();
+  const stack = [], seen = new Map(), used = new Set();
   const bump = () => { if (stack.length) stack[stack.length - 1].comp++; };
-  const enter = (node) => {
-    const parent = stack[stack.length - 1];
-    const base = (parent ? parent.key + '>' : '') + (fnName(node) || '<anon>');
-    const n = (seen.get(base) || 0) + 1;
-    seen.set(base, n);
-    stack.push({ node, key: n === 1 ? base : `${base}#${n}`, comp: 1 });
+  // A key is unique in its file even when a real name looks like a suffix (a method called 'f#2').
+  const keyFor = (base) => {
+    let n = seen.get(base) || 0, key;
+    do { n++; key = n === 1 ? base : `${base}#${n}`; } while (used.has(key));
+    seen.set(base, n); used.add(key);
+    return key;
   };
-  const exit = () => { const f = stack.pop(); context.report({ node: f.node, message: JSON.stringify({ key: f.key, comp: f.comp }) }); };
+  const enter = (node, name) => {
+    const parent = stack[stack.length - 1];
+    stack.push({ node, key: keyFor((parent ? parent.key + '>' : '') + (name || '<anon>')), comp: 1 });
+  };
+  const exit = (node) => {
+    if (!stack.length || stack[stack.length - 1].node !== node) return;
+    const f = stack.pop();
+    context.report({ node: f.node, message: JSON.stringify({ key: f.key, comp: f.comp }) });
+  };
+  // A class static block or field initializer is its own scope (as in ESLint's complexity rule), never charged to the enclosing function.
+  const isFieldInit = (n) => n.value && !FN_TYPES.includes(n.value.type);
   const h = {
     SwitchCase: (n) => { if (n.test) bump(); },
     AssignmentExpression: (n) => { if (LOGICAL_ASSIGN.has(n.operator)) bump(); },
@@ -114,7 +125,11 @@ const fnPlugin = { rules: { 'fn-metrics': { create(context) {
     CallExpression: (n) => { if (n.optional) bump(); },
   };
   for (const t of DECISIONS) h[t] = bump;
-  for (const t of FN_TYPES) { h[t] = enter; h[`${t}:exit`] = exit; }
+  for (const t of FN_TYPES) { h[t] = (n) => enter(n, fnName(n)); h[`${t}:exit`] = exit; }
+  h.StaticBlock = (n) => enter(n, '<static>');
+  h['StaticBlock:exit'] = exit;
+  h.PropertyDefinition = (n) => { if (isFieldInit(n)) enter(n, n.computed ? null : keyName(n.key)); };
+  h['PropertyDefinition:exit'] = exit;
   return h;
 } } } };
 
@@ -128,13 +143,14 @@ function functionsFromMessages(messages) {
 async function measureFunctions(files) {
   const { ESLint } = require(require.resolve('eslint', { paths: [ROOT] }));
   const eslint = new ESLint({ cwd: ROOT, warnIgnored: false, overrideConfig: { plugins: { ratchet: fnPlugin }, rules: { [FN_RULE]: 'warn' } } });
-  const js = files.filter(f => /\.[cm]?js$/.test(f) && !TEST_FILE.test(f));
+  // Generated files are dropped before linting: they may not even parse under the project config.
+  const js = files.filter(f => /\.[cm]?js$/.test(f) && !TEST_FILE.test(f) && !isGenerated(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  if (!js.length) return {}; // lintFiles([]) would lint the whole folder
   const results = await eslint.lintFiles(js);
   const out = {};
   for (const r of results) {
     const rel = toPosix(path.relative(ROOT, r.filePath));
     if (r.fatalErrorCount) throw new Error(`ratchet: cannot parse ${rel}: ${r.messages.find(m => m.fatal).message}`);
-    if (isGenerated(fs.readFileSync(r.filePath, 'utf8'))) continue;
     out[rel] = functionsFromMessages([...r.messages, ...(r.suppressedMessages || [])]);
   }
   return out;
@@ -160,9 +176,9 @@ function coverageOf(lines, fn) {
   return total ? hit / total : null;
 }
 
-// Unrounded; the baseline stores it to 1 decimal, and a stored value is compared with TOLERANCE so unchanged code does not flap.
+// Unrounded; the baseline stores it rounded up (ceil1). EPS absorbs floating-point error only (an exact 30 computes as 30.000000000000004).
 function crap(comp, cov) { return comp * comp * Math.pow(1 - cov, 3) + comp; }
-const TOLERANCE = 0.05;
+const EPS = 1e-9;
 // Complexity 5 scores exactly 30 even at 0% coverage, so it can never fail: only complexity 6 and up is tracked.
 const AT_RISK = 6;
 
@@ -193,20 +209,21 @@ function checkCrap(scored, baseCrap) {
   const violations = [];
   for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
     const was = baseValue(baseCrap, file, key), now = judgedAt(fn, was);
-    const shown = fn.score === null ? `at least ${now.toFixed(1)} (no coverage data)` : now.toFixed(1);
-    if (was === undefined) { if (now > MAX_CRAP) violations.push(`${file} ${key}(): CRAP ${shown} > ${MAX_CRAP}, new function (crap ratchet)`); }
-    else if (now > Math.max(MAX_CRAP, was + TOLERANCE)) violations.push(`${file} ${key}(): CRAP ${shown} > baseline ${was.toFixed(1)} (crap ratchet)`);
+    const shown = fn.score === null ? `at least ${ceil1(now).toFixed(1)} (no coverage data)` : ceil1(now).toFixed(1);
+    if (was === undefined) { if (now > MAX_CRAP + EPS) violations.push(`${file} ${key}(): CRAP ${shown} > ${MAX_CRAP}, new function (crap ratchet)`); }
+    else if (now > Math.max(MAX_CRAP, was) + EPS) violations.push(`${file} ${key}(): CRAP ${shown} > baseline ${was.toFixed(1)} (crap ratchet)`);
   }
   return violations;
 }
 
-// The CRAP section of the next baseline: every tracked function at its score; one with no coverage data keeps its old value, or its worst case when new.
+// The CRAP section of the next baseline: every tracked function at its score; one with no coverage data keeps its old value (raised to its
+// complexity if that is now higher, so an accepted rise is recorded), or its worst case when new.
 function nextCrap(scored, baseCrap) {
   const out = {};
   for (const [file, fns] of Object.entries(scored)) for (const [key, fn] of Object.entries(fns)) {
     const was = baseValue(baseCrap, file, key);
-    const v = fn.score !== null ? fn.score : (was !== undefined ? was : crap(fn.comp, 0));
-    (out[file] = out[file] || {})[key] = round1(v);
+    const v = fn.score !== null ? fn.score : (was !== undefined ? Math.max(was, fn.comp) : crap(fn.comp, 0));
+    (out[file] = out[file] || {})[key] = ceil1(v);
   }
   return out;
 }
@@ -262,7 +279,7 @@ function crapSummary(scored) {
   let tracked = 0, noData = 0, measuredOver = 0;
   for (const fns of Object.values(scored)) for (const fn of Object.values(fns)) {
     tracked++;
-    if (fn.score === null) noData++; else if (round1(fn.score) > MAX_CRAP) measuredOver++;
+    if (fn.score === null) noData++; else if (fn.score > MAX_CRAP + EPS) measuredOver++;
   }
   return `${measuredOver} function(s) measured over ${MAX_CRAP}, ${noData} with no coverage data (new ones stored at their worst case), of ${tracked} tracked`;
 }

@@ -65,12 +65,29 @@ test('crap: a new function over 30 fails', () => {
   const scored = score('a.js', [['foo', 7, 1, 5]], { 1: 1, 2: 0, 3: 0, 4: 0, 5: 0 }); // cov .2 -> 49*.512+7 = 32.1
   assert.deepStrictEqual(r.checkCrap(scored, {}), ['a.js foo(): CRAP 32.1 > 30, new function (crap ratchet)']);
 });
-test('crap: compared unrounded (30.04 is over), and an unchanged function does not flap against its rounded baseline', () => {
+test('crap: compared unrounded (30.04 is over), and stored rounded up so an unchanged function never fails against it', () => {
   const scored = { 'a.js': { foo: { comp: 6, score: 30.04 } } };
-  assert.strictEqual(r.checkCrap(scored, {}).length, 1);
+  assert.deepStrictEqual(r.checkCrap(scored, {}), ['a.js foo(): CRAP 30.1 > 30, new function (crap ratchet)']);
   const base = r.nextCrap(scored, {});
-  assert.deepStrictEqual(base, { 'a.js': { foo: 30 } });
+  assert.deepStrictEqual(base, { 'a.js': { foo: 30.1 } });
   assert.deepStrictEqual(r.checkCrap(scored, base), []);
+  assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 7, score: 51.2 } } }, {}), { 'a.js': { foo: 51.2 } }); // exact values stay exact
+});
+test('crap: a function stored at 30 (from under 30) fails when it goes even slightly over', () => {
+  assert.deepStrictEqual(r.nextCrap({ 'a.js': { foo: { comp: 30, score: 29.98 } } }, {}), { 'a.js': { foo: 30 } });
+  assert.strictEqual(r.checkCrap({ 'a.js': { foo: { comp: 30, score: r.crap(30, 26 / 27) } } }, { 'a.js': { foo: 30 } }).length, 1); // 30.0457
+});
+test('crap: an exact 30 passes despite floating-point error', () => {
+  const score18 = r.crap(18, 18 / 27); // exactly 30, computes as 30.000000000000004
+  assert.deepStrictEqual(r.checkCrap({ 'a.js': { foo: { comp: 18, score: score18 } } }, {}), []);
+});
+test('crap: --update records an accepted rise of a function with no coverage data', () => {
+  const scored = { 'a.js': { foo: { comp: 31, score: null } } };
+  const base = { 'a.js': { foo: 20 } };
+  assert.strictEqual(r.checkCrap(scored, base).length, 1);
+  const next = r.nextCrap(scored, base);
+  assert.deepStrictEqual(next, { 'a.js': { foo: 31 } });
+  assert.deepStrictEqual(r.checkCrap(scored, next), []);
 });
 test('crap: a new function with no coverage data is judged at 0%, even in a file the baseline knows', () => {
   const scored = score('old.js', [['foo', 6, 1, 9]], null);
@@ -143,6 +160,18 @@ test('measure: complexity counts each decision, and a lint disable does not hide
   ].join('\n'));
   // 1 + for-of + if + ?? + case 1 + ||= + catch + ?. + && + ?: = 10 (default: is not a decision)
   assert.deepStrictEqual([key, comp], ['f', 10]);
+});
+
+test('measure: a class static block or field initializer is its own scope, not charged to the enclosing function', async () => {
+  const fns = await measured('function make() {\n  class C {\n    static { if (a) {} if (b) {} }\n    x = c ? 1 : 2;\n    y = () => 1;\n  }\n}\nclass D { static { if (a) {} } }\n');
+  assert.deepStrictEqual(fns.map(x => [x[0], x[1]]), [['make', 1], ['make><static>', 3], ['make>x', 2], ['make>y', 1], ['<static>', 2]]);
+});
+test('measure: a real name that looks like a suffix does not collide with a generated one', async () => {
+  const keys = (await measured("const f = () => 0;\nconst o = { f() {}, 'f#2'() {} };\n")).map(x => x[0]);
+  assert.strictEqual(new Set(keys).size, keys.length, keys.join(', '));
+});
+test('measure: a generated file is skipped before parsing (it may not parse under the project config)', async () => {
+  assert.deepStrictEqual(await measured('/* GENERATED */\nexport const data = 1;\n'), []);
 });
 
 test('cli: --size-only passes on the committed baseline', () => {
