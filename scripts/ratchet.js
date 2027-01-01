@@ -169,7 +169,7 @@ function sortedDeep(o) {
 
 function readBaseline() {
   const b = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {};
-  return { limits: b.limits || {}, files: b.files || [], size: b.size || {}, crap: b.crap || {} };
+  return { limits: {}, files: [], size: {}, crap: {}, ...b };
 }
 
 function worstOf(obj, n) {
@@ -185,50 +185,75 @@ function coverageRun() {
   return spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' }).status ?? 1;
 }
 
-async function main(argv) {
-  if (argv.includes('--coverage-run')) return coverageRun();
-  const update = argv.includes('--update');
-  const sizeOnly = argv.includes('--size-only');
-  const base = readBaseline();
+// Measures everything a run needs: { sizes, haveLcov, funcs, over, skipped } (funcs, over and skipped are null/empty without coverage).
+async function measure(base, useCoverage) {
   const files = listSourceFiles();
   const sizes = measureSizes(files);
-  const haveLcov = !sizeOnly && fs.existsSync(LCOV);
-  if (!sizeOnly && !haveLcov && argv.includes('--require-coverage')) { console.error(`ratchet: ${path.relative(ROOT, LCOV)} is missing: run npm run test:coverage first.`); return 2; }
+  const m = { sizes, haveLcov: useCoverage, funcs: null, over: null, skipped: [] };
+  if (!useCoverage) return m;
+  m.funcs = await measureFunctions(files);
+  const scored = scoreFunctions(m.funcs, parseLcov(fs.readFileSync(LCOV, 'utf8')), new Set(base.files.length ? base.files : Object.keys(m.funcs))); // no baseline yet: every file is known, or the first baseline would freeze all uncovered code at cov 0
+  m.skipped = scored.skipped;
+  m.over = overLimit(scored.scores);
+  return m;
+}
 
-  const sizeViolations = checkSize(sizes, base.size);
-  let crapViolations = [], over = null, skipped = [], funcs = null;
-  if (haveLcov) {
-    funcs = await measureFunctions(files);
-    const scored = scoreFunctions(funcs, parseLcov(fs.readFileSync(LCOV, 'utf8')), new Set(base.files.length ? base.files : Object.keys(funcs))); // no baseline yet: every file counts as known, or the first baseline would freeze all uncovered code at cov 0
-    skipped = scored.skipped;
-    over = overLimit(scored.scores);
-    crapViolations = checkCrap(over, base.crap);
-  }
+function violationsOf(m, base) {
+  return [...checkSize(m.sizes, base.size), ...(m.haveLcov ? checkCrap(m.over, base.crap) : [])];
+}
 
-  if (update) {
-    const nextSize = frozenSizes(sizes);
-    const crapOut = haveLcov ? nextCrap(over, base.crap, skipped) : base.crap;
-    const next = { limits: { lines: MAX_LINES, crap: MAX_CRAP }, files: haveLcov ? Object.keys(funcs).sort() : base.files, size: nextSize, crap: crapOut };
-    fs.writeFileSync(BASELINE, JSON.stringify(sortedDeep(next), null, 2) + '\n');
-    const rose = [...sizeViolations, ...crapViolations];
-    if (rose.length) { console.log(`ROSE: ${rose.length} value(s) went up and are now in the baseline. Check each is intended:`); for (const r of rose) console.log(`  ${r}`); }
-    const nFns = Object.values(crapOut).reduce((a, f) => a + Object.keys(f).length, 0);
-    console.log(`ratchet-baseline.json written: ${Object.keys(nextSize).length} frozen file(s), ${nFns} function(s) over ${MAX_CRAP}${haveLcov ? '' : ' (CRAP section unchanged: no coverage/lcov.info)'}.`);
-    return 0;
-  }
+function printRose(rose) {
+  if (!rose.length) return;
+  console.log(`ROSE: ${rose.length} value(s) went up and are now in the baseline. Check each is intended:`);
+  for (const r of rose) console.log(`  ${r}`);
+}
 
-  const violations = [...sizeViolations, ...crapViolations];
-  if (violations.length) {
-    console.error('Ratchet failed: growth over the baseline is blocked.');
-    for (const v of violations) console.error(`  ${v}`);
-    console.error('Fix it (split the file, add tests or reduce branching). If a rise is truly intended, `npm run ratchet:update` writes it and says so.');
-    return 1;
-  }
-  const shrunk = Object.keys(base.size).filter(f => (sizes[f] || 0) < base.size[f]).length;
-  const fell = haveLcov ? Object.entries(base.crap).reduce((a, [f, fns]) => a + Object.keys(fns).filter(k => !(over[f] && over[f][k]) && !skipped.some(s => s.file === f && s.key === k)).length, 0) : 0;
-  const note = shrunk + fell ? ` ${shrunk + fell} baseline entr${shrunk + fell === 1 ? 'y is' : 'ies are'} now better: run npm run ratchet:update to lock that in.` : '';
-  console.log(`Ratchet ok (size${haveLcov ? ' + CRAP' : ' only; CRAP skipped, no coverage/lcov.info: npm run test:coverage'}).${note}`);
+function runUpdate(m, base) {
+  const crapOut = m.haveLcov ? nextCrap(m.over, base.crap, m.skipped) : base.crap;
+  const next = { limits: { lines: MAX_LINES, crap: MAX_CRAP }, files: m.haveLcov ? Object.keys(m.funcs).sort() : base.files, size: frozenSizes(m.sizes), crap: crapOut };
+  fs.writeFileSync(BASELINE, JSON.stringify(sortedDeep(next), null, 2) + '\n');
+  printRose(violationsOf(m, base));
+  const nFns = Object.values(crapOut).reduce((a, f) => a + Object.keys(f).length, 0);
+  console.log(`ratchet-baseline.json written: ${Object.keys(next.size).length} frozen file(s), ${nFns} function(s) over ${MAX_CRAP}${m.haveLcov ? '' : ' (CRAP section unchanged: no coverage/lcov.info)'}.`);
   return 0;
+}
+
+// Baseline entries that are now better (file shrank, function fell to 30 or under or was removed), so the baseline can be lowered.
+function improvedCount(m, base) {
+  const shrunk = Object.keys(base.size).filter(f => (m.sizes[f] || 0) < base.size[f]).length;
+  if (!m.haveLcov) return shrunk;
+  const skipped = new Set(m.skipped.map(s => `${s.file}\0${s.key}`));
+  let fell = 0;
+  for (const [f, fns] of Object.entries(base.crap)) for (const k of Object.keys(fns)) if (!(m.over[f] && m.over[f][k]) && !skipped.has(`${f}\0${k}`)) fell++;
+  return shrunk + fell;
+}
+
+function printFailure(violations) {
+  console.error('Ratchet failed: growth over the baseline is blocked.');
+  for (const v of violations) console.error(`  ${v}`);
+  console.error('Fix it (split the file, add tests or reduce branching). If a rise is truly intended, `npm run ratchet:update` writes it and says so.');
+}
+
+function okMessage(m, base) {
+  const n = improvedCount(m, base);
+  const note = n ? ` ${n} baseline entr${n === 1 ? 'y is' : 'ies are'} now better: run npm run ratchet:update to lock that in.` : '';
+  return `Ratchet ok (size${m.haveLcov ? ' + CRAP' : ' only; CRAP skipped, no coverage/lcov.info: npm run test:coverage'}).${note}`;
+}
+
+function runCheck(m, base) {
+  const violations = violationsOf(m, base);
+  if (violations.length) { printFailure(violations); return 1; }
+  console.log(okMessage(m, base));
+  return 0;
+}
+
+async function main(argv) {
+  if (argv.includes('--coverage-run')) return coverageRun();
+  const base = readBaseline();
+  const useCoverage = !argv.includes('--size-only') && fs.existsSync(LCOV);
+  if (!argv.includes('--size-only') && !useCoverage && argv.includes('--require-coverage')) { console.error(`ratchet: ${path.relative(ROOT, LCOV)} is missing: run npm run test:coverage first.`); return 2; }
+  const m = await measure(base, useCoverage);
+  return argv.includes('--update') ? runUpdate(m, base) : runCheck(m, base);
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c)).catch(e => { console.error(e.stack || e); process.exit(2); });

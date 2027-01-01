@@ -68,3 +68,11 @@ test('crap: coverage is the covered share of the instrumented lines in the funct
   assert.strictEqual(r.coverageOf(lcovOf('a.js', { 9: 1 })['a.js'], f), null);
   assert.strictEqual(r.coverageOf(undefined, f), null);
 });
+
+test('cli: --size-only passes on the committed baseline', () => {
+  const { spawnSync } = require('child_process');
+  const run = (...a) => spawnSync(process.execPath, [require.resolve('../scripts/ratchet.js'), ...a], { encoding: 'utf8' });
+  const ok = run('--size-only');
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /Ratchet ok/);
+});
