@@ -72,6 +72,32 @@ else { console.error('fake az: unexpected ' + a.join(' ')); process.exit(2); }
   return { bin, log, remote: FAKE_AZ_REMOTE, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
 }
 
+// A stand-in `snow` for Connect telemetry and the live pull: logs every call (one JSON argv per line in snow.log) and answers `--version`, `connection list`
+// (two connections, "work" the default, each with a parameters field holding a fake masked password, which designc must never show), `connection test` and `sql`
+// (synthetic QUERY_HISTORY rows for PRICING_WH, enough days for a measured value). Returns {bin, log, calls}: bin goes on PATH (launch `snow`).
+function makeFakeSnow() {
+  const bin = scratch('designc-e2e-snow-'), log = path.join(bin, 'snow.log');
+  const rows = [];
+  for (let d = 1; d <= 12; d++) for (let i = 0; i < 6; i++) {
+    const ms = 900 + ((d * 37 + i * 211) % 1700);
+    rows.push({ QUERY_ID: `q-${d}-${i}`, QUERY_TYPE: 'SELECT', WAREHOUSE_NAME: 'PRICING_WH', WAREHOUSE_SIZE: 'X-Small', QUERY_TAG: 'pricing-api', START_TIME: new Date(Date.UTC(2026, 8, 1 + d, 8 + i, 15 * i)).toISOString().slice(0, 19).replace('T', ' '),
+      TOTAL_ELAPSED_TIME: ms + 120, EXECUTION_TIME: ms, COMPILATION_TIME: 40, QUEUED_PROVISIONING_TIME: 80, EXECUTION_STATUS: 'SUCCESS' });
+  }
+  const body = `#!${process.execPath}
+const fs = require('fs'); const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
+const say = v => { console.log(typeof v === 'string' ? v : JSON.stringify(v)); };
+const P = { account: 'acme-test', user: 'analyst', password: '****' };
+if (a[0] === '--version') say('Snowflake CLI version: 3.0.0');
+else if (a[0] === 'connection' && a[1] === 'list') say([{ connection_name: 'work', parameters: P, is_default: true }, { connection_name: 'home', parameters: P, is_default: false }]);
+else if (a[0] === 'connection' && a[1] === 'test') say([['Connection name', a[a.indexOf('-c') + 1]], ['Status', 'OK'], ['Account', 'acme-test'], ['User', 'analyst'], ['Role', 'ANALYST'], ['Database', 'DEMO'], ['Warehouse', 'PRICING_WH']].map(([key, value]) => ({ key, value })));
+else if (a[0] === 'sql') say(${JSON.stringify(rows)});
+else { console.error('fake snow: unexpected ' + a.join(' ')); process.exit(2); }
+`;
+  fs.writeFileSync(path.join(bin, 'snow'), body, { mode: 0o755 });
+  return { bin, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
+}
+
 // A stand-in `gh` for approve on PR: one PR whose state lives in a JSON file the test edits (head, state, comments, autoMerge) while the app runs.
 // Every call is logged (one JSON argv per line); `pr comment` appends to the PR's comments, which is how a test sees what was posted.
 const FAKE_GH_REMOTE = 'https://github.com/acme/registry.git';
@@ -100,7 +126,7 @@ else { console.error('fake gh: unexpected ' + a.join(' ')); process.exit(2); }
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
 // `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh, env: extraEnv = {} } = {}) {
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh, snow, env: extraEnv = {} } = {}) {
   const userData = keep || scratch('designc-e2e-ud-');
   if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
@@ -111,7 +137,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
     cwd: APP,
     // The code scan is on after Extract by default: no journey may reach a real scanner on the machine running the tests.
     // A journey that wants scanners passes `env` with fake ones.
-    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1',
+    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, snow && snow.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1',
       DESIGNC_GITLEAKS: path.join(userData, 'no-gitleaks'), DESIGNC_OSV_SCANNER: path.join(userData, 'no-osv-scanner'), DESIGNC_SEMGREP: path.join(userData, 'no-semgrep'), ...extraEnv },
   });
   const page = await app.firstWindow();
@@ -148,4 +174,4 @@ const readLedger = (reg, file) => {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 };
 
-module.exports = { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, readLedger, cleanup };
+module.exports = { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, makeFakeSnow, readLedger, cleanup };

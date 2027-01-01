@@ -1,0 +1,4 @@
+{
+  "model": "model/workspace.dsl",
+  "evidenceHosts": ["wiki.example.test"]
+}
