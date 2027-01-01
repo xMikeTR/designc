@@ -546,6 +546,24 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .pl-base { color: var(--fg2); font-size: 11px; }
 .pl-d-better { color: var(--ok); } .pl-d-worse { color: var(--err); }
 .pl-warn, .pl-unknown { color: var(--warn); } .pl-bad { color: var(--err); } .pl-ok { color: var(--ok); }
+
+/* Play: the live app view (renderer/playapp.js). Only exists while ▶ runs. */
+.dcv.pa-open { grid-template-columns: 196px minmax(0, 1fr) 300px 420px; }
+@media (max-width: 1700px) { .dcv.pa-open { grid-template-columns: minmax(0, 1fr) minmax(320px, 38%); } .dcv.pa-open .dcv-palette, .dcv.pa-open .dcv-inspector { display: none; } }   /* a narrow window: the pane takes the palette's and the inspector's room while it is open */
+.pa-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--edge); background: var(--panel, var(--node)); font-size: 12px; }
+.pa-top { flex: none; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; max-height: 45%; overflow: auto; }
+.pa-head, .pa-row, .pa-chips, .pa-miss { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pa-row select { flex: 1; min-width: 0; }
+.pa-src .mk-f { display: grid; gap: 2px; width: 100%; }
+.pa-src select { width: 100%; }
+.pa-frame { flex: 1; width: 100%; min-height: 200px; border: 0; border-top: 1px solid var(--edge); background: #fff; }
+.pa-chip { padding: 2px 8px; border: 1px solid var(--edge); border-radius: 10px; white-space: nowrap; }
+.pa-chip.on { border-color: var(--ok); font-weight: 600; }
+.pa-chip.bad { border-color: var(--err, #cf222e); color: var(--err, #cf222e); }
+.pa-then { color: var(--fg2); font-size: 11px; }
+.pa-miss { color: var(--err, #cf222e); }
+.pa-pop { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
+.pa-mkstrip { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--edge); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 /* Readiness (special:readiness) */
 .rd-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
 .rd-group h3{margin-top:0}

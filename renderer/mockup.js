@@ -210,7 +210,13 @@ const Mockup = (() => {
     tint('color.primary', 'primary-tint', 14); tint('color.warning', 'warning-tint', 12);
     return decl.length ? `:root{${decl.join(';')}}` : '';
   }
-  const stripLook = spec => { if (!isMap(spec) || !('look' in spec)) return spec; const o = { ...spec }; delete o.look; return o; };
+  const stripLook = spec => { if (!isMap(spec) || !('look' in spec || 'source' in spec)) return spec; const o = { ...spec }; delete o.look; delete o.source; return o; };
+  // sourceProblems(source): [text], empty when spec.source is {relationship: "<model relationship>"} (the screen's data, bound to a model call; draft-only like look).
+  function sourceProblems(source) {
+    if (source === undefined) return [];
+    if (!isMap(source) || typeof source.relationship !== 'string' || !source.relationship.trim()) return ['must be {"relationship": "<id, or From -> To: description>"}'];
+    return Object.keys(source).filter(k => k !== 'relationship').map(k => `has no "${k}"; only "relationship"`);
+  }
 
   // lookFields(tokens, look): the controls the Look section shows, only for tokens the frame reads and the file (or the density group) has.
   // [{key, kind, base (the file's value, or the built-in when the file's is not plain CSS), value, changed, options?}]
@@ -303,9 +309,10 @@ for(var i=0;i<D.transitions.length;i++){var t=D.transitions[i];if(t.role===role&
     if (!isMap(doc)) return { error: 'spec must be a JSON object.' };
     if (doc.screen !== name) return { error: `spec.screen is ${JSON.stringify(doc.screen)} but the mockup is ${name}; they must match.` };
     // Every failing clause at once, each with its rule, so a draft is fixed in one turn.
-    const { look, ...rest } = doc; // look is the mockup's own (a draft-only key, never part of a real spec), checked below
+    const { look, source, ...rest } = doc; // look and source are the mockup's own (draft-only keys, never part of a real spec), checked below
     const clauses = Ui.validate('ui-screen-spec', rest).map(e => `${e.at}: ${e.msg}${e.rule ? `. Rule: ${e.rule}` : ''}`);
     for (const m of lookProblems(look)) clauses.push(`/look: ${m}`);
+    for (const m of sourceProblems(source)) clauses.push(`/source: ${m}`);
     const init = isMap(doc.states) ? Object.values(doc.states).filter(s => isMap(s) && s.initial).length : 0;
     if (init !== 1 && isMap(doc.states)) clauses.push(`/states: Exactly one state must be initial, found ${init}. Mark one state with "initial": true.`);
     if (clauses.length) return { error: `The spec fails the screen spec schema (${clauses.length} to fix; read_ui_spec_schema shows the schema and a full valid example):\n${clauses.slice(0, 40).map(c => `- ${c}`).join('\n')}` };
@@ -423,7 +430,7 @@ else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undef
   // The draft's own element never survives: it is written only when it differs from the component.
   function specFor(spec, { screen, element, component, requirement }) {
     const out = { ...spec, screen, component: component || element, status: 'minted' };
-    delete out.element; delete out.look; // the Look overrides belong to the mockup, not to a real spec
+    delete out.element; delete out.look; delete out.source; // the Look overrides and the data binding belong to the mockup, not to a real spec
     if (element && element !== out.component) out.element = element;
     if (requirement) out.ticket = requirement; else delete out.ticket;
     return out;
@@ -568,6 +575,6 @@ else if((d.type==='mockup-select'||d.type==='mockup-state')&&(d.revision===undef
     else L.push('- none yet');
     return L.join('\n') + '\n';
   }
-  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, validValue, lookProblems, tokenCss, effectiveTokens, lookFields, keepPlan, flatTokens, stripLook, LOOK_LIVE, seed, blank, slug, previewSession, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
+  return { dataFor, agreedText, parseAgreed, statusOf, specFor, diff, diffText, plannedFor, draftPath, targetPath, retarget, prefill, scenarioPrefill, validateScenario, scenarioYaml, jiraKeyFor, jiraText, toggleSel, pruneSel, removeLine, render, control, sampleHtml, slotOrder, stackOf, push, undo, redo, canUndo, canRedo, current, checkDraft, validValue, lookProblems, sourceProblems, tokenCss, effectiveTokens, lookFields, keepPlan, flatTokens, stripLook, LOOK_LIVE, seed, blank, slug, previewSession, relayPage, originOf, specPath, validName, selectLine, PAGE_CSP, NAME_RE, esc };
 })();
 if (typeof module !== 'undefined') module.exports = Mockup;

@@ -43,7 +43,7 @@ function playSync(force) {
 }
 function playCollect() {
   const V = PlayView; if (!V.rt) return null;
-  V.ov = RuntimeOverlay.collect(V.rt, { rows: V.rows, base: V.base, start: V.start });
+  V.ov = RuntimeOverlay.collect(V.rt, { rows: V.rows, base: V.base, start: V.start, extra: PlayApp.checks(V.rt, V.rows) });
   return V.ov;
 }
 // What the canvas asks for each time it draws (host.overlay): the numbers and marks, or null when nothing plays.
@@ -90,7 +90,7 @@ function playEnsureBar(stage) {
     <label>Rows <input type="number" id="plRows" min="1" max="100000" step="1" value="${V.rows}"></label>
     <label>Traffic × <input type="number" id="plMult" min="0.1" max="100" step="0.5" value="${V.rt ? V.rt.state.mult : 1}"></label>
     <button type="button" id="plPin"></button><button type="button" id="plJobs" title="Begin the long runs: what they hold shows, and what waits behind them">Start jobs</button>
-    <button type="button" id="plCold" title="Empty every cache and warm pool">Cold start</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button>
+    <button type="button" id="plLive" title="Show the screens the model feeds, in the state the run puts them in">Live app</button><button type="button" id="plCold" title="Empty every cache and warm pool">Cold start</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button>
     <span id="plRead2" class="pl-delta"></span><span class="note">Not saved until Stop → Keep.</span>`;
   for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'keydown', 'keyup']) bar.addEventListener(t, ev => { if (ev.key !== 'F5') ev.stopPropagation(); });
   bar.addEventListener('change', ev => {
@@ -102,6 +102,7 @@ function playEnsureBar(stage) {
     const id = ev.target.id; if (!V.rt) return;
     if (id === 'plPin') V.base = V.base ? null : { m: { ...V.rt.metrics() }, values: { ...(V.ov ? V.ov.values : {}) } };
     else if (id === 'plJobs') V.rt.startRuns();
+    else if (id === 'plLive') PlayApp.toggle();
     else if (id === 'plCold') V.rt.coldStart();
     else if (id === 'plReset') { V.rt = Runtime.load({ model: A.model, scenarios: A.scenarios || [] }); V.model = A.model; }
     else return;
@@ -113,14 +114,14 @@ function playEnsurePop(stage) {
   let pop = stage.querySelector('#plPop'); if (pop) return pop;
   pop = document.createElement('aside'); pop.id = 'plPop'; pop.className = 'pl-pop'; pop.hidden = true; pop.setAttribute('aria-label', 'Why this is marked');
   for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'keydown']) pop.addEventListener(t, ev => ev.stopPropagation());
-  pop.addEventListener('click', ev => { if (ev.target.closest('[data-plclose]')) { PlayView.sel = null; playPopover(); } });
+  pop.addEventListener('click', ev => { if (ev.target.closest('[data-plclose]')) { PlayView.sel = null; playPopover(); } const b = ev.target.closest('[data-pa]'); if (b) PlayApp.act(b); });
   stage.appendChild(pop); return pop;
 }
 function playPopover() {
   const V = PlayView, stage = playStage(); if (!stage) return;
   const pop = playEnsurePop(stage), body = V.sel && V.rt && V.ov ? RuntimeOverlay.popoverHtml(V.rt, V.sel, V.ov, { rows: V.rows, base: V.base || V.start }) : '';
   if (!body) { pop.hidden = true; V.popHtml = ''; return; }
-  const html = `<button type="button" class="x" data-plclose aria-label="Close">✕</button>${body}`;
+  const html = `<button type="button" class="x" data-plclose aria-label="Close">✕</button>${body}${PlayApp.popExtra(V.sel)}`;
   if (html !== V.popHtml) { V.popHtml = html; pop.innerHTML = html; }
   pop.hidden = false;
 }
@@ -141,7 +142,7 @@ function playDraw() {
   set('plRows', V.rows); set('plMult', V.rt.state.mult);
   bar.querySelector('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline';
   bar.querySelector('#plRead2').innerHTML = RuntimeOverlay.deltaText(V.rt.metrics(), V.base).map(d => `<span class="pl-d-${d.cls}">${esc(d.text)}</span>`).join(' · ');
-  playPopover();
+  playPopover(); PlayApp.draw();
 }
 
 // ---------- ▶ and ■ ----------
@@ -160,7 +161,7 @@ function playBegin() {
   playStart(); V.drawAt = performance.now(); playDraw();
 }
 function playHalt() {
-  playStop();
+  playStop(); PlayApp.halt();
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
   Object.assign(PlayView, { rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '' });
   document.body.classList.remove('playing');

@@ -159,10 +159,10 @@ function mockupsSidebar() {
     + (names.length ? names.map(n => `<div class="row ${n === MV.name ? 'active' : ''}" data-mk="open" data-name="${esc(n)}"><span class="lbl">${esc(n)}</span>${MV.agreed[n] ? `<span class="tag" data-mk-status>${esc(Mockup.statusOf(MV.agreed[n]))}</span>` : ''}</div>`).join('') : '<div class="hint">No mockups yet. Pick a screen on the Code map UI level and press Mock up, or make a new one.</div>'));
 }
 
-function mvFrameUrl() {
-  const q = new URLSearchParams(); if (MV.state) q.set('state', MV.state); if (MV.real) q.set('real', '1'); q.set('v', String(MV.rev));
+function mvFrameUrl(name = MV.name, state = MV.state, real = MV.real) { // the live app pane of Play asks for another screen's frame the same way
+  const q = new URLSearchParams(); if (state) q.set('state', state); if (real) q.set('real', '1'); q.set('v', String(MV.rev));
   const pin = A.tokens == null ? Ui.latestPin(A.ledger || []) : null; if (pin && pin.registry) q.set('tokens', pin.registry); // no tokens file here: the page reads the pinned pack registry's (mockup-serve.js)
-  return `mockup://m/${MV.name}?${q}`;
+  return `mockup://m/${name}?${q}`;
 }
 function mvPostMode() { const f = $('#mkFrame'); if (f && f.contentWindow) { f.contentWindow.postMessage({ type: 'mockup-mode', mode: MV.mode }, '*'); mvPostSel(); } }
 function mvPostSel() { const f = $('#mkFrame'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'mockup-selected', ids: MV.sel.map(x => x.id) }, '*'); mvChip(); }
@@ -297,6 +297,7 @@ function renderMockups() {
   }
   mvSide(name);
   if (typeof mvEdit === 'function') mvEdit(name);
+  if (typeof PlayApp !== 'undefined') PlayApp.mkStrip();   // while Play runs: what the model says this screen shows (nothing is added otherwise)
 }
 // ---- M4: acceptance and scenarios beside the mockup. Drafts live in mockups/<name>/acceptance/ and scenarios/ (the registry's own shapes), never in the registry's acceptance/ or test-scenarios/.
 // mockupDrafts(name) -> [{kind: 'acceptance'|'scenario', id, path (the draft), target (where the real writer puts it), text}]; Start change (M3) carries these over.
