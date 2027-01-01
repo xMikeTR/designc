@@ -49,6 +49,19 @@ const CalibrationAppInsights = (() => {
   const hasParams = (kinds, kind, ...ps) => kinds.has(kind) && ps.every(p => kinds.def(kind).params[p]);
   const unitOf = (kinds, kind, p) => kinds.def(kind).params[p].unit;
 
+  // What the element's requests say about the service as a whole (not its own time): mean duration of the successful ones, the share that failed
+  // (success false or resultCode >= 500), and the request rate over the window they span (omitted under 1 s or with an unparseable timestamp).
+  // The backtest (backtest.js) compares the model's run of the design with these.
+  function endToEndEvidence(rs, unit) {
+    const good = rs.filter(ok).map(r => num(r.duration)), ev = {};
+    if (good.length) ev.endToEnd = { value: round(mean(good)), unit, n: good.length };
+    const bad = rs.filter(r => !ok(r) || code(r.resultCode) >= 500).length;
+    ev.failed = { value: round(100 * bad / rs.length), unit: '%', n: rs.length };
+    const ts = rs.map(r => ms(r.timestamp)), span = (ts.reduce((a, b) => Math.max(a, b), -Infinity) - ts.reduce((a, b) => Math.min(a, b), Infinity)) / 1000;   // reduce, not spread: an export can hold 100k rows
+    if (ts.every(Number.isFinite) && span >= 1) ev.rps = { value: round(rs.length / span), unit: 'req/s', n: rs.length };
+    return ev;
+  }
+
   // The table-level core, shared with other sources that normalise to these tables (newrelic.js).
   // elements: [{key, kind, props}]; kinds: RuntimeKinds table; opts: {file, relations: [{from, to}] the model's relationships by element id, sourceKind}
   function calibrateTables(data, elements, kinds, opts = {}) {
@@ -85,6 +98,7 @@ const CalibrationAppInsights = (() => {
       const bad = rs.filter(r => code(r.resultCode) >= 500 && !(kidsOf.get(r.id) || []).some(k => !ok(k) || code(k.resultCode) >= 500)).length;
       p.errors = { value: round(100 * bad / rs.length), unit: unitOf(kinds, kind, 'errors'), stat: 'rate', n: rs.length };
       out.elements[key] = p;
+      out.evidence[key] = endToEndEvidence(rs, 'ms');
     }
 
     // gateway (apim): own latency = TotalTime - BackendTime, errors the gateway itself answered with 5xx, the 429 share as evidence
@@ -160,7 +174,7 @@ const CalibrationAppInsights = (() => {
     return [...seen.values()];
   }
 
-  const m = { calibrate, calibrateTables, names, unionLength, ownTime };
+  const m = { calibrate, calibrateTables, names, unionLength, ownTime, endToEndEvidence };
   if (node) module.exports = m;
   return m;
 })();
