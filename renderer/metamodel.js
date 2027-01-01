@@ -6,7 +6,7 @@ const Metamodel = (() => {
   const FILE = 'metamodel/designc.yaml';
   const TARGETS = ['element', 'relationship']; // CORE_PROPS lists relationships first, as the inspector always did
   const KINDS = ['enum', 'int', 'float', 'list', 'str', 'suppress', 'schedule', 'window', 'range', 'peak'];
-  const FIELDS = ['kind', 'values', 'group', 'doc', 'principle', 'note'];
+  const FIELDS = ['kind', 'values', 'group', 'doc', 'principle', 'note', 'handover'];
   const REF_TARGETS = ['element', 'requirement', 'decision', 'work', 'feature', 'screen', 'acceptance', 'test_scenario', 'parity_scenario', 'aggregate', 'operation', 'event'];
   const REF_FIELDS = ['record', 'dir', 'field', 'target', 'list', 'by', 'when', 'unless', 'lint', 'rewrite', 'note'];
   const KIND_FIELDS = ['label', 'rule', 'infer', 'params'];
@@ -33,6 +33,7 @@ const Metamodel = (() => {
         if (('group' in p) !== ('doc' in p)) bad(where, 'fields "group" and "doc" go together (both or neither)');
         for (const f of ['group', 'doc', 'note']) if (f in p && (typeof p[f] !== 'string' || !p[f])) bad(where, `field "${f}" must be a non-empty string`);
         if ('principle' in p && p.principle !== true) bad(where, 'field "principle" must be true when present');
+        if ('handover' in p && typeof p.handover !== 'boolean') bad(where, 'field "handover" must be true or false');
       }
     }
   }
@@ -102,7 +103,9 @@ const Metamodel = (() => {
     }
     const REFS = (data.refs || []).map(r => ({ list: false, by: r.target === 'element' ? 'any' : null, lint: 'gate', rewrite: true, ...r }));
     const KINDS = JSON.parse(JSON.stringify(data.kinds || {}));
-    return { SPECS, CORE_PROPS, REFS, KINDS };
+    // The relationship properties a handover carries (relationships.json), in file order.
+    const HANDOVER = Object.entries(data.relationship).filter(([, p]) => p.handover === true).map(([key]) => key);
+    return { SPECS, CORE_PROPS, REFS, KINDS, HANDOVER };
   }
   const load = () => build(typeof require === 'function' && typeof module === 'object' ? require('./metamodel-data.js') : MetamodelData);
   return { build, validate, load };

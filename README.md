@@ -686,6 +686,8 @@ With split repos (`repos` in `designc.json`) a pattern is relative to the repo t
 
 Each handover also carries `dependencies.json`, an allow list derived from the relationships: per element with `d.code`, the other coded elements its code may depend on (a relationship between containers applies to the code areas inside them). Add a relationship to allow a new dependency; it is a new handover.
 
+A handover also carries `relationships.json` when an arrow with code at one end declares design values such as `d.retry`, `d.retry.max` or `d.timeout`: one entry per arrow, with the values typed (a number stays a number). The Factory puts them in the brief of the task building that end, as settled decisions. Which properties travel is the `handover: true` flag in `metamodel/designc.yaml`.
+
 The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components`, `extract.coverage` and `extract.exclude` in `designc.json` use the same meaning.
 
 ## Agent contracts
