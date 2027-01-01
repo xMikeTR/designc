@@ -651,8 +651,8 @@ handle('telemetry:fetch', async () => {
   if (cfg.baseUrl && !cfg.sampleFile && !await portOpen(cfg.baseUrl)) return { error: 'unreachable', baseUrl: cfg.baseUrl, canStart: typeof cfg.start === 'string' && !!cfg.start.trim() };
   return fetchTelemetry(root, cfg, withSecrets(process.env, Setup.envNames({ langfuse: cfg })));
 });
-// Play calibration (calibration-io.js): measured kind params from a telemetry export, one file per source under play/calibration/.
-// `load` only reads; `refresh` reads designc.json calibration.<source>.sampleFile (inside the folder, never a URL or key) and replaces that source's file atomically.
+// Play calibration (calibration-io.js): measured kind params from a telemetry export, one file per source under play/calibration/. `load` only reads; `refresh` reads designc.json calibration.<source>.sampleFile (inside the folder, never a URL or key) and replaces that source's file atomically.
+Integrations.ipc(handle);   // integration:list, integration:setup (the Connect telemetry card; see integrations.js)
 handle('calibration:load', async () => { if (!root) return { files: [], bad: [], sources: [] }; return CalibrationIo.load(root, readSettings()); });
 // `live` (the Pull live button): the user's own az / snow / newrelic runs a fixed read-only query (renderer/integrations/). Approval first: trusted folder with the exact
 // command line shown, then the settings gate (feature calibrationLive). Never automatic. execFile with an argv array, no shell, our environment untouched (the CLI's own login).

@@ -14,12 +14,18 @@
    The facade below keeps the API the live pull always had: EXE, LIMITS, validate(source, raw), plan(source, cfg, mapped, opts), summary(plan),
    timeoutOf(file), read, count, notes. list(), get(id) and exes() expose the registry.
 
-   Next slice: setup steps per system, beside these. probe (is the CLI installed?), status (is it signed in?), discover (what can I connect
-   to?) and configure(choice) (a designc.json patch). None of them exist yet. */
+   A system may also export `setup`, the steps that find and write its designc.json config (snowflake.js has it; the others are set up by hand for now):
+     setup.probe.cmd() / .read(stdout)     is the CLI installed?         -> {installed, version}
+     setup.discover.cmd() / .read(stdout)  what can I connect to?        -> [{name, isDefault}]
+     setup.status.cmd(name) / .read(stdout) is it signed in?             -> {ok, account?, user?, role?, warehouse?}
+     setup.timeouts                        {probe, discover, status} in ms
+     setup.configure(choice)               -> a designc.json patch {live: {...}}, never a whole file
+   Every step is fixed argv; the only input is a name checked against the shared pattern. setupOf(id) returns it, or null. */
 const systems = { snowflake: require('./snowflake.js'), appinsights: require('./appinsights.js'), newrelic: require('./newrelic.js') };
 
 const get = id => (Object.prototype.hasOwnProperty.call(systems, id) ? systems[id] : null);
 const list = () => Object.values(systems);
+const setupOf = id => (get(id) && get(id).setup) || null;
 const exes = () => list().map(s => s.exe);
 const unknown = source => new Error(`unknown calibration source: ${String(source).slice(0, 40)}`);
 const need = source => { const s = get(source); if (!s) throw unknown(source); return s; };
@@ -44,5 +50,5 @@ const read = (source, stdouts) => need(source).read(stdouts);
 const count = (source, data) => need(source).count(data);
 const notes = (source, stdouts, cfg = {}) => (get(source) ? get(source).notes(stdouts, cfg) : []);
 
-const m = { systems, list, get, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
+const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
 module.exports = m;

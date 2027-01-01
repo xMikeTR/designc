@@ -1,5 +1,5 @@
 /* designc integrations: helpers the per-system files share. Pure: no process, no disk, no network. Node only (main process). */
-const NAME = /^[A-Za-z0-9._:-]{1,128}$/;
+const NAME = /^[A-Za-z0-9._:][A-Za-z0-9._:-]{0,127}$/;   // never a leading -, so a value cannot be read as an option by the CLI
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SQL_NAME = /^[A-Za-z0-9_$]{1,255}$/;   // warehouse names that go into the WHERE list
 
@@ -14,7 +14,7 @@ function begin(source, keys, raw) {
   for (const k of Object.keys(raw)) if (!keys.includes(k)) return { error: `${at(k)} is not a setting (allowed: ${keys.join(', ')})` };
   const cfg = { days: 28 };
   if (raw.days !== undefined) { if (!int(raw.days, 1, 90)) return { error: `${at('days')} must be a whole number from 1 to 90` }; cfg.days = +raw.days; }
-  const need = (k, label) => { if (!nameOk(raw[k] === undefined ? undefined : String(raw[k]))) throw new Error(`${at(k)} must be ${label} (letters, digits and . _ : - only, up to 128)`); cfg[k] = String(raw[k]); };
+  const need = (k, label) => { if (!nameOk(raw[k] === undefined ? undefined : String(raw[k]))) throw new Error(`${at(k)} must be ${label} (letters, digits and . _ : - only, not starting with -, up to 128)`); cfg[k] = String(raw[k]); };
   return { cfg, at, need };
 }
 
