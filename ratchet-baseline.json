@@ -65,8 +65,11 @@
       "semgrep": 7
     },
     "calibration-io.js": {
-      "refresh": 11,
-      "refresh><anon>": 6,
+      "detect": 12,
+      "pull": 20,
+      "refresh": 20,
+      "refresh>mkEls><anon>": 8,
+      "sampleFileOf": 7,
       "sampleOf": 7
     },
     "demo/live-booking/app/app.js": {
@@ -439,6 +442,7 @@
       "<anon>#90": 42,
       "acpSpecs": 42,
       "aguiSpecs": 42,
+      "cliPath": 42,
       "declaredCodeFolders": 156,
       "ensureTrusted": 42,
       "inheritList": 42,
@@ -906,11 +910,27 @@
     },
     "renderer/calibration/appinsights.js": {
       "<anon>>calibrateTables": 64,
+      "<anon>>names": 7,
       "<anon>>unionLength": 7
+    },
+    "renderer/calibration/live.js": {
+      "<anon>>coerce": 12,
+      "<anon>>flat": 7,
+      "<anon>>int": 8,
+      "<anon>>isoOf": 8,
+      "<anon>>notes": 14,
+      "<anon>>plan": 11,
+      "<anon>>read": 9.1,
+      "<anon>>snowRow": 7,
+      "<anon>>spansIn": 7,
+      "<anon>>tableRows": 6,
+      "<anon>>validate": 21
     },
     "renderer/calibration/mapping.js": {
       "<anon>>build": 11,
-      "<anon>>relationships": 6
+      "<anon>>relationships": 6,
+      "<anon>>strengthOf": 7,
+      "<anon>>suggest": 22
     },
     "renderer/calibration/newrelic.js": {
       "<anon>>kindOf": 6,
@@ -919,7 +939,7 @@
     },
     "renderer/calibration/play.js": {
       "<anon>>callsNote": 6,
-      "<anon>>notesOf": 11,
+      "<anon>>notesOf": 14,
       "<anon>>resolve": 17
     },
     "renderer/calibration/shape.js": {
@@ -928,7 +948,8 @@
       "<anon>>validate": 54
     },
     "renderer/calibration/snowflake.js": {
-      "<anon>>calibrate": 28
+      "<anon>>calibrate": 28,
+      "<anon>>names": 9
     },
     "renderer/canvas/agentic-rules.js": {
       "<anon>#2>makeRules>fn": 9,
@@ -2111,6 +2132,7 @@
       "playBegin": 90,
       "playCalBar": 306,
       "playCalHtml": 42,
+      "playCalLoad": 56,
       "playCalRefresh": 90,
       "playClockStep": 72,
       "playDraw": 182,
@@ -2118,6 +2140,7 @@
       "playEnsureBar><anon>#2": 132,
       "playKeep": 156,
       "playLoad": 110,
+      "playMap": 72,
       "playPopover": 72,
       "playReplay": 90,
       "playSelect": 42,
@@ -2869,11 +2892,11 @@
     "trust-settings.js": {
       "createGate>check": 10,
       "describe": 7,
-      "extract": 22,
+      "extract": 25,
       "hostCheck": 7,
       "mergeAcp": 16,
       "parseAllowed": 8,
-      "plan": 35,
+      "plan": 38,
       "plan>host": 6,
       "plan>llmEntry": 16
     }
@@ -2883,7 +2906,7 @@
     "lines": 1000
   },
   "size": {
-    "main.js": 1566,
+    "main.js": 1587,
     "renderer/agent.js": 2123,
     "renderer/app.js": 4002,
     "renderer/core.js": 1532,
