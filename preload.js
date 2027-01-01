@@ -135,7 +135,7 @@ contextBridge.exposeInMainWorld('host', {
   codebaseProblem: () => ipcRenderer.invoke('codebase:problem'),
   telemetry: () => ipcRenderer.invoke('telemetry:fetch'),
   calibrationLoad: () => ipcRenderer.invoke('calibration:load'),
-  calibrationRefresh: (source, elements) => ipcRenderer.invoke('calibration:refresh', source, elements),
+  calibrationRefresh: (source, elements, relations) => ipcRenderer.invoke('calibration:refresh', source, elements, relations),
   startLangfuse: runId => ipcRenderer.invoke('langfuse:start', runId),
   telemetryTrace: (traceId, spanId) => ipcRenderer.invoke('telemetry:trace', traceId, spanId),
   agentChat: (id, payload) => ipcRenderer.invoke('agent:chat', id, payload),

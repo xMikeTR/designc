@@ -18,7 +18,7 @@ test('Refresh calibration, then the warehouse says measured from snowflake; Keep
   await expect(page.locator('#plCalRefresh')).toBeVisible();   // designc.json has calibration.snowflake
   expect(fs.existsSync(path.join(reg, 'play/calibration/snowflake.json'))).toBe(false);
   await page.locator('#plCalRefresh').click();
-  await expect(page.locator('#plCal')).toContainText(/Calibration: snowflake 2026-\d\d-\d\d to 2026-\d\d-\d\d · [1-9]\d* measured/);
+  await expect(page.locator('#plCal')).toContainText(/Calibration: .*snowflake 2026-\d\d-\d\d to 2026-\d\d-\d\d · [1-9]\d* measured/);
   const file = JSON.parse(fs.readFileSync(path.join(reg, 'play/calibration/snowflake.json'), 'utf8'));
   expect(file.version).toBe(1); expect(file.elements.wh.queryTime.value).toBeGreaterThan(0);
   // the run uses it: the model says nothing about the warehouse's query time, so the value is the measured one
@@ -48,6 +48,23 @@ test('Refresh calibration, then the warehouse says measured from snowflake; Keep
   await page.locator('.askcard [data-choice="1"]').click();   // Discard
   await expect(page.locator('body')).not.toHaveClass(/playing/);
   expect(fs.readFileSync(model, 'utf8')).toBe(before);
+});
+
+test('Refresh calibration also reads the App Insights export: a service says measured from appinsights, the run bar lists calls per request and the d.calls check', async () => {
+  const { reg } = copyRegistry('fixtures/play-calibration-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.keyboard.press('F5');
+  await expect(page.locator('#plCalRefresh')).toBeVisible();
+  await page.locator('#plCalRefresh').click();
+  await expect(page.locator('#plCal')).toContainText(/appinsights 2026-\d\d-\d\d to 2026-\d\d-\d\d/);
+  expect(fs.existsSync(path.join(reg, 'play/calibration/appinsights.json'))).toBe(true);
+  await select(page, 'api');
+  await expect(page.locator('#plPop')).toContainText(/Own latency.*measured from appinsights over \d+ days? \(n=\d+\)/);
+  await page.locator('#plCal summary').click();
+  await expect(page.locator('#plCal')).toContainText(/api -> wh: [\d.]+ calls per request/);
+  await expect(page.locator('#plCal')).toContainText('gw: 10% throttled (429)');
+  await expect(page.locator('#plCal')).toContainText('but d.calls is once; per-item?');
 });
 
 test('An invalid calibration file is ignored with a warning and Play runs on the model', async () => {
