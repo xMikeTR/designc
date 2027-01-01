@@ -14,7 +14,7 @@ const Shape = require('./renderer/calibration/shape.js');
 const Snow = require('./renderer/calibration/snowflake.js');
 const AppI = require('./renderer/calibration/appinsights.js');
 const NR = require('./renderer/calibration/newrelic.js');
-const Live = require('./renderer/calibration/live.js');
+const Live = require('./renderer/integrations/index.js');
 
 const DIR = 'play/calibration';
 // Each source says how to read its parsed sample and how to calibrate it. A live pull (pull, below) only writes telemetry/<source>-live.json; this table then reads it like any export.
@@ -105,7 +105,7 @@ function sampleOf(root, source, sampleFile) {
 const oneLine = t => String(t || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
 const liveRel = source => `${TELEMETRY}/${source}-live.json`;
 
-// A live pull: the user's own signed-in CLI runs a FIXED read-only query (renderer/calibration/live.js), and its output is converted to the export
+// A live pull: the user's own signed-in CLI runs a FIXED read-only query (renderer/integrations/), and its output is converted to the export
 // shape and written to telemetry/<source>-live.json, which the normal pipeline then reads. opts: {run(file, args, {timeout}) -> Promise<{stdout}>, rejecting
 // with {code: 'ENOENT'} or {stderr, code}; approve(display) -> Promise<null | refusal text>}. Nothing is run when the config is invalid or approve refuses.
 // Returns {error, blocked?} | {fallback: message} (the program is not installed) | {sampleFile, info: {days, n, notes}}.

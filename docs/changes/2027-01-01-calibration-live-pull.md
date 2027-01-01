@@ -7,7 +7,7 @@ Before: Refresh read an export file you had to produce yourself (or drop into `t
 ```
 Pull live -> approval (trusted folder + the exact command, then the settings gate)
           -> main runs the CLI with a FIXED read-only query (execFile, argv array, no shell)
-          -> live.read() converts the output to the export shape
+          -> integrations `read()` (`renderer/integrations/`) converts the output to the export shape
           -> telemetry/<source>-live.json (atomic)
           -> the zero-config pipeline: detect -> calibrate -> suggest
 ```

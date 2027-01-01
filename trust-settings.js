@@ -11,6 +11,7 @@
 //   describe(plan, root)    the plain-words text of the native approval dialog
 // main.js owns the dialog and the stored approval (state.json settingsApproved[folder] = hash, never in the registry).
 const crypto = require('crypto');
+const Integrations = require('./renderer/integrations/index.js');
 
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const str = v => (typeof v === 'string' ? v.trim() : '');
@@ -53,7 +54,7 @@ function extract(settings) {
   if (Object.keys(disp).length) out.dispatch = disp;
   const pai = pick(obj(s.p).ai, ['command', 'args']);   // PeasyAI's MCP server program
   if (Object.keys(pai).length) out.pAi = pai;
-  // calibration.<source>.live: the user's own CLI is run with these values (calibration-io.js, renderer/calibration/live.js)
+  // calibration.<source>.live: the user's own CLI is run with these values (calibration-io.js, renderer/integrations/)
   const cal = {}; for (const [k, v] of Object.entries(obj(s.calibration))) { const l = obj(obj(v).live); if (Object.keys(l).length) cal[k] = l; }
   if (Object.keys(cal).length) out.calibrationLive = cal;
   if (Array.isArray(s.inheritEnv)) out.inheritEnv = [...s.inheritEnv].sort();
@@ -187,7 +188,7 @@ function plan(settings, ctx = {}) {
     program('peasy', 'p.ai', 'the PeasyAI server (P generation and checking)', line(str(ai.command) || 'peasyai-mcp', strs(ai.args)));
 
   // calibration.<source>.live: a fixed read-only query through the user's signed-in CLI (az, snow, newrelic). The exact command line is shown when it runs.
-  const CAL_EXE = { appinsights: 'az', snowflake: 'snow', newrelic: 'newrelic' };
+  const CAL_EXE = Integrations.EXE;
   for (const [k, v] of Object.entries(obj(s.calibration))) if (CAL_EXE[k] && Object.keys(obj(obj(v).live)).length) program('calibrationLive', `calibration.${k}`, `live telemetry pull for ${k} (a fixed read-only query, run when you press Pull live)`, `${CAL_EXE[k]} ${Object.entries(obj(obj(v).live)).map(([a, b]) => `${a}=${String(b)}`).join(' ')}`);
 
   // inheritEnv: secret-looking variables handed to every check, gate command, install, scan and the Factory check.
