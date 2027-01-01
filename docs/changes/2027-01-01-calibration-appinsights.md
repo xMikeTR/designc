@@ -17,7 +17,7 @@ A second calibration source, `appinsights`, beside `snowflake`. It writes `play/
 
 - Elements map by `d.telemetry.service` == `cloud_RoleName` (exact) and `d.telemetry.apim.api` == `ApiId`. A kind without `latency` and `errors` gives an unmapped note.
 - Own latency (ms, mean, p50/p95): a request's duration minus the UNION of its child dependency intervals (`operation_ParentId` == request id, clipped to the request), so parallel calls are subtracted once. Clamped at 0. Successful requests only.
-- errors (%): share of requests with `resultCode >= 500`. A 4xx is the caller's error.
+- errors (%): the element's own failures: share of requests with `resultCode >= 500` and no failed child dependency (the engine passes a callee's failures up the chain, so those would count twice). A 4xx is the caller's error.
 - Not calibrated: `capacity` (throughput is a lower bound, not capacity) and `rateLimit` (a setting).
 - Gateway: latency = mean(TotalTime - BackendTime) over rows with BackendTime, clamped at 0; errors = share of rows with ResponseCode >= 500 that the gateway answered itself (no backend response); the 429 share is `evidence[apim].throttled`.
 - Relationships from both ends: a dependency of caller A goes to B by (1) a request whose `operation_ParentId` is the dependency id, else (2) snowflake type/target and A has exactly one model relationship to a snowflake element, else (3) an unmapped note (two snowflake relationships read "ambiguous"). A gateway row's `CorrelationId` matching an entry request's `operation_Id` gives `<apim> -> <service>`. `callsPerRequest` = calls A to B / requests of A, n = requests of A (for the gateway: matched rows / gateway rows).

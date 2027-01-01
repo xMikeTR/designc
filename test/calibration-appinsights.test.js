@@ -43,6 +43,12 @@ test('latency counts successful requests only; errors are the 5xx share, 4xx are
   assert.deepEqual(f.elements.api.errors, { value: 25, unit: '%', stat: 'rate', n: 4 });
 });
 
+test('errors are the element\'s own: a 5xx whose child dependency failed is the callee\'s (the engine passes it up the chain)', () => {
+  const f = cal({ requests: [req({ resultCode: '500', success: false }), req({ id: 'r2', resultCode: '500', success: false }), req({ id: 'r3' }), req({ id: 'r4' })],
+    dependencies: [dep({ success: false, resultCode: '503' }), dep({ id: 'd2', operation_ParentId: 'r2' })] });
+  assert.deepEqual(f.elements.api.errors, { value: 25, unit: '%', stat: 'rate', n: 4 }, 'r1 failed because its call failed; only r2 is the service\'s own');
+});
+
 test('capacity and rateLimit are never calibrated; a kind without the params and an unknown role are unmapped', () => {
   const f = cal({ requests: [req(), req({ id: 'r2', cloud_RoleName: 'ghost' })], gatewayLogs: [{ ApiId: 'quotes-api', ResponseCode: 200, TotalTime: 10, BackendTime: 5 }] });
   for (const e of Object.values(f.elements)) { assert.equal(e.capacity, undefined); assert.equal(e.rateLimit, undefined); }

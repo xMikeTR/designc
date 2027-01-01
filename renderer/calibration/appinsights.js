@@ -78,8 +78,10 @@ const CalibrationAppInsights = (() => {
       if (!hasParams(kinds, kind, 'latency', 'errors')) { unmapped.add(`element "${key}" claims service ${rs[0].cloud_RoleName} but kind ${kind} has no latency and errors`); continue; }
       const p = {}, own = rs.filter(ok).map(r => ownTime(r, kidsOf.get(r.id) || []));
       if (own.length) p.latency = { value: round(mean(own)), unit: unitOf(kinds, kind, 'latency'), stat: 'mean', n: own.length, p50: round(pct(own, 0.5)), p95: round(pct(own, 0.95)) };
-      // errors: resultCode >= 500 only. A 4xx is the caller's error (bad input, no auth), not the service failing, so it stays out.
-      const bad = rs.filter(r => code(r.resultCode) >= 500).length;
+      // errors: the element's OWN failures, like latency is its own time. resultCode >= 500 only: a 4xx is the caller's error (bad input, no auth).
+      // A 5xx with a failed child dependency is left out: the engine already passes a callee's failures up the chain (engine.js walk), so
+      // counting them here would count them twice.
+      const bad = rs.filter(r => code(r.resultCode) >= 500 && !(kidsOf.get(r.id) || []).some(k => !ok(k) || code(k.resultCode) >= 500)).length;
       p.errors = { value: round(100 * bad / rs.length), unit: unitOf(kinds, kind, 'errors'), stat: 'rate', n: rs.length };
       out.elements[key] = p;
     }
