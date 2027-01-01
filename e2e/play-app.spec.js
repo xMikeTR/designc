@@ -13,6 +13,7 @@ test('live app: Import orders is loading 168 s and lacks an error state; d.calls
   const { reg } = copyRegistry('fixtures/play-rows-registry');
   session = await launch(reg);
   const { page } = session;
+  await page.evaluate(() => { PlayApp.state.mode = 'dock'; });   // these journeys look at the docked pane; the Play window has its own in play.spec.js
   const spec = path.join(reg, 'mockups', 'import-orders', 'spec.json');
   await expect(page.locator('#plApp')).toHaveCount(0);   // not playing: no live pane
   await page.keyboard.press('F5');
@@ -52,6 +53,7 @@ test('live app: a new screen goes live once its Data from names a relationship',
   const { reg } = copyRegistry('fixtures/play-rows-registry');
   session = await launch(reg);
   const { page } = session;
+  await page.evaluate(() => { PlayApp.state.mode = 'dock'; });   // these journeys look at the docked pane; the Play window has its own in play.spec.js
   await page.keyboard.press('F5');
   const pane = page.locator('#plApp');
   await expect(pane).toBeVisible({ timeout: 15000 });

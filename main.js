@@ -220,7 +220,11 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, ...(E2E ? { backgroundThrottling: false } : {}) },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html')); quitGuard.attach(win);
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // Only the Play window (window.open('', 'designc-play') from renderer/playapp.js) may open: blank, sandboxed, no preload. The renderer drives it; it has no host API. Everything else stays denied.
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (frameName === 'designc-play' && (url === '' || url === 'about:blank')) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, backgroundColor: '#ffffff', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } } };
+    if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', e => e.preventDefault());
   // Headless screenshots for CI/docs: DESIGNC_SNAPSHOT=prefix, DESIGNC_STEPS=JSON array of renderer scripts.
   if (process.env.DESIGNC_SNAPSHOT) {
