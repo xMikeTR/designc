@@ -1,9 +1,9 @@
-// Calibration live pull: the fixed command templates (renderer/calibration/live.js), the conversion of CLI output, and the I/O path with an injected runner.
+// Calibration live pull: the fixed command templates (renderer/integrations/), the conversion of CLI output, and the I/O path with an injected runner.
 // No real CLI is ever started. Synthetic data only (the sample-registry telemetry files).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
-const Live = require('../renderer/calibration/live.js');
+const Live = require('../renderer/integrations/index.js');
 const Io = require('../calibration-io.js');
 
 const TEL = path.join(__dirname, '..', 'sample-registry', 'telemetry');
