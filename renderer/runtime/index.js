@@ -11,13 +11,15 @@
      rt.sweep({from, items:[..]})     {rows: [{items, ms, batchMs, ...}], edges, limits}: the same action for each count, as modelled and as a batch
      rt.job()               one long run: {minS, maxS, holds, notify: {mode, interval, delayMs, polls, pollMs, mustStayOpen}} (notify is null with no d.notify)
      rt.startRuns()         begin a long run on every node that has one: it holds slots of what it calls, so their other calls queue
+   rt.startRun(id)        begin the long run on one element only (its rule's start); true if it started
+   rt.wait({id}|{edge})   who starts a long run, whether they are held at the screen polling for it, and the same as push (null with no job)
    For the Play view also: rt.graph, rt.state (read-only for callers), rt.press(id) a toolbox scenario, rt.coldStart(), rt.rebuild(overrides)
    (new overrides, same run), rt.call(id), rt.active, Runtime.SCENARIOS / controls() / delta / fmt / DT.
-   Layout: kinds.js (kind table, named rules) -> engine.js (ticks, queues, calls) -> actions.js (what one action costs) -> scenarios.js -> this file. Pure, no DOM, no I/O.
+   Layout: kinds.js (kind table, named rules) -> engine.js (ticks, queues, calls) -> actions.js (what one action costs) -> wait.js (who waits on a long run) -> scenarios.js -> this file. Pure, no DOM, no I/O.
    Dual-load: <script src="runtime/index.js"> last of the five, require('../renderer/runtime/index.js') from tests and scripts. */
 const Runtime = (() => {
   const node = typeof module === 'object' && module.exports;
-  const K = node ? require('./kinds.js') : RuntimeKinds, E = node ? require('./engine.js') : RuntimeEngine, X = node ? require('./actions.js') : RuntimeActions, S = node ? require('./scenarios.js') : RuntimeScenarios;
+  const K = node ? require('./kinds.js') : RuntimeKinds, E = node ? require('./engine.js') : RuntimeEngine, X = node ? require('./actions.js') : RuntimeActions, S = node ? require('./scenarios.js') : RuntimeScenarios, W = node ? require('./wait.js') : RuntimeWait;
   const MM = node ? require('../metamodel.js') : Metamodel;
 
   function load({ model, metamodel, scenarios = [], overrides = {}, active = [] } = {}) {
@@ -36,6 +38,8 @@ const Runtime = (() => {
     rt.keep = ({ id, key, rps } = {}) => K.keep(kinds, rt.graph.byId.get(id), key, { rps }, E.fmt);
     rt.coldStart = () => E.coldStart(rt.graph, rt.state);
     rt.startRuns = () => E.startRuns(rt.graph, rt.state);
+    rt.startRun = id => E.startRun(rt.graph, rt.state, id);
+    rt.wait = o => W.wait(rt, o);
     rt.action = o => X.action(rt.graph, rt.state, o);
     // Time against item count: rt.sweep({from, items: [1, 10, ...]}) -> {rows: [{items, ms, calls, batchMs, batchCalls}], edges, limits}. limits are the
     // loaded quality scenarios that give a time for a count of items ({id, items, ms, op}), for the view's threshold line.

@@ -27,7 +27,7 @@ relationship:
   d.message: {kind: str, note: "R4: the pack event (async) this relationship carries"}
   d.calls: {kind: enum, values: [once, per-item], group: Design, doc: "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once)."}
   d.fanout: {kind: enum, values: [sequential, parallel], group: Design, doc: "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots)."}
-  d.notify: {kind: enum, values: [poll, push], group: Design, doc: "Play: how the caller learns a long job is done. poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."}
+  d.notify: {kind: enum, values: [poll, push], group: Design, doc: "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."}
   d.poll.interval: {kind: int, group: Design, doc: "Play: seconds between polls on a d.notify poll relationship (default 10)."}
   d.items: {kind: range, group: Design, doc: "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."}
 
@@ -41,7 +41,7 @@ element:
   d.latency.max: {kind: int}
   d.kind: {kind: enum, values: [client, frontdoor, apim, service, queue, worker, db, snowflake, job], group: Design, doc: "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name."}
   d.fanout: {kind: enum, values: [sequential, parallel]}
-  d.schedule: {kind: schedule, group: Design, doc: "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand. Without it Play assumes the job can run any time a person uses the system."}
+  d.schedule: {kind: schedule, group: Design, doc: "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand (a person starts it from a screen; if it is polled for, that person is held at the screen). Without it Play assumes the job can run any time a person uses the system."}
   d.active: {kind: window, group: Design, doc: "Play: when this person or client uses the system, HH:MM-HH:MM (e.g. 08:00-18:00). Without it Play assumes any time."}
   d.peak: {kind: peak, group: Design, doc: "Play: a burst of traffic from this client: a multiplier and a window, e.g. x3 09:00-09:30."}
   d.retry.budget: {kind: int}
@@ -122,6 +122,7 @@ kinds:
     params:
       buffer: {min: 100, max: 50000, step: 100, unit: msgs, default: 10000, label: Buffer}
   job:
+    # a relationship INTO a job starts it (the call returns once the run is accepted); a d.notify relationship says how the caller learns it ended
     label: Job
     rule: longJob
     infer: {label: job, pattern: "\\b(nightly|scheduled|cron|etl)\\b|long[- ]running|(import|export|batch|report|sync) job", needs: unfed}

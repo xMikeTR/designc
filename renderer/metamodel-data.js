@@ -120,7 +120,7 @@ const MetamodelData = {
     "push"
    ],
    "group": "Design",
-   "doc": "Play: how the caller learns a long job is done. poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."
+   "doc": "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."
   },
   "d.poll.interval": {
    "kind": "int",
@@ -201,7 +201,7 @@ const MetamodelData = {
   "d.schedule": {
    "kind": "schedule",
    "group": "Design",
-   "doc": "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand. Without it Play assumes the job can run any time a person uses the system."
+   "doc": "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand (a person starts it from a screen; if it is polled for, that person is held at the screen). Without it Play assumes the job can run any time a person uses the system."
   },
   "d.active": {
    "kind": "window",

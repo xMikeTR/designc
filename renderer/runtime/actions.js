@@ -88,8 +88,8 @@ const RuntimeActions = (() => {
     return mine.find(x => x.notify === 'poll') || mine[0] || null;
   }
 
-  // `id` names the job; `edge` (a d.notify relationship id) finds the job it tells about; with neither, the first job.
-  function job(g, state, { id, edge } = {}) {
+  // `id` names the job; `edge` (a d.notify relationship id) finds the job it tells about; with neither, the first job. `mode` ('poll' | 'push') tells it as that instead of as d.notify says (the alternative side by side).
+  function job(g, state, { id, edge, mode } = {}) {
     const jobs = g.nodes.filter(n => n.rule.duration);
     const j = id != null ? g.byId.get(id) : edge != null ? jobs.find(n => { const e = notifyEdge(g, n.id); return e && e.id === edge; }) : jobs[0];
     if (!j || !j.rule.duration) return null;
@@ -104,9 +104,9 @@ const RuntimeActions = (() => {
     // idle = after the run has ended (whatever the run state is now), so the notify delay never depends on when it is read
     const after = { ...state, s: { ...state.s } }; for (const k of Object.keys(hold)) after.s[k] = { ...state.s[k], held: 0, heldLeftMs: 0, backlog: 0 };   // queued work the run caused is gone
     const idle = timeCall(g, after, e.dst, 1, { hold: free }), busy = timeCall(g, state, e.dst, 1, { hold });
-    const poll = e.notify === 'poll', every = poll ? (e.pollEvery > 0 ? e.pollEvery : DEFAULT_POLL_S) : null;
+    const how = mode === 'poll' || mode === 'push' ? mode : e.notify, poll = how === 'poll', every = poll ? (e.pollEvery > 0 ? e.pollEvery : DEFAULT_POLL_S) : null;
     out.notify = {
-      mode: e.notify, edgeId: e.id, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
+      mode: how, edgeId: e.id, edge: `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`, interval: every,
       delayMs: poll ? every * 1000 + idle.ms : idle.ms,   // worst case: the run ends just after a poll, the next one lands a whole interval later
       expectedMs: poll ? every * 500 + idle.ms : idle.ms,
       queuedMs: Math.max(0, busy.ms - idle.ms),
