@@ -1,0 +1,10 @@
+# False positive: fake credential used as a redact() test input
+13fe4c4e682e6fff1a68fe9efdb029267a36c9db:test/read-guard.test.js:generic-api-key:93
+# False positive: fake credential used as a redact() test input
+13fe4c4e682e6fff1a68fe9efdb029267a36c9db:test/read-guard.test.js:generic-api-key:116
+# False positive: fake credential used as a redact() test input
+f5d0b39df478dc174f2c299dc9362572a9845095:test/read-guard.test.js:generic-api-key:93
+# False positive: fake credential used as a redact() test input
+f5d0b39df478dc174f2c299dc9362572a9845095:test/read-guard.test.js:generic-api-key:116
+# False positive: curl -u "${!PK}:${!SK}" is shell variable indirection, not a literal
+7f959226e8b5dfc4ef9c68978b15542a45d2b1bc:scripts/setup-wizard.sh:curl-auth-user:74

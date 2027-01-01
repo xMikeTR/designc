@@ -1,9 +1,0 @@
-[extend]
-useDefault = true
-
-[allowlist]
-description = "False positives: fake secrets used as redaction test fixtures, and shell variable references"
-paths = [
-  '''test/read-guard\.test\.js''',  # fake credentials fed to redact() in tests
-  '''scripts/setup-wizard\.sh''',    # curl -u "${!PK}:${!SK}" is variable indirection, not a literal
-]
