@@ -6,7 +6,7 @@
      PlayApp.checks(rt, rows): the ✗ as canvas checks (overlay extra), PlayApp.popExtra(sel): "Show screens fed by this" and the Add buttons in the popover
    Nothing here runs when Play is off, and nothing writes but mvEditApply (a mockup draft edit, one undo step). Needs: A, PlayView, MV, mockupview.js, mockupeditview.js. */
 const PlayApp = (() => {
-  const PA = { mode: 'window', win: null, open: null, pick: null, items: [], replay: null, htmlKey: '', frameUrl: '', stripKey: '', loading: new Set() };
+  const PA = { mode: 'window', win: null, open: null, pick: null, items: [], replay: null, run: null, htmlKey: '', frameUrl: '', stripKey: '', loading: new Set() };
   const RS = RuntimeScreens;
 
   // Every mockup's spec we can read now; the others are read in the background and the next draw has them.
@@ -26,7 +26,32 @@ const PlayApp = (() => {
     return PA.items;
   }
   const item = name => PA.items.find(i => i.name === name) || null;
-  const shownStep = it => { const r = PA.replay; return r && r.name === it.name ? it.tl.steps[r.idx] : RS.headline(it.tl); };
+  const shownStep = it => {
+    const r = PA.replay, run = runOf(it);
+    if (run) return it.tl.steps.find(s => s.kind === run.kind) || RS.headline(it.tl);
+    return r && r.name === it.name ? it.tl.steps[r.idx] : RS.headline(it.tl);
+  };
+
+  // ---------- the job started from the screen: its time is the model's clock (PlayView.clock, minutes), not the wall clock ----------
+  const runSecs = r => ((PlayView.clock - r.start + RuntimeExplore.DAY) % RuntimeExplore.DAY) * 60;   // model seconds since Start, across midnight
+  function runOf(it) {
+    const r = PA.run; if (!r || r.name !== it.name || !it.tl.job) return null;
+    if (!r.done) { r.now = RS.running(it.tl, runSecs(r)); r.done = r.now.kind === 'ready'; }
+    return r.now;
+  }
+  // Every tick (playTick, after the clock step): the engine's own run counts down in real seconds and the explorer's conditions set it to 0, so the canvas takes the
+  // time left from the model clock instead; the canvas and the strip then agree.
+  function syncRun() {
+    const r = PA.run, rt = PlayView.rt; if (!r || r.done || !rt || !rt.state.s[r.jobId]) return;
+    rt.state.s[r.jobId].runLeft = Math.max(0, r.meanS - runSecs(r));
+  }
+  function cancelRun() { PA.run = null; PA.htmlKey = ''; PA.stripKey = ''; }
+  function startJob(name) {
+    const it = item(name), V = PlayView; if (!it || !it.tl.job || !V.rt || (PA.run && !PA.run.done)) return;
+    if (!V.rt.startRun(it.tl.job.id)) return;
+    if (PA.replay) { clearTimeout(PA.replay.timer); PA.replay = null; }
+    PA.run = { name, jobId: it.tl.job.id, meanS: it.tl.job.meanS, start: V.clock, done: false, now: null }; PA.pick = name; draw();
+  }
 
   // ---------- canvas checks: a state the model reaches and the screen does not design ----------
   function checks(rt, rows) {
@@ -39,10 +64,13 @@ const PlayApp = (() => {
     return `<span class="pa-chip pa-${st.kind}${on ? ' on' : ''}${bad ? ' bad' : ''}" title="${esc(st.why || '')}">${bad ? '✗ ' : ''}${esc(RS.chip(it.tl, st))}</span>`;
   };
   function stripHtml(it) {
-    const cur = shownStep(it), r = PA.replay && PA.replay.name === it.name;
+    const cur = shownStep(it), r = PA.replay && PA.replay.name === it.name, run = runOf(it), busy = !!(run && run.kind === 'waiting'), alt = RS.altChip(it.tl);
     return `<div class="pa-chips">${it.tl.steps.map(st => chipHtml(it, st, st === cur)).join('<span class="pa-then">then</span>')}${it.tl.risk ? `<span class="pa-chip pa-error risk${it.miss.some(m => m.kind === 'error') ? ' bad' : ''}" title="${esc(it.tl.risk.why)}">${it.miss.some(m => m.kind === 'error') ? '✗ ' : ''}${esc(RS.riskChip(it.tl))}</span>` : ''}
+      ${run ? `<span class="pa-chip pa-${run.kind} pa-run on" title="The run started here, on the model's clock">${esc(run.text)}</span>` : ''}
+      ${it.tl.job ? `<button type="button" class="btn" data-pa="start" data-name="${esc(it.name)}"${busy ? ' disabled' : ''} title="Start ${esc(it.tl.job.name)} from this screen and watch the wait on the model's clock">${busy ? 'Running…' : 'Start job'}</button>` : ''}
       <button type="button" class="btn" data-pa="replay" data-name="${esc(it.name)}" title="Play the screen through its states, time-compressed (5 s at most)">${r ? 'Replaying…' : 'Replay'}</button>
       <button type="button" class="btn" data-pa="poke" data-name="${esc(it.name)}" title="Play this screen's action now, at the simulated time and conditions of the run">Play this action</button></div>
+      ${alt ? `<div class="pa-alt note" title="The same run told the other way">${esc(alt)}</div>` : ''}
       ${it.tl.edge ? '' : `<div class="note">${esc(it.tl.reason)}</div>`}
       ${it.miss.map(m => `<div class="pa-miss"><span>✗ ${esc(m.why)}</span> <button type="button" class="btn" data-pa="add" data-name="${esc(it.name)}" data-kind="${esc(m.kind)}">Add ${esc(m.kind)} state</button></div>`).join('')}`;
   }
@@ -68,7 +96,7 @@ const PlayApp = (() => {
   }
   function frameUrl(it) {
     const step = it ? shownStep(it) : null, st = step ? RS.stateFor(it.spec, step.kind) : null;
-    return mvFrameUrl(PA.pick, st, false);
+    return mvFrameUrl(PA.pick, st || (step && step.kind === 'waiting' ? RS.stateFor(it.spec, 'loading') : null), false);   // no waiting state: its loading state stands in
   }
 
   // ---------- the pane ----------
@@ -147,7 +175,7 @@ const PlayApp = (() => {
   function halt() {
     if (PA.replay) clearTimeout(PA.replay.timer);
     closeWin();
-    Object.assign(PA, { open: null, pick: null, items: [], replay: null, htmlKey: '', frameUrl: '', stripKey: '' });
+    Object.assign(PA, { open: null, pick: null, items: [], replay: null, run: null, htmlKey: '', frameUrl: '', stripKey: '' });
     const dcv = document.querySelector('#special.dcv, #special .dcv');
     if (dcv) { const p = dcv.querySelector('#plApp'); if (p) p.remove(); if (dcv.classList.contains('pa-open')) { dcv.classList.remove('pa-open'); fitSoon(); } }
     const s = document.getElementById('plMkStrip'); if (s) s.remove();
@@ -186,7 +214,8 @@ const PlayApp = (() => {
   // ---------- clicks ----------
   async function act(b) {
     const a = b.dataset.pa, name = b.dataset.name;
-    if (a === 'replay' || a === 'poke') replay(name);   // poke: the same play-through, at the run's current clock and conditions (the framed mockup is cross-origin, so its own button cannot be mapped)
+    if (a === 'start') startJob(name);
+    else if (a === 'replay' || a === 'poke') replay(name);   // poke: the same play-through, at the run's current clock and conditions (the framed mockup is cross-origin, so its own button cannot be mapped)
     else if (a === 'close') { PA.open = false; draw(); }
     else if (a === 'dock') { PA.mode = 'dock'; PA.open = true; draw(); }
     else if (a === 'pop') { PA.mode = 'window'; PA.open = true; draw(); }
@@ -213,5 +242,5 @@ const PlayApp = (() => {
   }
   document.addEventListener('click', onClick); document.addEventListener('change', onChange);   // the Play window gets the same two in openWin
 
-  return { specMap: specs, replayFor, checks, popExtra, sourceHtml, draw, halt, toggle, act, mkStrip, replay, state: PA };
+  return { specMap: specs, replayFor, checks, popExtra, sourceHtml, draw, halt, syncRun, cancelRun, toggle, act, mkStrip, replay, state: PA };
 })();

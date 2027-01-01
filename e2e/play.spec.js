@@ -185,3 +185,58 @@ test('Play window: closing it by hand hides the live app but Play runs on; the t
   await expect(page.locator('body')).not.toHaveClass(/playing/);
   await expect.poll(() => app.windows().length).toBe(1);
 });
+
+// The on-demand job started from the live app screen: the wait plays out on the model's clock (one simulated minute per real second).
+test('Play window: Start job shows the wait on the model clock (polls count up, keep the window open), then told; push shown as the alternative; Stop clears it', async () => {
+  const { reg } = copyRegistry('fixtures/play-job-registry');
+  session = await launch(reg);
+  const { app, page } = session;
+  const opened = app.waitForEvent('window');
+  await page.keyboard.press('F5');
+  const win = await opened, pane = win.locator('#plApp');
+  await expect(pane.locator('.pa-chip.on')).toContainText(/waiting · 450 s · keep this window open/, { timeout: 15000 });
+  await expect(pane.locator('.pa-alt')).toHaveText('as push: window can close · told 55 ms after it ends');
+  await expect(pane.locator('[data-pa=start]')).toHaveText('Start job');
+  await pane.locator('[data-pa=start]').click();
+  await expect(pane.locator('[data-pa=start]')).toHaveText('Running…');
+  await expect(pane.locator('[data-pa=start]')).toBeDisabled();
+  const run = pane.locator('.pa-run');
+  await expect(run).toContainText(/waiting · \d\.\d of 7\.5 min · poll \d+ · keep this window open/);
+  await expect(pane.locator('.pa-frame')).toHaveAttribute('src', /state=waiting/);
+  const polls = async () => Number(((await run.textContent()).match(/poll (\d+)/) || [])[1]);
+  const p1 = await polls();
+  await expect.poll(polls, { timeout: 10000 }).toBeGreaterThan(p1);   // the clock runs: polls accumulate
+  expect(await page.evaluate(() => PlayView.rt.state.s.importRun.runLeft)).toBeGreaterThan(0);   // the canvas shows the job running
+  await shot(page, 'play-job-canvas.png');
+  if (process.env.PLAY_SHOTS) await win.screenshot({ path: path.join(process.env.PLAY_SHOTS, 'play-job-running.png') });
+  // the engine's run and the strip agree: the canvas time left is the model's, not the wall clock's
+  const left = await page.evaluate(() => PlayView.rt.state.s.importRun.runLeft);
+  expect(left).toBeLessThan(450); expect(left).toBeGreaterThan(0);
+  await expect(run).toHaveText(/^told after 7\.7 min$/, { timeout: 15000 });
+  await expect(pane.locator('[data-pa=start]')).toHaveText('Start job');
+  await expect(pane.locator('.pa-frame')).toHaveAttribute('src', /state=ready/);
+  expect(await page.evaluate(() => PlayView.rt.state.s.importRun.runLeft)).toBe(0);
+  // again, then Stop in the middle: nothing is left running
+  await pane.locator('[data-pa=start]').click();
+  await expect(run).toContainText('waiting');
+  await page.locator('#playToggle').click();
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  expect(await page.evaluate(() => PlayApp.state.run)).toBe(null);
+  await expect.poll(() => app.windows().length).toBe(1);
+});
+
+test('Docked live app: Start job works in the pane too', async () => {
+  const { reg } = copyRegistry('fixtures/play-job-registry');
+  session = await launch(reg);
+  const { page } = session;
+  await page.evaluate(() => { PlayApp.state.mode = 'dock'; });
+  await page.keyboard.press('F5');
+  const pane = page.locator('#plApp');
+  await expect(pane.locator('[data-pa=start]')).toHaveText('Start job', { timeout: 15000 });
+  await pane.locator('[data-pa=start]').click();
+  await expect(pane.locator('.pa-run')).toContainText(/waiting · \d\.\d of 7\.5 min · poll \d+/);
+  await expect(pane.locator('.pa-alt')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  await expect(page.locator('#plApp')).toHaveCount(0);
+});

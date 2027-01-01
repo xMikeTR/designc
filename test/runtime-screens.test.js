@@ -117,3 +117,43 @@ test('source is a draft-only key: checkDraft accepts it, setSource and addState 
   okd(MockupEdit.addState(base, 'waiting').spec); okd(MockupEdit.addState(base, 'empty').spec);
   assert.equal(Screens.stateFor(err.spec, 'error'), 'error');
 });
+
+// ---- the run started from the screen ----
+const JOBDIR = path.join(__dirname, '..', 'fixtures', 'play-job-registry');
+const JOBDSL = fs.readFileSync(path.join(JOBDIR, 'model', 'workspace.dsl'), 'utf8');
+const JOBSPEC = JSON.parse(fs.readFileSync(path.join(JOBDIR, 'mockups', 'import-run', 'spec.json'), 'utf8'));
+const jobTl = (dsl = JOBDSL, spec = JOBSPEC) => Screens.timeline(Runtime.load({ model: Core.parse(dsl), scenarios: [] }), spec, {});
+
+test('a relationship that starts a job: waiting for the run, then told; job as plain data', () => {
+  const tl = jobTl();
+  assert.deepEqual(tl.steps.map(s => s.kind), ['waiting', 'ready']);
+  assert.equal(tl.mustStayOpen, true);
+  assert.equal(tl.job.id, 'importRun'); assert.equal(tl.job.meanS, 450); assert.equal(tl.job.interval, 10); assert.equal(tl.job.polls, 45);
+  assert.equal(tl.job.starter, 'Clerk'); assert.ok(tl.job.heldS > 450);
+  assert.deepEqual({ mode: tl.job.alt.mode, open: tl.job.alt.mustStayOpen, held: tl.job.alt.heldS }, { mode: 'push', open: false, held: 0 });
+  assert.equal(JSON.stringify(tl.job), JSON.stringify(JSON.parse(JSON.stringify(tl.job))));
+  assert.equal(Screens.missing(tl, JOBSPEC).length, 0);
+});
+
+test('the notify relationship gets the same job; a call without a job has none', () => {
+  const tl = jobTl(JOBDSL, { source: { relationship: 'Orders UI -> Gateway: Asks whether the import is done' } });
+  assert.equal(tl.job && tl.job.id, 'importRun');
+  const plain = Screens.timeline(play(DSL), bound(IMPORT), { rows: 5 });
+  assert.equal(plain.job, null);
+});
+
+test('running: waiting with polls on the model clock, then told', () => {
+  const tl = jobTl(), at = s => Screens.running(tl, s);
+  assert.equal(at(0).kind, 'waiting'); assert.equal(at(0).pollsSoFar, 0); assert.equal(at(0).leftS, 450);
+  assert.equal(at(144).text, 'waiting · 2.4 of 7.5 min · poll 14 · keep this window open');
+  assert.equal(at(144).pollsSoFar, 14); assert.equal(at(144).leftS, 306);
+  assert.equal(at(452).kind, 'waiting'); assert.match(at(452).text, /ended, not told yet/);
+  assert.equal(at(470).kind, 'ready'); assert.equal(at(470).text, 'told after 7.7 min');
+  assert.equal(Screens.running(null, 5), null);
+});
+
+test('altChip says the other way: push closes the window, poll keeps it open', () => {
+  assert.equal(Screens.altChip(jobTl()), 'as push: window can close · told 55 ms after it ends');
+  assert.equal(Screens.altChip(jobTl(JOBDSL.replace('"d.notify" "poll"', '"d.notify" "push"'))), 'as poll: keep this window open · told ≤ 10 s after it ends');
+  assert.equal(Screens.altChip(null), '');
+});
