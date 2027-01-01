@@ -14,9 +14,10 @@ const Shape = require('./renderer/calibration/shape.js');
 const Snow = require('./renderer/calibration/snowflake.js');
 const AppI = require('./renderer/calibration/appinsights.js');
 const NR = require('./renderer/calibration/newrelic.js');
+const Live = require('./renderer/calibration/live.js');
 
 const DIR = 'play/calibration';
-// Each source says how to read its parsed sample and how to calibrate it. A live fetch would plug in beside the file read in sampleOf (keys from env, behind the settings gate).
+// Each source says how to read its parsed sample and how to calibrate it. A live pull (pull, below) only writes telemetry/<source>-live.json; this table then reads it like any export.
 const SOURCES = {
   snowflake: { calibrate: Snow.calibrate, names: Snow.names, read: (j, f) => { const r = Array.isArray(j) ? j : j && Array.isArray(j.rows) ? j.rows : null; if (!r) throw new Error(`${f} must be a JSON array of rows or {"rows": [...]}`); return r; } },
   appinsights: { calibrate: AppI.calibrate, names: AppI.names, read: (j, f) => { if (!j || typeof j !== 'object' || Array.isArray(j) || !['requests', 'dependencies', 'gatewayLogs'].some(t => Array.isArray(j[t]))) throw new Error(`${f} must be a JSON object with requests, dependencies and/or gatewayLogs arrays`); return j; } },
@@ -31,6 +32,9 @@ function configured(settings) {
   const c = settings && settings.calibration;
   return c && typeof c === 'object' ? Object.keys(c).filter(k => isSource(k) && c[k] && typeof c[k] === 'object') : [];
 }
+
+// The sources with a `live` block (the UI says "Pull live" for them).
+const liveOf = settings => configured(settings).filter(k => settings.calibration[k].live !== undefined);
 
 // ---- detection: exports dropped in telemetry/ are recognised by shape, so designc.json needs no calibration block ----
 const TELEMETRY = 'telemetry';
@@ -76,7 +80,7 @@ const sampleFileOf = (settings, source, det) => {
 // `notes` are the detection notes. The renderer validates each file against the model.
 function load(root, settings) {
   const det = detect(root), cfg = configured(settings);
-  const out = { files: [], bad: [], sources: [...new Set([...cfg, ...Object.keys(det.found)])], notes: det.notes };
+  const out = { files: [], bad: [], sources: [...new Set([...cfg, ...Object.keys(det.found)])], notes: det.notes, live: liveOf(settings) };
   const dir = confine(root, DIR);
   let names; try { names = fs.readdirSync(dir).filter(n => /^[a-z0-9_-]+\.json$/i.test(n)).sort(); } catch { return out; }
   for (const name of names) {
@@ -98,24 +102,67 @@ function sampleOf(root, source, sampleFile) {
   return SOURCES[source].read(j, sampleFile);
 }
 
+const oneLine = t => String(t || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || '';
+const liveRel = source => `${TELEMETRY}/${source}-live.json`;
+
+// A live pull: the user's own signed-in CLI runs a FIXED read-only query (renderer/calibration/live.js), and its output is converted to the export
+// shape and written to telemetry/<source>-live.json, which the normal pipeline then reads. opts: {run(file, args, {timeout}) -> Promise<{stdout}>, rejecting
+// with {code: 'ENOENT'} or {stderr, code}; approve(display) -> Promise<null | refusal text>}. Nothing is run when the config is invalid or approve refuses.
+// Returns {error, blocked?} | {fallback: message} (the program is not installed) | {sampleFile, info: {days, n, notes}}.
+async function pull(root, settings, source, els, opts) {
+  const c = settings && settings.calibration && settings.calibration[source], raw = c && typeof c === 'object' ? c.live : undefined;
+  if (raw === undefined) return { error: `designc.json calibration.${source}.live is not set` };
+  const v = Live.validate(source, raw); if (!v.ok) return { error: v.error };
+  if (typeof opts.run !== 'function') return { error: 'live pull is not available here' };
+  const claims = prop => els.map(e => e.props[prop]).filter(Boolean);
+  const plan = Live.plan(source, v.cfg, { warehouses: claims('d.telemetry.warehouse'), services: claims('d.telemetry.service') });
+  if (typeof opts.approve === 'function') { const blocked = await opts.approve(Live.summary(plan)); if (blocked) return { error: blocked, blocked: true }; }
+  const outs = [];
+  for (const cmd of plan) {
+    try { outs.push((await opts.run(cmd.file, cmd.args, { timeout: Live.timeoutOf(cmd.file) })).stdout); }
+    catch (e) {
+      if (e && e.code === 'ENOENT') return { fallback: `${cmd.file} is not installed; using ${TELEMETRY}/ files` };
+      return { error: `${cmd.file}: ${(oneLine(e && e.stderr) || oneLine(e && e.message) || 'failed').slice(0, 300)}` };
+    }
+  }
+  let data, notes;
+  try { data = Live.read(source, outs); notes = Live.notes(source, outs, v.cfg); } catch (e) { return { error: e.message }; }
+  const text = JSON.stringify(data);
+  if (text.length > MAX_BYTES) return { error: `the pull is ${Math.round(text.length / 1048576)} MB, over the 20 MB limit: lower days` };
+  const abs = confine(root, liveRel(source));
+  await fs.promises.mkdir(path.dirname(abs), { recursive: true });
+  await writeAtomic(abs, text + '\n');
+  return { sampleFile: liveRel(source), info: { days: v.cfg.days, n: Live.count(source, data), notes } };
+}
+
 // elements: [{key, kind, props}] as Play sees the design; relations: [{from, to}] element ids (App Insights needs them to place a call). Returns {file, path} or {error, errors?}; writes play/calibration/<source>.json only when the file is valid.
-async function refresh(root, settings, source, elements, relations) {
+// opts.live (the user pressed "Pull live"): pull first (see pull); when the CLI is missing the files are used and the result says so in `note`.
+async function refresh(root, settings, source, elements, relations, opts = {}) {
   try {
     if (!isSource(source)) return { error: `unknown calibration source: ${String(source).slice(0, 40)}` };
-    const sampleFile = sampleFileOf(settings, source, detect(root));
+    const mkEls = () => (Array.isArray(elements) ? elements : []).map(e => ({ key: String(e && e.key), kind: String(e && e.kind), name: String((e && e.name) || ''), props: e && typeof e.props === 'object' && e.props ? Object.fromEntries(Object.entries(e.props).filter(([k, v]) => /^d\.telemetry\./.test(k) && typeof v === 'string')) : {} }));
+    let sampleFile, live = null, note = null;
+    if (opts.live === true) {
+      if (!Array.isArray(elements) || elements.length > MAX_ELEMENTS) return { error: 'no elements to calibrate' };
+      const r = await pull(root, settings, source, mkEls(), opts);
+      if (r.error) return { error: r.error, ...(r.blocked ? { blocked: true } : {}) };
+      if (r.fallback) { note = r.fallback; sampleFile = sampleFileOf(settings, source, detect(root)); if (!sampleFile) return { error: `${r.fallback.replace(/; using .*/, '')} and there is no ${source} export in ${TELEMETRY}/` }; }
+      else { sampleFile = r.sampleFile; live = r.info; }
+    } else sampleFile = sampleFileOf(settings, source, detect(root));
     if (!sampleFile) return { error: `No ${source} export: put one in telemetry/ or set designc.json calibration.${source}.sampleFile` };
     if (!Array.isArray(elements) || elements.length > MAX_ELEMENTS) return { error: 'no elements to calibrate' };
-    const els = elements.map(e => ({ key: String(e && e.key), kind: String(e && e.kind), name: String((e && e.name) || ''), props: e && typeof e.props === 'object' && e.props ? Object.fromEntries(Object.entries(e.props).filter(([k, v]) => /^d\.telemetry\./.test(k) && typeof v === 'string')) : {} }));
+    const els = mkEls();
     const rels = (Array.isArray(relations) ? relations.slice(0, MAX_RELATIONS) : []).filter(r => r && typeof r.from === 'string' && typeof r.to === 'string').map(r => ({ from: r.from, to: r.to }));
     const rows = sampleOf(root, source, sampleFile), kinds = RK.fromMetamodel(MM.load());
     const file = SOURCES[source].calibrate(rows, els, kinds, { file: path.basename(sampleFile), relations: rels });
+    if (live && live.notes.length) file.source.notes = live.notes;
     const v = Shape.validate(file, kinds, els);
     if (!v.ok) return { error: 'The calibration did not validate, so nothing was written.', errors: v.errors };
     const abs = confine(root, fileRel(source));
     await fs.promises.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, JSON.stringify(file, null, 2) + '\n');
-    return { file, path: fileRel(source), suggest: Map_.suggest(SOURCES[source].names(rows), els) };
+    return { file, path: fileRel(source), suggest: Map_.suggest(SOURCES[source].names(rows), els), ...(live ? { live } : {}), ...(note ? { note } : {}) };
   } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { DIR, fileRel, configured, detect, load, sampleOf, refresh };
+module.exports = { DIR, fileRel, configured, detect, load, sampleOf, refresh, liveOf };

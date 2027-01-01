@@ -1,0 +1,6 @@
+{
+  "model": "model/workspace.dsl",
+  "calibration": {
+    "appinsights": { "live": { "app": "00000000-0000-4000-8000-000000000001", "days": 14 } }
+  }
+}

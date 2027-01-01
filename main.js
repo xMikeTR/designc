@@ -653,7 +653,28 @@ handle('telemetry:fetch', async () => {
 // Play calibration (calibration-io.js): measured kind params from a telemetry export, one file per source under play/calibration/.
 // `load` only reads; `refresh` reads designc.json calibration.<source>.sampleFile (inside the folder, never a URL or key) and replaces that source's file atomically.
 handle('calibration:load', async () => { if (!root) return { files: [], bad: [], sources: [] }; return CalibrationIo.load(root, readSettings()); });
-handle('calibration:refresh', async (source, elements, relations) => { if (!root) return { error: 'no_folder' }; return CalibrationIo.refresh(root, readSettings(), source, elements, relations); });
+// `live` (the Pull live button): the user's own az / snow / newrelic runs a fixed read-only query (renderer/calibration/live.js). Approval first: trusted folder with the exact
+// command line shown, then the settings gate (feature calibrationLive). Never automatic. execFile with an argv array, no shell, our environment untouched (the CLI's own login).
+const cliPath = (file, args) => {   // az is az.cmd on Windows, which execFile cannot start without a shell: run the Python that ships with az instead
+  if (process.platform !== 'win32' || file !== 'az') return [file, args];
+  for (const base of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]) {
+    const py = base && path.join(base, 'Microsoft SDKs', 'Azure', 'CLI2', 'python.exe');
+    if (py && fs.existsSync(py)) return [py, ['-IBm', 'azure.cli', ...args]];
+  }
+  return [file, args];
+};
+const runCli = (file, args, { timeout }) => new Promise((resolve, reject) => {
+  const [exe, argv] = cliPath(file, args);
+  execFile(exe, argv, { timeout, maxBuffer: 128 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
+    if (err) return reject(Object.assign(new Error(err.killed ? `${file} timed out` : err.message), { code: err.code, stderr: String(stderr || '') }));
+    resolve({ stdout });
+  });
+});
+handle('calibration:refresh', async (source, elements, relations, live) => {
+  if (!root) return { error: 'no_folder' };
+  const opts = live === true ? { live: true, run: runCli, approve: display => gateProgram('calibrationLive', display, { key: `calibration.${String(source)}` }) } : {};
+  return CalibrationIo.refresh(root, readSettings(), source, elements, relations, opts);
+});
 function portOpen(url) {
   return new Promise(resolve => {
     let u; try { u = new URL(url); } catch { return resolve(true); }

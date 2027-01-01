@@ -7,7 +7,7 @@ const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
   sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
 A.play = { on: false, snap: null };
-A.calibration = { files: [], bad: [], sources: [], notes: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
+A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
 const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
 const PLAY_DRAW_MS = 250;   // the overlay is redrawn about four times a second; the run itself ticks every Runtime.DT
@@ -147,8 +147,8 @@ function playClockText() {
 // play/calibration/*.json (main: calibration-io.js) are read when ▶ starts and after a refresh. A file that does not validate against the
 // model is ignored and named in a warning; entries that map to no element are listed in the run bar.
 async function playCalLoad() {
-  try { const r = await host.calibrationLoad(); A.calibration = { files: r.files || [], bad: r.bad || [], sources: r.sources || [], notes: r.notes || [] }; }
-  catch { A.calibration = { files: [], bad: [], sources: [], notes: [] }; }
+  try { const r = await host.calibrationLoad(); A.calibration = { files: r.files || [], bad: r.bad || [], sources: r.sources || [], notes: r.notes || [], live: r.live || [] }; }
+  catch { A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] }; }
 }
 function playCalWarn(cal) {
   const V = PlayView, bad = [...cal.bad, ...(A.calibration.bad || []).map(b => ({ name: b.name, errors: [b.error] }))];
@@ -164,11 +164,13 @@ async function playCalRefresh() {
   await playCalLoad();   // detect again first: an export dropped in telemetry/ while Play runs is picked up by this click
   if (!(A.calibration.sources || []).length) toast('No telemetry export found in telemetry/ (Snowflake QUERY_HISTORY, App Insights or New Relic).', 'warning');
   for (const source of A.calibration.sources || []) {
-    let r; try { r = await host.calibrationRefresh(source, els, rels); } catch (e) { r = { error: e.message }; }
+    const live = (A.calibration.live || []).includes(source);
+    let r; try { r = await host.calibrationRefresh(source, els, rels, live); } catch (e) { r = { error: e.message }; }
     if (r.error) { toast(`Calibration from ${source}: ${r.error}${r.errors ? ' ' + r.errors.slice(0, 3).join('; ') : ''}`, 'warning'); continue; }
+    if (r.note) toast(`${source}: ${r.note}`, 'warning');
     if (r.suggest) for (const k of ['suggestions', 'unsure']) for (const x of r.suggest[k] || []) if (!sug[k].some(y => y.field === x.field && y.value === x.value)) sug[k].push(x);
     const n = Object.values(r.file.elements).reduce((t, p) => t + Object.keys(p).length, 0);
-    toast(`Calibrated from ${source}: ${n} measured param${n === 1 ? '' : 's'}. Play now runs on them; the model is not changed.`, 'info');
+    toast(`${r.live ? `${source}: pulled ${r.live.days} days (n=${r.live.n}). ` : ''}Calibrated from ${source}: ${n} measured param${n === 1 ? '' : 's'}. Play now runs on them; the model is not changed.`, 'info');
   }
   V.sug = sug;
   await playCalLoad(); V.calKey = ''; playSync(true); playDraw();
@@ -207,15 +209,15 @@ function playCalHtml(sel) {
 // The run bar's calibration line: which files are in, what is measured, what mapped to nothing. Rebuilt only when it changes (a details box stays open).
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
-  const cfgd = (A.calibration.sources || []).length, notes = A.calibration.notes || [], sug = V.sug || { suggestions: [], unsure: [] }, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
-  const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes, notes, sug]);
+  const cfgd = (A.calibration.sources || []).length, hasLive = (A.calibration.live || []).length > 0, notes = A.calibration.notes || [], sug = V.sug || { suggestions: [], unsure: [] }, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
+  const key = JSON.stringify([cfgd, hasLive, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes, notes, sug]);
   if (key === V.calKey) return; V.calKey = key;
   if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = `<span class="note">No telemetry yet: put a Snowflake QUERY_HISTORY, App Insights or New Relic export in telemetry/, then Refresh.</span> <button type="button" id="plCalRefresh" title="Look in telemetry/ for exports and calibrate from them; the model is not changed">Refresh calibration</button>${notes.length ? `<ul class="pl-calnotes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`; return; }
   const src = cal.sources.map(s => `${s.kind} ${s.from} to ${s.to}`).join(', ') || 'none yet';
   const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
   const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };
   const sugHtml = sug.suggestions.length || sug.unsure.length ? `<div class="pl-sug"><b>Suggested mappings</b>${sug.suggestions.length > 1 ? ' <button type="button" id="plMapAll">Map all</button>' : ''}<ul>${sug.suggestions.map((x, i) => `<li>${esc(x.value)} → ${esc(x.key)}${nameOf(x.key)} <span class="note">${esc(x.prop)}, ${x.strength} match, n=${x.count}</span> <button type="button" data-plmap="${i}">Map</button></li>`).join('')}${sug.unsure.map(x => `<li class="warn">${esc(x.value)}: ${esc(x.field)} of ${x.keys.map(esc).join(' or ')}? <span class="note">set d.telemetry on the right one yourself</span></li>`).join('')}</ul></div>` : '';
-  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>' : ''}${sugHtml}`;
+  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${sugHtml}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
 // the person approves the diff card; a value the model has no property for becomes a work item card.
