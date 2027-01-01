@@ -38,7 +38,11 @@ node --test test/change.test.js test/gate-inputs.test.js   # a few files
 npm test                                  # all unit tests
 npx eslint path/to/file.js another.js     # lint only the files you touched
 npm run lint                              # the full lint ratchet; about 40 s; this is what CI runs
+npm run ratchet                           # size ratchet (+ CRAP if coverage/lcov.info exists); about 40 s
+npm run test:coverage && npm run ratchet  # the full size + CRAP ratchet, as CI runs it (about 2.5 min)
 ```
+
+`ratchet-baseline.json` (`scripts/ratchet.js`) blocks growth only: a new file over 1000 lines fails, a file already over 1000 may shrink but never grow, and a function whose CRAP (complexity squared times (1 - line coverage) cubed, plus complexity) is over 30 fails when it is new, or when it scores higher than its baseline. Only functions of complexity 6 and up are tracked (5 scores 30 even untested), keyed by file and name, not line. A new function with no coverage counts as 0%, even in a file the Node tests never load (most of `renderer/` and `main.js`): give it a unit test in the same change, or split it below complexity 6. An existing function with no coverage is judged at its complexity. After shrinking a file or improving a function, `npm run ratchet:update` lowers the baseline (it also prints anything that rose).
 
 `npx eslint <files>` prints every finding in those files, including old ones already recorded in `lint-baseline.json`, so it can be non-zero on a file you only touched. Fix what you added; `npm run lint` (`scripts/lint-ratchet.js`) is the real gate and fails only when a count goes up.
 
