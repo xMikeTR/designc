@@ -159,9 +159,9 @@ function playCalWarn(cal) {
 }
 async function playCalRefresh() {
   const V = PlayView; if (!A.play.on || !A.model) return;
-  const els = CalibrationPlay.elementsOf(Runtime.load({ model: A.model }).graph, A.model);
+  const g0 = Runtime.load({ model: A.model }).graph, els = CalibrationPlay.elementsOf(g0, A.model), rels = CalibrationPlay.relationsOf(g0);
   for (const source of A.calibration.sources || []) {
-    let r; try { r = await host.calibrationRefresh(source, els); } catch (e) { r = { error: e.message }; }
+    let r; try { r = await host.calibrationRefresh(source, els, rels); } catch (e) { r = { error: e.message }; }
     if (r.error) { toast(`Calibration from ${source}: ${r.error}${r.errors ? ' ' + r.errors.slice(0, 3).join('; ') : ''}`, 'warning'); continue; }
     const n = Object.values(r.file.elements).reduce((t, p) => t + Object.keys(p).length, 0);
     toast(`Calibrated from ${source}: ${n} measured param${n === 1 ? '' : 's'}. Play now runs on them; the model is not changed.`, 'info');
@@ -183,11 +183,11 @@ function playCalHtml(sel) {
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
   const cfgd = (A.calibration.sources || []).length, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
-  const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped]);
+  const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes]);
   if (key === V.calKey) return; V.calKey = key;
   if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = ''; return; }
   const src = cal.sources.map(s => `${s.kind} ${s.from} to ${s.to}`).join(', ') || 'none yet';
-  const list = [...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`)].join('');
+  const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`)].join('');
   box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? ' <button type="button" id="plCalRefresh" title="Read the telemetry export named in designc.json calibration and rewrite play/calibration; the model is not changed">Refresh calibration</button>' : ''}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
