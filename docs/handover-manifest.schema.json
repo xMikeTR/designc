@@ -12,6 +12,7 @@
     "by": { "type": "string" },
     "model": { "type": "string" },
     "elements": { "type": "string" },
+    "relationships": { "type": "string", "description": "relationships.json (designc.handover.relationships/1): the design values on the arrows. Absent when no arrow carries one." },
     "requirements": { "type": "array", "items": { "type": "string" } },
     "decisions": { "type": "array", "items": { "type": "string" } },
     "evals": { "type": "object" },
