@@ -1,0 +1,575 @@
+{
+  "crap": {
+    "agent-assurance/compile.cjs": {
+      "options": 90
+    },
+    "agent-assurance/monitor.cjs": {
+      "checkTrace": 82
+    },
+    "audit/audit.js": {
+      "diff": 506,
+      "knipRuns": 132,
+      "rollup": 306,
+      "security": 110,
+      "securityAudit": 38,
+      "toolsDir": 56
+    },
+    "extract/code-cs.js": {
+      "methodsOf": 34
+    },
+    "extract/code-js.js": {
+      "blank": 32,
+      "walk": 48
+    },
+    "extract/code.js": {
+      "build": 35
+    },
+    "extract/components-cs.js": {
+      "edges": 37
+    },
+    "extract/components.js": {
+      "build": 54
+    },
+    "extract/csharp.js": {
+      "scan": 122
+    },
+    "extract/data/dbt-files.js": {
+      "constraintsOf": 31,
+      "scan": 202
+    },
+    "extract/data/dbt-manifest.js": {
+      "scan": 127
+    },
+    "extract/data/sql-ddl.js": {
+      "scan": 76
+    },
+    "extract/endpoints.js": {
+      "blankJs": 38,
+      "build": 40,
+      "callHandler": 31
+    },
+    "extract/index.js": {
+      "extract": 74
+    },
+    "extract/js-calls.js": {
+      "scan": 53
+    },
+    "extract/js.js": {
+      "scan": 59
+    },
+    "extract/link.js": {
+      "linkRouted": 33
+    },
+    "extract/ui.js": {
+      "control": 35
+    },
+    "factory-session.js": {
+      "parseValidation": 33
+    },
+    "lsp/server.js": {
+      "elementStrings": 90,
+      "stateFor": 42
+    },
+    "paths.js": {
+      "linkImages": 44
+    },
+    "registry-pr.js": {
+      "<anon>#3": 42,
+      "readPr": 35
+    },
+    "renderer/add-snippets.js": {
+      "screen": 34
+    },
+    "renderer/calibration/appinsights.js": {
+      "calibrateTables": 64
+    },
+    "renderer/calibration/shape.js": {
+      "validate": 54
+    },
+    "renderer/canvas/dsl-edit.js": {
+      "moveInto": 34
+    },
+    "renderer/canvas/vocabulary.js": {
+      "<anon>#8": 56
+    },
+    "renderer/core-areas.js": {
+      "build": 117,
+      "newAreas": 42
+    },
+    "renderer/core-gap.js": {
+      "gapStatus": 44
+    },
+    "renderer/core-handover.js": {
+      "acceptanceSpecs": 35,
+      "buildBrief": 90,
+      "handoverPlan": 129,
+      "handoverScenarioTests": 56,
+      "handoverTests": 34,
+      "handoverUi": 44
+    },
+    "renderer/core-levels.js": {
+      "insertInBlock": 32
+    },
+    "renderer/core-refs.js": {
+      "refProblems": 42
+    },
+    "renderer/core-scenarios.js": {
+      "qualityScenario": 35
+    },
+    "renderer/core.js": {
+      "acceptanceClauses": 109,
+      "body": 46,
+      "deployBody": 48,
+      "diffModels": 37,
+      "gate": 168,
+      "tokenize": 45
+    },
+    "renderer/design-review.js": {
+      "findings": 44
+    },
+    "renderer/dispatch.js": {
+      "settings": 34
+    },
+    "renderer/domain.js": {
+      "clauses": 39
+    },
+    "renderer/featuremap.js": {
+      "<anon>#26": 37
+    },
+    "renderer/flow.js": {
+      "of": 63
+    },
+    "renderer/gaps.js": {
+      "builderRows": 73,
+      "poRows": 57
+    },
+    "renderer/gate-inputs.js": {
+      "assemble": 65
+    },
+    "renderer/landing.js": {
+      "<anon>#70": 31,
+      "nextHops": 34,
+      "proposalCheck": 33,
+      "validate": 31
+    },
+    "renderer/leadtime.js": {
+      "compute": 39
+    },
+    "renderer/ledger.js": {
+      "<anon>#102": 42,
+      "reviewGrouping": 31,
+      "validate": 36,
+      "verify": 33
+    },
+    "renderer/mergedmap.js": {
+      "merge": 35
+    },
+    "renderer/metamodel.js": {
+      "validateKinds": 40
+    },
+    "renderer/mockup-edit.js": {
+      "<anon>#10": 56
+    },
+    "renderer/mockup-setup.js": {
+      "checklist": 81
+    },
+    "renderer/mockup.js": {
+      "render": 37
+    },
+    "renderer/parity.js": {
+      "walk": 53
+    },
+    "renderer/parityscore.js": {
+      "proofs": 36
+    },
+    "renderer/pgen.js": {
+      "analyse": 78,
+      "designDoc": 61
+    },
+    "renderer/policy.js": {
+      "writeVerdict": 35
+    },
+    "renderer/records-convert.js": {
+      "<anon>#9": 35
+    },
+    "renderer/records.js": {
+      "lint": 43,
+      "structuredScenarioErrors": 32,
+      "validate": 97
+    },
+    "renderer/refactor.js": {
+      "renamePlan": 86,
+      "yamlRefs": 34
+    },
+    "renderer/runtime/overlay.js": {
+      "collect": 71
+    },
+    "renderer/runtime/scenarios.js": {
+      "evaluate": 40
+    },
+    "renderer/runtime/screens.js": {
+      "timeline": 35
+    },
+    "renderer/setup.js": {
+      "merge": 117,
+      "validate": 52
+    },
+    "renderer/terminalview.js": {
+      "confirmAndRun": 72,
+      "dispatchHandoverRun": 240,
+      "dispatchLegacy": 72,
+      "dispatchRepoReady": 462,
+      "resumeRunRun": 272,
+      "runCommand": 552,
+      "runInTerminal": 420
+    },
+    "renderer/test-scenarios.js": {
+      "<anon>#27": 36,
+      "mintProblems": 43
+    },
+    "renderer/ui-graph.js": {
+      "analyse": 73
+    },
+    "renderer/ui.js": {
+      "<anon>#37": 43,
+      "check": 39,
+      "checkStates": 36,
+      "clauses": 45,
+      "overlayRules": 49,
+      "readPack": 31
+    },
+    "renderer/wizard.js": {
+      "of": 60
+    },
+    "renderer/work.js": {
+      "<anon>#11": 34,
+      "digest": 78,
+      "doneProblems": 58,
+      "fromRequirement": 32,
+      "kindGate": 39,
+      "validate": 71
+    },
+    "scripts/auth-save.js": {
+      "main": 90
+    },
+    "scripts/designc-core.js": {
+      "evalCommand": 34,
+      "main": 40,
+      "parseArgs": 50
+    },
+    "scripts/lint-ratchet.js": {
+      "main": 306
+    },
+    "scripts/parity-import.js": {
+      "translate": 50
+    },
+    "telemetry.js": {
+      "fetchTrace": 240,
+      "normalise": 756,
+      "traceRows": 72
+    },
+    "tool-run.js": {
+      "build": 43
+    },
+    "trust-settings.js": {
+      "plan": 35
+    }
+  },
+  "files": [
+    "acp.js",
+    "agent-assurance/compile.cjs",
+    "agent-assurance/guard.cjs",
+    "agent-assurance/ir.cjs",
+    "agent-assurance/monitor.cjs",
+    "agent-assurance/p.cjs",
+    "agent-assurance/paths.cjs",
+    "agent-assurance/run.cjs",
+    "audit/audit.js",
+    "audit/rollup.js",
+    "audit/scanner-check.js",
+    "audit/security.js",
+    "calibration-io.js",
+    "demo/live-booking/app/app.js",
+    "demo/live-booking/app/server.cjs",
+    "demo/live-booking/binding.cjs",
+    "demo/live-booking/run.cjs",
+    "demo/showcase/rehearse.js",
+    "demo/showcase/seed.js",
+    "designc-mcp.js",
+    "dev/mock-acp-agent.js",
+    "dev/mock-agui-server.js",
+    "dev/mock-anthropic.js",
+    "dev/mock-contracts.js",
+    "dev/mock-eval.js",
+    "dev/mock-failure-modes.js",
+    "dev/mock-gateway.js",
+    "dev/mock-suite-run.js",
+    "dev/mock-task-binds.js",
+    "eslint.config.js",
+    "extract.js",
+    "extract/catalogue.js",
+    "extract/code-cs.js",
+    "extract/code-fs.js",
+    "extract/code-js.js",
+    "extract/code-util.js",
+    "extract/code.js",
+    "extract/components-cs.js",
+    "extract/components-js.js",
+    "extract/components.js",
+    "extract/coverage.js",
+    "extract/csharp.js",
+    "extract/data/dbt-files.js",
+    "extract/data/dbt-manifest.js",
+    "extract/data/dbt-sql.js",
+    "extract/data/index.js",
+    "extract/data/link.js",
+    "extract/data/sql-ddl.js",
+    "extract/dsl.js",
+    "extract/endpoints.js",
+    "extract/glob.js",
+    "extract/index.js",
+    "extract/intent.js",
+    "extract/js-calls.js",
+    "extract/js.js",
+    "extract/link.js",
+    "extract/ui-behaviour.js",
+    "extract/ui-find.js",
+    "extract/ui-follow.js",
+    "extract/ui-formats.js",
+    "extract/ui-roles.js",
+    "extract/ui.js",
+    "factory-session.js",
+    "git.js",
+    "headless/index.js",
+    "headless/store.js",
+    "ipc-guard.js",
+    "ledger-store.js",
+    "llm-net.js",
+    "lsp/providers.js",
+    "lsp/server.js",
+    "main.js",
+    "mockup-serve.js",
+    "mockup-setup-io.js",
+    "paths.js",
+    "peasyai-client.js",
+    "playwright.config.js",
+    "preload.js",
+    "read-guard.js",
+    "recorder/adapters/fixture.js",
+    "recorder/adapters/web.js",
+    "recorder/auth.js",
+    "recorder/index.js",
+    "recorder/journey.js",
+    "registry-pr.js",
+    "renderer/acceptance-checks-agent.js",
+    "renderer/acceptance-checks.js",
+    "renderer/acceptance-draft.js",
+    "renderer/acceptance-states.js",
+    "renderer/acceptance-trees.js",
+    "renderer/add-snippets.js",
+    "renderer/agent.js",
+    "renderer/agents.js",
+    "renderer/app.js",
+    "renderer/artifact-index.js",
+    "renderer/base-ref.js",
+    "renderer/bug-import.js",
+    "renderer/bug-ingest.js",
+    "renderer/bugingestview.js",
+    "renderer/by-hand.js",
+    "renderer/calibration/appinsights.js",
+    "renderer/calibration/mapping.js",
+    "renderer/calibration/newrelic.js",
+    "renderer/calibration/play.js",
+    "renderer/calibration/shape.js",
+    "renderer/calibration/snowflake.js",
+    "renderer/canvas/agentic-rules.js",
+    "renderer/canvas/canvas.js",
+    "renderer/canvas/dsl-edit.js",
+    "renderer/canvas/layout.js",
+    "renderer/canvas/review.js",
+    "renderer/canvas/templates.js",
+    "renderer/canvas/vocabulary.js",
+    "renderer/change.js",
+    "renderer/changeview.js",
+    "renderer/code-issues-fix.js",
+    "renderer/code-issues-view.js",
+    "renderer/code-issues.js",
+    "renderer/codelevel.js",
+    "renderer/codemapview.js",
+    "renderer/contracts.js",
+    "renderer/contractsview.js",
+    "renderer/core-areas.js",
+    "renderer/core-blast.js",
+    "renderer/core-deployment.js",
+    "renderer/core-drift.js",
+    "renderer/core-forecast.js",
+    "renderer/core-gap.js",
+    "renderer/core-handover.js",
+    "renderer/core-levels.js",
+    "renderer/core-operations.js",
+    "renderer/core-refs.js",
+    "renderer/core-scenarios.js",
+    "renderer/core.js",
+    "renderer/datalevel.js",
+    "renderer/decisions.js",
+    "renderer/deployview.js",
+    "renderer/design-review.js",
+    "renderer/designreviewview.js",
+    "renderer/dispatch.js",
+    "renderer/domain.js",
+    "renderer/draftreq.js",
+    "renderer/dsl-assist.js",
+    "renderer/earlier-inputs.js",
+    "renderer/earlier-questions.js",
+    "renderer/explain.js",
+    "renderer/factory-session-view.js",
+    "renderer/factorycheck.js",
+    "renderer/factorycheckview.js",
+    "renderer/factorystate.js",
+    "renderer/feature-import.js",
+    "renderer/featuremap.js",
+    "renderer/featureview.js",
+    "renderer/flow.js",
+    "renderer/gaps.js",
+    "renderer/gapsview.js",
+    "renderer/gapview.js",
+    "renderer/gate-inputs.js",
+    "renderer/gitview.js",
+    "renderer/health-map.js",
+    "renderer/health-overlay.js",
+    "renderer/health-status.js",
+    "renderer/invariants.js",
+    "renderer/invariantsview.js",
+    "renderer/knowledge.js",
+    "renderer/landing.js",
+    "renderer/landingview.js",
+    "renderer/leadtime.js",
+    "renderer/leadtimeview.js",
+    "renderer/ledger.js",
+    "renderer/llm.js",
+    "renderer/look.js",
+    "renderer/lsp-client.js",
+    "renderer/map-suggest.js",
+    "renderer/memory.js",
+    "renderer/mergedmap.js",
+    "renderer/mergedview.js",
+    "renderer/metamodel.js",
+    "renderer/mockup-edit.js",
+    "renderer/mockup-setup.js",
+    "renderer/mockup.js",
+    "renderer/mockupeditview.js",
+    "renderer/mockupsetupview.js",
+    "renderer/mockupview.js",
+    "renderer/modal-mark-view.js",
+    "renderer/modal-mark.js",
+    "renderer/modelpicker.js",
+    "renderer/parity-qa.js",
+    "renderer/parity-visual.js",
+    "renderer/parity.js",
+    "renderer/parityscore.js",
+    "renderer/parityscoreview.js",
+    "renderer/parityview.js",
+    "renderer/pathpattern.js",
+    "renderer/patterns.js",
+    "renderer/peasyai.js",
+    "renderer/peasyview.js",
+    "renderer/pgate.js",
+    "renderer/pgen.js",
+    "renderer/playapp.js",
+    "renderer/playview.js",
+    "renderer/pmodel.js",
+    "renderer/pobserve.js",
+    "renderer/policy.js",
+    "renderer/pr-approval.js",
+    "renderer/premerge.js",
+    "renderer/problems.js",
+    "renderer/procloop.js",
+    "renderer/prun.js",
+    "renderer/quality.js",
+    "renderer/quiet.js",
+    "renderer/readiness.js",
+    "renderer/readinessview.js",
+    "renderer/records-convert.js",
+    "renderer/records.js",
+    "renderer/refactor.js",
+    "renderer/refmap.js",
+    "renderer/remove-plan.js",
+    "renderer/repoconfig.js",
+    "renderer/requirement-import.js",
+    "renderer/reviewview.js",
+    "renderer/run-progress.js",
+    "renderer/runcontrol.js",
+    "renderer/runcontrolview.js",
+    "renderer/runtime/actions.js",
+    "renderer/runtime/engine.js",
+    "renderer/runtime/explore.js",
+    "renderer/runtime/index.js",
+    "renderer/runtime/kinds.js",
+    "renderer/runtime/overlay.js",
+    "renderer/runtime/scenarios.js",
+    "renderer/runtime/screens.js",
+    "renderer/runtime/wait.js",
+    "renderer/schedule.js",
+    "renderer/security-summary.js",
+    "renderer/sentence-coverage-view.js",
+    "renderer/sentence-coverage.js",
+    "renderer/setup.js",
+    "renderer/setupview.js",
+    "renderer/sidebar-press.js",
+    "renderer/study.js",
+    "renderer/studyview.js",
+    "renderer/terminalview.js",
+    "renderer/test-scenarios.js",
+    "renderer/ui-graph.js",
+    "renderer/ui-layout.js",
+    "renderer/ui-modal.js",
+    "renderer/ui-screen-notes.js",
+    "renderer/ui-screens.js",
+    "renderer/ui-writes.js",
+    "renderer/ui.js",
+    "renderer/uigraph.js",
+    "renderer/untrusted.js",
+    "renderer/verdicts.js",
+    "renderer/wizard.js",
+    "renderer/wizardview.js",
+    "renderer/work.js",
+    "renderer/workview.js",
+    "run-control.js",
+    "scripts/auth-save.js",
+    "scripts/designc-core.js",
+    "scripts/feature-run.js",
+    "scripts/gen-metamodel.js",
+    "scripts/gen-ui-schemas.js",
+    "scripts/lint-ratchet.js",
+    "scripts/parity-import.js",
+    "scripts/parity-qa.js",
+    "scripts/parity-record.js",
+    "scripts/ratchet.js",
+    "scripts/records-convert.js",
+    "scripts/runtime-check.js",
+    "scripts/selfcheck/parity-of-rules.js",
+    "secrets-store.js",
+    "skills.js",
+    "telemetry.js",
+    "terminal.js",
+    "testdeps.js",
+    "tool-run.js",
+    "trust-commands.js",
+    "trust-settings.js"
+  ],
+  "limits": {
+    "crap": 30,
+    "lines": 1000
+  },
+  "size": {
+    "main.js": 1566,
+    "renderer/agent.js": 2123,
+    "renderer/app.js": 4002,
+    "renderer/core.js": 1532,
+    "renderer/landing.js": 1003,
+    "renderer/ledger.js": 1747,
+    "renderer/ui.js": 1041,
+    "renderer/work.js": 1043,
+    "renderer/workview.js": 1127
+  }
+}

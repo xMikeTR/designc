@@ -16,7 +16,10 @@
     "dist:mac": "electron-builder --mac dmg",
     "dist:linux": "electron-builder --linux AppImage",
     "lint": "node scripts/lint-ratchet.js",
-    "lint:baseline": "node scripts/lint-ratchet.js --baseline"
+    "lint:baseline": "node scripts/lint-ratchet.js --baseline",
+    "test:coverage": "node scripts/ratchet.js --coverage-run",
+    "ratchet": "node scripts/ratchet.js",
+    "ratchet:update": "node scripts/ratchet.js --update"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",

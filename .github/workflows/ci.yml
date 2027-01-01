@@ -39,8 +39,10 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Lint ratchet
         run: npm run lint
-      - name: Unit tests
-        run: xvfb-run -a npm test
+      - name: Unit tests (with coverage, for the ratchet)
+        run: xvfb-run -a npm run test:coverage
+      - name: Size and CRAP ratchet
+        run: node scripts/ratchet.js --require-coverage
 
   gitleaks:
     runs-on: ubuntu-latest

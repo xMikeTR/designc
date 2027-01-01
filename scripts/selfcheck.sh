@@ -16,6 +16,7 @@
 #   scripts/selfcheck.sh --install-hook  install the pre-push gate (main and release/* need a current container pass)
 #   scripts/selfcheck.sh --checks-hash [sha]  the checks_hash of the checks as committed at sha (default: the files on disk)
 #
+# The tests stage also runs the size ratchet (scripts/ratchet.js --size-only); the CRAP half needs a coverage run, which CI does.
 # The e2e (Playwright/Electron) suite is NOT run: it needs the electron binary (skipped by --ignore-scripts) and a display.
 # Each run is appended as a git note under refs/notes/selfcheck (compact JSON, one line per run).
 # Environment: DESIGNC_CONTAINER_ENGINE (podman by default), DESIGNC_RUNNER_IMAGE (designc-runner:latest).
@@ -140,7 +141,7 @@ command -v python3 >/dev/null || { echo "selfcheck: python3 is needed to write t
 # The app's git.js passes git only HOME, so the container needs an identity in $HOME/.gitconfig (never touched with --local). It runs from /tmp: the worktree's .git points outside the mount.
 GI=""; [ "$local_run" = 0 ] && GI='mkdir -p /tmp/home && (cd /tmp && git config --global user.name selfcheck && git config --global user.email selfcheck@localhost) && '
 stages=(
-  "tests|${GI}npm test|900"
+  "tests|${GI}npm test && node scripts/ratchet.js --size-only|900"
   "parity-of-rules|node scripts/selfcheck/parity-of-rules.js|300"
 )
 # pytest only where python tests exist in the commit; an image without pytest runs them with unittest (tests are TestCase classes).

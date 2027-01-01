@@ -1,0 +1,235 @@
+#!/usr/bin/env node
+/* Size and CRAP ratchet. Two rules, both "block on growth only"; the baseline is ratchet-baseline.json.
+   1. Size: a source file over 1000 lines blocks when it is new. A file already over 1000 is frozen at its line count: it may shrink, never grow.
+   2. CRAP, per function: CRAP = comp^2 * (1 - cov)^3 + comp (comp = cyclomatic complexity from ESLint's `complexity` rule, cov = line coverage
+      of the function's lines, 0..1), limit 30. A function over 30 that is not in the baseline blocks. A function in the baseline may not score higher.
+      The baseline lists, per file, only the functions over 30 with their score, so the count of over-30 functions per file can only rise through a new key.
+   Function key = file + path of enclosing function names joined with ">" (`outer>inner`); an unnamed function is `<anon>`; a repeated path gets #2, #3 in source order.
+   Line numbers are never part of the key, so moving code does not matter; renaming a function, or adding a same-named sibling earlier in the file, does.
+   Coverage: node's lcov (coverage/lcov.info, from `npm run test:coverage`). A function with no coverage data is judged at cov 0 when its file is new to the baseline
+   (not in baseline.files), and skipped when the file is already known (as the Factory does).
+   node scripts/ratchet.js                   check size, and CRAP when coverage/lcov.info exists (--require-coverage makes a missing file an error; --size-only skips CRAP)
+   node scripts/ratchet.js --update          rewrite the baseline from the current state and print everything that ROSE, so a human notices
+   node scripts/ratchet.js --coverage-run    run the unit tests with coverage (writes coverage/lcov.info); exits with the test exit code */
+const fs = require('fs');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const BASELINE = path.join(ROOT, 'ratchet-baseline.json');
+const LCOV = path.join(ROOT, 'coverage', 'lcov.info');
+const MAX_LINES = 1000;
+const MAX_CRAP = 30;
+
+const SOURCE_EXT = /\.(js|cjs|mjs|ts|tsx|py)$/;
+const EXCLUDED_DIR = /^(node_modules|dist|docs|docker|fixtures|sample-codebase|sample-registry|audit\/tools|python\/build|playwright-report|test-results|coverage)\/|(^|\/)(testdata|test-data|__snapshots__|__pycache__)\//;
+const TEST_FILE = /^(test|tests|e2e)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
+
+function toPosix(p) { return p.split(path.sep).join('/'); }
+function round1(n) { return Math.round(n * 10) / 10; }
+
+// ---- size ----
+function isGenerated(text) { return /GENERATED/.test(text.split('\n', 3).join('\n')); }
+function lineCount(text) { let n = 0; for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++; return n; } // wc -l
+function isSourceFile(rel) { return SOURCE_EXT.test(rel) && !EXCLUDED_DIR.test(rel); }
+
+function listSourceFiles() {
+  const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return [...new Set(out.split('\n').filter(Boolean))].filter(isSourceFile).filter(f => fs.existsSync(path.join(ROOT, f))).sort();
+}
+
+// { file: lines } for every non-generated source file.
+function measureSizes(files) {
+  const out = {};
+  for (const f of files) { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); if (!isGenerated(t)) out[f] = lineCount(t); }
+  return out;
+}
+
+function checkSize(sizes, baseSize) {
+  const violations = [];
+  for (const [file, n] of Object.entries(sizes)) {
+    const was = baseSize[file];
+    if (was !== undefined) { if (n > was) violations.push(`${file}: ${n} lines > baseline ${was} (size ratchet)`); }
+    else if (n > MAX_LINES) violations.push(`${file}: ${n} lines > ${MAX_LINES}, new file (size ratchet)`);
+  }
+  return violations;
+}
+// What the baseline holds for size: files over the limit, at their current count.
+function frozenSizes(sizes) { const o = {}; for (const [f, n] of Object.entries(sizes)) if (n > MAX_LINES) o[f] = n; return o; }
+
+// ---- complexity ----
+// [{ name|null, comp, start, end }] in source order, from ESLint `complexity` messages (max 0 reports every function).
+function functionsFromMessages(messages) {
+  const fns = [];
+  for (const m of messages) {
+    if (m.ruleId !== 'complexity') continue;
+    const c = /^(.*?) has a complexity of (\d+)\./.exec(m.message);
+    if (!c) continue;
+    const nm = /'([^']+)'/.exec(c[1]);
+    fns.push({ name: nm ? nm[1] : null, comp: Number(c[2]), start: m.line, startCol: m.column, end: m.endLine || m.line });
+  }
+  fns.sort((a, b) => a.start - b.start || a.startCol - b.startCol || b.end - a.end);
+  return fns;
+}
+
+// Adds `key` to each function (see the header). Input in source order.
+function assignKeys(fns) {
+  const stack = [], seen = new Map();
+  for (const f of fns) {
+    while (stack.length && stack[stack.length - 1].end < f.start) stack.pop();
+    const parent = stack.length ? stack[stack.length - 1] : null;
+    const base = (parent ? parent.path + '>' : '') + (f.name || '<anon>');
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    f.path = base;
+    f.key = n === 1 ? base : `${base}#${n}`;
+    stack.push(f);
+  }
+  return fns;
+}
+
+async function measureFunctions(files) {
+  const { ESLint } = require(require.resolve('eslint', { paths: [ROOT] }));
+  const eslint = new ESLint({ cwd: ROOT, warnIgnored: false, overrideConfig: { rules: { complexity: ['warn', { max: 0 }] } } });
+  const js = files.filter(f => /\.[cm]?js$/.test(f) && !TEST_FILE.test(f));
+  const results = await eslint.lintFiles(js);
+  const out = {};
+  for (const r of results) {
+    const rel = toPosix(path.relative(ROOT, r.filePath));
+    if (isGenerated(fs.readFileSync(r.filePath, 'utf8'))) continue;
+    out[rel] = assignKeys(functionsFromMessages(r.messages));
+  }
+  return out;
+}
+
+// ---- coverage ----
+// { file: Map(line -> hits) } from lcov text.
+function parseLcov(text) {
+  const out = {}; let cur = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('SF:')) { cur = new Map(); out[toPosix(path.relative(ROOT, path.resolve(ROOT, line.slice(3).trim())))] = cur; }
+    else if (line.startsWith('DA:') && cur) { const [l, h] = line.slice(3).split(','); cur.set(Number(l), Number(h)); }
+    else if (line === 'end_of_record') cur = null;
+  }
+  return out;
+}
+
+// Line coverage 0..1 of a function's line range, or null when the lcov has no instrumented line there.
+function coverageOf(lines, fn) {
+  if (!lines) return null;
+  let total = 0, hit = 0;
+  for (let l = fn.start; l <= fn.end; l++) { const h = lines.get(l); if (h === undefined) continue; total++; if (h > 0) hit++; }
+  return total ? hit / total : null;
+}
+
+function crap(comp, cov) { return round1(comp * comp * Math.pow(1 - cov, 3) + comp); }
+
+// { file: { key: score } } for every scored function; `skipped` lists { file, key } with no data in a known file.
+function scoreFunctions(funcs, lcov, knownFiles) {
+  const scores = {}, skipped = [];
+  for (const [file, fns] of Object.entries(funcs)) {
+    const known = knownFiles.has(file);
+    for (const f of fns) {
+      let cov = coverageOf(lcov[file], f);
+      if (cov === null) { if (known) { skipped.push({ file, key: f.key }); continue; } cov = 0; }
+      (scores[file] = scores[file] || {})[f.key] = crap(f.comp, cov);
+    }
+  }
+  return { scores, skipped };
+}
+
+function overLimit(scores) {
+  const o = {};
+  for (const [file, fns] of Object.entries(scores)) for (const [key, s] of Object.entries(fns)) if (s > MAX_CRAP) (o[file] = o[file] || {})[key] = s;
+  return o;
+}
+
+function checkCrap(over, baseCrap) {
+  const violations = [];
+  for (const [file, fns] of Object.entries(over)) for (const [key, s] of Object.entries(fns)) {
+    const was = baseCrap[file] && baseCrap[file][key];
+    if (was === undefined) violations.push(`${file} ${key}(): CRAP ${s.toFixed(1)} > ${MAX_CRAP}, new function (crap ratchet)`);
+    else if (s > was) violations.push(`${file} ${key}(): CRAP ${s.toFixed(1)} > baseline ${was.toFixed(1)} (crap ratchet)`);
+  }
+  return violations;
+}
+
+// Over-30 entries for the new baseline: current ones, plus old ones whose function still exists but had no coverage data this run.
+function nextCrap(over, baseCrap, skipped) {
+  const out = {};
+  for (const [file, fns] of Object.entries(over)) out[file] = { ...fns };
+  for (const { file, key } of skipped) { const was = baseCrap[file] && baseCrap[file][key]; if (was !== undefined) (out[file] = out[file] || {})[key] = was; }
+  return out;
+}
+
+function sortedDeep(o) {
+  if (Array.isArray(o) || typeof o !== 'object' || o === null) return o;
+  const s = {}; for (const k of Object.keys(o).sort()) s[k] = sortedDeep(o[k]); return s;
+}
+
+function readBaseline() {
+  const b = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : {};
+  return { limits: b.limits || {}, files: b.files || [], size: b.size || {}, crap: b.crap || {} };
+}
+
+function worstOf(obj, n) {
+  const all = [];
+  for (const [file, fns] of Object.entries(obj)) for (const [key, s] of Object.entries(fns)) all.push({ file, key, s });
+  return all.sort((a, b) => b.s - a.s).slice(0, n);
+}
+
+function coverageRun() {
+  fs.mkdirSync(path.dirname(LCOV), { recursive: true });
+  const args = ['--test', '--experimental-test-coverage', '--test-coverage-exclude=test/**', '--test-coverage-exclude=e2e/**', '--test-coverage-exclude=fixtures/**', '--test-coverage-exclude=node_modules/**',
+    '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=lcov', `--test-reporter-destination=${LCOV}`, 'test/**/*.test.js'];
+  return spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' }).status ?? 1;
+}
+
+async function main(argv) {
+  if (argv.includes('--coverage-run')) return coverageRun();
+  const update = argv.includes('--update');
+  const sizeOnly = argv.includes('--size-only');
+  const base = readBaseline();
+  const files = listSourceFiles();
+  const sizes = measureSizes(files);
+  const haveLcov = !sizeOnly && fs.existsSync(LCOV);
+  if (!sizeOnly && !haveLcov && argv.includes('--require-coverage')) { console.error(`ratchet: ${path.relative(ROOT, LCOV)} is missing: run npm run test:coverage first.`); return 2; }
+
+  const sizeViolations = checkSize(sizes, base.size);
+  let crapViolations = [], over = null, skipped = [], funcs = null;
+  if (haveLcov) {
+    funcs = await measureFunctions(files);
+    const scored = scoreFunctions(funcs, parseLcov(fs.readFileSync(LCOV, 'utf8')), new Set(base.files.length ? base.files : Object.keys(funcs))); // no baseline yet: every file counts as known, or the first baseline would freeze all uncovered code at cov 0
+    skipped = scored.skipped;
+    over = overLimit(scored.scores);
+    crapViolations = checkCrap(over, base.crap);
+  }
+
+  if (update) {
+    const nextSize = frozenSizes(sizes);
+    const crapOut = haveLcov ? nextCrap(over, base.crap, skipped) : base.crap;
+    const next = { limits: { lines: MAX_LINES, crap: MAX_CRAP }, files: haveLcov ? Object.keys(funcs).sort() : base.files, size: nextSize, crap: crapOut };
+    fs.writeFileSync(BASELINE, JSON.stringify(sortedDeep(next), null, 2) + '\n');
+    const rose = [...sizeViolations, ...crapViolations];
+    if (rose.length) { console.log(`ROSE: ${rose.length} value(s) went up and are now in the baseline. Check each is intended:`); for (const r of rose) console.log(`  ${r}`); }
+    const nFns = Object.values(crapOut).reduce((a, f) => a + Object.keys(f).length, 0);
+    console.log(`ratchet-baseline.json written: ${Object.keys(nextSize).length} frozen file(s), ${nFns} function(s) over ${MAX_CRAP}${haveLcov ? '' : ' (CRAP section unchanged: no coverage/lcov.info)'}.`);
+    return 0;
+  }
+
+  const violations = [...sizeViolations, ...crapViolations];
+  if (violations.length) {
+    console.error('Ratchet failed: growth over the baseline is blocked.');
+    for (const v of violations) console.error(`  ${v}`);
+    console.error('Fix it (split the file, add tests or reduce branching). If a rise is truly intended, `npm run ratchet:update` writes it and says so.');
+    return 1;
+  }
+  const shrunk = Object.keys(base.size).filter(f => (sizes[f] || 0) < base.size[f]).length;
+  const fell = haveLcov ? Object.entries(base.crap).reduce((a, [f, fns]) => a + Object.keys(fns).filter(k => !(over[f] && over[f][k]) && !skipped.some(s => s.file === f && s.key === k)).length, 0) : 0;
+  const note = shrunk + fell ? ` ${shrunk + fell} baseline entr${shrunk + fell === 1 ? 'y is' : 'ies are'} now better: run npm run ratchet:update to lock that in.` : '';
+  console.log(`Ratchet ok (size${haveLcov ? ' + CRAP' : ' only; CRAP skipped, no coverage/lcov.info: npm run test:coverage'}).${note}`);
+  return 0;
+}
+
+if (require.main === module) main(process.argv.slice(2)).then(c => process.exit(c)).catch(e => { console.error(e.stack || e); process.exit(2); });
+module.exports = { lineCount, isGenerated, isSourceFile, checkSize, frozenSizes, functionsFromMessages, assignKeys, parseLcov, coverageOf, crap, scoreFunctions, overLimit, checkCrap, nextCrap, worstOf, MAX_LINES, MAX_CRAP };
