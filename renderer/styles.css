@@ -114,6 +114,16 @@ select.inline{border:1px solid var(--edge);background:var(--editor);border-radiu
 .sheetgroup{border-left:1px solid var(--edge)}
 .tabbar{height:35px;display:flex;align-items:stretch;background:var(--chrome);flex:none;overflow-x:auto;overflow-y:hidden}
 .tabbar::-webkit-scrollbar{height:5px}
+.tabrow{display:flex;flex:none;background:var(--chrome);min-width:0}
+.tabrow .tabbar{flex:1;min-width:0}
+.playtoggle{flex:none;border:0;border-right:1px solid var(--edge);background:var(--chrome);color:var(--fg);padding:0 12px;font:inherit;font-weight:600;cursor:pointer}
+.playtoggle:hover{background:var(--editor)}
+.playtoggle.on{background:var(--ok);color:var(--onaccent)}
+/* running: a coloured top border on the window and a tinted status bar */
+body.playing::before{content:'';position:fixed;top:0;left:0;right:0;height:3px;background:var(--ok);z-index:9999;pointer-events:none}
+body.playing .statusbar{background:var(--ok);color:var(--onaccent)}
+.statusbar .play-on{font-weight:700;background:rgba(0,0,0,.2)}
+.statusbar .play-strip{max-width:46ch;overflow:hidden;text-overflow:ellipsis}
 .tab{display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;border-right:1px solid var(--edge);color:var(--fg2);white-space:nowrap;cursor:pointer;flex:none;background:var(--chrome);border-top:1px solid transparent}
 .tab.active{background:var(--editor);color:var(--fg);border-top-color:var(--accent)}
 .tab .x{border:0;background:none;width:20px;height:20px;border-radius:4px;color:var(--fg3);opacity:.45;font-size:12px}
@@ -516,6 +526,33 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .mk-side{flex:none;width:260px;padding:8px 12px;border-left:1px solid var(--edge);overflow:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.mk-drafts{margin:0;padding-left:16px}
 .scv-hit{background:color-mix(in srgb,var(--warn) 22%,transparent);outline:1px solid var(--warn)}
 [data-scv-table] td{white-space:normal}[data-scv-table] .lnk{text-align:left;white-space:normal}
+
+/* Play mode (special:play) */
+.pl { padding: 12px 16px; overflow: auto; height: 100%; display: flex; flex-direction: column; gap: 12px; }
+.pl-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pl-main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; min-height: 220px; }
+.pl-main svg { width: 100%; max-height: 420px; background: var(--paper); border: 1px solid var(--edge); border-radius: 4px; }
+#plInsp { border: 1px solid var(--edge); border-radius: 4px; padding: 10px; overflow: auto; max-height: 420px; user-select: text; }
+#plInsp h3, .pl-cols h3 { margin: 0 0 4px; font-size: 13px; }
+#plInsp label { display: block; margin-top: 8px; }
+.pl-row { display: flex; gap: 8px; align-items: center; }
+.pl-row input { flex: 1; min-width: 0; }
+.pl-row output { min-width: 84px; text-align: right; font-family: var(--mono); font-size: 12px; }
+.pl-sandbox { color: var(--warn); }
+.pl-from { font-size: 11px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--edge); color: var(--fg2); }
+.pl-from-model { color: var(--ok); border-color: var(--ok); }
+.pl-from-sandbox { color: var(--warn); border-color: var(--warn); }
+.pl-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.pl-m { border: 1px solid var(--edge); border-radius: 4px; padding: 6px 8px; }
+.pl-m b { display: block; font-size: 16px; }
+.pl-base { display: block; font-size: 11px; min-height: 14px; color: var(--fg2); }
+.pl-d-better { color: var(--ok); } .pl-d-worse { color: var(--err); }
+[data-plsc].on { background: var(--warn); color: var(--onaccent); }
+.pl-m svg { width: 100%; height: 24px; display: block; }
+.pl-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; user-select: text; }
+.pl-cols ul { margin: 0; padding-left: 18px; }
+.pl-warn { color: var(--warn); } .pl-bad { color: var(--err); } .pl-ok { color: var(--ok); }
+.pl-calls { margin: 0; padding-left: 18px; }
 /* Readiness (special:readiness) */
 .rd-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
 .rd-group h3{margin-top:0}
