@@ -194,7 +194,7 @@ test('Play window: Start job shows the wait on the model clock (polls count up, 
   const opened = app.waitForEvent('window');
   await page.keyboard.press('F5');
   const win = await opened, pane = win.locator('#plApp');
-  await expect(pane.locator('.pa-chip.on')).toContainText(/waiting · 450 s · keep this window open/, { timeout: 15000 });
+  await expect(pane.locator('.pa-chip.on')).toContainText(/waiting · 7\.5 min · keep this window open/, { timeout: 15000 });
   await expect(pane.locator('.pa-alt')).toHaveText('as push: window can close · told 55 ms after it ends');
   await expect(pane.locator('[data-pa=start]')).toHaveText('Start job');
   await pane.locator('[data-pa=start]').click();

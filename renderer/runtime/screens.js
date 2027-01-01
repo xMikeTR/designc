@@ -114,7 +114,7 @@ const RuntimeScreens = (() => {
   function chip(tl, step) {
     if (!tl || !step) return '';
     if (step.kind === 'loading') return `loading · ${t(step.ms)}`;
-    if (step.kind === 'waiting') return `waiting · ${t(step.ms)}${tl.mustStayOpen ? ' · keep this window open' : ''}`;
+    if (step.kind === 'waiting') return `waiting · ${f(step.ms / 60000, 1)} min${tl.mustStayOpen ? ' · keep this window open' : ''}`;
     if (step.kind === 'error') return `error · ${tl.reason || 'the call failed'}`;
     return `${tl.edge && tl.steps.some(s => s.kind === 'waiting') ? 'told' : 'ready'} after ${t(step.atMs)}`;
   }
