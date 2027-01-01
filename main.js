@@ -1546,7 +1546,7 @@ handle('setup:test', async (kind, draft) => {
 // frame gets its own origin) and secure. Nothing else is granted: no fetch, no CORS, no service workers.
 protocol.registerSchemesAsPrivileged([{ scheme: 'mockup', privileges: { standard: true, secure: true } }]);
 app.whenReady().then(() => {
-  protocol.handle('mockup', req => { const r = MockupServe.serve(root, req.url); return new Response(r.body, { status: r.status, headers: r.headers }); });
+  protocol.handle('mockup', req => { const r = MockupServe.serve(root, req.url, { registryRead: (key, rel) => fs.readFileSync(confine(regDir(key), rel), 'utf8') }); return new Response(r.body, { status: r.status, headers: r.headers }); });
   loadState(); buildMenu(); createWindow();
   const arg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => !a.startsWith('-'));
   if (arg && fs.existsSync(arg) && fs.statSync(arg).isDirectory()) setRoot(arg);

@@ -20,7 +20,16 @@ const text = (status, body) => ({ status, headers: { 'content-type': 'text/plain
 const NO_STORE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 
 // serve(root, url): {status, headers, body}. root null (no folder open) is a 404.
-function serve(root, rawUrl) {
+// tokens: the project's design-tokens/tokens.json, else the pinned pack registry's (the view names its key in ?tokens=<key>; opts.registryRead(key, rel)
+// reads it, and refuses a key that is not a listed registry). Read only; a file that is missing or does not parse is no tokens.
+function tokensFor(root, key, opts) {
+  const parse = t => { try { const d = JSON.parse(t); return d && typeof d === 'object' && !Array.isArray(d) ? d : null; } catch { return null; } };
+  try { return parse(read(root, 'design-tokens/tokens.json')); } catch { /* none in the project */ }
+  if (key && /^[A-Za-z0-9._-]+$/.test(key) && opts && typeof opts.registryRead === 'function') { try { return parse(opts.registryRead(key, 'design-tokens/tokens.json')); } catch { /* none there either */ } }
+  return null;
+}
+
+function serve(root, rawUrl, opts = {}) {
   let u;
   try { u = new URL(rawUrl); } catch { return text(400, 'Bad mockup URL'); }
   if (u.protocol !== 'mockup:' || u.hostname !== 'm') return text(404, 'Not a mockup');
@@ -42,7 +51,7 @@ function serve(root, rawUrl) {
   }
   const components = [...readDir(root, 'ui/pack/components'), ...readDir(root, 'ui/components')];
   const templates = [...readDir(root, 'ui/pack/templates'), ...readDir(root, 'ui/templates')];
-  const r = Mockup.render({ spec, components, templates, state, name });
+  const r = Mockup.render({ spec, components, templates, state, name, tokens: tokensFor(root, u.searchParams.get('tokens'), opts) });
   return { status: 200, headers: { ...NO_STORE, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': Mockup.PAGE_CSP }, body: r.html };
 }
 
