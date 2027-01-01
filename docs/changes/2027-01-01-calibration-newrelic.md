@@ -9,8 +9,8 @@ A third calibration source, `newrelic`, writes `play/calibration/newrelic.json`.
 - `renderer/calibration/appinsights.js`: the table-level core is exposed as `calibrateTables(data, elements, kinds, {file, relations, sourceKind})`. `calibrate` is unchanged (sourceKind `appinsights`).
 - `renderer/calibration/newrelic.js` (pure, dual-load): `normalise(spans)` and `calibrate(data, elements, kinds, opts)`; `spansOf` reads the three accepted input shapes.
 - `calibration-io.js`: source `newrelic` (`designc.json` `calibration.newrelic.sampleFile`). Guards unchanged. `renderer/index.html` loads the script.
-- Sample `sample-registry/telemetry/newrelic-spans-sample.json` (158 synthetic spans, 30 traces) and the same file in `fixtures/play-calibration-registry/telemetry/`, with its `designc.json` pointing at it.
-- Tests: `test/calibration-newrelic.test.js`; `e2e/play-calibration.spec.js` now checks the newrelic file is written and listed.
+- Sample `sample-registry/telemetry/newrelic-spans-sample.json` (158 synthetic spans, 30 traces). The Play fixture is unchanged: it configures only snowflake and appinsights, because two sources for the same element would mean the later file wins (see load order).
+- Tests: `test/calibration-newrelic.test.js` (including the round trip through `calibration-io`). No new e2e: New Relic adds a source to the Refresh path the App Insights e2e already covers.
 
 ## Input
 
