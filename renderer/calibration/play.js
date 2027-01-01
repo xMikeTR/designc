@@ -30,6 +30,7 @@ const CalibrationPlay = (() => {
   function notesOf(valid, edges) {
     const out = [];
     for (const f of valid) {
+      for (const t of (f.source && f.source.notes) || []) out.push({ text: `${f.source.kind} pull: ${t}`, warn: /truncated|full/.test(t) });
       for (const [key, ms] of Object.entries(f.relationships || {})) {
         const c = ms.callsPerRequest; if (!c) continue;
         out.push({ text: `${key}: ${fmtN(c.value)} calls per request (n=${c.n})` });

@@ -53,6 +53,9 @@ function extract(settings) {
   if (Object.keys(disp).length) out.dispatch = disp;
   const pai = pick(obj(s.p).ai, ['command', 'args']);   // PeasyAI's MCP server program
   if (Object.keys(pai).length) out.pAi = pai;
+  // calibration.<source>.live: the user's own CLI is run with these values (calibration-io.js, renderer/calibration/live.js)
+  const cal = {}; for (const [k, v] of Object.entries(obj(s.calibration))) { const l = obj(obj(v).live); if (Object.keys(l).length) cal[k] = l; }
+  if (Object.keys(cal).length) out.calibrationLive = cal;
   if (Array.isArray(s.inheritEnv)) out.inheritEnv = [...s.inheritEnv].sort();
   return out;
 }
@@ -183,6 +186,10 @@ function plan(settings, ctx = {}) {
   if (typeof ai.command === 'string' && ai.command.trim() && (ai.command.trim() !== 'peasyai-mcp' || strs(ai.args).length) || (!ai.command && strs(ai.args).length))
     program('peasy', 'p.ai', 'the PeasyAI server (P generation and checking)', line(str(ai.command) || 'peasyai-mcp', strs(ai.args)));
 
+  // calibration.<source>.live: a fixed read-only query through the user's signed-in CLI (az, snow, newrelic). The exact command line is shown when it runs.
+  const CAL_EXE = { appinsights: 'az', snowflake: 'snow', newrelic: 'newrelic' };
+  for (const [k, v] of Object.entries(obj(s.calibration))) if (CAL_EXE[k] && Object.keys(obj(obj(v).live)).length) program('calibrationLive', `calibration.${k}`, `live telemetry pull for ${k} (a fixed read-only query, run when you press Pull live)`, `${CAL_EXE[k]} ${Object.entries(obj(obj(v).live)).map(([a, b]) => `${a}=${String(b)}`).join(' ')}`);
+
   // inheritEnv: secret-looking variables handed to every check, gate command, install, scan and the Factory check.
   const inh = strs(s.inheritEnv); if (inh.length) items.push({ feature: 'inherit', kind: 'inherit', key: 'inheritEnv', label: 'checks, gate commands, installs and scans (inheritEnv)', inherit: inh });
 
@@ -193,6 +200,7 @@ function plan(settings, ctx = {}) {
 // A feature only depends on the settings it actually uses. Items and refusals carry {feature, key}; a caller names the pair it uses:
 //   llm       key 'llm' (chat, Test connection; the DEFAULT when no key is given) or 'llmProviders.<name>' (the model picker's gateway)
 //   acp       the agent key        agui   the agent key        langfuse / langfuseStart / factory / peasy / inherit   one item each
+//   calibrationLive   key 'calibration.<source>' (a live telemetry pull)
 // So plain chat is never blocked, or asked about, because an unused llmProviders.* entry has an http address: that entry matters
 // only when the picker uses it. Only 'llm' has a default key (the chat model); acp and agui callers always pass the key.
 const DEFAULT_KEY = { llm: 'llm' };
