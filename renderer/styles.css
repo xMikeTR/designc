@@ -543,6 +543,9 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .pl-pop ul { margin: 4px 0; padding-left: 18px; }
 .pl-pop svg { width: 100%; max-width: 380px; display: block; }
 .pl-pop .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; cursor: pointer; color: var(--fg2); }
+.pl-wait { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.pl-wait th, .pl-wait td { text-align: left; padding: 2px 6px 2px 0; border-top: 1px solid var(--edge); vertical-align: top; }
+.pl-wait th { font-weight: 600; color: var(--fg2); border-top: 0; }
 .pl-base { color: var(--fg2); font-size: 11px; }
 .pl-d-better { color: var(--ok); } .pl-d-worse { color: var(--err); }
 .pl-warn, .pl-unknown { color: var(--warn); } .pl-bad { color: var(--err); } .pl-ok { color: var(--ok); }

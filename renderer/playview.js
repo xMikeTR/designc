@@ -229,7 +229,7 @@ function playBegin() {
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
   if (!playSync()) { A.play = { on: false, snap: null }; return toast('The model does not load for Play yet.', 'warning'); }
-  { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
+  { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem, held: ov0.held }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
   document.body.classList.add('playing');
   playButton(); renderTabs(); renderStatus();
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
