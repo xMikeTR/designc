@@ -59,8 +59,11 @@ test('Refresh calibration also reads the App Insights export: a service says mea
   await page.locator('#plCalRefresh').click();
   await expect(page.locator('#plCal')).toContainText(/appinsights 2026-\d\d-\d\d to 2026-\d\d-\d\d/);
   expect(fs.existsSync(path.join(reg, 'play/calibration/appinsights.json'))).toBe(true);
+  await expect(page.locator('#plCal')).toContainText(/newrelic 2026-\d\d-\d\d to 2026-\d\d-\d\d/);
+  expect(fs.existsSync(path.join(reg, 'play/calibration/newrelic.json'))).toBe(true);
   await select(page, 'api');
-  await expect(page.locator('#plPop')).toContainText(/Own latency.*measured from appinsights over \d+ days? \(n=\d+\)/);
+  // the fixture configures both sources for the same service; the later file (newrelic, after appinsights) wins
+  await expect(page.locator('#plPop')).toContainText(/Own latency.*measured from newrelic over \d+ days? \(n=\d+\)/);
   await page.locator('#plCal summary').click();
   await expect(page.locator('#plCal')).toContainText(/api -> wh: [\d.]+ calls per request/);
   await expect(page.locator('#plCal')).toContainText('gw: 10% throttled (429)');
