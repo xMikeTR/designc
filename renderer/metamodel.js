@@ -5,22 +5,26 @@
 const Metamodel = (() => {
   const FILE = 'metamodel/designc.yaml';
   const TARGETS = ['element', 'relationship']; // CORE_PROPS lists relationships first, as the inspector always did
-  const KINDS = ['enum', 'int', 'float', 'list', 'str', 'suppress'];
+  const KINDS = ['enum', 'int', 'float', 'list', 'str', 'suppress', 'schedule', 'window', 'range', 'peak'];
   const FIELDS = ['kind', 'values', 'group', 'doc', 'principle', 'note'];
   const REF_TARGETS = ['element', 'requirement', 'decision', 'work', 'feature', 'screen', 'acceptance', 'test_scenario', 'parity_scenario', 'aggregate', 'operation', 'event'];
   const REF_FIELDS = ['record', 'dir', 'field', 'target', 'list', 'by', 'when', 'unless', 'lint', 'rewrite', 'note'];
+  const KIND_FIELDS = ['label', 'rule', 'infer', 'params'];
+  const INFER_FIELDS = ['label', 'pattern', 'prop', 'unless', 'needs', 'person', 'default'];
+  const PARAM_FIELDS = ['min', 'max', 'step', 'unit', 'default', 'label', 'model', 'options'];
   const bad = (where, msg) => { throw new Error(`${FILE}: ${where}: ${msg}`); };
   const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
 
   function validate(data) {
     if (!isObj(data)) bad('(file)', 'expected a map with "element" and "relationship"');
-    for (const k of Object.keys(data)) if (!TARGETS.includes(k) && k !== 'refs') bad(k, `unknown top-level key "${k}" (expected element, relationship or refs)`);
+    for (const k of Object.keys(data)) if (!TARGETS.includes(k) && k !== 'refs' && k !== 'kinds') bad(k, `unknown top-level key "${k}" (expected element, relationship, refs or kinds)`);
     validateRefs(data.refs);
+    validateKinds(data.kinds);
     for (const t of TARGETS) {
       if (!isObj(data[t])) bad(t, 'missing or not a map of properties');
       for (const [key, p] of Object.entries(data[t])) {
         const where = `${t} ${key}`;
-        if (!/^d\.[a-z][a-z0-9.]*$/.test(key)) bad(where, `"${key}" is not a d.* property name`);
+        if (!/^d\.[a-z][a-z0-9._]*$/.test(key)) bad(where, `"${key}" is not a d.* property name`);
         if (!isObj(p)) bad(where, 'expected a map (kind, values, ...)');
         for (const f of Object.keys(p)) if (!FIELDS.includes(f)) bad(where, `unknown field "${f}" (expected ${FIELDS.join(', ')})`);
         if (!KINDS.includes(p.kind)) bad(where, `field "kind" must be one of ${KINDS.join(' | ')}, got ${JSON.stringify(p.kind)}`);
@@ -56,6 +60,38 @@ const Metamodel = (() => {
     });
   }
 
+  // kinds: the optional runtime kind table (Play and renderer/runtime/). Shape only here; the rule and converter names are checked
+  // against their registries by renderer/runtime/kinds.js, which owns them.
+  function validateKinds(kinds) {
+    if (kinds === undefined) return;
+    if (!isObj(kinds)) bad('kinds', 'expected a map of kind name to definition');
+    for (const [name, k] of Object.entries(kinds)) {
+      const where = `kinds ${name}`;
+      if (!/^[a-z][a-z0-9]*$/.test(name)) bad(where, `"${name}" is not a kind name (lower case letters and digits)`);
+      if (!isObj(k)) bad(where, 'expected a map (label, rule, infer, params)');
+      for (const f of Object.keys(k)) if (!KIND_FIELDS.includes(f)) bad(where, `unknown field "${f}" (expected ${KIND_FIELDS.join(', ')})`);
+      for (const f of ['label', 'rule']) if (typeof k[f] !== 'string' || !k[f]) bad(where, `field "${f}" must be a non-empty string`);
+      if (!isObj(k.params)) bad(where, 'field "params" must be a map of parameters');
+      if (k.infer !== undefined) {
+        if (!isObj(k.infer)) bad(where, 'field "infer" must be a map');
+        for (const f of Object.keys(k.infer)) if (!INFER_FIELDS.includes(f)) bad(where, `infer: unknown field "${f}" (expected ${INFER_FIELDS.join(', ')})`);
+        if (k.infer.pattern !== undefined) { try { new RegExp(k.infer.pattern, 'i'); } catch (e) { bad(where, `infer: pattern is not a regular expression: ${e.message}`); } }
+        if (k.infer.prop !== undefined && (!isObj(k.infer.prop) || Object.keys(k.infer.prop).length !== 1)) bad(where, 'infer: "prop" must be a one-key map such as {d.store: yes}');
+      }
+      for (const [pk, p] of Object.entries(k.params)) {
+        const pw = `${where} param ${pk}`;
+        if (!isObj(p)) bad(pw, 'expected a map (min, max, step, unit, default, label)');
+        for (const f of Object.keys(p)) if (!PARAM_FIELDS.includes(f)) bad(pw, `unknown field "${f}" (expected ${PARAM_FIELDS.join(', ')})`);
+        for (const f of ['min', 'max', 'step', 'default']) if (typeof p[f] !== 'number') bad(pw, `field "${f}" must be a number`);
+        if (typeof p.unit !== 'string') bad(pw, 'field "unit" must be a string (empty when there is none)');
+        if (typeof p.label !== 'string' || !p.label) bad(pw, 'field "label" must be a non-empty string');
+        if (p.min > p.max || p.default < p.min || p.default > p.max) bad(pw, 'needs min <= default <= max');
+        if (p.model !== undefined && (!isObj(p.model) || typeof p.model.prop !== 'string' || typeof p.model.map !== 'string')) bad(pw, 'field "model" must be {prop, map}');
+        if (p.options !== undefined && (!Array.isArray(p.options) || !p.options.every(isObj))) bad(pw, 'field "options" must be a list of maps');
+      }
+    }
+  }
+
   // Fresh, mutable tables each call (registerProperties adds to SPECS).
   function build(data) {
     validate(data);
@@ -65,7 +101,8 @@ const Metamodel = (() => {
       if (p.group) CORE_PROPS.push({ key, target: t, kind: p.kind, values: p.kind === 'enum' ? [...p.values] : null, group: p.group, doc: p.doc, source: 'designc' });
     }
     const REFS = (data.refs || []).map(r => ({ list: false, by: r.target === 'element' ? 'any' : null, lint: 'gate', rewrite: true, ...r }));
-    return { SPECS, CORE_PROPS, REFS };
+    const KINDS = JSON.parse(JSON.stringify(data.kinds || {}));
+    return { SPECS, CORE_PROPS, REFS, KINDS };
   }
   const load = () => build(typeof require === 'function' && typeof module === 'object' ? require('./metamodel-data.js') : MetamodelData);
   return { build, validate, load };

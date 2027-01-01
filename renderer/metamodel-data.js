@@ -94,6 +94,43 @@ const MetamodelData = {
   "d.message": {
    "kind": "str",
    "note": "R4: the pack event (async) this relationship carries"
+  },
+  "d.calls": {
+   "kind": "enum",
+   "values": [
+    "once",
+    "per-item"
+   ],
+   "group": "Design",
+   "doc": "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once)."
+  },
+  "d.fanout": {
+   "kind": "enum",
+   "values": [
+    "sequential",
+    "parallel"
+   ],
+   "group": "Design",
+   "doc": "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots)."
+  },
+  "d.notify": {
+   "kind": "enum",
+   "values": [
+    "poll",
+    "push"
+   ],
+   "group": "Design",
+   "doc": "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."
+  },
+  "d.poll.interval": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Play: seconds between polls on a d.notify poll relationship (default 10)."
+  },
+  "d.items": {
+   "kind": "range",
+   "group": "Design",
+   "doc": "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."
   }
  },
  "element": {
@@ -138,12 +175,43 @@ const MetamodelData = {
   "d.latency.max": {
    "kind": "int"
   },
+  "d.kind": {
+   "kind": "enum",
+   "values": [
+    "client",
+    "frontdoor",
+    "apim",
+    "service",
+    "queue",
+    "worker",
+    "db",
+    "snowflake",
+    "job"
+   ],
+   "group": "Design",
+   "doc": "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name."
+  },
   "d.fanout": {
    "kind": "enum",
    "values": [
     "sequential",
     "parallel"
    ]
+  },
+  "d.schedule": {
+   "kind": "schedule",
+   "group": "Design",
+   "doc": "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand (a person starts it from a screen; if it is polled for, that person is held at the screen). Without it Play assumes the job can run any time a person uses the system."
+  },
+  "d.active": {
+   "kind": "window",
+   "group": "Design",
+   "doc": "Play: when this person or client uses the system, HH:MM-HH:MM (e.g. 08:00-18:00). Without it Play assumes any time."
+  },
+  "d.peak": {
+   "kind": "peak",
+   "group": "Design",
+   "doc": "Play: a burst of traffic from this client: a multiplier and a window, e.g. x3 09:00-09:30."
   },
   "d.retry.budget": {
    "kind": "int"
@@ -167,6 +235,26 @@ const MetamodelData = {
   },
   "d.repo": {
    "kind": "str"
+  },
+  "d.telemetry.service": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "OpenTelemetry service.name of this element (the same value is App Insights cloud_RoleName and New Relic appName). Matches measured data to it."
+  },
+  "d.telemetry.apim.api": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The APIM ApiId of this element. Matches measured gateway data to it."
+  },
+  "d.telemetry.warehouse": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The Snowflake WAREHOUSE_NAME of this element (not case sensitive). Matches measured query data to it."
+  },
+  "d.telemetry.query_tag": {
+   "kind": "str",
+   "group": "Telemetry",
+   "doc": "The Snowflake QUERY_TAG this element sets on its queries. Says which element a measured query came from."
   },
   "d.risk": {
    "kind": "enum",
@@ -226,6 +314,422 @@ const MetamodelData = {
   "d.idempotency.key": {
    "kind": "str",
    "note": "the request header carrying the idempotency key"
+  }
+ },
+ "kinds": {
+  "client": {
+   "label": "Client",
+   "rule": "source",
+   "infer": {
+    "label": "client",
+    "person": true
+   },
+   "params": {
+    "rps": {
+     "min": 0,
+     "max": 1500,
+     "step": 1,
+     "unit": "req/s",
+     "default": 20,
+     "label": "Traffic"
+    }
+   }
+  },
+  "apim": {
+   "label": "APIM",
+   "rule": "rateLimit429",
+   "infer": {
+    "label": "APIM",
+    "pattern": "api management|apim"
+   },
+   "params": {
+    "capacity": {
+     "min": 10,
+     "max": 20000,
+     "step": 10,
+     "unit": "req/s",
+     "default": 1000,
+     "label": "Capacity (per instance)",
+     "model": {
+      "prop": "d.instances",
+      "map": "perInstance"
+     }
+    },
+    "latency": {
+     "min": 1,
+     "max": 200,
+     "step": 1,
+     "unit": "ms",
+     "default": 15,
+     "label": "Own latency",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "ms"
+     }
+    },
+    "errors": {
+     "min": 0,
+     "max": 50,
+     "step": 0.1,
+     "unit": "%",
+     "default": 0.1,
+     "label": "Errors",
+     "model": {
+      "prop": "d.availability",
+      "map": "availability"
+     }
+    },
+    "rateLimit": {
+     "min": 0,
+     "max": 5000,
+     "step": 5,
+     "unit": "req/s",
+     "default": 50,
+     "label": "Rate limit per key"
+    }
+   }
+  },
+  "frontdoor": {
+   "label": "Front Door",
+   "rule": "passThrough",
+   "infer": {
+    "label": "Front Door",
+    "pattern": "front ?door"
+   },
+   "params": {
+    "capacity": {
+     "min": 10,
+     "max": 20000,
+     "step": 10,
+     "unit": "req/s",
+     "default": 10000,
+     "label": "Capacity (per instance)",
+     "model": {
+      "prop": "d.instances",
+      "map": "perInstance"
+     }
+    },
+    "latency": {
+     "min": 1,
+     "max": 100,
+     "step": 1,
+     "unit": "ms",
+     "default": 8,
+     "label": "Own latency",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "ms"
+     }
+    },
+    "errors": {
+     "min": 0,
+     "max": 50,
+     "step": 0.1,
+     "unit": "%",
+     "default": 0.1,
+     "label": "Errors",
+     "model": {
+      "prop": "d.availability",
+      "map": "availability"
+     }
+    }
+   }
+  },
+  "snowflake": {
+   "label": "Snowflake",
+   "rule": "slotPool",
+   "infer": {
+    "label": "Snowflake",
+    "pattern": "snowflake"
+   },
+   "params": {
+    "size": {
+     "min": 0,
+     "max": 3,
+     "step": 1,
+     "unit": "",
+     "default": 0,
+     "label": "Warehouse size",
+     "options": [
+      {
+       "label": "XS",
+       "credits": 1
+      },
+      {
+       "label": "S",
+       "credits": 2
+      },
+      {
+       "label": "M",
+       "credits": 4
+      },
+      {
+       "label": "L",
+       "credits": 8
+      }
+     ]
+    },
+    "clusters": {
+     "min": 1,
+     "max": 10,
+     "step": 1,
+     "unit": "max",
+     "default": 1,
+     "label": "Max clusters",
+     "model": {
+      "prop": "d.instances",
+      "map": "count"
+     }
+    },
+    "concurrency": {
+     "min": 1,
+     "max": 32,
+     "step": 1,
+     "unit": "queries",
+     "default": 8,
+     "label": "Concurrency per cluster"
+    },
+    "queryTime": {
+     "min": 0.1,
+     "max": 30,
+     "step": 0.1,
+     "unit": "s",
+     "default": 1.5,
+     "label": "Query time on XS",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "msToSeconds"
+     }
+    },
+    "autoSuspend": {
+     "min": 0,
+     "max": 600,
+     "step": 10,
+     "unit": "s",
+     "default": 60,
+     "label": "Auto-suspend after idle"
+    },
+    "resume": {
+     "min": 0,
+     "max": 10,
+     "step": 0.5,
+     "unit": "s",
+     "default": 2,
+     "label": "Resume time"
+    },
+    "callOverhead": {
+     "min": 0,
+     "max": 5000,
+     "step": 10,
+     "unit": "ms",
+     "default": 300,
+     "label": "Per-call overhead (round trip, compile, queue, commit)"
+    },
+    "workPerRow": {
+     "min": 0,
+     "max": 500,
+     "step": 1,
+     "unit": "ms",
+     "default": 5,
+     "label": "Work per row (on XS)"
+    }
+   }
+  },
+  "queue": {
+   "label": "Queue",
+   "rule": "workerPull",
+   "infer": {
+    "label": "queue",
+    "pattern": "queue|service bus|topic|kafka|event ?hub"
+   },
+   "params": {
+    "buffer": {
+     "min": 100,
+     "max": 50000,
+     "step": 100,
+     "unit": "msgs",
+     "default": 10000,
+     "label": "Buffer"
+    }
+   }
+  },
+  "job": {
+   "label": "Job",
+   "rule": "longJob",
+   "infer": {
+    "label": "job",
+    "pattern": "\\b(nightly|scheduled|cron|etl)\\b|long[- ]running|(import|export|batch|report|sync) job",
+    "needs": "unfed"
+   },
+   "params": {
+    "durationMin": {
+     "min": 1,
+     "max": 240,
+     "step": 1,
+     "unit": "min",
+     "default": 5,
+     "label": "Shortest run"
+    },
+    "durationMax": {
+     "min": 1,
+     "max": 240,
+     "step": 1,
+     "unit": "min",
+     "default": 10,
+     "label": "Longest run"
+    },
+    "slots": {
+     "min": 1,
+     "max": 64,
+     "step": 1,
+     "unit": "slots",
+     "default": 8,
+     "label": "Slots it holds on what it calls"
+    }
+   }
+  },
+  "db": {
+   "label": "Database",
+   "rule": "passThrough",
+   "infer": {
+    "label": "database",
+    "prop": {
+     "d.store": "yes"
+    },
+    "pattern": "sql|database|postgres|cosmos|mongo",
+    "unless": "d.store"
+   },
+   "params": {
+    "capacity": {
+     "min": 10,
+     "max": 20000,
+     "step": 10,
+     "unit": "req/s",
+     "default": 600,
+     "label": "Capacity (per instance)",
+     "model": {
+      "prop": "d.instances",
+      "map": "perInstance"
+     }
+    },
+    "latency": {
+     "min": 1,
+     "max": 300,
+     "step": 1,
+     "unit": "ms",
+     "default": 15,
+     "label": "Own latency",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "ms"
+     }
+    },
+    "errors": {
+     "min": 0,
+     "max": 50,
+     "step": 0.1,
+     "unit": "%",
+     "default": 0.1,
+     "label": "Errors",
+     "model": {
+      "prop": "d.availability",
+      "map": "availability"
+     }
+    }
+   }
+  },
+  "worker": {
+   "label": "Worker",
+   "rule": "passThrough",
+   "infer": {
+    "label": "worker (fed by a queue or async calls)",
+    "pattern": "worker|function|job",
+    "needs": "fed"
+   },
+   "params": {
+    "capacity": {
+     "min": 10,
+     "max": 20000,
+     "step": 10,
+     "unit": "req/s",
+     "default": 200,
+     "label": "Capacity (per instance)",
+     "model": {
+      "prop": "d.instances",
+      "map": "perInstance"
+     }
+    },
+    "latency": {
+     "min": 1,
+     "max": 1000,
+     "step": 1,
+     "unit": "ms",
+     "default": 80,
+     "label": "Own latency",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "ms"
+     }
+    },
+    "errors": {
+     "min": 0,
+     "max": 50,
+     "step": 0.1,
+     "unit": "%",
+     "default": 0.5,
+     "label": "Errors",
+     "model": {
+      "prop": "d.availability",
+      "map": "availability"
+     }
+    }
+   }
+  },
+  "service": {
+   "label": "Service",
+   "rule": "passThrough",
+   "infer": {
+    "label": "service",
+    "default": true
+   },
+   "params": {
+    "capacity": {
+     "min": 10,
+     "max": 20000,
+     "step": 10,
+     "unit": "req/s",
+     "default": 300,
+     "label": "Capacity (per instance)",
+     "model": {
+      "prop": "d.instances",
+      "map": "perInstance"
+     }
+    },
+    "latency": {
+     "min": 1,
+     "max": 500,
+     "step": 1,
+     "unit": "ms",
+     "default": 40,
+     "label": "Own latency",
+     "model": {
+      "prop": "d.latency.max",
+      "map": "ms"
+     }
+    },
+    "errors": {
+     "min": 0,
+     "max": 50,
+     "step": 0.1,
+     "unit": "%",
+     "default": 0.5,
+     "label": "Errors",
+     "model": {
+      "prop": "d.availability",
+      "map": "availability"
+     }
+    }
+   }
   }
  },
  "refs": [

@@ -1,0 +1,12 @@
+id: QAS-told-after-job
+title: The clerk is told soon after a long job ends
+attribute: responsiveness
+artifact: Nightly Order Import
+stimulus: A long import ends
+environment: Normal load
+response: The clerk is told it is done
+measure:
+  metric: notification delay after the job ends
+  op: "<="
+  value: 5
+  unit: s

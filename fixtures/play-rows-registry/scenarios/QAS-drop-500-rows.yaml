@@ -1,0 +1,13 @@
+id: QAS-drop-500-rows
+title: Dropping 500 rows is quick
+attribute: performance
+artifact: Clerk
+stimulus: The clerk drops 500 rows into the orders grid
+environment: Normal load
+response: The rows are imported and the grid shows them
+measure:
+  metric: latency
+  items: 500
+  op: "<="
+  value: 3
+  unit: s

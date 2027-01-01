@@ -38,7 +38,7 @@ The activity bar on the left switches views. Menu: View, or the shortcuts shown 
 | **Deployment** | Where it runs (as designed) | Pick a declared deployment view or a whole environment; click a node to see what is lost and what goes down if it is unavailable |
 | **Agent topology** | Who calls what | Agents and the elements they touch, with irreversible calls that lack human approval flagged |
 | **Source control** | Git, daily loop | Branch, fetch, pull (fast-forward only), push (never forces), stage, commit. Freezing a handover pre-fills the commit. Compare tab shows a meaning-level diff of the model |
-| **Set up** | First-run settings page | Model file, LLM provider and Langfuse; each skippable, with Test connection. Keys stay in environment variables |
+| **Set up** | First-run settings page | Model file, LLM provider and Langfuse; each skippable, with Test connection. Keys come from environment variables or the system keychain; the file never holds one |
 | **Agent panel** (right) | One chat with the design agent | Ask, grill, explain a finding or compose a screen in the same conversation; built-in, ACP or AG-UI agents. Every write is a diff card you approve |
 
 **What a requirement will change, on the code map.** Under each requirement's flow in the Design sidebar, **Show on code map** opens the code map in the middle with that requirement's change layer, read only, in yellow: boxes that **will change** (what its work item's landing places for it, or `landings/<requirement>.yaml`), fainter dotted boxes that are **likely** (the requirement's mapped elements that declare `d.code`, shown only while nothing is placed yet) and dashed boxes that are **new**. The bar says "RE-3: 2 will change · 3 likely · 0 new". Pressing another requirement's button, or Next on one, redraws it; **Hide** goes back. It is remembered per registry. A work item's card has the same button for the whole item. **Place changes** (or **Edit in the wizard**) opens the wizard's step 4, the only place the layer is edited; a requirement with no item is offered New item. It never changes a file.
@@ -474,7 +474,7 @@ The app itself only appends: check results to `ledger/checks.jsonl`, and handove
 Run designc from source (`npm start`), because an installer does not include the recorder. Start the legacy app with sign-in off, such as a local copy in mock mode; an agent can do this with your start tool. Then in **Parity**:
 
 1. Set the legacy address when asked.
-2. Press **Record legacy** on one scenario. The command is typed into the Terminal; press Enter.
+2. Press **Record legacy** on one scenario. It runs straight away; the output is in the Output pane.
 3. Check that scenario's screenshot, then record the rest.
 
 No scenario yet for a test scenario? On a requirement's chain, **Record from legacy** types a `playwright codegen` line for the legacy app followed by `parity-import --id --link`. Walk the legacy app, close the browser, and the scenario is drafted and linked to that test scenario. The Design sidebar shows each requirement's stage (imported, mapped, described, automated, proven) and the next step.
@@ -489,7 +489,7 @@ An agent can run the recorder instead (`scripts/parity-record.js`, see `docs/par
 
 ## Settings (`designc.json`)
 
-Opening a folder with no `designc.json` starts at **Set up this folder** (also Help → Open settings, or click LLM or Langfuse in the status bar while they are not configured). It asks for the model file, the LLM gateway and Langfuse, each skippable, shows whether each named environment variable is set and the `export` line to add to `~/.profile` if not, tests each connection, and saves `designc.json`. Keys stay in your environment: the file holds only variable names. Test connection asks before sending a key to a host that is not already in `designc.json`.
+Opening a folder with no `designc.json` starts at **Set up this folder** (also Help → Open settings, or click LLM or Langfuse in the status bar while they are not configured). It asks for the model file, the LLM gateway and Langfuse, each skippable, shows whether each named environment variable is set and the `export` line to add to `~/.profile` if not, tests each connection, and saves `designc.json`. The file holds only variable names. A key comes from your environment, or from the system keychain: beside each name, **Save key on this computer** stores it encrypted with the operating system (the environment wins if both are set). Where no system keyring is running (some Linux setups), designc refuses to store it in plain text and says so; set the variable in your environment instead. Test connection asks before sending a key to a host that is not already in `designc.json`.
 
 ```json
 {
@@ -533,7 +533,7 @@ Each requirement in the Design sidebar shows where it is on the way from page to
 
 Step 1 of the wizard shows a requirement the item lists but the registry lacks as an error with two fixes (Remove it from the item, Import requirements); Scope stays open until it is fixed. Step 6 shows the real BUILD.md before Freeze, and Freeze writes exactly that.
 
-**New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` (the item's change layer is drawn next), and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
+**New work item** derives the item from the model: the requirement and its elements, `writes` from the elements' `d.code`, `repo` from their `d.repo` (through `repos` in `designc.json`), a `ui:` check per screen spec of those elements, `review: landing` (the item's change layer is drawn next), and the gate from `work.gate` in `designc.json` (for example `"work": {"gate": "dotnet test"}`). When no element names a `d.repo`, a UI-tagged element goes to the UI repo designc.json names (`ui.repo`, else the one `repos` key that `ui.screens` names, else a repo called `Ui`); with several repos and no UI repo, a picker asks which one. What the model does not settle (an element with no `d.code`, elements in two repos, no gate configured) is said in a warning and left for you, never guessed.
 
 ### Guided flow
 
@@ -636,7 +636,7 @@ To offer more than one build (your own pipeline, a headless coding agent, a coll
 
 With two or more targets the button reads **Dispatch** and asks which one before typing its line; with one it shows that target's label. A target without `label` is shown by its key, and `"enabled": false` leaves it out. The `fix` target is for a small fix, such as a QA bug: it types a Claude Code line that works in the repo and reads the handover, with no worktree, scope checks or ledger rows from designc. Done still needs the gates at a commit on main and the parity pass the item names. A headless agent on its own gets no worktrees, scope checks or ledger rows from designc; Done on a work item still needs a passing gate at a commit on main, whatever built it.
 
-With the `openai` provider, grill-me and proposal drafting call an OpenAI-compatible `/chat/completions` endpoint, so point `baseUrl` at the LiteLLM gateway. The key is read from the environment variable named in `apiKeyEnv` and never stored in the repo. Without these set, everything else works and those two buttons tell you what is missing.
+With the `openai` provider, grill-me and proposal drafting call an OpenAI-compatible `/chat/completions` endpoint, so point `baseUrl` at the LiteLLM gateway. The key is read from the environment variable named in `apiKeyEnv` (or the system keychain, if you saved it there from Set up) and never stored in the repo. Without these set, everything else works and those two buttons tell you what is missing.
 
 ## Timing and retries
 

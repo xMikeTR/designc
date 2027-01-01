@@ -77,6 +77,35 @@ test('a requirement shows where it is and its one next step; New work item is de
   await expect(page.locator('.clause, #panelBody').filter({ hasText: /w-filter-fares/ })).toHaveCount(0);
 });
 
+test('a new work item for a UI element with no repo goes to the UI repo, and with no UI repo named it asks', async () => {
+  const yaml = require('js-yaml');
+  const { reg } = copyRegistry('fixtures/split-registry', { siblings: ['fixtures/fullstack/api', 'fixtures/fullstack/ui'] });
+  // Shop.Admin is a UI container that names no d.repo; Shop.Jobs is a plain one that names none either.
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('      ui -> api "Calls"', '      admin = container "Shop.Admin" "" "React" "UI" {\n        properties { "d.code" "src/admin/**" "d.risk" "low" }\n      }\n      jobs = container "Shop.Jobs" "" "Worker" {\n        properties { "d.code" "src/jobs/**" "d.risk" "low" }\n      }\n      ui -> api "Calls"'));
+  fs.mkdirSync(path.join(reg, 'requirements'), { recursive: true });
+  fs.writeFileSync(path.join(reg, 'requirements/ADM-1.yaml'), 'id: ADM-1\ntitle: Admin screen change\nversion: 1\nelements: ["Shop.Admin"]\n');
+  fs.writeFileSync(path.join(reg, 'requirements/JOB-1.yaml'), 'id: JOB-1\ntitle: Job change\nversion: 1\nelements: ["Shop.Jobs"]\n');
+  session = await launch(reg);
+  const { page } = session;
+  const dir = path.join(reg, 'work');
+  const items = () => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.yaml')) : []);
+  const repoOf = f => yaml.load(fs.readFileSync(path.join(dir, f), 'utf8')).repo;
+  // Repos Api and Ui, so the UI one is named by its key: the UI element's item defaults to ../designc-ui with no question.
+  await page.evaluate(() => { workFromRequirement('ADM-1'); });
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => items().length).toBe(1);
+  expect(repoOf(items()[0])).toBe('../designc-ui');
+  // A plain element with no d.repo and two repos: designc asks, and the item gets the repo picked.
+  await page.evaluate(() => { workFromRequirement('JOB-1'); });
+  const pick = page.locator('.askcard');
+  await expect(pick).toContainText('Which repo does this item change?');
+  await pick.getByRole('button', { name: 'Api (../designc-api)' }).click();
+  await page.locator('.askcard').getByRole('button', { name: 'OK' }).click();
+  await expect.poll(() => items().length).toBe(2);
+  expect(items().map(repoOf).sort()).toEqual(['../designc-api', '../designc-ui']);
+});
+
 test('import a Jira CSV into one bug item with lines, then split one line out', async () => {
   test.setTimeout(120000);
   const yaml = require('js-yaml');

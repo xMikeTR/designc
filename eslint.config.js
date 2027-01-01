@@ -45,7 +45,7 @@ function sharedNames(espree, src) {
 function rendererGlobals() {
   const out = {};
   const espree = require('espree'); // a missing espree must throw
-  const dirs = [path.join(__dirname, 'renderer'), path.join(__dirname, 'renderer', 'canvas')];
+  const dirs = [path.join(__dirname, 'renderer'), path.join(__dirname, 'renderer', 'canvas'), path.join(__dirname, 'renderer', 'runtime'), path.join(__dirname, 'renderer', 'calibration')];
   for (const d of dirs) {
     if (!fs.existsSync(d)) continue;
     for (const f of fs.readdirSync(d)) {

@@ -77,7 +77,11 @@ visual('look: Code map', async () => {
   await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
   await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
   await expect(page.locator('#special svg text', { hasText: 'Fares.Api' }).first()).toBeVisible();
-  await look(session, 'code-map', [page.getByText(/xtracted \d+\/\d+\/\d+/)]);
+  // The extract date's width changes with the day and locale and pushes the toolbar. The header re-renders, so pin
+  // its width with a style rule (it survives re-renders) and mask both stamps, found by label, not by date format.
+  await page.addStyleTag({ content: '#special span.desc { display: inline-block; width: 220px; overflow: hidden; white-space: nowrap; vertical-align: bottom; }' });
+  const header = page.locator('#special span.desc', { hasText: /^extracted /i });
+  await look(session, 'code-map', [header, page.locator('#sbBody .hint', { hasText: 'Extracted' })]);
 });
 
 visual('look: Parity view', async () => {

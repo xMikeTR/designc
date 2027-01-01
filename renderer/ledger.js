@@ -92,6 +92,7 @@ const Ledger = (() => {
     trace_review: 'designc.jsonl',
     change_started: 'designc.jsonl',
     mockup_agreed: 'designc.jsonl',
+    components_step: 'designc.jsonl',
     change_reviewed: 'designc.jsonl',
     change_sent: 'designc.jsonl',
     parity_divergence: 'designc.jsonl',
@@ -491,6 +492,15 @@ const Ledger = (() => {
       rules: [],
     },
     // A person marked a mockup agreed (read-only from then on). `new_components` is how many components the pack does not have. Human only.
+    // A person worked one step of the Real components checklist (Mockups, Real components). `step` is the row, `seconds` the time from the press to
+    // the answer (a card includes the time the person took to read it), `outcome` how it ended. It measures how long setup takes. Human only.
+    components_step: {
+      required: ['step', 'seconds', 'outcome'],
+      optional: ['app'],
+      enums: { step: ['kit', 'address', 'cors', 'compmap', 'tokens', 'check'], outcome: ['done', 'failed', 'cancelled'] },
+      types: { step: 'string', seconds: 'number', outcome: 'string', app: 'string' },
+      rules: [],
+    },
     mockup_agreed: {
       required: ['mockup'],
       optional: ['new_components'],

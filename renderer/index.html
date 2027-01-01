@@ -34,7 +34,7 @@
   <section class="workbench" id="workbench">
     <div class="editors" id="editors">
       <div class="group" id="g1">
-        <div class="tabbar" id="tabs" role="tablist"></div>
+        <div class="tabrow"><button type="button" id="playToggle" class="playtoggle" aria-pressed="false">▶ Play</button><div class="tabbar" id="tabs" role="tablist"></div></div>
         <div class="crumbs" id="crumbs"></div>
         <div class="host">
           <div id="monaco"></div>
@@ -88,6 +88,7 @@
 <script src="ui-writes.js"></script>
 <script src="ui-graph.js"></script>
 <script src="ui-screen-notes.js"></script>
+<script src="schedule.js"></script>
 <script src="metamodel-data.js"></script>
 <script src="metamodel.js"></script>
 <script src="core.js"></script>
@@ -137,6 +138,7 @@
 <script src="flow.js"></script>
 <script src="map-suggest.js"></script>
 <script src="gaps.js"></script>
+<script src="invariants.js"></script>
 <script src="wizard.js"></script>
 <script src="contracts.js"></script>
 <script src="requirement-import.js"></script>
@@ -153,6 +155,7 @@
 <script src="problems.js"></script>
 <script src="dsl-assist.js"></script>
 <script src="setup.js"></script>
+<script src="readiness.js"></script>
 <script src="study.js"></script>
 <script src="canvas/vocabulary.js"></script>
 <script src="canvas/layout.js"></script>
@@ -179,7 +182,22 @@
 <script src="gapview.js"></script>
 <script src="landingview.js"></script>
 <script src="gapsview.js"></script>
+<script src="invariantsview.js"></script>
 <script src="deployview.js"></script>
+<script src="runtime/kinds.js"></script>
+<script src="runtime/engine.js"></script>
+<script src="runtime/actions.js"></script>
+<script src="runtime/wait.js"></script>
+<script src="runtime/scenarios.js"></script>
+<script src="runtime/index.js"></script>
+<script src="runtime/overlay.js"></script>
+<script src="runtime/screens.js"></script>
+<script src="runtime/explore.js"></script>
+<script src="calibration/shape.js"></script>
+<script src="calibration/mapping.js"></script>
+<script src="calibration/snowflake.js"></script>
+<script src="calibration/play.js"></script>
+<script src="playview.js"></script>
 <script src="change.js"></script>
 <script src="premerge.js"></script>
 <script src="earlier-questions.js"></script>
@@ -201,7 +219,10 @@
 <script src="sentence-coverage.js"></script>
 <script src="sentence-coverage-view.js"></script>
 <script src="mockup.js"></script>
+<script src="mockup-edit.js"></script>
 <script src="mockupview.js"></script>
+<script src="mockupeditview.js"></script>
+<script src="playapp.js"></script>
 <script src="modal-mark-view.js"></script>
 <script src="mockup-setup.js"></script>
 <script src="mockupsetupview.js"></script>
@@ -210,6 +231,7 @@
 <script src="reviewview.js"></script>
 <script src="studyview.js"></script>
 <script src="setupview.js"></script>
+<script src="readinessview.js"></script>
 <script src="terminalview.js"></script>
 <script src="runcontrolview.js"></script>
 <script src="contractsview.js"></script>

@@ -30,7 +30,7 @@ const Gaps = (() => {
   // button, any other opens the spec); rendering again would not help. Else approve a render that is current, else render.
   const screenAct = (sp, hint) => sp.blocked === 'fix' ? (sp.pin ? { type: 'clause', clause: sp.clause } : { type: 'data', attr: 'data-file', value: sp.path, label: 'Open the spec' })
     : sp.approvable ? { type: 'data', attr: 'data-uiapprove', value: sp.screen, label: 'Approve previews' }
-    : { type: 'data', attr: 'data-uirender', value: sp.screen, label: 'Render previews', ...(hint ? { title: "Types the Factory's preview command into the Terminal" } : {}) };
+    : { type: 'data', attr: 'data-uirender', value: sp.screen, label: 'Render previews', ...(hint ? { title: "Runs the Factory's preview command and shows its output" } : {}) };
   const file = (plan, name) => (plan && Array.isArray(plan.files) ? plan.files.find(f => f.path.endsWith('/' + name)) : null);
   const json = (plan, name) => { const f = file(plan, name); if (!f) return null; try { return JSON.parse(f.text); } catch { return null; } };
 

@@ -10,6 +10,7 @@
    COMPARED: the `path` + `hash` of every file in the `files:` list of the two handover.yaml texts that is a design input: model and includes,
      requirements, decisions, evals, scenarios, acceptance criteria, tokens, behaviour, vocabulary, ui specs, previews, component pack, domain packs,
      contracts, features. A change to any of them is a changed design.
+   (invariants.json is a design input: invariants.yaml is not copied, so it is the only record of the rules.)
    IGNORED: the header lines (id, created, by, revision: they say who/when/which name, not what), and every GENERATED file (isGenerated): designc
      derives them from the inputs above, so a generator upgrade with the same inputs is not a changed design.
    The revision (r- plus 8 hex) is read only to short-cut: a different model text is a changed design with no reads. The `handover` ledger events

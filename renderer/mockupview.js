@@ -42,7 +42,7 @@ function mvParse(text) { try { const o = JSON.parse(text); return o && typeof o 
 // Read one mockup from disk into the cache; its undo stack starts at what is on disk.
 // Snapshots belong to the registry they were read from. mvRootKey() names the open one; onFolder calls mvReset().
 function mvRootKey() { return A.root && A.root.root ? A.root.root : null; }
-function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; }
+function mvReset() { MV.cache = {}; MV.stacks = {}; MV.agreed = {}; MV.loading = new Set(); MV.preview = null; MV.reloading = false; MV.retired = null; MV.reloadingName = null; MV.reloadSeq = 0; MV.loadErrors = {}; MV.selFor = null; MV.sel = []; MV.rev++; if (typeof msReset === 'function') msReset(); }
 function mvOwn(c) { return !!c && c.root === mvRootKey(); }
 async function mvLoad(name, out) { // out: the caller's own { error } slot, so a read failure flows back to the call that started it
   const root = mvRootKey();
@@ -72,13 +72,7 @@ async function mvWrite(name, text, push = true) {
   A.tree = tree;
   return { done: true };
 }
-// The first-run checklist: shown when there are no mockups, and from the sidebar's Setup link. Each undone step has the one button that does it.
-function mvGuideHtml(count) {
-  const g = typeof cmUiGraph === 'function' ? cmUiGraph() : A.facts && A.facts.ui;
-  const f = { ...(typeof uiPackFacts === 'function' ? uiPackFacts() : {}), asbuilt: !!A.asbuilt, hasUi: typeof cmHasUi === 'function' ? !!cmHasUi() : !!g, previewUrl: mvPreviewUrl() };
-  const rows = MockupSetup.checklist(f).map(r => `<div class="row" data-mg-row="${r.key}" data-done="${r.done}" style="display:flex;gap:10px;align-items:center;padding:6px 0"><span aria-hidden="true">${r.done ? '✓' : '○'}</span><span style="flex:1">${esc(r.text)}</span>${[r.button, r.button2].filter(Boolean).map(b => `<button class="btn${r.key === 'start' ? ' primary' : ''}" data-mg="${b.act}">${esc(b.label)}</button>`).join('')}</div>`).join('');
-  return `<div class="mk">${count ? `<div class="mk-bar"><button class="btn" data-mg="back">Back to mockups</button></div>` : ''}<div style="padding:16px;max-width:760px"><p>A mockup is a draft screen: look at it, click around, ask the agent to rearrange it. It lives in <code>mockups/</code> in this registry and never touches the model or the gate.</p><div class="block" data-mg-list><h3>Setup</h3>${rows}</div></div></div>`;
-}
+// The first-run checklist is the "Real components" page now (renderer/mockupsetupview.js): one ordered list for the sidebar, the toolbar and an empty view.
 function mvRefresh() { if (A.active === 'special:mockups') renderMockups(); if (A.activity === 'mockups') renderSidebar(); }
 
 // The disk changed under us (a person's editor, an ACP agent): a changed spec file is a new undo step.
@@ -128,8 +122,8 @@ async function mockupFromScreen(screen) {
   toast(`Mockup ${name} drafted from ${plural(d.skeleton.placements.length, 'control')} in the code map${notes ? `; ${plural(notes, 'control')} had no role or name and was left out` : ''}.`, 'info');
   mockupOpen(name);
 }
-async function mockupNew() {
-  const raw = await askText('Name the new screen (lower case letters, digits and hyphens)');
+async function mockupNew(preset) {
+  const raw = typeof preset === 'string' ? preset : await askText('Name the new screen (lower case letters, digits and hyphens)');
   if (raw == null) return;
   const name = Mockup.slug(raw);
   if (!Mockup.validName(name)) return toast('A screen name starts with a letter and uses lower case letters, digits and hyphens.', 'warning');
@@ -161,13 +155,14 @@ function mockupsSidebar() {
   const names = mvNames();
   const unknown = names.filter(n => !(n in MV.agreed) && !MV.loading.has('a:' + n));
   if (unknown.length) { unknown.forEach(n => MV.loading.add('a:' + n)); Promise.all(unknown.map(mvLoadAgreed)).catch(e => toast(`Could not read agreed mockups: ${e && e.message || e}`, 'warning')).finally(() => { unknown.forEach(n => MV.loading.delete('a:' + n)); if (A.activity === 'mockups') renderSidebar(); }).catch(e => console.error('mockup list refresh failed', e)); }
-  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
+  return section('mockups', 'Mockups', `<div class="hint">A mockup is a draft screen to look at, click and rearrange with the agent. It never touches the model or the gate.</div><button class="btn block" data-mk="new">New screen</button><button class="btn block" data-mk="fromspec" title="Copy ui/specs/<screen>.json into a new mockup to edit">Start from a screen spec</button><button class="btn block" data-mk="setup">Set up real components</button><button class="lnk" data-mk="guide">Setup checklist</button>`
     + (names.length ? names.map(n => `<div class="row ${n === MV.name ? 'active' : ''}" data-mk="open" data-name="${esc(n)}"><span class="lbl">${esc(n)}</span>${MV.agreed[n] ? `<span class="tag" data-mk-status>${esc(Mockup.statusOf(MV.agreed[n]))}</span>` : ''}</div>`).join('') : '<div class="hint">No mockups yet. Pick a screen on the Code map UI level and press Mock up, or make a new one.</div>'));
 }
 
-function mvFrameUrl() {
-  const q = new URLSearchParams(); if (MV.state) q.set('state', MV.state); if (MV.real) q.set('real', '1'); q.set('v', String(MV.rev));
-  return `mockup://m/${MV.name}?${q}`;
+function mvFrameUrl(name = MV.name, state = MV.state, real = MV.real) { // the live app pane of Play asks for another screen's frame the same way
+  const q = new URLSearchParams(); if (state) q.set('state', state); if (real) q.set('real', '1'); q.set('v', String(MV.rev));
+  const pin = A.tokens == null ? Ui.latestPin(A.ledger || []) : null; if (pin && pin.registry) q.set('tokens', pin.registry); // no tokens file here: the page reads the pinned pack registry's (mockup-serve.js)
+  return `mockup://m/${name}?${q}`;
 }
 function mvPostMode() { const f = $('#mkFrame'); if (f && f.contentWindow) { f.contentWindow.postMessage({ type: 'mockup-mode', mode: MV.mode }, '*'); mvPostSel(); } }
 function mvPostSel() { const f = $('#mkFrame'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'mockup-selected', ids: MV.sel.map(x => x.id) }, '*'); mvChip(); }
@@ -215,7 +210,7 @@ function renderMockups() {
   if (MV.setup) return renderMockupSetup();
   const names = mvNames();
   if (!MV.name || !names.includes(MV.name)) MV.name = names[0] || null;
-  if (MV.guide || !MV.name) { el.innerHTML = mvGuideHtml(names.length); return; }
+  if (MV.guide || !MV.name) { mockupSetupOpen(); return; }
   const name = MV.name, cached = MV.cache[name];
   if (!cached && MV.loadErrors && MV.loadErrors[name]) { // the read failed: show why once, and wait for Reload instead of retrying forever
     el.innerHTML = `<div class="hint" style="padding:16px">Could not read mockups/${esc(name)}/spec.json (${esc(MV.loadErrors[name])}). Restore the file or check its permissions, then <button class="btn" data-mk="reload">Reload</button></div>`;
@@ -254,6 +249,7 @@ function renderMockups() {
   const keep = sameFrame && (live.session.supported || live.session.matches(cached.spec, r.state));
   const html = `<div class="mk"><div class="mk-bar">${mvPicker(names)}
       <button class="btn" data-mk="new">New screen</button>
+      <button class="btn" data-mk="fromspec" title="Copy ui/specs/<screen>.json into a new mockup to edit">Start from a screen spec</button>
       <label class="chk">State <select data-mk-state aria-label="State">${r.states.map(s => `<option ${s === r.state ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
       <span class="mk-modes" role="group" aria-label="Mode"><button class="btn" data-mk="mode" data-mode="use" aria-pressed="${MV.mode === 'use'}" title="Click the page as a user would">Use</button><button class="btn" data-mk="mode" data-mode="select" aria-pressed="${MV.mode === 'select'}" title="Click an element to put its locator in the agent chat box">Select</button></span>
       <button class="btn" data-mk="undo" ${Mockup.canUndo(st) && !ag ? '' : 'disabled'}>Undo</button><button class="btn" data-mk="redo" ${Mockup.canRedo(st) && !ag ? '' : 'disabled'}>Redo</button>
@@ -269,7 +265,7 @@ function renderMockups() {
     ${r.problems.length ? `<div class="note" style="padding:4px 12px">${r.problems.map(esc).join(' ')}</div>` : ''}
     ${r.graphNotes && r.graphNotes.length ? `<div class="note" style="padding:4px 12px" title="State graph checks (advice, nothing is blocked)"><b>State graph:</b> ${r.graphNotes.map(esc).join(' ')}</div>` : ''}
     <div class="mk-body"><iframe id="mkFrame" class="mk-frame" title="Mockup of ${esc(name)}" sandbox="allow-scripts" src="${esc(mvFrameUrl())}"></iframe>
-    <aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
+    <aside id="mkEdit" class="mk-side mk-edit" aria-label="Edit"></aside><aside id="mkSide" class="mk-side" aria-label="Acceptance and scenarios"></aside></div></div>`;
   if (keep) {
     // Replace toolbar/notes only. Never detach, replace or reset src on the live iframe.
     const next = document.createElement('template'); next.innerHTML = html;
@@ -300,6 +296,8 @@ function renderMockups() {
     } else if (f) f.addEventListener('load', mvPostMode);
   }
   mvSide(name);
+  if (typeof mvEdit === 'function') mvEdit(name);
+  if (typeof PlayApp !== 'undefined') PlayApp.mkStrip();   // while Play runs: what the model says this screen shows (nothing is added otherwise)
 }
 // ---- M4: acceptance and scenarios beside the mockup. Drafts live in mockups/<name>/acceptance/ and scenarios/ (the registry's own shapes), never in the registry's acceptance/ or test-scenarios/.
 // mockupDrafts(name) -> [{kind: 'acceptance'|'scenario', id, path (the draft), target (where the real writer puts it), text}]; Start change (M3) carries these over.
@@ -396,7 +394,8 @@ window.addEventListener('message', e => {
     MV.sel = t.list;
     if (box && t.added) box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${line}`;
     if (box && t.removed) box.value = Mockup.removeLine(box.value, t.removed);
-    mvPostSel();
+    if (t.added) { MV.pick = m.id; MV.pickFor = MV.name; } else if (MV.pick === m.id) MV.pick = null;
+    mvPostSel(); if (typeof mvEdit === 'function') mvEdit(MV.name);
   } else if (d.type === 'mockup-state' && typeof d.to === 'string') { MV.state = d.to; renderMockups(); }
 });
 
@@ -416,7 +415,7 @@ document.addEventListener('click', e => {
   if (MV.preview?.invalid && MV.preview.frame === $('#mkFrame') && ['agree', 'startchange', 'newdraft', 'acc', 'scn', 'jira'].includes(a)) return;
   if (a === 'new') mockupNew();
   else if (a === 'setup') mockupSetupOpen();
-  else if (a === 'guide') { MV.guide = true; MV.setup = false; openSpecial('special:mockups'); renderMockups(); }
+  else if (a === 'guide') mockupSetupOpen();
   else if (a === 'open') mockupOpen(b.dataset.name);
   else if (a === 'mode') { MV.mode = b.dataset.mode === 'select' ? 'select' : 'use'; document.querySelectorAll('[data-mk=mode]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mode === MV.mode))); mvPostMode(); }
   else if (a === 'undo') mvStep(-1);
@@ -443,12 +442,10 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-mg]'); if (!b) return;
   const a = b.dataset.mg;
-  if (a === 'back') { MV.guide = false; renderMockups(); }
-  else if (a === 'pinui') pinUi();
+  if (a === 'pinui') pinUi();
   else if (a === 'uipack') setUpUiPack();
   else if (a === 'extract') extractCodebase();
-  else if (a === 'setup') { MV.guide = false; mockupSetupOpen(); }
-  else if (a === 'new') { MV.guide = false; mockupNew(); }
+  else if (a === 'new') mockupNew();
   else if (a === 'screen') { openSpecial('special:codemap'); if (typeof cmGo === 'function') cmGo('ui', null); renderCodemap(); }
 });
 

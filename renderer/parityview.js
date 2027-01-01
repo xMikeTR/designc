@@ -1,7 +1,7 @@
 /* designc desktop: Parity (legacy UI parity). Classic script after workview.js, shares the renderer's global scope with
    app.js. Baselines and reports are written by scripts/parity-record.js outside the app, results reach the ledger as
-   parity_result, and the screenshots (parity/shots/<sha>.png, not in git) are shown only, never compared. The buttons
-   type the recorder's line into the Terminal without Enter, like Dispatch; the app writes only a new scenario file and
+   parity_result, and the screenshots (parity/shots/<sha>.png, not in git) are shown only, never compared. A button
+   runs the recorder directly (no Terminal, no Enter) and shows its output in the Output pane; the app writes only a new scenario file and
    the two URLs in designc.json. Every HTML string passes file and ledger content through esc(). */
 const PV = { qaSent: new Set(), qaBusy: false, sel: null, reports: {}, baselines: {}, shots: {}, tools: null, qa: {} };
 const PARITY_DIR = 'parity/scenarios';
@@ -95,7 +95,7 @@ function parityToolsHtml() {
   return tool + url('legacy') + url('next');
 }
 
-// The buttons for one scope: this scenario or all of them. Each types its line into the Terminal and stops before Enter.
+// The buttons for one scope: this scenario or all of them. Each runs directly; its output shows in the Output pane.
 function parityButtons(scope, suffix) {
   const off = PV.tools && PV.tools.record ? '' : 'disabled';
   const scn = `data-scope="${esc(scope)}"`;
@@ -104,7 +104,7 @@ function parityButtons(scope, suffix) {
 
 function parityCommands(s) {
   const off = PV.tools && PV.tools.record ? '' : 'disabled';
-  return `<div class="note">Each button types the command into the Terminal and stops. Read it, then press Enter. Both are read-only on the apps: committing clicks and requests that change data are blocked. Compare shows you the gaps and records nothing as evidence.</div>
+  return `<div class="note">Each button runs the command now and shows its output, with the exact command on its first line, in the Output pane. Both are read-only on the apps: committing clicks and requests that change data are blocked. Compare shows you the gaps and records nothing as evidence.</div>
     ${parityToolsHtml()}
     <p>${parityButtons(s.id, '')}</p>
     <p>${parityButtons('all', ', all scenarios')}</p>
@@ -138,15 +138,19 @@ async function setParityUrl(side) {
   return clean;
 }
 
-const typeParity = line => {
-  if (line.error) { toast(line.error, 'error'); return; }
-  return typeInTerminal(line, 'the button');
-};
+// A parity button runs its command directly (main builds the fixed argument list); output goes to the Output pane. The exact line is its header.
+const PARITY_WORDS = { 'parity-record': ['Recording', 'Recording finished', 'The recording'], 'parity-import': ['Drafting', 'Scenarios drafted', 'Drafting scenarios'], 'parity-codegen': ['Recording', 'Walk recorded and drafted', 'The walk'], 'parity-chromium': ['Installing', 'Chromium installed', 'Installing Chromium'] };
+async function runParity(kind, params, btn, confirm = false) {
+  const [label, done, fail] = PARITY_WORDS[kind];
+  const r = await runCommand(kind, params, { label, done, fail, btn, confirm });
+  if (r && r.code === 0) { PV.tools = kind === 'parity-chromium' ? null : PV.tools; await loadRegistry(); recompile(); renderAll({ keepEditor: true }); }
+  return r;
+}
 
-async function recordParity(side, scope, extra = {}) {
+async function recordParity(side, scope, extra = {}, btn = null) {
   const baseUrl = parityUrl(side) || await setParityUrl(side);
   if (!baseUrl) return;
-  return typeParity(Dispatch.parityRecord({ script: PV.tools.record, registry: A.root.root, scenario: scope, side, ...extra }, A.platform));
+  return runParity('parity-record', { scenario: scope, side, ...extra }, btn);
 }
 
 // Evidence for a work item's parity entry: the comparison at the merged commit, recorded to the ledger.
@@ -155,12 +159,12 @@ async function recordParityResult() {
   if (!items.length) { toast('No work item has a parity entry in done_when. Add one on the item first.', 'warning'); return; }
   const item = items.length === 1 ? items[0] : await askChoice('Record the result for which work item?', items.map(i => ({ label: i.id, value: i })));
   if (!item) return;
-  let head = {}; try { head = await host.workHead(item.repo || null); } catch { /* the person types the commit */ }
+  let head = {}; try { head = await host.workHead(item.repo || null); } catch { /* the person enters the commit */ }
   const commit = await askText(`Which merged commit is this result for? Use the same one you mark ${item.id} built at.`, head.commit || '');
   if (!commit || !commit.trim()) return;
   // Done stores the full hash and a result counts only at that exact commit, so a short hash is resolved here.
   let full = {}; try { full = await host.workOnMain(item.repo || null, commit.trim()); } catch (err) { full = { error: err.message }; }
-  if (full.error || !full.commit) { toast(`Nothing was typed. ${full.error || 'That commit could not be checked.'}`, 'error'); return; }
+  if (full.error || !full.commit) { toast(`Nothing was run. ${full.error || 'That commit could not be checked.'}`, 'error'); return; }
   return recordParity('next', 'all', { item: item.id, commit: full.commit });
 }
 
@@ -170,7 +174,7 @@ async function recordFromLegacy(tsId) {
   if (!PV.tools.import || !PV.tools.playwright) { toast('Recording needs Playwright and the parity scripts, which an installed build does not carry. Run designc from its source folder.', 'warning'); return; }
   const url = parityUrl('legacy') || await setParityUrl('legacy');
   if (!url) return;
-  return typeParity(Dispatch.parityCodegen({ script: PV.tools.import, registry: A.root.root, url, id: `walk-${tsId}`, link: tsId }, A.platform));
+  return runParity('parity-codegen', { url, id: `walk-${tsId}`, link: tsId });
 }
 
 async function draftParityScenarios() {
@@ -178,7 +182,7 @@ async function draftParityScenarios() {
   const lg = refs && !refs.error ? Dispatch.legacy(refs.refs) : null;
   const from = await askText('The folder holding the legacy app\'s Playwright tests', lg && lg.path ? dispatchAbs(lg.path) : '');
   if (!from || !from.trim()) return;
-  return typeParity(Dispatch.parityImport({ script: PV.tools.import, registry: A.root.root, from: from.trim() }, A.platform));
+  return runParity('parity-import', { from: from.trim() });
 }
 
 async function newParityScenario() {
@@ -372,18 +376,18 @@ async function parityNewItem(id, n) {
   await workNew({ requirement, elements, evidence: [{ parity: id, step: n }], doneWhen: [{ parity: id }], title: `Fix parity ${id} step ${n}` });
 }
 
-// The recording buttons. Human only: no agent tool reaches them, and designc runs nothing. They only type a line.
+// The recording buttons. Human only: no agent tool reaches them. A click runs the recorder directly and shows its output in the Output pane.
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-pr]'); if (!t || t.disabled) return;
   const act = t.dataset.pr;
-  if (act === 'record') recordParity(t.dataset.side, t.dataset.scope);
+  if (act === 'record') recordParity(t.dataset.side, t.dataset.scope, {}, t);
   else if (act === 'result') recordParityResult();
   else if (act === 'import') draftParityScenarios();
   else if (act === 'new') newParityScenario();
   else if (act === 'newitem') parityNewItem(t.dataset.id, Number(t.dataset.step));
   else if (act === 'qaescapes') recordQaEscapes(t.dataset.screen);
   else if (act === 'url') setParityUrl(t.dataset.side);
-  else if (act === 'chromium') typeInTerminal(`node ${A.platform === 'win32' ? `'${PV.tools.install.replace(/'/g, "''")}'` : `'${PV.tools.install.replace(/'/g, "'\\''")}'`} install chromium`, 'the button');
+  else if (act === 'chromium') runParity('parity-chromium', {}, t);
   else if (act === 'recheck') { PV.tools = null; renderSpecial(); }
 });
 

@@ -24,14 +24,17 @@ const REG_DIRS = ['decisions', 'requirements', 'proposals', 'handovers', 'scenar
 const isRegPath = p => REG_DIRS.some(d => p.startsWith(d + '/')) || p.startsWith('work/') || p.startsWith('inbox/') || p.startsWith('verdicts/') || p.startsWith('procedures/') || p.startsWith('study/') || p.startsWith('domain/') || p.startsWith('ui/');
 
 // ---------------------------------------------------------------- state
+// The C4 sheet opens as the person last left it: closed once, it stays closed on the next start (open on a first start).
+function sheetWasOpen() { try { return localStorage.getItem('designc.sheetOpen') !== '0'; } catch { return true; } }
+function setSheetOpen(open) { A.sheetOpen = open; try { localStorage.setItem('designc.sheetOpen', open ? '1' : '0'); } catch { /* no storage: lasts until the next start */ } }
 const A = {
   root: null, user: 'you', recent: [], tree: [], expanded: new Set(['model', 'decisions', 'requirements']),
   cfg: { model: 'model/workspace.dsl', chainHops: 4, retryAmplification: 4, llm: {} },
   buffers: new Map(),        // path -> {model, dirty, disk}
   tabs: [], active: null,    // tab ids: file paths or 'special:build' / 'special:improve'
-  activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: true,
+  activity: 'explorer', sidebarOpen: true, panel: 'problems', panelOpen: true, sheetOpen: sheetWasOpen(),
   modelText: '', model: null, diags: [], gate: null,
-  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
+  decisions: [], requirements: [], proposals: [], handovers: [], scenarios: [], evals: [], acceptance: [], gaps: [], invariants: [], invariantsError: null, invariantProblems: [], tokens: null, yamlErrors: [], studies: [], kind: 'design',
   work: null, workErrors: [], workWarnings: [],   // work/*.yaml (renderer/workview.js); its problems never reach the gate
   ledgerRaw: [], ledger: [], ledgerErrors: [], ledgerFiles: [],
   output: '', running: false, collapsed: new Set(['gaps']), fold: new Map(), suiteOpen: new Set(), index: null,
@@ -257,6 +260,12 @@ async function loadYamlDir(dir, keepText = false) {
 async function loadRegistry() {
   A.yamlErrors = [];
   [A.decisions, A.requirements, A.proposals, A.handovers, A.scenarios, A.evals, A.acceptance, A.gaps] = await Promise.all(REG_DIRS.map(d => loadYamlDir(d, d === 'evals' || d === 'acceptance')));
+  // IC3: invariants.yaml, one list at the registry root. A file that does not parse is a registry error like any other; the list is judged against the model in compileState.
+  {
+    const inv = Invariants.parse(await readText(Invariants.FILE), jsyaml.load);
+    A.invariants = inv.list; A.invariantsError = inv.error;
+    if (inv.error) A.yamlErrors.push({ path: Invariants.FILE, line: inv.error.line, msg: inv.error.msg });
+  }
   A.apiContractFiles = (await host.list('contracts/openapi', ['.yaml', '.yml'])).map(f => ({ path: f.path, text: textOf(f.path) ?? f.text }));
   A.apiContractPaths = A.apiContractFiles.map(f => f.path);
   A.tokens = await host.exists(TOKENS) ? await host.read(TOKENS) : null;
@@ -352,11 +361,13 @@ async function loadUi() {
     try { A.uiImages[`${screen}/${rel}@${h}`] = await host.uiPreviewImage(screen, rel); } catch { A.uiImages[`${screen}/${rel}@${h}`] = null; }
   }
 }
-// Render previews: types the Factory's preview command into the Terminal for a person to run. Nothing runs from here.
-// The one place the command is built, for the button and for the request_preview card: {line} or {error}.
+// Render previews: the click runs the Factory's preview command directly (main process, no shell; output in the Output pane).
+// uiPreviewLine is the same command as text, for the request_preview card and the confirmation: {line} or {error}. It is never typed.
 function uiPreviewLine(screen) {
-  if (!A.cfg.codebase) return { error: 'Set codebase in designc.json first: the previews are rendered with the app\'s own component library.', warn: true };
-  const abs = /^([A-Za-z]:|[\\/])/.test(A.cfg.codebase) ? A.cfg.codebase : `${A.root.root.replace(/[\\/]$/, '')}/${A.cfg.codebase}`;
+  // The new app's repo (UiScreens.uiRepoPath: ui.repo, or the one repo/reference named ...UI), else codebase.
+  const target = UiScreens.uiRepoPath(A.cfg) || A.cfg.codebase;
+  if (!target) return { error: 'Set codebase in designc.json first: the previews are rendered with the app\'s own component library.', warn: true };
+  const abs = /^([A-Za-z]:|[\\/])/.test(target) ? target : `${A.root.root.replace(/[\\/]$/, '')}/${target}`;
   const f = A.cfg.factory, factory = typeof f === 'string' ? f : f && typeof f.command === 'string' ? f.command : null;
   const line = Dispatch.uiPreview({ factory, registry: A.root.root, screen, repo: abs }, A.platform);
   return line.error ? { error: line.error } : { line };
@@ -391,7 +402,7 @@ function openImageFull(key) {
   });
   show(i); document.body.appendChild(el); (el.querySelector(`[data-iz="${i}"]`) || el.querySelector('[data-ask]')).focus();
 }
-async function renderUiPreviews(screen) {
+async function renderUiPreviews(screen, btn) {
   const r = uiPreviewLine(screen);
   if (r.error) return toast(r.error, r.warn ? 'warning' : 'error');
   // The Factory records the spec's hash on each render. Same hash as the spec now on disk: nothing in the spec is new, so ask first
@@ -399,7 +410,13 @@ async function renderUiPreviews(screen) {
   const last = (A.ledger || []).filter(e => e.kind === 'ui_preview_rendered' && e.screen === screen).reduce((b, e) => (!b || (e._ts || 0) >= (b._ts || 0) ? e : b), null);
   if (last && last.spec_hash && last.spec_hash === ((A.ui && A.ui.specHashes) || {})[screen]
     && !confirm(`The spec of ${screen} has not changed since the previews were last rendered. Render them again anyway? Do this only if the renderer, the theme or the UI pack changed.`)) return;
-  return typeInTerminal(r.line, 'Render previews');
+  return runPreview(screen, btn);
+}
+// Runs the render, then reads the previews state again so the gate and the pictures update without a reload.
+async function runPreview(screen, btn) {
+  const r = await runCommand('preview', { screen }, { label: 'Rendering', done: `Previews of ${screen} rendered`, fail: `Rendering ${screen}`, btn });
+  if (r && r.code === 0) { await loadLedger(); await loadUi(); renderAll({ keepEditor: true }); }
+  return r;
 }
 // Approve (and bind) a screen's previews. Binding rewrites the spec (status: bound), which changes its bytes, so approving first
 // would be stale at once: it is one action. The ledger gets ui_spec_bound (when it binds) and ui_preview_approved with the hash of
@@ -616,7 +633,7 @@ function uiBody() {
     const lf = ((A.ui && A.ui.legacy) || []).find(x => x.path === `ui/legacy/${n}.json`); let lspec = null; try { lspec = lf && spec ? JSON.parse(lf.text) : null; } catch { /* a note says so */ }
     const dp = lspec ? uiDiffPanel(Ui.specDiff(lspec, spec)) : '';
     return `<div class="item"><div class="l1" data-open="${esc(f.path)}"><span class="id">${esc(n)}</span>${spec && spec.status ? `<span class="tag ${spec.status === 'bound' ? 'bound' : 'minted'}">${esc(spec.status)}</span>` : ''}<span class="tag ${held.has(n) ? 'bound' : 'open'}">${held.has(n) ? 'holdout' : 'no holdout'}</span></div>
-      <div class="acts"><button class="lnk" data-uirender="${esc(n)}" title="Types the Factory's preview command into the Terminal. You press Enter">Render previews</button>${ap ? `<button class="lnk" data-uiapprove="${esc(n)}" ${ap.enabled ? '' : 'disabled'} title="${esc(ap.enabled ? 'Records that you approve the page pictures below' : ap.why)}">${esc(ap.label)}</button>` : ''}</div>
+      <div class="acts"><button class="lnk" data-uirender="${esc(n)}" title="Runs the Factory's preview command and shows its output in the Output pane">Render previews</button>${ap ? `<button class="lnk" data-uiapprove="${esc(n)}" ${ap.enabled ? '' : 'disabled'} title="${esc(ap.enabled ? 'Records that you approve the page pictures below' : ap.why)}">${esc(ap.label)}</button>` : ''}</div>
       ${dp}${mmNotes(UiScreenNotes.screen(A.ui.specs, textOf, n, A.testScenarios, A.ui.pack), n)}${pics.length ? `<div class="uipics" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${pics.map(x => `<figure style="margin:0;max-width:140px"><button class="lnk" data-uizoom="${esc(`${n}/${x.rel}@${x.hash}`)}" title="Open ${esc(x.label)} full size" aria-label="Open ${esc(x.label)} of ${esc(n)} full size" style="padding:0"><img alt="Preview of ${esc(n)}: ${esc(x.label)}" src="${x.url}" style="max-width:140px;border:1px solid var(--border,#888)"></button><figcaption style="font-size:11px"><b>${esc(x.label)}</b>${x.same.length ? `<br><span class="desc" data-uisame>${esc(Ui.sameText(x))}</span>` : ''}</figcaption></figure>`).join('')}</div>` : ''}</div>`; }).join('');
   const have_ = new Set(((A.ui && A.ui.specs) || []).map(f => f.path.split('/').pop()));
   const legacyRows = ((A.ui && A.ui.legacy) || []).map(f => { const file = f.path.split('/').pop(), n = file.replace(/\.json$/, ''), made = have_.has(file);
@@ -842,11 +859,11 @@ function cmQualityBadge(e) {
 function compileState(text, ov = {}) {
   const model = Core.parse(text, { path: A.cfg.model, resolve: p => (p === A.cfg.model ? text : (A.modelFiles || {})[p] ?? null) });
   const diags = model.elements.size || model.errors.length ? Core.check(model, { chainHops: A.cfg.chainHops || 4, retryAmplification: A.cfg.retryAmplification || 4, repos: A.cfg.repos, boundary: boundaryInput() }) : [];
-  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: A.yamlErrors.map(e => ({ path: e.path, message: e.msg })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), features: (A.features || []).map(f => ({ ...f.record, _path: f.path })), proposals: A.proposals, parityScenarios: A.parity || [], workStates: Work.states(A.work || [], A.ledger || []), work: A.work || [], spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
+  const gate = Core.gate({ model, diags, decisions: A.decisions, requirements: A.requirements, ledger: A.ledger, registryErrors: [...A.yamlErrors, ...invariantProblems(model)].map(e => ({ path: e.path, message: e.msg, ...(e.text ? { text: e.text } : {}) })), evidenceHosts: A.cfg.evidenceHosts || [], businessOwners: A.cfg.businessOwners || [], scenarios: A.scenarios, evals: A.evals, acceptance: ov.acceptance || A.acceptance, tokens: A.tokens, minTextSize: (A.cfg.ux && A.cfg.ux.minTextSize) || Core.DEFAULT_MIN_TEXT, contractGaps: contractGaps(), repos: A.cfg.repos, apiContracts: (A.apiContractPaths || []), operations: operationsInput(), domains: domainsInput(), ui: A.ui, uiLibrary: A.uiLibrary || null, testScenarios: (ov.testScenarios || A.testScenarios || []).map(t => ({ ...t.rec, _path: t.path })), features: (A.features || []).map(f => ({ ...f.record, _path: f.path })), proposals: A.proposals, parityScenarios: A.parity || [], workStates: Work.states(A.work || [], A.ledger || []), work: A.work || [], spikes: (A.work || []).filter(i => Work.kindOf(i) === 'spike').map(i => String(i.id)), behaviour: A.behaviourFiles || [], ...Ui.requiredInput(A.cfg) });
   return { model, diags, gate };
 }
 function recompile() {
-  const s = compileState(A.modelText); A.model = s.model; A.diags = s.diags; A.gate = s.gate;
+  const s = compileState(A.modelText); A.model = s.model; A.diags = s.diags; A.gate = s.gate; A.invariantProblems = invariantProblems(s.model);
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
@@ -1077,6 +1094,7 @@ async function closeTab(id) {
 }
 async function save(id = A.active) {
   if (id === 'special:canvas') id = A.cfg.model;   // the canvas edits the model buffer
+  if (typeof playBlocksSave === 'function' && playBlocksSave(id)) return;   // Play: edits stay in the sandbox
   const b = A.buffers.get(id); if (!b || b.ro) return;
   const text = b.model.getValue();
   try { await host.write(id, text); b.dirty = false; b.disk = text; renderTabs(); if (LSP) LSP.conn.notify('textDocument/didSave', { textDocument: { uri: LspClient.uriOf(LSP.rootUri, id) } }); } catch (e) { toast(`Couldn't save ${id}: ${e.message}`, 'error'); }
@@ -1102,10 +1120,10 @@ async function onDiskChanged(paths) {
   const any = pre => paths.some(p => p === pre || p.startsWith(pre + '/'));
   if (paths.length) A.tree = await host.tree();
   if (typeof mockupChanged === 'function' && any('mockups')) mockupChanged(paths);
-  if (paths.includes('designc.json')) { await loadSettings(); loadTelemetry(); }
+  if (paths.includes('designc.json')) { await loadSettings(); loadTelemetry(); gatherReadiness(); }
   if (any('telemetry')) loadTelemetry();
   if (paths.some(p => (p === A.cfg.model || Core.modelFiles([p], A.cfg.model).length) && !(A.buffers.get(p) || {}).dirty)) await loadModel();
-  if (REG_DIRS.some(any) || any('factory') || any('work') || any('inbox') || any('verdicts') || any('procedures') || any('study') || any('parity') || any('test-scenarios') || any('domain') || any('behaviour') || any('ui') || any('features')) await loadRegistry();
+  if (REG_DIRS.some(any) || any('factory') || any('work') || any('inbox') || any('verdicts') || any('procedures') || any('study') || any('parity') || any('test-scenarios') || any('domain') || any('behaviour') || any('ui') || any('features') || any(Invariants.FILE)) await loadRegistry();
   if (any('landings')) await loadLandings();
   if (any('changes') && typeof gitRefresh === 'function') gitRefresh();
   if (any('ledger')) { await loadLedger(); await loadDomains(); await loadUi(); }
@@ -2085,12 +2103,22 @@ async function freezePrepare(item, { preview = false, change = null, dry = false
   }
   // A settled item with a required-screen refusal waiting: compare with an earlier handover of the design itself (ui_required is in the id, so the
   // switch would hide "already frozen"). Not already frozen: refuseScreen below refuses, so a plan built this way is never written.
+  // The invariants the freeze carries are read from the file on disk, never from the editor buffer: dirtyInputs and the clean-commit contract are about the file.
+  // A missing file is optional; any other read failure refuses the freeze.
+  let invariantsOnDisk;
+  let invariantsText = null;
+  // Read, not exists-then-read: exists() is false for a refused symlink too, and that must refuse the freeze, not drop the rules.
+  try { invariantsText = await host.read(Invariants.FILE); } catch (e) { if (!/ENOENT/.test(String(e && e.message || e))) invariantsText = { unreadable: String(e && e.message || e) }; }
+  try { invariantsOnDisk = Invariants.parse(invariantsText, jsyaml.load); }
+  catch (e) { return say(`Cannot freeze: ${Invariants.FILE} could not be read (${e.message || e}). Check the file is readable, then freeze again.`, 'warning'); }
+  if (invariantsOnDisk.error && invariantsText && invariantsText.unreadable) return say(`Cannot freeze: ${Invariants.FILE} ${invariantsOnDisk.error.msg}. Check the file is a readable file inside the registry, then freeze again.`, 'warning');
+  if (invariantsOnDisk.error) return say(`Cannot freeze: ${Invariants.FILE} line ${invariantsOnDisk.error.line}: ${invariantsOnDisk.error.msg}. Open the file and fix it, then freeze again.`, 'warning');
   let plan;
   try {
     plan = Core.handoverPlan({
       reuseId: change && change.reuse ? change.reuse : null,
       evidence: change ? (await Promise.all(change.units.filter(u => u.kind === 'item').map(u => freezeEvidence((A.work || []).find(i => String(i.id) === u.id))))).flat() : item ? await freezeEvidence(item) : [],
-      features: await read('features', ['.yaml', '.yml']),
+      features: await read('features', ['.yaml', '.yml']), invariants: invariantsOnDisk.list,
       landings: lr.items, ui: uiIn, uiRequired: Ui.requiredSetting(A.cfg).on && !(needScreen && wasSettled), facts: factsIn, testScenarios: await read('test-scenarios', ['.yaml', '.yml']), criteria: ACC, gaps: A.gaps || [], yamlDump: o => jsyaml.dump(o),
       date: new Date().toISOString().slice(0, 10), now: new Date().toISOString(), by: A.user, forecast: frozen,
       references: refs ? refs.refs : [], referenceMaps, contracts,
@@ -2395,17 +2423,18 @@ function renderBadges() {
   const wd = typeof WK !== 'undefined' && WK.digest ? WK.digest.needs.length + WK.digest.failed.length : 0;
   const b6 = $('#badge-work'); b6.textContent = wd || ''; b6.className = 'badge' + (wd ? ' on bad' : '');
 }
-function tabTitle(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id.split('/').pop(); }
+function tabTitle(id) { return tabBase(id) + (typeof playTag === 'function' ? playTag(id) : ''); }
+function tabBase(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id === 'special:readiness' ? 'Readiness' : id.split('/').pop(); }
 function renderTabs() {
   $('#tabs').innerHTML = A.tabs.map(id => {
-    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : 'IM'] : iconFor(id.replace(/^code:/, ''));
+    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : id === 'special:readiness' ? 'RD' : 'IM'] : iconFor(id.replace(/^code:/, ''));
     return `<div class="tab ${id === A.active ? 'active' : ''} ${b && b.dirty ? 'dirty' : ''}" data-tab="${esc(id)}" title="${esc(id)}" role="tab" aria-selected="${id === A.active}"><span class="ticon ${cls}">${esc(ch)}</span>${esc(tabTitle(id))}<button class="x" data-close="${esc(id)}" aria-label="Close ${esc(tabTitle(id))}">✕</button></div>`;
   }).join('');
   const on = $('#tabs .tab.active'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function renderCrumbs() {
   const id = A.active;
-  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder' }[id]}</span>`
+  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder', 'special:readiness': 'Readiness (what this folder still needs)' }[id]}</span>`
     : id.startsWith('code:@') ? id.slice(6).split('/').map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : id.startsWith('code:') ? [String(A.cfg.codebase || '').split('/').pop(), ...id.slice(5).split('/')].map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : [A.root ? A.root.name : '', ...id.split('/')].map(esc).join(' › ');
@@ -2415,7 +2444,7 @@ function renderStatus() {
   if (!A.root) { st.className = 'statusbar nofolder'; st.innerHTML = `<button data-s="open">No folder open</button>`; return; }
   st.className = 'statusbar';
   const live = A.diags.filter(d => !d.suppressed);
-  const e = live.filter(d => d.sev === 'error').length + A.model.errors.length + A.yamlErrors.length + A.ledgerErrors.length, w = live.filter(d => d.sev === 'warning').length;
+  const e = live.filter(d => d.sev === 'error').length + A.model.errors.length + A.yamlErrors.length + A.invariantProblems.length + A.ledgerErrors.length, w = live.filter(d => d.sev === 'warning').length;
   const g = viewGate(); const hasModel = A.model && A.model.elements.size;
   const pos = A.cursor && A.active && !A.active.startsWith('special:') ? `Ln ${A.cursor.lineNumber}, Col ${A.cursor.column}` : '';
   const lang = A.active && !A.active.startsWith('special:') ? ({ structurizr: 'Structurizr DSL', yaml: 'YAML', p: 'P', json: 'JSON', markdown: 'Markdown', csharp: 'C#', fsharp: 'F#', xml: 'XML', python: 'Python', typescript: 'TypeScript', javascript: 'JavaScript', sql: 'SQL' }[langFor(A.active)] || 'Plain Text') : '';
@@ -2423,9 +2452,11 @@ function renderStatus() {
   st.innerHTML = `<button data-s="folder" title="${esc(A.root.root)}">${esc(A.root.name)}</button>
     <button data-s="problems" title="Problems"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5"/></svg>${e}<svg viewBox="0 0 16 16"><path d="M8 2l6.5 12h-13z"/><path d="M8 6.5v3.5M8 12v.5"/></svg>${w}</button>
     ${A.running ? '<button data-s="output">Running checks…</button>' : ''}
+    ${playStatusHtml()}
     ${gitStatusButton()}
     <div class="spacer"></div>
     ${pos ? `<button>${pos}</button>` : ''}${lang ? `<button>${lang}</button>` : ''}
+    ${A.ready ? `<button data-s="ready" class="${A.ready.summary.missing ? 'gate-no' : ''}" title="What designc and Factory still need in this folder">${A.ready.summary.missing ? `Setup: ${A.ready.summary.missing} missing` : 'Ready'}</button>` : ''}
     ${A.settingsPending ? '<button data-s="approve" title="designc.json names addresses that would receive secrets or programs to run. Review and approve them.">Approve settings</button>' : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
@@ -2498,6 +2529,7 @@ function clauseHelp(c) {
   if (c.kind === 'tokens') return 'Edit design-tokens/tokens.json: raise the text size, or lower Smallest text allowed in Set up if that is intended.';
   if (c.kind === 'acceptance' && /: no case for state /.test(c.text)) return 'Add a case for that state to the criterion file: what the user sees (given, then).';
   if (c.kind === 'parse') return 'Fix the model first: the errors are underlined in the editor and listed in Problems. Nothing else can be judged until it parses.';
+  if (c.kind === 'registry' && /^invariants\.yaml\b/.test(c.text)) return 'Open invariants.yaml and change what the sentence names: the Invariants section in Design edits the same file. Until it is valid, a freeze is refused.';
   if (c.kind === 'registry') return 'Open the file and fix the YAML (indentation, a missing colon or an unclosed quote). Until it parses, the gate cannot read it.';
   if (c.kind === 'duplicate') return 'Two files use this id. Rename one or delete the one made by mistake.';
   if (c.kind === 'decision' && / has kind /.test(c.text)) return 'Set kind to business or technical in the decision file.';
@@ -2734,11 +2766,13 @@ async function suggestCodeAreas(forEl) {
     const m = forEl && [...A.model.elements.values()].find(e => A.model.label(e.id) === forEl || e.name === forEl);
     const rows = await askCodeAreas(m || null);
     if (!rows) return;
+    if (A.play.on) return toast('Stop Play first: this writes to the model file.', 'warning');
     const w = Core.applyAreas(A.modelText, rows);
     if (w.error) return toast(w.error, 'error');
     await host.write(A.cfg.model, w.text); await loadModel(); recompile(); await openFile(A.cfg.model); renderAll();
     return toast(`Added ${plural(w.count, 'code area')}. Review them in the model before you freeze.`);
   }
+  if (A.play.on) return toast('Stop Play first: this writes to the model file.', 'warning');
   const r = Core.suggestCodeAreas(A.modelText);
   if (r.error) return toast(r.error, 'error');
   const names = new Set(r.areas.map(a => a.name));
@@ -2967,6 +3001,7 @@ function designSidebar() {
     + section('scenarios', ArtifactIndex.headerText('Scenarios', rowsOf('scenario')), scn, `<button title="New scenario" data-a="newscn">+</button><button title="Run all fitness functions" data-a="runfit">▶</button>`)
     + section('acceptance', ArtifactIndex.headerText('Acceptance', rowsOf('acceptance')), acc + depsRow, `<button title="New criterion" data-a="newacc">+</button>`)
     + gapsSection()
+    + invariantsSection()
     + propertiesHtml()
     + loggingHtml()
     + (typeof peasySection === 'function' ? peasySection() : '')
@@ -3054,7 +3089,7 @@ function improveSidebar() {
 function renderPanel() {
   const live = A.diags.filter(d => !d.suppressed);
   const qual = A.root ? qualityNow() : { findings: [], problems: [] };
-  const total = live.length + A.model.errors.length + A.yamlErrors.length + A.ledgerErrors.length + A.workErrors.length + A.workWarnings.length + (A.featureProblems || []).length + qual.findings.length + qual.problems.length + gapProblemRows().reduce((n, [, rs]) => n + rs.length, 0);
+  const total = live.length + A.model.errors.length + A.yamlErrors.length + A.invariantProblems.length + A.ledgerErrors.length + A.workErrors.length + A.workWarnings.length + (A.featureProblems || []).length + qual.findings.length + qual.problems.length + gapProblemRows().reduce((n, [, rs]) => n + rs.length, 0);
   $('#probCount').textContent = A.root ? total : '';
   document.querySelectorAll('[data-panel]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.panel === A.panel)));
   $('#panelClear').style.display = A.panel === 'output' ? '' : 'none';
@@ -3065,7 +3100,7 @@ function renderPanel() {
   if (!A.root) { body.innerHTML = '<div class="pempty">No problems have been detected in the workspace.</div>'; return; }
   const groups = [];
   const spans = modelSpans();
-  groups.push(...Problems.rows({ model: A.model, diags: A.diags, cfgModel: A.cfg.model, decisions: A.decisions, yamlErrors: A.yamlErrors, ledgerErrors: A.ledgerErrors, workErrors: A.workErrors, workWarnings: A.workWarnings, featureProblems: A.featureProblems, proposals: A.proposals }));
+  groups.push(...Problems.rows({ model: A.model, diags: A.diags, cfgModel: A.cfg.model, decisions: A.decisions, yamlErrors: [...A.yamlErrors, ...A.invariantProblems], ledgerErrors: A.ledgerErrors, workErrors: A.workErrors, workWarnings: A.workWarnings, featureProblems: A.featureProblems, proposals: A.proposals }));
   groups.push(...gapProblemRows());
   const qrows = new Map();
   for (const f of qual.findings) { if (!qrows.has(f.file)) qrows.set(f.file, []); qrows.get(f.file).push({ sev: 'warning', msg: f.msg, code: f.code, line: f.line, codeFile: true }); }
@@ -3302,7 +3337,7 @@ function chipsSvg(n, chips) {
 }
 
 // ---------------------------------------------------------------- dashboards (Build / Improve)
-function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
+function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); if (A.active === 'special:readiness') return renderReadiness(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
 
 // ---------------------------------------------------------------- views: canvas (designc-canvas)
 function ensureModelBuffer() {
@@ -3326,7 +3361,9 @@ function canvasHostFor() {
     getText: () => A.modelText,
     setText: (text) => { const b = ensureModelBuffer(); if (b.model.getValue() !== text) b.model.setValue(text); },
     getLayout: () => A.canvasLayout,
-    setLayout: (lay) => { A.canvasLayout = lay; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
+    overlay: () => (typeof playOverlay === 'function' ? playOverlay() : null),   // Play: the numbers drawn on the canvas
+    onSelect: (sel) => { if (typeof playSelect === 'function') playSelect(sel); },
+    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),
@@ -3659,6 +3696,8 @@ document.addEventListener('click', async e => {
   if (d.toggle && !e.target.closest('.acts')) { A.collapsed.has(d.toggle) ? A.collapsed.delete(d.toggle) : A.collapsed.add(d.toggle); renderSidebar(); return; }
   if (d.dir) { A.expanded.has(d.dir) ? A.expanded.delete(d.dir) : A.expanded.add(d.dir); renderSidebar(); return; }
   if (d.delfile) { e.stopPropagation(); return deleteFile(d.delfile); }
+  if (d.invedit) { e.stopPropagation(); return editInvariant(d.invedit); }
+  if (d.invdel) { e.stopPropagation(); return deleteInvariant(d.invdel); }
   if (d.gapmodelled) { e.stopPropagation(); return markGapModelled(d.gapmodelled); }
   if (d.rmrec) { e.stopPropagation(); const [k, ...id] = d.rmrec.split(':'); return removeRecord(k, id.join(':')); }
   if (d.delreq) { e.stopPropagation(); return deleteRequirement(A.requirements.find(r => r.id === d.delreq)); }
@@ -3693,7 +3732,7 @@ document.addEventListener('click', async e => {
   }
   if (d.pin) { e.stopPropagation(); return pinDomain(d.pin); }
   if (d.pai) { e.preventDefault(); e.stopPropagation(); return d.pai === 'draft' ? draftPWithPeasyAI(A.selected ? [A.selected] : []) : openPeasyDoc(); }
-  if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender); }
+  if (d.uirender) { e.stopPropagation(); return renderUiPreviews(d.uirender, e.target.closest('[data-uirender]')); }
   if (d.uizoom) { e.stopPropagation(); return openImageFull(d.uizoom); }
   if (d.gapwrite) { e.stopPropagation(); const [k, r] = d.gapwrite.split('|'); return k === 'acceptance' ? newAcceptance(r) : writeTestScenario(r); }
   if (d.uicopy) { e.stopPropagation(); return copyLegacySpec(d.uicopy); }
@@ -3756,6 +3795,8 @@ document.addEventListener('click', async e => {
     if (d.s === 'problems') return showPanel('problems');
     if (d.s === 'output') return showPanel('output');
     if (d.s === 'gate') return showActivity('design');
+    if (d.s === 'play') return openSpecial('special:canvas');
+    if (d.s === 'playstop') return playToggle();
     if (d.s === 'llm') return Setup.llmReady(A.cfg.llm) ? openFile('designc.json') : openSetup();
     if (d.s === 'lfstart') {
       toast('Starting Langfuse… (the first start can take a minute)', 'info');
@@ -3764,6 +3805,7 @@ document.addEventListener('click', async e => {
       return loadTelemetry();
     }
     if (d.s === 'approve') return approveSettings();
+    if (d.s === 'ready') return openSpecial('special:readiness');
     if (d.s === 'tel') { if (A.tel.error && A.tel.error.needsApproval) return approveSettings(); if (A.tel.error && A.tel.error.error === 'not_configured') return openSetup(); if (A.tel.error) toast(telErrorText(A.tel.error), 'warning'); return loadTelemetry(); }
     if (d.s === 'folder') return showActivity('explorer');
   }
@@ -3780,8 +3822,9 @@ document.addEventListener('click', async e => {
   if (a === 'freeze') return freezeHandover();
   if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas(d.el);
-  if (a === 'setupux') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-ux'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
-  if (a === 'factoryrefs') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-references'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+  if (a === 'setupux') return openSetupAt('ux');
+  if (a === 'factoryrefs') return openSetupAt('references');
+  if (a === 'readiness') return openSpecial('special:readiness');
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();
   if (a === 'togglewarn') { A.warnOpen = !A.warnOpen; return renderSidebar(); }
@@ -3800,6 +3843,7 @@ document.addEventListener('click', async e => {
   if (a === 'newacc') return newAcceptance();
   if (a === 'depscheck') return checkTestDeps();
   if (a === 'depsinstall') return installTestDeps();
+  if (a === 'newinv') return editInvariant(null);
   if (a === 'newtokens') return createAndOpen(TOKENS, TOKENS_STARTER, 1);
   if (a === 'runfit') return runFitness();
   if (a === 'neweval') return newEval();
@@ -3846,7 +3890,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => { if (e.target.dataset.ans != null) A.grill.questions[+e.target.dataset.ans].answer = e.target.value; });
 $('#panelClose').addEventListener('click', () => { A.panelOpen = false; $('#workbench').classList.add('nopanel'); });
 $('#panelClear').addEventListener('click', () => { A.output = ''; renderPanel(); });
-$('#sheetClose').addEventListener('click', () => { A.sheetOpen = false; renderSheet(); });
+$('#sheetClose').addEventListener('click', () => { setSheetOpen(false); renderSheet(); });
 $('#sheetCanvas').addEventListener('click', () => showActivity('canvas'));   // the same path as the Canvas icon: the merged map when there is a code map
 $('#sheetFit').addEventListener('click', () => { A.zoom = 'fit'; renderSheet(); });
 $('#sheetBadges').addEventListener('change', e => { A.badges = e.target.value; renderSheet(); });
@@ -3900,7 +3944,7 @@ host.onCmd(cmd => {
   if (cmd === 'tour') return startTour();
   if (cmd === 'extract') return extractCodebase();
   if (cmd.startsWith('view:')) { const v = cmd.slice(5); showActivity(v); return; }
-  if (cmd === 'toggle-sheet') { A.sheetOpen = !A.sheetOpen; return renderSheet(); }
+  if (cmd === 'toggle-sheet') { setSheetOpen(!A.sheetOpen); return renderSheet(); }
   if (cmd === 'panel:problems') return showPanel('problems');
   if (cmd === 'panel:output') return showPanel('output');
   if (cmd === 'panel:terminal') return A.panelOpen && A.panel === 'terminal' ? ($('#panelClose').click()) : showPanel('terminal');
@@ -3926,6 +3970,7 @@ async function onFolder(info) {
   A.root = info; if (typeof mvReset === 'function') mvReset(); A.testDeps = null; A.tree = await host.tree();
   // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
   A.importDir = await host.importRemembered().catch(() => null); A.concerns = {};
+  A.ready = null;
   await reloadAll();
   lspStart();
   if (A.model.elements.size || A.model.errors.length) await openFile(A.cfg.model); else activate(null);
@@ -3938,6 +3983,7 @@ async function onFolder(info) {
   document.querySelectorAll('#activity button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.act === start)));
   renderAll();
   gitRefresh();
+  gatherReadiness();
 }
 
 // ---------------------------------------------------------------- boot

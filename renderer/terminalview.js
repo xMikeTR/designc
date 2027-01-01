@@ -177,18 +177,25 @@ async function dispatchRepoReady(item) {
   toast(`Repo ready at ${p}. It is set as the codebase.`);
   return true;
 }
-// Types one command line into the Terminal's shell without Enter: the person reads it and runs it. (Parity and Render previews use this;
-// Build and Resume use confirmAndRun.)
-async function typeInTerminal(cmd, again) {
-  const fresh = !TM.id;
-  showPanel('terminal');
-  await termShow();
-  // A shell that has just started is still printing its prompt; text typed before it is echoed twice.
-  if (fresh && TM.id) for (const t0 = Date.now(); Date.now() - t0 < 3000 && !(TM.lastData && Date.now() - TM.lastData > 300);) await new Promise(r => setTimeout(r, 50));
-  if (!TM.id) { toast(`No shell is running, so nothing was typed. Start one in the Terminal and press ${again} again.`, 'warning'); return; }
-  host.termInput(TM.id, cmd);
-  TM.term.focus();
-  toast('The command is in the Terminal. Read it, then press Enter to run it.');
+// Runs one of the designc commands that used to be typed into the Terminal (Render previews, the Parity recorder): the main process
+// starts it with a fixed argument list, no shell, and streams the output to the Output pane with the exact command in its header and a
+// finished line with the exit code. `btn` (optional) is disabled and relabelled while it runs; a second press of the same kind says so.
+// Resolves to the main process's {code, command} or null (refused, busy, or failed to start). Build and Resume use confirmAndRun.
+const TOOL_BUSY = new Set();
+async function runCommand(kind, params, { label = 'Running', done = 'Done', fail = 'The command', btn = null, confirm = false } = {}) {
+  if (TOOL_BUSY.has(kind)) { toast(`${label}... it is still running. Its output is in the Output pane.`, 'warning'); return null; }
+  TOOL_BUSY.add(kind);
+  const text = btn ? btn.textContent : null;
+  if (btn) { btn.disabled = true; btn.textContent = `${label}…`; }
+  showPanel('output');
+  let r;
+  try { r = await host.toolRun(kind, params, confirm); } catch (e) { r = { error: String(e && e.message || e) }; }
+  finally { TOOL_BUSY.delete(kind); if (btn && document.contains(btn)) { btn.disabled = false; btn.textContent = text; } }
+  if (!r || r.error) { toast(r && r.error ? r.error : 'Nothing was run.', 'error'); return null; }
+  if (r.busy) { toast(`${label}... it is already running.`, 'warning'); return null; }
+  if (r.cancelled) { toast('Nothing was run.', 'info'); return null; }
+  toast(r.code === 0 ? `${done}.` : `${fail} failed with exit code ${r.code}. See the Output pane.`, r.code === 0 ? undefined : 'error');
+  return r;
 }
 // The confirm card for Build and Resume: what runs, where, with which builder, and (behind "Show command") the exact line. Resolves true on
 // Confirm, false on Cancel or Escape. Focus starts on Cancel and returns to where it was; Escape and the backdrop rules are those of the other cards.

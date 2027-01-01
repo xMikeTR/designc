@@ -109,3 +109,8 @@
 .dcv-menu button:hover:not(:disabled),.dcv-menu button:focus{background:var(--hover,rgba(44,90,160,.12));outline:none}
 .dcv-menu button:disabled{opacity:.45}
 .dcv-menu kbd{font:11px var(--ui,system-ui);color:var(--fg3,#8a939d)}
+/* Play overlay (drawn only while playing): text with a halo so it reads over the grid and the arrows, never catches the pointer */
+.dcv-ov{pointer-events:none}
+.dcv-ov-line{font:11px var(--ui,system-ui);fill:var(--ink2,#44505f);text-anchor:middle;paint-order:stroke;stroke:var(--paper,#f2f5f7);stroke-width:3px;stroke-linejoin:round}
+.dcv-ov-chip{fill:var(--node,#fff);stroke:var(--edge,#c3ccd6)}
+.dcv-ov-chip + .dcv-ov-line{stroke:none}

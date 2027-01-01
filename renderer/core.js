@@ -7,6 +7,7 @@ const Core = (() => {
   const PM = typeof require === 'function' && typeof module === 'object' ? require('./pmodel.js') : PModel;
   const PR = typeof require === 'function' && typeof module === 'object' ? require('./prun.js') : PRun;
   const PG = typeof require === 'function' && typeof module === 'object' ? require('./pgate.js') : PGate;
+  const SCH = typeof require === 'function' && typeof module === 'object' ? require('./schedule.js') : Schedule;
   const MM = typeof require === 'function' && typeof module === 'object' ? require('./metamodel.js') : Metamodel;
   const TS = () => (typeof require === 'function' && typeof module === 'object' ? require('./test-scenarios.js') : TestScenarios); // lazy: the renderer loads test-scenarios.js after core.js
   // ---------- tokenizer ----------
@@ -343,6 +344,10 @@ const Core = (() => {
       case 'float': { const f = Number(v); if (!(f > 0 && f <= 1)) throw new Error('expected a fraction in (0, 1], e.g. 0.999'); return f; }
       case 'list': return v.split(',').map(s => s.trim()).filter(Boolean);
       case 'suppress': return parseSuppress(v);
+      case 'schedule': return SCH.parseSchedule(v);
+      case 'window': return SCH.parseWindow(v);
+      case 'range': return SCH.parseRange(v);
+      case 'peak': return SCH.parsePeak(v);
       default: return v;
     }
   }
@@ -860,7 +865,7 @@ const Core = (() => {
       const seen = new Set(), said = new Set();
       for (const x of list) { if (seen.has(x.id) && !said.has(x.id)) { said.add(x.id); clauses.push({ kind: 'duplicate', text: `duplicate id ${x.id}`, [kind]: x.id }); } seen.add(x.id); }
     }
-    for (const e of registryErrors) clauses.push({ kind: 'registry', text: `${e.path} does not parse`, path: e.path });
+    for (const e of registryErrors) clauses.push({ kind: 'registry', text: e.text || `${e.path} does not parse`, path: e.path });
     const today = new Date(now).toISOString().slice(0, 10);
     const bound = decisions.filter(d => d.status === 'bound');
     // A build decision acknowledges a finding the code has to answer: it covers the finding while its work item is open.
@@ -1133,6 +1138,8 @@ const Core = (() => {
     const val = (e, k) => (e.props[k] != null && String(e.props[k]).trim() ? String(e.props[k]).trim() : null);
     return [...model.elements.values()].filter(e => get(e, 'd.idempotent') === 'yes').map(e => ({ id: model.label(e.id), name: e.name, p: val(e, 'd.idempotent.p'), key: val(e, 'd.idempotency.key') }));
   }
+  // The repo key an element names: its own d.repo or the nearest ancestor's (as DC010 and the handover read it); null when none.
+  function repoOf(model, e) { for (let c = e; c; c = c.parent ? model.elements.get(c.parent) : null) if (c.props['d.repo'] != null) return String(c.props['d.repo']).trim() || null; return null; }
   // Where each element's code lives: label -> {paths, repo}, from d.code (comma list) and d.repo; elements with neither are left out.
   function codeAreas(model) {
     const out = new Map();
@@ -1168,7 +1175,7 @@ const Core = (() => {
   const UI_STATES = ['ready', 'loading', 'empty', 'error', 'forbidden'];
   // Locator contract (slice 29): a case names the locators it uses (`uses`), each declared in `locators`
   // {name: {role, name}} with a role from this closed list; `label` is Playwright's getByLabel.
-  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
+  const LOCATOR_ROLES = ['alert', 'button', 'cell', 'checkbox', 'combobox', 'dialog', 'form', 'grid', 'heading', 'img', 'label', 'link', 'list', 'listitem', 'main', 'navigation', 'option', 'radio', 'region', 'row', 'searchbox', 'status', 'switch', 'tab', 'table', 'tabpanel', 'textbox'];
   // How a criterion is verified: a list drawn from VERIFIED_BY; absent means ['ui'], so every file written before the field means what it did.
   // null when the field is there but is not a non-empty list of known values (acceptanceClauses says so).
   const VERIFIED_BY = ['ui', 'api', 'event', 'p'];
@@ -1398,7 +1405,7 @@ const Core = (() => {
   // (Improve joins on element names) and drop lines, messages, hints and related locations. Clauses and
   // findings are in canonical order, so diagnostic order never changes the record or its verdict.
   // What the gate reads from the registry besides the model file. `ledger/` is left out on purpose: recording must not make a run dirty.
-const GATE_INPUTS = ['decisions', 'requirements', 'scenarios', 'test-scenarios', 'acceptance', 'design-tokens', 'evals', 'behaviour', 'vocabulary', 'domain', 'ui', 'landings', 'features', 'designc.json'];
+const GATE_INPUTS = ['decisions', 'requirements', 'scenarios', 'test-scenarios', 'acceptance', 'design-tokens', 'evals', 'behaviour', 'vocabulary', 'domain', 'ui', 'landings', 'features', 'invariants.yaml', 'designc.json'];
 // Registry-relative changed files (from git status) that are gate inputs.
 function dirtyInputs(files, cfg) {
   const model = (cfg && cfg.model) || 'model/workspace.dsl';
@@ -1500,7 +1507,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 
   // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
   const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, codeAreas, propertyProblems, pSlice, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, repoOf, codeAreas, propertyProblems, pSlice, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;

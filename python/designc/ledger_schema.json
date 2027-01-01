@@ -335,6 +335,39 @@
       },
       "rules": []
     },
+    "components_step": {
+      "stream": "designc.jsonl",
+      "required": [
+        "step",
+        "seconds",
+        "outcome"
+      ],
+      "optional": [
+        "app"
+      ],
+      "enums": {
+        "step": [
+          "kit",
+          "address",
+          "cors",
+          "compmap",
+          "tokens",
+          "check"
+        ],
+        "outcome": [
+          "done",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "types": {
+        "step": "string",
+        "seconds": "number",
+        "outcome": "string",
+        "app": "string"
+      },
+      "rules": []
+    },
     "decision_promoted": {
       "stream": "designc.jsonl",
       "required": [

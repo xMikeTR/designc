@@ -372,3 +372,26 @@ test('Set up: Code scanners shows which scanners are installed, with an install 
   await page.locator('[data-su-save]').click();
   await expect.poll(() => (JSON.parse(fs.readFileSync(path.join(reg, 'designc.json'), 'utf8')).audit || {}).onExtract).toBe(false);
 });
+
+// Keys can live in the OS keychain. Without a system keyring (the usual case under xvfb) designc refuses to store one and says so;
+// with one, the Save box is offered. Either way the page never shows a value, and designc.json holds only the variable name.
+test('Set up offers to save a key in the system keychain, or says plainly why it will not', async () => {
+  const { reg } = copyRegistry('e2e/fixtures/ready-registry');
+  const cfgFile = path.join(reg, 'designc.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), llm: { baseUrl: 'https://gateway.example.com/v1', model: 'm', apiKeyEnv: 'DESIGNC_LLM_API_KEY' } }, null, 2));
+  session = await launch(reg);
+  const { app, page } = session;
+  await page.evaluate(() => openSetup());
+  const box = page.locator('#suEnv-llm');
+  await expect(box).toContainText('DESIGNC_LLM_API_KEY');
+  const real = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable() && !(process.platform === 'linux' && ['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())));
+  if (real) { await expect(box.getByText('Save key on this computer')).toBeVisible(); return; }   // do not write into a real keyring from a test
+  await expect(box).toContainText('No system keyring is running, so designc will not store the key in plain text. Set the variable in your environment instead.');
+  await expect(box.getByText('Save key on this computer')).toHaveCount(0);
+  // Main refuses too, and the answer carries no value.
+  const r = await page.evaluate(() => host.secretsSet('DESIGNC_LLM_API_KEY', 'sk-never-stored-123'));
+  expect(r.error).toBe('no_keyring');
+  expect(JSON.stringify(r)).not.toContain('sk-never-stored-123');
+  expect(fs.readFileSync(cfgFile, 'utf8')).not.toContain('sk-never-stored-123');
+  expect((await page.evaluate(() => host.secretsStatus())).names.DESIGNC_LLM_API_KEY).toEqual({ set: false, from: null });
+});
