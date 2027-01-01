@@ -2,7 +2,7 @@
 // For each page variant: which of the four cases pass and which fail. The correct page passes all; a page that ignores one state fails
 // that state's case; any unrelated console error or unrelated 500 fails every case, including the one that sets up its own 500.
 // Needs a Chromium (CHROME_PATH, or a ~/.cache/ms-playwright download); without one the test says so and skips. The axe-core package is
-// replaced by a stub: it is not what this proves.
+// replaced by a stub: it is not what this proves. The stub takes 200 ms, like a real scan, so a held request released before the checks end would show.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -64,7 +64,7 @@ function project(dir, files) {
   for (const f of files) { const p = path.join(dir, f.path); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.text); }
   fs.mkdirSync(path.join(dir, 'node_modules', '@axe-core', 'playwright'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'node_modules', '@axe-core', 'playwright', 'package.json'), '{"name":"@axe-core/playwright","main":"index.js"}');
-  fs.writeFileSync(path.join(dir, 'node_modules', '@axe-core', 'playwright', 'index.js'), 'class AxeBuilder { async analyze() { return { violations: [] }; } }\nmodule.exports = AxeBuilder;\nmodule.exports.default = AxeBuilder;\n');
+  fs.writeFileSync(path.join(dir, 'node_modules', '@axe-core', 'playwright', 'index.js'), 'class AxeBuilder { async analyze() { await new Promise(r => setTimeout(r, 200)); return { violations: [] }; } }\nmodule.exports = AxeBuilder;\nmodule.exports.default = AxeBuilder;\n');
   fs.mkdirSync(path.join(dir, 'node_modules', '@playwright'), { recursive: true });
   for (const n of ['@playwright/test', 'playwright', 'playwright-core']) fs.symlinkSync(fs.realpathSync(path.join(pw, n)), path.join(dir, 'node_modules', n), 'dir');
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"neutral","private":true}');
