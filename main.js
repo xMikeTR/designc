@@ -653,7 +653,7 @@ handle('telemetry:fetch', async () => {
 // Play calibration (calibration-io.js): measured kind params from a telemetry export, one file per source under play/calibration/.
 // `load` only reads; `refresh` reads designc.json calibration.<source>.sampleFile (inside the folder, never a URL or key) and replaces that source's file atomically.
 handle('calibration:load', async () => { if (!root) return { files: [], bad: [], sources: [] }; return CalibrationIo.load(root, readSettings()); });
-handle('calibration:refresh', async (source, elements) => { if (!root) return { error: 'no_folder' }; return CalibrationIo.refresh(root, readSettings(), source, elements); });
+handle('calibration:refresh', async (source, elements, relations) => { if (!root) return { error: 'no_folder' }; return CalibrationIo.refresh(root, readSettings(), source, elements, relations); });
 function portOpen(url) {
   return new Promise(resolve => {
     let u; try { u = new URL(url); } catch { return resolve(true); }

@@ -7,7 +7,9 @@
        source: { kind, file, from, to },                    // kind e.g. 'snowflake'; from/to ISO dates (YYYY-MM-DD)
        elements: { <elementKey>: { <param>: { value, unit, stat, p50?, p95?, n, normalisedTo? } } },
        relationships: { "<A> -> <B>": { <metric>: { value, n } } },
+       evidence?: { <elementKey>: { <metric>: { value, unit, n } } },   // optional: measurements that are not params (e.g. the share of 429s at a gateway)
        unmapped: [ string ] }
+   `evidence` is shown to the person and never merged into params (an APIM gateway's throttled share is evidence, its rate limit is a setting).
    elementKey is the element id, the same key the Play sandbox override map uses (renderer/runtime/engine.js build: `overrides[e.id]`), that is
    the Structurizr identifier (`wh` in `wh = container ...`), not the display name. Relationship keys are "<elementKey> -> <elementKey>".
    `kinds` everywhere is a RuntimeKinds table (RuntimeKinds.fromMetamodel(...)); `elements` is [{key, kind}].
@@ -56,6 +58,14 @@ const CalibrationShape = (() => {
         if (!/^.+ -> .+$/.test(key)) bad(`relationship "${key}" must read "<A> -> <B>"`);
         else if (byKey) for (const end of key.split(' -> ')) if (!byKey.has(end)) bad(`relationship "${key}": element "${end}" is not in the design`);
         for (const [mn, m] of Object.entries(isObj(metrics) ? metrics : {})) if (!isObj(m) || !finite(m.value) || !finite(m.n)) bad(`relationship "${key}" metric "${mn}": expected {value, n}`);
+      }
+    }
+    if (file.evidence != null) {
+      if (!isObj(file.evidence)) bad('evidence must be an object');
+      else for (const [key, metrics] of Object.entries(file.evidence)) {
+        if (byKey && !byKey.has(key)) { bad(`evidence "${key}": element is not in the design`); continue; }
+        if (!isObj(metrics)) { bad(`evidence "${key}": expected {<metric>: {value, unit, n}}`); continue; }
+        for (const [mn, m] of Object.entries(metrics)) if (!isObj(m) || !finite(m.value) || !finite(m.n) || m.n < 0 || typeof m.unit !== 'string') bad(`evidence "${key}" metric "${mn}": expected {value, unit, n}`);
       }
     }
     if (!Array.isArray(file.unmapped) || file.unmapped.some(u => typeof u !== 'string')) bad('unmapped must be a list of strings');
