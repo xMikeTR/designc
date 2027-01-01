@@ -42,6 +42,7 @@ const PRun = require('./renderer/prun.js');
 const PeasyAI = require('./peasyai-client.js');
 const PAiDraft = require('./renderer/peasyai.js');
 const { fetchTelemetry, fetchTrace, traceSteps } = require('./telemetry');
+const CalibrationIo = require('./calibration-io');
 const { AcpHub } = require('./acp');
 const http = require('http');
 const crypto = require('crypto');
@@ -649,6 +650,10 @@ handle('telemetry:fetch', async () => {
   if (cfg.baseUrl && !cfg.sampleFile && !await portOpen(cfg.baseUrl)) return { error: 'unreachable', baseUrl: cfg.baseUrl, canStart: typeof cfg.start === 'string' && !!cfg.start.trim() };
   return fetchTelemetry(root, cfg, withSecrets(process.env, Setup.envNames({ langfuse: cfg })));
 });
+// Play calibration (calibration-io.js): measured kind params from a telemetry export, one file per source under play/calibration/.
+// `load` only reads; `refresh` reads designc.json calibration.<source>.sampleFile (inside the folder, never a URL or key) and replaces that source's file atomically.
+handle('calibration:load', async () => { if (!root) return { files: [], bad: [], sources: [] }; return CalibrationIo.load(root, readSettings()); });
+handle('calibration:refresh', async (source, elements) => { if (!root) return { error: 'no_folder' }; return CalibrationIo.refresh(root, readSettings(), source, elements); });
 function portOpen(url) {
   return new Promise(resolve => {
     let u; try { u = new URL(url); } catch { return resolve(true); }

@@ -47,6 +47,7 @@
       "extract.js",
       "extract/**",
       "telemetry.js",
+      "calibration-io.js",
       "acp.js",
       "paths.js",
       "secrets-store.js",
