@@ -2,7 +2,8 @@
    Dual-load like renderer/policy.js: <script src="setup.js"> in the renderer, require('./renderer/setup.js')
    from main.js and tests. designc.json holds the names of environment variables, never their values: the
    renderer only ever learns whether a name is set, and only main.js reads a value, to send it to the URL
-   the human typed when they press Test connection. */
+   the human typed when they press Test connection. A key can also live in the OS keychain (secrets-store.js): the renderer
+   sends it once and learns only {set, from}. */
 const Setup = (() => {
   const L = typeof module === 'object' && module.exports ? require('./llm.js') : Llm;
   const D = typeof module === 'object' && module.exports ? require('./dispatch.js') : Dispatch;
@@ -47,6 +48,13 @@ const Setup = (() => {
   function envStatus(names, env) {
     const out = {};
     for (const n of names) if (typeof n === 'string' && ENV_NAME.test(n)) out[n] = !blank(env[n]);
+    return out;
+  }
+
+  // Per name: {set, from} where from is 'env' (an override) or 'keychain' (hasKey(name)), else null. Never a value.
+  function envSources(names, env, hasKey) {
+    const out = {};
+    for (const n of names) if (typeof n === 'string' && ENV_NAME.test(n)) { const e = !blank(env[n]); out[n] = { set: e || !!(hasKey && hasKey(n)), from: e ? 'env' : hasKey && hasKey(n) ? 'keychain' : null }; }
     return out;
   }
 
@@ -360,7 +368,7 @@ const Setup = (() => {
     const next = ignored ? null : `${gitignore && !/\n$/.test(gitignore) ? `${gitignore}\n` : gitignore || ''}# requirement pages: may be confidential (designc Set up)\n/pages/\n`;
     return { create, gitignore: next };
   }
-  const m = { DATA_ADAPTERS, REF_KINDS, REF_READERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, NO_MODEL, kind, envNames, envStatus, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
+  const m = { DATA_ADAPTERS, REF_KINDS, REF_READERS, dataRoots, uiPackKeys, uiPackRows, LAYOUT, layoutPlan, ENV_NAME, DEFAULTS, STARTER_MODEL, KINDS, NO_MODEL, kind, envNames, envStatus, envSources, validate, envNameProblem, summary, merge, probe, verdict, hostOf, llmReady, exportLine };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

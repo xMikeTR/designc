@@ -140,9 +140,9 @@ async function setParityUrl(side) {
 
 // A parity button runs its command directly (main builds the fixed argument list); output goes to the Output pane. The exact line is its header.
 const PARITY_WORDS = { 'parity-record': ['Recording', 'Recording finished', 'The recording'], 'parity-import': ['Drafting', 'Scenarios drafted', 'Drafting scenarios'], 'parity-codegen': ['Recording', 'Walk recorded and drafted', 'The walk'], 'parity-chromium': ['Installing', 'Chromium installed', 'Installing Chromium'] };
-async function runParity(kind, params, btn) {
+async function runParity(kind, params, btn, confirm = false) {
   const [label, done, fail] = PARITY_WORDS[kind];
-  const r = await runCommand(kind, params, { label, done, fail, btn });
+  const r = await runCommand(kind, params, { label, done, fail, btn, confirm });
   if (r && r.code === 0) { PV.tools = kind === 'parity-chromium' ? null : PV.tools; await loadRegistry(); recompile(); renderAll({ keepEditor: true }); }
   return r;
 }

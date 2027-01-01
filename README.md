@@ -38,7 +38,7 @@ The activity bar on the left switches views. Menu: View, or the shortcuts shown 
 | **Deployment** | Where it runs (as designed) | Pick a declared deployment view or a whole environment; click a node to see what is lost and what goes down if it is unavailable |
 | **Agent topology** | Who calls what | Agents and the elements they touch, with irreversible calls that lack human approval flagged |
 | **Source control** | Git, daily loop | Branch, fetch, pull (fast-forward only), push (never forces), stage, commit. Freezing a handover pre-fills the commit. Compare tab shows a meaning-level diff of the model |
-| **Set up** | First-run settings page | Model file, LLM provider and Langfuse; each skippable, with Test connection. Keys stay in environment variables |
+| **Set up** | First-run settings page | Model file, LLM provider and Langfuse; each skippable, with Test connection. Keys come from environment variables or the system keychain; the file never holds one |
 | **Agent panel** (right) | One chat with the design agent | Ask, grill, explain a finding or compose a screen in the same conversation; built-in, ACP or AG-UI agents. Every write is a diff card you approve |
 
 **What a requirement will change, on the code map.** Under each requirement's flow in the Design sidebar, **Show on code map** opens the code map in the middle with that requirement's change layer, read only, in yellow: boxes that **will change** (what its work item's landing places for it, or `landings/<requirement>.yaml`), fainter dotted boxes that are **likely** (the requirement's mapped elements that declare `d.code`, shown only while nothing is placed yet) and dashed boxes that are **new**. The bar says "RE-3: 2 will change · 3 likely · 0 new". Pressing another requirement's button, or Next on one, redraws it; **Hide** goes back. It is remembered per registry. A work item's card has the same button for the whole item. **Place changes** (or **Edit in the wizard**) opens the wizard's step 4, the only place the layer is edited; a requirement with no item is offered New item. It never changes a file.
@@ -489,7 +489,7 @@ An agent can run the recorder instead (`scripts/parity-record.js`, see `docs/par
 
 ## Settings (`designc.json`)
 
-Opening a folder with no `designc.json` starts at **Set up this folder** (also Help → Open settings, or click LLM or Langfuse in the status bar while they are not configured). It asks for the model file, the LLM gateway and Langfuse, each skippable, shows whether each named environment variable is set and the `export` line to add to `~/.profile` if not, tests each connection, and saves `designc.json`. Keys stay in your environment: the file holds only variable names. Test connection asks before sending a key to a host that is not already in `designc.json`.
+Opening a folder with no `designc.json` starts at **Set up this folder** (also Help → Open settings, or click LLM or Langfuse in the status bar while they are not configured). It asks for the model file, the LLM gateway and Langfuse, each skippable, shows whether each named environment variable is set and the `export` line to add to `~/.profile` if not, tests each connection, and saves `designc.json`. The file holds only variable names. A key comes from your environment, or from the system keychain: beside each name, **Save key on this computer** stores it encrypted with the operating system (the environment wins if both are set). Where no system keyring is running (some Linux setups), designc refuses to store it in plain text and says so; set the variable in your environment instead. Test connection asks before sending a key to a host that is not already in `designc.json`.
 
 ```json
 {
@@ -636,7 +636,7 @@ To offer more than one build (your own pipeline, a headless coding agent, a coll
 
 With two or more targets the button reads **Dispatch** and asks which one before typing its line; with one it shows that target's label. A target without `label` is shown by its key, and `"enabled": false` leaves it out. The `fix` target is for a small fix, such as a QA bug: it types a Claude Code line that works in the repo and reads the handover, with no worktree, scope checks or ledger rows from designc. Done still needs the gates at a commit on main and the parity pass the item names. A headless agent on its own gets no worktrees, scope checks or ledger rows from designc; Done on a work item still needs a passing gate at a commit on main, whatever built it.
 
-With the `openai` provider, grill-me and proposal drafting call an OpenAI-compatible `/chat/completions` endpoint, so point `baseUrl` at the LiteLLM gateway. The key is read from the environment variable named in `apiKeyEnv` and never stored in the repo. Without these set, everything else works and those two buttons tell you what is missing.
+With the `openai` provider, grill-me and proposal drafting call an OpenAI-compatible `/chat/completions` endpoint, so point `baseUrl` at the LiteLLM gateway. The key is read from the environment variable named in `apiKeyEnv` (or the system keychain, if you saved it there from Set up) and never stored in the repo. Without these set, everything else works and those two buttons tell you what is missing.
 
 ## Timing and retries
 
