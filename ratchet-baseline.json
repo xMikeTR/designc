@@ -370,6 +370,9 @@
     "headless/store.js": {
       "build": 6.058619987787503
     },
+    "integrations.js": {
+      "cliPath": 10
+    },
     "ipc-guard.js": {
       "isOwnSender": 6
     },
@@ -442,7 +445,6 @@
       "<anon>#90": 42,
       "acpSpecs": 42,
       "aguiSpecs": 42,
-      "cliPath": 42,
       "declaredCodeFolders": 156,
       "ensureTrusted": 42,
       "inheritList": 42,
@@ -912,19 +914,6 @@
       "<anon>>calibrateTables": 64,
       "<anon>>names": 7,
       "<anon>>unionLength": 7
-    },
-    "renderer/calibration/live.js": {
-      "<anon>>coerce": 12,
-      "<anon>>flat": 7,
-      "<anon>>int": 8,
-      "<anon>>isoOf": 8,
-      "<anon>>notes": 14,
-      "<anon>>plan": 11,
-      "<anon>>read": 9.060856498873028,
-      "<anon>>snowRow": 7,
-      "<anon>>spansIn": 7,
-      "<anon>>tableRows": 6,
-      "<anon>>validate": 21
     },
     "renderer/calibration/mapping.js": {
       "<anon>>build": 11,
@@ -1554,6 +1543,25 @@
       "<anon>>detail": 14,
       "<anon>>freshness>load": 8,
       "<anon>>fromLedger": 13
+    },
+    "renderer/integrations/appinsights.js": {
+      "tableRows": 6
+    },
+    "renderer/integrations/newrelic.js": {
+      "flat": 7,
+      "notes": 7,
+      "query": 7,
+      "spansIn": 7,
+      "validate": 10
+    },
+    "renderer/integrations/shared.js": {
+      "begin": 8,
+      "coerce": 12,
+      "int": 8
+    },
+    "renderer/integrations/snowflake.js": {
+      "isoOf": 8,
+      "snowRow": 7
     },
     "renderer/invariants.js": {
       "<anon>>parse": 15,
@@ -2838,7 +2846,7 @@
       "checkCrap": 8,
       "coverageOf": 6,
       "fnName": 10,
-      "improvedCount": 21.1875,
+      "improvedCount": 10.5,
       "main": 10,
       "nextCrap": 8,
       "parseLcov": 6,
@@ -2906,7 +2914,7 @@
     "lines": 1000
   },
   "size": {
-    "main.js": 1587,
+    "main.js": 1573,
     "renderer/agent.js": 2123,
     "renderer/app.js": 4002,
     "renderer/core.js": 1532,
