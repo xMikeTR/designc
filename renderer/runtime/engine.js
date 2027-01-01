@@ -42,14 +42,14 @@ const RuntimeEngine = (() => {
     const edges = rels.map(r => {
       const dst = byId.get(r.dst), retryOff = get(r, 'd.retry') === 'none';
       const async = get(r, 'd.interaction') === 'async' || !!dst.rule.buffers;
-      return { id: r.id, src: r.src, dst: r.dst, async, handoff: async || !!byId.get(r.src).rule.buffers, label: r.description || '', timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
+      return { id: r.id, src: r.src, dst: r.dst, async, handoff: async || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
     });
     const out = id => edges.filter(e => e.src === id), col = {}, cyc = new Set();
     const dfs = id => { col[id] = 1; for (const e of out(id)) { if (col[e.dst] === 1) cyc.add(e); else if (!col[e.dst]) dfs(e.dst); } col[id] = 2; };
     const sources = nodes.filter(n => n.rule.source);
     sources.forEach(n => col[n.id] || dfs(n.id));
     nodes.forEach(n => col[n.id] || dfs(n.id));
-    const live = edges.filter(e => !cyc.has(e));
+    const live = edges.filter(e => !cyc.has(e) && !e.notify);   // a d.notify edge is how someone is told, not traffic: actions.js reads it
     const indeg = Object.fromEntries(nodes.map(n => [n.id, 0]));
     live.forEach(e => indeg[e.dst]++);
     const q = nodes.filter(n => !indeg[n.id]).map(n => n.id), order = [];
@@ -61,7 +61,7 @@ const RuntimeEngine = (() => {
 
   function newState(g) {
     const s = {};
-    for (const n of g.nodes) s[n.id] = { kind: n.kind, backlog: 0, inR: 0, util: 0, fail: 0, drop: 0, cap: 0, thr: 0, flow: 0 };
+    for (const n of g.nodes) s[n.id] = { kind: n.kind, backlog: 0, inR: 0, util: 0, fail: 0, drop: 0, cap: 0, thr: 0, flow: 0, held: 0, heldLeftMs: 0 };
     return { t: 0, mult: 1, s, e: Object.fromEntries(g.edges.map(e => [e.id, { fail: 0 }])) };
   }
 
@@ -98,8 +98,28 @@ const RuntimeEngine = (() => {
     return { visit, attempt, worst };
   }
 
+  // ---------- holders ----------
+  // A node whose rule `holds` slots keeps them on every node it calls while it runs: the callee finds them as s.held (and s.heldLeftMs,
+  // until the last holder lets go) and its other work queues behind them. Recomputed every tick from what the holders say.
+  function applyHolds(g, state) {
+    for (const n of g.nodes) { const s = state.s[n.id]; s.held = 0; s.heldLeftMs = 0; }
+    for (const n of g.nodes) {
+      if (!n.rule.holds || n.down) continue;
+      const h = n.rule.holds(n, state.s[n.id], { p });
+      if (!(h.slots > 0)) continue;
+      for (const e of g.kids(n.id)) { const t = state.s[e.dst]; t.held += h.slots; t.heldLeftMs = Math.max(t.heldLeftMs, h.leftS * 1000); }
+    }
+  }
+  // Begins a run on every node whose rule has one (the "start a long run" scenario). Returns how many started.
+  function startRuns(g, state) {
+    const ns = g.nodes.filter(n => n.rule.start && !n.down);
+    ns.forEach(n => n.rule.start(n, state.s[n.id], { p }));
+    applyHolds(g, state); return ns.length;
+  }
+
   // ---------- one tick ----------
   function step(g, state, dt = DT) {
+    applyHolds(g, state);
     const arr = {}, w = walk(g, state);
     g.nodes.forEach(n => arr[n.id] = 0);
     g.sources.filter(n => !n.down).forEach(n => arr[n.id] += p(n, 'rps') * (state.mult || 1) * dt);
@@ -191,7 +211,7 @@ const RuntimeEngine = (() => {
     return { text: `${d > 0 ? '+' : '-'}${fmt(Math.abs(d), Math.abs(d) < 10 ? 1 : 0)}`, cls: d * dir > 0 ? 'better' : 'worse' };
   }
 
-  const m = { DT, MAXMS, build, newState, step, metrics, callOf, findings, coldStart, delta, fmt, p };
+  const m = { DT, MAXMS, build, newState, step, metrics, callOf, findings, coldStart, startRuns, applyHolds, delta, fmt, p, sumTries };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

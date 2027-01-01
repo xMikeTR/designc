@@ -94,6 +94,38 @@ const MetamodelData = {
   "d.message": {
    "kind": "str",
    "note": "R4: the pack event (async) this relationship carries"
+  },
+  "d.calls": {
+   "kind": "enum",
+   "values": [
+    "once",
+    "per-item"
+   ],
+   "group": "Design",
+   "doc": "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once)."
+  },
+  "d.fanout": {
+   "kind": "enum",
+   "values": [
+    "sequential",
+    "parallel"
+   ],
+   "group": "Design",
+   "doc": "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots)."
+  },
+  "d.notify": {
+   "kind": "enum",
+   "values": [
+    "poll",
+    "push"
+   ],
+   "group": "Design",
+   "doc": "Play: how the caller learns a long job is done. poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."
+  },
+  "d.poll.interval": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Play: seconds between polls on a d.notify poll relationship (default 10)."
   }
  },
  "element": {
@@ -148,7 +180,8 @@ const MetamodelData = {
     "queue",
     "worker",
     "db",
-    "snowflake"
+    "snowflake",
+    "job"
    ],
    "group": "Design",
    "doc": "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name."
@@ -443,6 +476,22 @@ const MetamodelData = {
      "unit": "s",
      "default": 2,
      "label": "Resume time"
+    },
+    "callOverhead": {
+     "min": 0,
+     "max": 5000,
+     "step": 10,
+     "unit": "ms",
+     "default": 300,
+     "label": "Per-call overhead (round trip, compile, queue, commit)"
+    },
+    "workPerRow": {
+     "min": 0,
+     "max": 500,
+     "step": 1,
+     "unit": "ms",
+     "default": 5,
+     "label": "Work per row (on XS)"
     }
    }
   },
@@ -461,6 +510,41 @@ const MetamodelData = {
      "unit": "msgs",
      "default": 10000,
      "label": "Buffer"
+    }
+   }
+  },
+  "job": {
+   "label": "Job",
+   "rule": "longJob",
+   "infer": {
+    "label": "job",
+    "pattern": "\\b(nightly|scheduled|cron|etl)\\b|long[- ]running|(import|export|batch|report|sync) job",
+    "needs": "unfed"
+   },
+   "params": {
+    "durationMin": {
+     "min": 1,
+     "max": 240,
+     "step": 1,
+     "unit": "min",
+     "default": 5,
+     "label": "Shortest run"
+    },
+    "durationMax": {
+     "min": 1,
+     "max": 240,
+     "step": 1,
+     "unit": "min",
+     "default": 10,
+     "label": "Longest run"
+    },
+    "slots": {
+     "min": 1,
+     "max": 64,
+     "step": 1,
+     "unit": "slots",
+     "default": 8,
+     "label": "Slots it holds on what it calls"
     }
    }
   },

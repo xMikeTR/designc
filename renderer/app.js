@@ -1094,6 +1094,7 @@ async function closeTab(id) {
 }
 async function save(id = A.active) {
   if (id === 'special:canvas') id = A.cfg.model;   // the canvas edits the model buffer
+  if (typeof playBlocksSave === 'function' && playBlocksSave(id)) return;   // Play: edits stay in the sandbox
   const b = A.buffers.get(id); if (!b || b.ro) return;
   const text = b.model.getValue();
   try { await host.write(id, text); b.dirty = false; b.disk = text; renderTabs(); if (LSP) LSP.conn.notify('textDocument/didSave', { textDocument: { uri: LspClient.uriOf(LSP.rootUri, id) } }); } catch (e) { toast(`Couldn't save ${id}: ${e.message}`, 'error'); }
@@ -2422,17 +2423,18 @@ function renderBadges() {
   const wd = typeof WK !== 'undefined' && WK.digest ? WK.digest.needs.length + WK.digest.failed.length : 0;
   const b6 = $('#badge-work'); b6.textContent = wd || ''; b6.className = 'badge' + (wd ? ' on bad' : '');
 }
-function tabTitle(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:play' ? 'Play' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id === 'special:readiness' ? 'Readiness' : id.split('/').pop(); }
+function tabTitle(id) { return tabBase(id) + (typeof playTag === 'function' ? playTag(id) : ''); }
+function tabBase(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id === 'special:readiness' ? 'Readiness' : id.split('/').pop(); }
 function renderTabs() {
   $('#tabs').innerHTML = A.tabs.map(id => {
-    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:play' ? 'PL' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : id === 'special:readiness' ? 'RD' : 'IM'] : iconFor(id.replace(/^code:/, ''));
+    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : id === 'special:readiness' ? 'RD' : 'IM'] : iconFor(id.replace(/^code:/, ''));
     return `<div class="tab ${id === A.active ? 'active' : ''} ${b && b.dirty ? 'dirty' : ''}" data-tab="${esc(id)}" title="${esc(id)}" role="tab" aria-selected="${id === A.active}"><span class="ticon ${cls}">${esc(ch)}</span>${esc(tabTitle(id))}<button class="x" data-close="${esc(id)}" aria-label="Close ${esc(tabTitle(id))}">✕</button></div>`;
   }).join('');
   const on = $('#tabs .tab.active'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function renderCrumbs() {
   const id = A.active;
-  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:play': 'Play (run the design in a sandbox)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder', 'special:readiness': 'Readiness (what this folder still needs)' }[id]}</span>`
+  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder', 'special:readiness': 'Readiness (what this folder still needs)' }[id]}</span>`
     : id.startsWith('code:@') ? id.slice(6).split('/').map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : id.startsWith('code:') ? [String(A.cfg.codebase || '').split('/').pop(), ...id.slice(5).split('/')].map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : [A.root ? A.root.name : '', ...id.split('/')].map(esc).join(' › ');
@@ -2764,11 +2766,13 @@ async function suggestCodeAreas(forEl) {
     const m = forEl && [...A.model.elements.values()].find(e => A.model.label(e.id) === forEl || e.name === forEl);
     const rows = await askCodeAreas(m || null);
     if (!rows) return;
+    if (A.play.on) return toast('Stop Play first: this writes to the model file.', 'warning');
     const w = Core.applyAreas(A.modelText, rows);
     if (w.error) return toast(w.error, 'error');
     await host.write(A.cfg.model, w.text); await loadModel(); recompile(); await openFile(A.cfg.model); renderAll();
     return toast(`Added ${plural(w.count, 'code area')}. Review them in the model before you freeze.`);
   }
+  if (A.play.on) return toast('Stop Play first: this writes to the model file.', 'warning');
   const r = Core.suggestCodeAreas(A.modelText);
   if (r.error) return toast(r.error, 'error');
   const names = new Set(r.areas.map(a => a.name));
@@ -3333,7 +3337,7 @@ function chipsSvg(n, chips) {
 }
 
 // ---------------------------------------------------------------- dashboards (Build / Improve)
-function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:play') return renderPlay(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); if (A.active === 'special:readiness') return renderReadiness(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
+function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); if (A.active === 'special:readiness') return renderReadiness(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
 
 // ---------------------------------------------------------------- views: canvas (designc-canvas)
 function ensureModelBuffer() {
@@ -3357,7 +3361,9 @@ function canvasHostFor() {
     getText: () => A.modelText,
     setText: (text) => { const b = ensureModelBuffer(); if (b.model.getValue() !== text) b.model.setValue(text); },
     getLayout: () => A.canvasLayout,
-    setLayout: (lay) => { A.canvasLayout = lay; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
+    overlay: () => (typeof playOverlay === 'function' ? playOverlay() : null),   // Play: the numbers drawn on the canvas
+    onSelect: (sel) => { if (typeof playSelect === 'function') playSelect(sel); },
+    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),
@@ -3789,7 +3795,7 @@ document.addEventListener('click', async e => {
     if (d.s === 'problems') return showPanel('problems');
     if (d.s === 'output') return showPanel('output');
     if (d.s === 'gate') return showActivity('design');
-    if (d.s === 'play') return openSpecial('special:play');
+    if (d.s === 'play') return openSpecial('special:canvas');
     if (d.s === 'playstop') return playToggle();
     if (d.s === 'llm') return Setup.llmReady(A.cfg.llm) ? openFile('designc.json') : openSetup();
     if (d.s === 'lfstart') {
