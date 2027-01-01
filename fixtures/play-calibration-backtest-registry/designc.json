@@ -1,0 +1,6 @@
+{
+  "model": "model/workspace.dsl",
+  "calibration": {
+    "appinsights": { "sampleFile": "telemetry/appinsights-sample.json" }
+  }
+}
