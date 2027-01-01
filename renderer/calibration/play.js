@@ -14,21 +14,48 @@ const CalibrationPlay = (() => {
   // [{key, kind, props}]: the design as calibration sees it (Play's inferred kind, the element's properties).
   const elementsOf = (graph0, model) => graph0.nodes.map(n => { const e = model.elements.get(n.id); return { key: n.id, kind: n.kind, props: e ? { ...e.props } : {} }; });
 
-  // files: [{name, file}] as main returned them. Returns {overrides, provenance, valid: [file], bad: [{name, errors}], unmapped: [{name, text}], sources: [{name, kind, from, to}]}.
+  // [{from, to}]: the model's relationships by element id (live traffic edges), which the App Insights adapter needs to place a call.
+  const relationsOf = graph0 => { const seen = new Set(); return graph0.edges.filter(e => { const k = `${e.src}>${e.dst}`; return seen.has(k) ? false : seen.add(k); }).map(e => ({ from: e.src, to: e.dst })); };
+
+  // The measured relationships and evidence as lines for the run bar, plus the d.calls check: a relationship modelled as one call per request
+  // (d.calls once, the default) that measures 1.5 or more calls per request is probably per-item. `edges` is graph0.edges ({src, dst, calls}).
+  const PER_ITEM_AT = 1.5;
+  const fmtN = x => String(Math.round(x * 10) / 10);
+  function callsNote(key, cpr, edges) {
+    const [a, b] = key.split(' -> ');
+    if (!(cpr && cpr.value >= PER_ITEM_AT)) return null;
+    const es = (edges || []).filter(e => e.src === a && e.dst === b);
+    return es.length && es.some(e => e.calls !== 'per-item') ? `${key}: measured ${fmtN(cpr.value)} calls per request but d.calls is once; per-item?` : null;
+  }
+  function notesOf(valid, edges) {
+    const out = [];
+    for (const f of valid) {
+      for (const [key, ms] of Object.entries(f.relationships || {})) {
+        const c = ms.callsPerRequest; if (!c) continue;
+        out.push({ text: `${key}: ${fmtN(c.value)} calls per request (n=${c.n})` });
+        const w = callsNote(key, c, edges); if (w) out.push({ text: w, warn: true });
+      }
+      for (const [key, ms] of Object.entries(f.evidence || {})) for (const [mn, e] of Object.entries(ms)) out.push({ text: `${key}: ${fmtN(e.value)}${e.unit === '%' ? '%' : ' ' + e.unit} ${mn === 'throttled' ? 'throttled (429)' : mn} (n=${e.n})` });
+    }
+    return out;
+  }
+
+  // files: [{name, file}] as main returned them. Returns {overrides, provenance, valid: [file], bad: [{name, errors}], unmapped: [{name, text}], notes: [{name, text, warn?}], sources: [{name, kind, from, to}]}.
   function resolve({ graph0, model, kinds, files, start }) {
-    const elements = elementsOf(graph0, model), now = modelParams(graph0), valid = [], bad = [], unmapped = [];
+    const elements = elementsOf(graph0, model), now = modelParams(graph0), valid = [], bad = [], unmapped = [], notes = [];
     for (const f of files || []) {
       const v = Shape.validate(f.file, kinds, elements);
       if (!v.ok) { bad.push({ name: f.name, errors: v.errors }); continue; }
       valid.push(f.file);
       for (const u of f.file.unmapped || []) unmapped.push({ name: f.name, text: u });
+      for (const n of notesOf([f.file], graph0.edges)) notes.push({ name: f.name, ...n });
     }
     const sandbox = {};
     if (start) for (const [id, ps] of Object.entries(now)) for (const [k, v] of Object.entries(ps)) if ((start[id] || {})[k] !== v) (sandbox[id] ||= {})[k] = v;
     const { params, provenance } = Shape.merge(now, valid, sandbox, { kinds, elements });
     const overrides = {};
     for (const [id, ps] of Object.entries(provenance)) for (const [k, pr] of Object.entries(ps)) if (pr.layer === 'calibration') (overrides[id] ||= {})[k] = params[id][k];
-    return { overrides, provenance, params, valid, bad, unmapped, sources: valid.map(f => ({ kind: f.source.kind, from: f.source.from, to: f.source.to })) };
+    return { overrides, provenance, params, valid, bad, unmapped, notes, sources: valid.map(f => ({ kind: f.source.kind, from: f.source.from, to: f.source.to })) };
   }
 
   // The param rows Play shows for one element: every param that is not the default, with where it came from and the evidence.
@@ -52,7 +79,7 @@ const CalibrationPlay = (() => {
     return { ...k, title: text, text, detail: `${text}. Measured, stays in calibration; add a d.* property only if a design decision depends on it.` };
   }
 
-  const m = { modelParams, elementsOf, resolve, rows, keep };
+  const m = { modelParams, elementsOf, relationsOf, callsNote, notesOf, resolve, rows, keep };
   if (node) module.exports = m;
   return m;
 })();
