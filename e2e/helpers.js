@@ -51,9 +51,16 @@ function copyRegistry(registry, { codebase = false, siblings = [] } = {}) {
 }
 
 // A stand-in `az` for send off: logs every call (one JSON argv per line in az.log) and answers like a signed-in az with the azure-devops
-// extension. `repos pr list` is empty until `repos pr create` has run once, so a second send off finds the PR and updates it.
+// extension. It also answers Connect telemetry: `version`, `account show` (a subscription name; its ids are fakes the page must never show) and
+// `monitor app-insights component show` (two components, each with a fake instrumentationKey and connectionString that designc must never show; FAKE_AZ_SECRETS).
+// `repos pr list` is empty until `repos pr create` has run once, so a second send off finds the PR and updates it.
 // Returns {bin, log, remote}: bin goes on PATH; `remote` is the Azure DevOps url the registry's origin should read as.
 const FAKE_AZ_REMOTE = 'https://dev.azure.com/org/proj/_git/registry';
+const FAKE_AZ_SECRETS = ['fake-ikey-9f3a1c', 'fake-conn-7d2b40', 'fake-sub-id-0001', 'fake-tenant-id-0002'];
+const FAKE_AZ_APPS = [
+  { name: 'pricing-ai', resourceGroup: 'rg-pricing', appId: '00000000-0000-4000-8000-000000000001', instrumentationKey: FAKE_AZ_SECRETS[0], connectionString: `InstrumentationKey=${FAKE_AZ_SECRETS[0]};IngestionEndpoint=https://${FAKE_AZ_SECRETS[1]}.invalid/`, location: 'westeurope' },
+  { name: 'claims-ai', id: '/subscriptions/fake-sub-id-0001/resourceGroups/rg-claims/providers/microsoft.insights/components/claims-ai', appId: '00000000-0000-4000-8000-000000000002', instrumentationKey: FAKE_AZ_SECRETS[0], connectionString: FAKE_AZ_SECRETS[1] },
+];
 function makeFakeAz() {
   const bin = scratch('designc-e2e-az-'), log = path.join(bin, 'az.log'), made1 = path.join(bin, 'pr-created');
   const body = `#!${process.execPath}
@@ -62,14 +69,16 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
 const say = v => { console.log(typeof v === 'string' ? v : JSON.stringify(v)); };
 const pr = [{ pullRequestId: 42, repository: { webUrl: ${JSON.stringify(FAKE_AZ_REMOTE)} } }];
 if (a[0] === '--version') say('azure-cli 2.0');
-else if (a[0] === 'account') say({ user: { name: 'me' } });
+else if (a[0] === 'version') say({ 'azure-cli': '2.61.0', 'azure-cli-core': '2.61.0', extensions: {} });
+else if (a[0] === 'account') say({ id: ${JSON.stringify(FAKE_AZ_SECRETS[2])}, tenantId: ${JSON.stringify(FAKE_AZ_SECRETS[3])}, name: 'Acme Test Subscription', user: { name: 'me@acme.test', type: 'user' } });
+else if (a[0] === 'monitor' && a[1] === 'app-insights' && a[2] === 'component' && a[3] === 'show') say(${JSON.stringify(FAKE_AZ_APPS)});
 else if (a[0] === 'extension') say([{ name: 'azure-devops' }]);
 else if (a[1] === 'pr' && a[2] === 'list') say(fs.existsSync(${JSON.stringify(made1)}) ? pr : []);
 else if (a[1] === 'pr' && a[2] === 'create') { fs.writeFileSync(${JSON.stringify(made1)}, '1'); say(pr[0]); }
 else { console.error('fake az: unexpected ' + a.join(' ')); process.exit(2); }
 `;
   fs.writeFileSync(path.join(bin, 'az'), body, { mode: 0o755 });
-  return { bin, log, remote: FAKE_AZ_REMOTE, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
+  return { bin, log, remote: FAKE_AZ_REMOTE, secrets: FAKE_AZ_SECRETS, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
 }
 
 // A stand-in `snow` for Connect telemetry and the live pull: logs every call (one JSON argv per line in snow.log) and answers `--version`, `connection list`
@@ -95,6 +104,24 @@ else if (a[0] === 'sql') say(${JSON.stringify(rows)});
 else { console.error('fake snow: unexpected ' + a.join(' ')); process.exit(2); }
 `;
   fs.writeFileSync(path.join(bin, 'snow'), body, { mode: 0o755 });
+  return { bin, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
+}
+
+// A stand-in `newrelic` for Connect telemetry: logs every call (one JSON argv per line in newrelic.log), answers `version`, `nerdgraph query` (two accounts, under data)
+// and `nrql query` (a few synthetic spans). `profile` is never expected: it exits 2 so a test sees the call in the log. Returns {bin, log, calls}.
+function makeFakeNewrelic() {
+  const bin = scratch('designc-e2e-nr-'), log = path.join(bin, 'newrelic.log');
+  const spans = [0, 1, 2].map(i => ({ id: `s${i}`, 'trace.id': 't1', 'parent.id': i ? 's0' : null, timestamp: 1789000000000 + i * 1000, 'duration.ms': 20 + i * 5, name: `op${i}`, 'service.name': 'pricing-api' }));
+  const body = `#!${process.execPath}
+const fs = require('fs'); const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
+const say = v => { console.log(typeof v === 'string' ? v : JSON.stringify(v)); };
+if (a[0] === 'version') say('newrelic version 0.98.12');
+else if (a[0] === 'nerdgraph' && a[1] === 'query') say({ data: { actor: { accounts: [{ id: 1234567, name: 'Acme Prod' }, { id: 7654321, name: 'Acme Test' }] } } });
+else if (a[0] === 'nrql' && a[1] === 'query') say(${JSON.stringify(spans)});
+else { console.error('fake newrelic: unexpected ' + a.join(' ')); process.exit(2); }
+`;
+  fs.writeFileSync(path.join(bin, 'newrelic'), body, { mode: 0o755 });
   return { bin, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []) };
 }
 
@@ -126,7 +153,7 @@ else { console.error('fake gh: unexpected ' + a.join(' ')); process.exit(2); }
 // `ready(page)` gives the locator that says the folder is loaded; by default the status bar's gate
 // (a study notebook has no model, so no gate).
 // `userData` reuses a profile from an earlier launch (a restart); by default each launch gets a fresh one.
-async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh, snow, env: extraEnv = {} } = {}) {
+async function launch(reg, { ready = page => page.getByRole('button', { name: /^Gate: / }), userData: keep, az, gh, snow, newrelic, env: extraEnv = {} } = {}) {
   const userData = keep || scratch('designc-e2e-ud-');
   if (!keep) fs.writeFileSync(path.join(userData, 'state.json'), JSON.stringify({ trustAllFolders: true }));
   let realNpx = ''; try { realNpx = execFileSync('which', ['npx'], { encoding: 'utf8' }).trim(); } catch {}
@@ -137,7 +164,7 @@ async function launch(reg, { ready = page => page.getByRole('button', { name: /^
     cwd: APP,
     // The code scan is on after Extract by default: no journey may reach a real scanner on the machine running the tests.
     // A journey that wants scanners passes `env` with fake ones.
-    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, snow && snow.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1',
+    env: { ...isolatedEnv(process.env, [az && az.bin, gh && gh.bin, snow && snow.bin, newrelic && newrelic.bin, shim.bin].filter(Boolean).join(path.delimiter)), DESIGNC_E2E: '1',
       DESIGNC_GITLEAKS: path.join(userData, 'no-gitleaks'), DESIGNC_OSV_SCANNER: path.join(userData, 'no-osv-scanner'), DESIGNC_SEMGREP: path.join(userData, 'no-semgrep'), ...extraEnv },
   });
   const page = await app.firstWindow();
@@ -174,4 +201,4 @@ const readLedger = (reg, file) => {
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 };
 
-module.exports = { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, makeFakeSnow, readLedger, cleanup };
+module.exports = { APP, copyRegistry, launch, makeFakeAz, makeFakeGh, makeFakeSnow, makeFakeNewrelic, readLedger, cleanup };

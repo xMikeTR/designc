@@ -28,7 +28,7 @@ const run = (file, args, { timeout, execFile: exec = execFile } = {}) => new Pro
 });
 
 // The setup steps of a system (renderer/integrations/<id>.js `setup`): is the CLI there, what can it connect to, is it signed in, and the designc.json patch for a choice.
-// step: probe | discover | status | configure. -> {ok, result} | {notInstalled: true} (no such program) | {error}. `configure` runs nothing. opts.execFile: injectable for tests.
+// step: probe | discover | status (optional) | configure. -> {ok, result} | {notInstalled: true} (no such program) | {error}. `configure` runs nothing. opts.execFile: injectable for tests.
 const STEPS = ['probe', 'discover', 'status', 'configure'];
 const firstLine = (text, fallback) => (String(text || '').split('\n').map(l => l.trim()).find(Boolean) || fallback).slice(0, 300);
 async function setup(id, step, input, opts = {}) {
@@ -42,11 +42,13 @@ async function setup(id, step, input, opts = {}) {
     return { ok: true, result: st[step].read(stdout) };
   } catch (e) {
     if (e && e.code === 'ENOENT') return { notInstalled: true };
-    return { error: firstLine(e && e.stderr, (e && e.message) || 'failed') };
+    return { error: (st.hint && st.hint(e && e.stderr)) || firstLine(e && e.stderr, (e && e.message) || 'failed') };   // a known stderr gets the system's plain sentence
   }
 }
-// [{id, label, exe, setup}]: what the Connect telemetry card lists
-const list = () => Registry.list().map(s => ({ id: s.id, label: s.label, exe: s.exe, setup: !!Registry.setupOf(s.id) }));
+// [{id, label, exe, setup, words?, shows?, status?}]: what the Connect telemetry card lists
+// a system with setup also carries the card's texts, the live key it shows, and whether it has a status step (Test)
+const listed = s => { const st = Registry.setupOf(s.id), base = { id: s.id, label: s.label, exe: s.exe, setup: !!st }; return st ? { ...base, words: st.words, shows: st.shows, status: !!st.status } : base; };
+const list = () => Registry.list().map(listed);
 // IPC for the Connect telemetry card. No trust dialog on these steps, the same as llm-net.js running gcloud: the argv is fixed by designc (renderer/integrations/), the only
 // input is a connection name the person clicked, checked against a pattern before it is used, and nothing is read from the repository. The pull itself stays behind calibrationLive.
 function ipc(handle) {

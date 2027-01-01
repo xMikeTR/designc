@@ -11,10 +11,11 @@ const PARAMS = { account: 'acme-test', user: 'me', password: '****' };
 
 test('setupOf returns the setup object, null for a system without one or an unknown id', () => {
   assert.equal(typeof su.probe.cmd, 'function');
-  assert.equal(I.setupOf('appinsights'), null); assert.equal(I.setupOf('newrelic'), null);
+  assert.equal(typeof I.setupOf('appinsights').probe.cmd, 'function'); assert.equal(typeof I.setupOf('newrelic').probe.cmd, 'function');
   assert.equal(I.setupOf('nope'), null); assert.equal(I.setupOf('toString'), null);
-  assert.deepEqual(Run.list().map(s => [s.id, s.setup]), [['snowflake', true], ['appinsights', false], ['newrelic', false]]);
-  assert.deepEqual(Run.list()[0], { id: 'snowflake', label: 'Snowflake', exe: 'snow', setup: true });
+  assert.deepEqual(Run.list().map(s => [s.id, s.setup, s.shows, s.status]), [['snowflake', true, 'connection', true], ['appinsights', true, 'app', true], ['newrelic', true, 'account', false]]);
+  assert.deepEqual(Run.list()[0], { id: 'snowflake', label: 'Snowflake', exe: 'snow', setup: true, words: su.words, shows: 'connection', status: true });
+  assert.equal(su.words.find, 'Find connections'); assert.equal(su.words.use, 'Use this connection'); assert.match(su.words.empty, /<code>snow connection add<\/code>/);
 });
 
 test('the commands are fixed argv for the snow program', () => {
@@ -32,16 +33,16 @@ test('probe.read finds the version in text, and refuses text without one', () =>
 
 test('discover.read takes an array of rows, with is_default as a bool or text, any key case', () => {
   const rows = [{ connection_name: 'work', parameters: PARAMS, is_default: 'False' }, { Connection_Name: 'home', parameters: PARAMS, IS_DEFAULT: true }, { connection_name: 'old', is_default: 'True' }];
-  assert.deepEqual(su.discover.read(JSON.stringify(rows)), [{ name: 'work', isDefault: false }, { name: 'home', isDefault: true }, { name: 'old', isDefault: true }]);
-  assert.deepEqual(su.discover.read(JSON.stringify([{ connection_name: 'solo' }])), [{ name: 'solo', isDefault: false }]);
+  assert.deepEqual(su.discover.read(JSON.stringify(rows)), [{ id: 'work', name: 'work', isDefault: false }, { id: 'home', name: 'home', isDefault: true }, { id: 'old', name: 'old', isDefault: true }]);
+  assert.deepEqual(su.discover.read(JSON.stringify([{ connection_name: 'solo' }])), [{ id: 'solo', name: 'solo', isDefault: false }]);
 });
 test('discover.read takes an object keyed by connection name', () => {
   const o = { work: { account: 'acme-test', password: '****', is_default: false }, home: { account: 'acme-test', is_default: 'true' } };
-  assert.deepEqual(su.discover.read(JSON.stringify(o)), [{ name: 'work', isDefault: false }, { name: 'home', isDefault: true }]);
+  assert.deepEqual(su.discover.read(JSON.stringify(o)), [{ id: 'work', name: 'work', isDefault: false }, { id: 'home', name: 'home', isDefault: true }]);
 });
 test('discover.read never returns parameters, and leaves out a name designc could not pass on', () => {
   const out = su.discover.read(JSON.stringify([{ connection_name: 'work', parameters: PARAMS }, { connection_name: 'has space' }, { connection_name: '--x' }]));
-  assert.deepEqual(out, [{ name: 'work', isDefault: false }]);
+  assert.deepEqual(out, [{ id: 'work', name: 'work', isDefault: false }]);
   assert.doesNotMatch(JSON.stringify(out), /parameters|password|acme-test|\*\*\*\*|"me"/);
   assert.doesNotMatch(JSON.stringify(su.discover.read(JSON.stringify({ work: PARAMS }))), /password|acme-test|\*\*\*\*/);
 });
@@ -89,7 +90,7 @@ const fail = (props, message = 'Command failed: snow') => Object.assign(new Erro
 test('setup runs the registry step with the step timeout and returns the read result', async () => {
   calls.length = 0;
   assert.deepEqual(await Run.setup('snowflake', 'probe', undefined, { execFile: stub('Snowflake CLI version: 3.1.0') }), { ok: true, result: { installed: true, version: '3.1.0' } });
-  assert.deepEqual(await Run.setup('snowflake', 'discover', undefined, { execFile: stub(JSON.stringify([{ connection_name: 'work', parameters: PARAMS }])) }), { ok: true, result: [{ name: 'work', isDefault: false }] });
+  assert.deepEqual(await Run.setup('snowflake', 'discover', undefined, { execFile: stub(JSON.stringify([{ connection_name: 'work', parameters: PARAMS }])) }), { ok: true, result: [{ id: 'work', name: 'work', isDefault: false }] });
   assert.deepEqual(await Run.setup('snowflake', 'status', 'work', { execFile: stub(JSON.stringify({ Status: 'OK', Account: 'a' })) }), { ok: true, result: { ok: true, account: 'a' } });
   assert.deepEqual(calls.map(c => [c.exe, c.argv, c.timeout]), [['snow', ['--version'], 20000], ['snow', ['connection', 'list', '--format', 'JSON'], 20000], ['snow', ['connection', 'test', '-c', 'work', '--format', 'JSON'], 180000]]);
 });
@@ -108,7 +109,7 @@ test('setup: output designc does not recognise is an error, not a throw', async 
 });
 test('setup: an unknown id or step is an error and starts nothing', async () => {
   calls.length = 0;
-  for (const [id, step] of [['nope', 'probe'], ['appinsights', 'probe'], ['toString', 'probe'], ['snowflake', 'sql'], ['snowflake', 'cmd'], ['snowflake', 'timeouts'], ['snowflake', undefined]]) {
+  for (const [id, step] of [['nope', 'probe'], ['newrelic', 'status'], ['toString', 'probe'], ['snowflake', 'sql'], ['snowflake', 'cmd'], ['snowflake', 'timeouts'], ['snowflake', undefined]]) {
     const r = await Run.setup(id, step, 'work', { execFile: stub('') });
     assert.equal(typeof r.error, 'string', `${id} ${step}`); assert.equal(r.ok, undefined);
   }
@@ -138,4 +139,147 @@ test('a designc.json live value that starts with - is refused, so it can never r
   assert.match(Reg.validate('appinsights', { app: 'a', resourceGroup: '-g' }).error, /not starting with -/);
   assert.match(Reg.validate('newrelic', { account: '1', profile: '--p' }).error, /not starting with -/);
   assert.equal(Reg.validate('snowflake', { connection: 'a-b' }).ok, true);
+});
+
+// ---- App Insights ----
+const ai = I.setupOf('appinsights');
+const GUID = '11111111-2222-4333-8444-555555555555', GUID2 = '66666666-7777-4888-9999-aaaaaaaaaaaa';
+const SECRETS = { instrumentationKey: 'fake-ikey-0000', InstrumentationKey: 'fake-ikey-1111', connectionString: 'InstrumentationKey=fake-conn-2222;IngestionEndpoint=https://fake.invalid/', ConnectionString: 'fake-conn-3333' };
+const comp = (o = {}) => ({ name: 'pricing-ai', resourceGroup: 'rg-pricing', appId: GUID, location: 'westeurope', ...SECRETS, ...o });
+
+test('App Insights commands are fixed argv for az, with no free-text argument', () => {
+  assert.deepEqual(ai.probe.cmd().args, ['version', '-o', 'json']);
+  assert.deepEqual(ai.status.cmd('ignored; rm -rf').args, ['account', 'show', '-o', 'json']);
+  assert.deepEqual(ai.discover.cmd().args, ['monitor', 'app-insights', 'component', 'show', '-o', 'json']);
+  for (const c of [ai.probe.cmd(), ai.status.cmd(), ai.discover.cmd()]) assert.equal(c.file, 'az');
+  assert.deepEqual(Object.keys(ai.timeouts).sort(), ['discover', 'probe', 'status']);
+  assert.equal(ai.shows, 'app'); assert.equal(ai.words.find, 'Find apps'); assert.equal(ai.words.use, 'Use this app');
+  assert.doesNotMatch(ai.words.empty, /<name>/);
+});
+test('App Insights probe.read: the azure-cli version from JSON, else the first x.y.z in the text', () => {
+  assert.deepEqual(ai.probe.read('{"azure-cli": "2.61.0", "azure-cli-core": "2.61.0", "extensions": {}}'), { installed: true, version: '2.61.0' });
+  assert.deepEqual(ai.probe.read('{"azure-cli": "unknown", "other": "3.4.5"}'), { installed: true, version: '3.4.5' });
+  assert.deepEqual(ai.probe.read('azure-cli                         2.60.1\n'), { installed: true, version: '2.60.1' });
+  for (const bad of ['', '{}', 'hello', '[]', 'null']) assert.throws(() => ai.probe.read(bad), /az printed something designc does not recognise/, bad);
+});
+test('App Insights status.read: subscription name and user name only, never an id', () => {
+  const full = { id: 'sub-id-secret', tenantId: 'tenant-secret', name: 'Acme Test', user: { name: 'me@acme.test', type: 'user' }, state: 'Enabled' };
+  assert.deepEqual(ai.status.read(JSON.stringify(full)), { ok: true, subscription: 'Acme Test', user: 'me@acme.test' });
+  assert.doesNotMatch(JSON.stringify(ai.status.read(JSON.stringify(full))), /secret/);
+  assert.deepEqual(ai.status.read('{}'), { ok: true });
+  assert.deepEqual(ai.status.read(JSON.stringify({ name: 'S', user: 'x' })), { ok: true, subscription: 'S' });
+  for (const bad of ['', 'nope', '[1]', 'null']) assert.throws(() => ai.status.read(bad), /az printed something designc does not recognise/, bad);
+});
+test('App Insights discover.read takes an array, or one object, and gives id, name and the group', () => {
+  assert.deepEqual(ai.discover.read(JSON.stringify([comp(), comp({ name: 'other', resourceGroup: 'rg-two' })])), [{ id: 'rg-pricing/pricing-ai', name: 'pricing-ai', detail: 'rg-pricing' }, { id: 'rg-two/other', name: 'other', detail: 'rg-two' }]);
+  assert.deepEqual(ai.discover.read(JSON.stringify(comp())), [{ id: 'rg-pricing/pricing-ai', name: 'pricing-ai', detail: 'rg-pricing' }]);
+  assert.deepEqual(ai.discover.read('[]'), []);
+});
+test('App Insights discover.read: the group from the resource id, any key case, a GUID-only item', () => {
+  const byId = { name: 'pricing-ai', id: '/subscriptions/s/resourceGroups/rg-from-id/providers/microsoft.insights/components/pricing-ai', ...SECRETS };
+  assert.deepEqual(ai.discover.read(JSON.stringify([byId])), [{ id: 'rg-from-id/pricing-ai', name: 'pricing-ai', detail: 'rg-from-id' }]);
+  assert.deepEqual(ai.discover.read(JSON.stringify([{ Name: 'N', ResourceGroup: 'G', AppId: GUID }])), [{ id: 'G/N', name: 'N', detail: 'G' }]);
+  assert.deepEqual(ai.discover.read(JSON.stringify([{ name: 'has space', AppID: GUID2, ...SECRETS }])), [{ id: GUID2, name: 'has space' }]);
+  assert.deepEqual(ai.discover.read(JSON.stringify([{ appId: GUID }])), [{ id: GUID, name: GUID }]);
+});
+test('App Insights discover.read drops an item that fits neither id form, and bad entries', () => {
+  const out = ai.discover.read(JSON.stringify([{ name: '--x', resourceGroup: 'g' }, { name: 'a b', resourceGroup: 'g', appId: 'not-a-guid' }, { name: 'ok', resourceGroup: '-g' }, 5, null, 'x', comp()]));
+  assert.deepEqual(out, [{ id: 'rg-pricing/pricing-ai', name: 'pricing-ai', detail: 'rg-pricing' }]);
+  for (const bad of ['', 'nope', 'null', '7', '"x"']) assert.throws(() => ai.discover.read(bad), /az printed something designc does not recognise/, bad);
+});
+test('App Insights discover.read caps at 500 items', () => {
+  const many = Array.from({ length: 700 }, (_, i) => comp({ name: `app-${i}` }));
+  assert.equal(ai.discover.read(JSON.stringify(many)).length, 500);
+});
+test('App Insights discover.read: instrumentationKey and connectionString never leave it', () => {
+  const out = JSON.stringify(ai.discover.read(JSON.stringify([comp(), comp({ name: 'b', resourceGroup: undefined, id: '/subscriptions/s/resourceGroups/rg-b/providers/x' }), { name: 'c', appId: GUID2, ...SECRETS }])));
+  assert.doesNotMatch(out, /fake-ikey|fake-conn|instrumentationKey|connectionString|IngestionEndpoint|westeurope/i);
+  for (const it of JSON.parse(out)) assert.deepEqual(Object.keys(it).filter(k => !['id', 'name', 'detail'].includes(k)), []);
+});
+test('App Insights configure: rg/name or a GUID, validated, anything else throws', () => {
+  assert.deepEqual(ai.configure('rg-pricing/pricing-ai'), { live: { app: 'pricing-ai', resourceGroup: 'rg-pricing' } });
+  assert.deepEqual(ai.configure(GUID), { live: { app: GUID } });
+  for (const p of [ai.configure('rg-pricing/pricing-ai'), ai.configure(GUID), ai.configure(GUID.toUpperCase())]) assert.equal(I.validate('appinsights', p.live).ok, true);
+  for (const bad of ['', 'x', 'a/b/c', '-g/app', 'g/-app', '--x', 'a b/c', '/a', 'a/', 'g/a;b', 'x'.repeat(129) + '/a', undefined, null, 5, {}, ['a', 'b']]) assert.throws(() => ai.configure(bad), /not an App Insights app/, JSON.stringify(bad));
+});
+test('App Insights hint: not signed in, and the missing extension', () => {
+  assert.equal(ai.hint("ERROR: Please run 'az login' to setup account."), 'not signed in: run az login in a terminal');
+  assert.equal(ai.hint('The command requires the extension application-insights. Unable to prompt for extension install confirmation as no tty is available.'), 'the App Insights extension is missing: run az extension add --name application-insights in a terminal');
+  assert.equal(ai.hint('something else'), ''); assert.equal(ai.hint(undefined), '');
+});
+test('setup runs az for App Insights: the hint replaces the first stderr line, nothing is started for a bad id', async () => {
+  calls.length = 0;
+  const ext = await Run.setup('appinsights', 'discover', undefined, { execFile: stub('', fail({ code: 2, stderr: 'ERROR: The command requires the extension application-insights.\n' }, 'Command failed: az')) });
+  assert.deepEqual(ext, { error: 'the App Insights extension is missing: run az extension add --name application-insights in a terminal' });
+  const login = await Run.setup('appinsights', 'status', undefined, { execFile: stub('', fail({ code: 1, stderr: "ERROR: Please run 'az login' to setup account." }, 'Command failed: az')) });
+  assert.deepEqual(login, { error: 'not signed in: run az login in a terminal' });
+  assert.deepEqual(await Run.setup('appinsights', 'discover', undefined, { execFile: stub('', fail({ code: 1, stderr: 'boom\nmore' })) }), { error: 'boom' });
+  assert.deepEqual(await Run.setup('appinsights', 'discover', undefined, { execFile: stub(JSON.stringify([comp()])) }), { ok: true, result: [{ id: 'rg-pricing/pricing-ai', name: 'pricing-ai', detail: 'rg-pricing' }] });
+  assert.deepEqual(calls.map(c => c.exe), ['az', 'az', 'az', 'az']);
+  assert.deepEqual(await Run.setup('appinsights', 'configure', 'g/a', { execFile: stub('') }), { ok: true, result: { live: { app: 'a', resourceGroup: 'g' } } });
+  assert.match((await Run.setup('appinsights', 'configure', '--x', { execFile: stub('') })).error, /not an App Insights app/);
+});
+
+// ---- New Relic ----
+const nr = I.setupOf('newrelic');
+test('New Relic commands: fixed argv, the query is one argument, no status step, never a profile', () => {
+  assert.deepEqual(nr.probe.cmd().args, ['version']);
+  assert.deepEqual(nr.discover.cmd().args, ['nerdgraph', 'query', '{ actor { accounts { id name } } }']);
+  assert.equal(nr.status, undefined);
+  assert.equal(nr.shows, 'account'); assert.equal(nr.words.find, 'Find accounts'); assert.equal(nr.words.use, 'Use this account');
+  assert.equal(Run.list().find(s => s.id === 'newrelic').status, false);
+});
+test('no setup command of any system runs `newrelic profile list` (it prints credentials), or passes --profile', () => {
+  for (const [id, st] of [['snowflake', su], ['appinsights', ai], ['newrelic', nr]]) {
+    for (const step of ['probe', 'discover', 'status']) {
+      if (!st[step]) continue;
+      const c = st[step].cmd('work');
+      assert.doesNotMatch(c.args.join(' ') + c.display, /profile/i, `${id} ${step}`);
+    }
+  }
+});
+test('New Relic probe.read: the first x.y.z, or a plain error', () => {
+  assert.deepEqual(nr.probe.read('newrelic version 0.98.12\n'), { installed: true, version: '0.98.12' });
+  assert.deepEqual(nr.probe.read('0.1.2 (commit abc)'), { installed: true, version: '0.1.2' });
+  for (const bad of ['', 'hello', '1.2']) assert.throws(() => nr.probe.read(bad), /newrelic printed something designc does not recognise/, bad);
+});
+test('New Relic discover.read: accounts at the top or under data, string or number ids', () => {
+  const accts = [{ id: 1234567, name: 'Acme Prod' }, { id: '7654321', name: 'Acme Test' }];
+  const want = [{ id: '1234567', name: 'Acme Prod', detail: 'account 1234567' }, { id: '7654321', name: 'Acme Test', detail: 'account 7654321' }];
+  assert.deepEqual(nr.discover.read(JSON.stringify({ actor: { accounts: accts } })), want);
+  assert.deepEqual(nr.discover.read(JSON.stringify({ data: { actor: { accounts: accts } } })), want);
+  assert.deepEqual(nr.discover.read(JSON.stringify({ actor: { accounts: [] } })), []);
+});
+test('New Relic discover.read: exactly one account is marked default, several are not', () => {
+  assert.deepEqual(nr.discover.read(JSON.stringify({ data: { actor: { accounts: [{ id: 5, name: 'Only' }] } } })), [{ id: '5', name: 'Only', detail: 'account 5', isDefault: true }]);
+  assert.deepEqual(nr.discover.read(JSON.stringify({ actor: { accounts: [{ id: 5, name: 'A' }, { id: 6, name: 'B' }] } })).map(a => a.isDefault), [undefined, undefined]);
+  assert.equal(nr.discover.read(JSON.stringify({ actor: { accounts: [{ id: 5, name: 'A' }, { id: 'x', name: 'B' }] } }))[0].isDefault, true);   // one left after a bad one is dropped
+});
+test('New Relic discover.read drops bad ids and names, and refuses other shapes', () => {
+  const bad = [{ id: '-1', name: 'a' }, { id: '12a', name: 'a' }, { id: 1.5, name: 'a' }, { id: -3, name: 'a' }, { id: '', name: 'a' }, { id: '1234567890123', name: 'a' }, { id: 9 }, { id: 9, name: '  ' }, { id: 9, name: 7 }, null, 'x', { id: true, name: 'a' }];
+  assert.deepEqual(nr.discover.read(JSON.stringify({ actor: { accounts: bad } })), []);
+  for (const b of ['', 'nope', 'null', '7', '[]', '{}', '{"actor":{}}', '{"data":{}}', '{"actor":{"accounts":{}}}']) assert.throws(() => nr.discover.read(b), /newrelic printed something designc does not recognise/, b);
+  const many = Array.from({ length: 700 }, (_, i) => ({ id: i + 1, name: `a${i}` }));
+  assert.equal(nr.discover.read(JSON.stringify({ actor: { accounts: many } })).length, 500);
+});
+test('New Relic configure: digits only, validated; a leading - and everything else is refused', () => {
+  assert.deepEqual(nr.configure('1234567'), { live: { account: '1234567' } });
+  assert.deepEqual(nr.configure(42), { live: { account: '42' } });
+  assert.equal(I.validate('newrelic', nr.configure('1234567').live).ok, true);
+  for (const bad of ['', '-1', '--x', '12a', ' 1', '1 ', '1;2', '1234567890123', undefined, null, {}, -5, 1.5, ['1']]) assert.throws(() => nr.configure(bad), /not a New Relic account id/, JSON.stringify(bad));
+});
+test('New Relic hint: an API key stderr is "not signed in"; anything else is left alone', () => {
+  assert.equal(nr.hint('Error: no API key found for profile default'), 'not signed in: run newrelic profile add in a terminal');
+  assert.equal(nr.hint('NEW_RELIC_API_KEY is not set'), 'not signed in: run newrelic profile add in a terminal');
+  assert.equal(nr.hint('connection reset'), ''); assert.equal(nr.hint(undefined), '');
+});
+test('setup runs newrelic: the fixed query, the hint, no --profile', async () => {
+  calls.length = 0;
+  const ok = await Run.setup('newrelic', 'discover', undefined, { execFile: stub(JSON.stringify({ actor: { accounts: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }] } })) });
+  assert.equal(ok.result.length, 2);
+  assert.deepEqual(calls[0].argv, ['nerdgraph', 'query', '{ actor { accounts { id name } } }']); assert.equal(calls[0].exe, 'newrelic');
+  assert.deepEqual(await Run.setup('newrelic', 'discover', undefined, { execFile: stub('', fail({ code: 1, stderr: 'Error: no API key\nmore' })) }), { error: 'not signed in: run newrelic profile add in a terminal' });
+  assert.deepEqual(await Run.setup('newrelic', 'discover', undefined, { execFile: stub('', fail({ code: 1, stderr: '\nrate limited\nmore' })) }), { error: 'rate limited' });
+  assert.deepEqual(await Run.setup('newrelic', 'probe', undefined, { execFile: stub('', fail({ code: 'ENOENT' }, 'spawn newrelic ENOENT')) }), { notInstalled: true });
+  assert.equal((await Run.setup('newrelic', 'status', '1', { execFile: stub('') })).error, 'unknown setup step: status');
 });
