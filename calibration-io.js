@@ -12,12 +12,14 @@ const RK = require('./renderer/runtime/kinds.js');
 const Shape = require('./renderer/calibration/shape.js');
 const Snow = require('./renderer/calibration/snowflake.js');
 const AppI = require('./renderer/calibration/appinsights.js');
+const NR = require('./renderer/calibration/newrelic.js');
 
 const DIR = 'play/calibration';
 // Each source says how to read its parsed sample and how to calibrate it. A live fetch would plug in beside the file read in sampleOf (keys from env, behind the settings gate).
 const SOURCES = {
   snowflake: { calibrate: Snow.calibrate, read: (j, f) => { const r = Array.isArray(j) ? j : j && Array.isArray(j.rows) ? j.rows : null; if (!r) throw new Error(`${f} must be a JSON array of rows or {"rows": [...]}`); return r; } },
   appinsights: { calibrate: AppI.calibrate, read: (j, f) => { if (!j || typeof j !== 'object' || Array.isArray(j) || !['requests', 'dependencies', 'gatewayLogs'].some(t => Array.isArray(j[t]))) throw new Error(`${f} must be a JSON object with requests, dependencies and/or gatewayLogs arrays`); return j; } },
+  newrelic: { calibrate: NR.calibrate, read: (j, f) => { if (!NR.spansOf(j)) throw new Error(`${f} must be a JSON array of spans, {"spans": [...]} or {"results": [{"events": [...]}]} (an NRQL export of Span events)`); return j; } },
 };
 const MAX_BYTES = 20 * 1024 * 1024, MAX_ELEMENTS = 2000, MAX_RELATIONS = 10000;
 const fileRel = source => `${DIR}/${source}.json`;

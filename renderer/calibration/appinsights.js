@@ -49,12 +49,13 @@ const CalibrationAppInsights = (() => {
   const hasParams = (kinds, kind, ...ps) => kinds.has(kind) && ps.every(p => kinds.def(kind).params[p]);
   const unitOf = (kinds, kind, p) => kinds.def(kind).params[p].unit;
 
-  // elements: [{key, kind, props}]; kinds: RuntimeKinds table; opts: {file, relations: [{from, to}] the model's relationships by element id}
-  function calibrate(data, elements, kinds, opts = {}) {
+  // The table-level core, shared with other sources that normalise to these tables (newrelic.js).
+  // elements: [{key, kind, props}]; kinds: RuntimeKinds table; opts: {file, relations: [{from, to}] the model's relationships by element id, sourceKind}
+  function calibrateTables(data, elements, kinds, opts = {}) {
     const d = data && typeof data === 'object' ? data : {};
     const reqs = arr(d.requests), deps = arr(d.dependencies), gw = arr(d.gatewayLogs);
     const index = Map_.build(elements);
-    const out = { version: 1, source: { kind: 'appinsights', file: opts.file || '', from: '', to: '' }, elements: {}, relationships: {}, evidence: {}, unmapped: [] };
+    const out = { version: 1, source: { kind: opts.sourceKind || 'appinsights', file: opts.file || '', from: '', to: '' }, elements: {}, relationships: {}, evidence: {}, unmapped: [] };
     const unmapped = new Set(Map_.ambiguousNotes(index));
 
     const stamps = [...reqs.map(r => r.timestamp), ...deps.map(r => r.timestamp), ...gw.map(r => r.TimeGenerated)].map(t => String(t == null ? '' : t).slice(0, 10)).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)).sort();
@@ -143,7 +144,9 @@ const CalibrationAppInsights = (() => {
     return out;
   }
 
-  const m = { calibrate, unionLength, ownTime };
+  const calibrate = (data, elements, kinds, opts = {}) => calibrateTables(data, elements, kinds, { ...opts, sourceKind: 'appinsights' });
+
+  const m = { calibrate, calibrateTables, unionLength, ownTime };
   if (node) module.exports = m;
   return m;
 })();
