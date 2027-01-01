@@ -161,6 +161,8 @@ async function playCalRefresh() {
   const V = PlayView; if (!A.play.on || !A.model) return;
   const g0 = Runtime.load({ model: A.model }).graph, els = CalibrationPlay.elementsOf(g0, A.model), rels = CalibrationPlay.relationsOf(g0);
   const sug = { suggestions: [], unsure: [] };
+  await playCalLoad();   // detect again first: an export dropped in telemetry/ while Play runs is picked up by this click
+  if (!(A.calibration.sources || []).length) toast('No telemetry export found in telemetry/ (Snowflake QUERY_HISTORY, App Insights or New Relic).', 'warning');
   for (const source of A.calibration.sources || []) {
     let r; try { r = await host.calibrationRefresh(source, els, rels); } catch (e) { r = { error: e.message }; }
     if (r.error) { toast(`Calibration from ${source}: ${r.error}${r.errors ? ' ' + r.errors.slice(0, 3).join('; ') : ''}`, 'warning'); continue; }
@@ -208,7 +210,7 @@ function playCalBar(bar) {
   const cfgd = (A.calibration.sources || []).length, notes = A.calibration.notes || [], sug = V.sug || { suggestions: [], unsure: [] }, n = cal ? Object.values(cal.overrides).reduce((t, p) => t + Object.keys(p).length, 0) : 0;
   const key = JSON.stringify([cfgd, n, cal && cal.sources, cal && cal.bad, cal && cal.unmapped, cal && cal.notes, notes, sug]);
   if (key === V.calKey) return; V.calKey = key;
-  if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = `<span class="note">No telemetry yet: put a Snowflake QUERY_HISTORY, App Insights or New Relic export in telemetry/, then Refresh.</span>${notes.length ? `<ul class="pl-calnotes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`; return; }
+  if (!cal || (!cfgd && !cal.valid.length && !cal.bad.length)) { box.innerHTML = `<span class="note">No telemetry yet: put a Snowflake QUERY_HISTORY, App Insights or New Relic export in telemetry/, then Refresh.</span> <button type="button" id="plCalRefresh" title="Look in telemetry/ for exports and calibrate from them; the model is not changed">Refresh calibration</button>${notes.length ? `<ul class="pl-calnotes">${notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`; return; }
   const src = cal.sources.map(s => `${s.kind} ${s.from} to ${s.to}`).join(', ') || 'none yet';
   const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
   const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };

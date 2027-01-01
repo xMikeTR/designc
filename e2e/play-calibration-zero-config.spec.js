@@ -41,12 +41,19 @@ test('Refresh detects the exports in telemetry/, suggests mappings, Map all appl
   expect(fs.readFileSync(model, 'utf8')).toBe(before);
 });
 
-test('With no telemetry export the run bar says where to put one', async () => {
+test('With no telemetry export the run bar says where to put one; an export dropped in while Play runs is picked up by Refresh', async () => {
   const { reg } = copyRegistry('fixtures/play-calibration-zero-config-registry');
+  const saved = fs.mkdtempSync(path.join(path.dirname(reg), 'tel-'));
+  fs.cpSync(path.join(reg, 'telemetry'), saved, { recursive: true });
   fs.rmSync(path.join(reg, 'telemetry'), { recursive: true });
   session = await launch(reg);
   const { page } = session;
   await page.keyboard.press('F5');
   await expect(page.locator('#plCal')).toContainText('No telemetry yet: put a Snowflake QUERY_HISTORY, App Insights or New Relic export in telemetry/, then Refresh.');
-  await expect(page.locator('#plCalRefresh')).toHaveCount(0);
+  await page.locator('#plCalRefresh').click();   // nothing there yet: a warning, nothing written
+  expect(fs.existsSync(path.join(reg, 'play/calibration'))).toBe(false);
+  fs.cpSync(saved, path.join(reg, 'telemetry'), { recursive: true });   // dropped in while Play runs
+  await page.locator('#plCalRefresh').click();
+  await expect(page.locator('#plCal')).toContainText('Suggested mappings');
+  expect(fs.existsSync(path.join(reg, 'play/calibration/snowflake.json'))).toBe(true);
 });
