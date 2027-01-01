@@ -27,4 +27,33 @@ const run = (file, args, { timeout, execFile: exec = execFile } = {}) => new Pro
   });
 });
 
-module.exports = { run, cliPath };
+// The setup steps of a system (renderer/integrations/<id>.js `setup`): is the CLI there, what can it connect to, is it signed in, and the designc.json patch for a choice.
+// step: probe | discover | status (optional) | configure. -> {ok, result} | {notInstalled: true} (no such program) | {error}. `configure` runs nothing. opts.execFile: injectable for tests.
+const STEPS = ['probe', 'discover', 'status', 'configure'];
+const firstLine = (text, fallback) => (String(text || '').split('\n').map(l => l.trim()).find(Boolean) || fallback).slice(0, 300);
+async function setup(id, step, input, opts = {}) {
+  const sys = Registry.get(id), st = Registry.setupOf(id);
+  if (!sys || !st) return { error: `no setup for: ${String(id).slice(0, 40)}` };
+  if (!STEPS.includes(step) || !st[step]) return { error: `unknown setup step: ${String(step).slice(0, 40)}` };
+  try {
+    if (step === 'configure') return { ok: true, result: st.configure(input) };
+    const c = st[step].cmd(input);   // throws on a name outside the pattern, before anything starts
+    const { stdout } = await run(c.file, c.args, { timeout: st.timeouts[step], execFile: opts.execFile });
+    return { ok: true, result: st[step].read(stdout) };
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return { notInstalled: true };
+    return { error: (st.hint && st.hint(e && e.stderr)) || firstLine(e && e.stderr, (e && e.message) || 'failed') };   // a known stderr gets the system's plain sentence
+  }
+}
+// [{id, label, exe, setup, words?, shows?, status?}]: what the Connect telemetry card lists
+// a system with setup also carries the card's texts, the live key it shows, and whether it has a status step (Test)
+const listed = s => { const st = Registry.setupOf(s.id), base = { id: s.id, label: s.label, exe: s.exe, setup: !!st }; return st ? { ...base, words: st.words, shows: st.shows, status: !!st.status } : base; };
+const list = () => Registry.list().map(listed);
+// IPC for the Connect telemetry card. No trust dialog on these steps, the same as llm-net.js running gcloud: the argv is fixed by designc (renderer/integrations/), the only
+// input is a connection name the person clicked, checked against a pattern before it is used, and nothing is read from the repository. The pull itself stays behind calibrationLive.
+function ipc(handle) {
+  handle('integration:list', () => list());
+  handle('integration:setup', (id, step, input) => setup(id, step, input));
+}
+
+module.exports = { run, cliPath, setup, list, ipc };

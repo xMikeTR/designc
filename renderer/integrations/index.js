@@ -14,12 +14,21 @@
    The facade below keeps the API the live pull always had: EXE, LIMITS, validate(source, raw), plan(source, cfg, mapped, opts), summary(plan),
    timeoutOf(file), read, count, notes. list(), get(id) and exes() expose the registry.
 
-   Next slice: setup steps per system, beside these. probe (is the CLI installed?), status (is it signed in?), discover (what can I connect
-   to?) and configure(choice) (a designc.json patch). None of them exist yet. */
+   A system may also export `setup`, the steps that find and write its designc.json config (all three have it; a system without it is set up by hand):
+     setup.probe.cmd() / .read(stdout)     is the CLI installed?         -> {installed, version}
+     setup.discover.cmd() / .read(stdout)  what can I connect to?        -> [{id, name, isDefault?, detail?}]   id is what the card passes back to status and configure
+     setup.status.cmd(id) / .read(stdout)  is it signed in? OPTIONAL     -> {ok, account?, user?, role?, warehouse?, subscription?}   (cmd may ignore id; no status: the card has no Test)
+     setup.timeouts                        {probe, discover, status} in ms
+     setup.configure(id)                   -> a designc.json patch {live: {...}}, never a whole file; validates the id, only keys of the system
+     setup.words                           {find, empty, use}: the card's texts (`empty` is trusted static HTML from the module, the rest is escaped)
+     setup.shows                           the live key the card shows as "connected (...)"
+     setup.hint(stderr)                    OPTIONAL -> a plain sentence for a known stderr (not signed in, extension missing), or ''
+   Every step is fixed argv; the only input is an id checked against a strict pattern. setupOf(id) returns it, or null. */
 const systems = { snowflake: require('./snowflake.js'), appinsights: require('./appinsights.js'), newrelic: require('./newrelic.js') };
 
 const get = id => (Object.prototype.hasOwnProperty.call(systems, id) ? systems[id] : null);
 const list = () => Object.values(systems);
+const setupOf = id => (get(id) && get(id).setup) || null;
 const exes = () => list().map(s => s.exe);
 const unknown = source => new Error(`unknown calibration source: ${String(source).slice(0, 40)}`);
 const need = source => { const s = get(source); if (!s) throw unknown(source); return s; };
@@ -44,5 +53,5 @@ const read = (source, stdouts) => need(source).read(stdouts);
 const count = (source, data) => need(source).count(data);
 const notes = (source, stdouts, cfg = {}) => (get(source) ? get(source).notes(stdouts, cfg) : []);
 
-const m = { systems, list, get, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
+const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
 module.exports = m;
