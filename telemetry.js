@@ -233,10 +233,10 @@ async function attemptRows(cfg, auth, rows) {
   return out;
 }
 
-async function fetchTrace(root, settings, traceId) {
+async function fetchTrace(root, settings, traceId, env = process.env) {
   const cfg = config(settings);
   if (typeof traceId !== 'string' || !/^[\w-]{1,128}$/.test(traceId)) return { error: 'bad_trace' };
-  const pk = process.env[cfg.publicKeyEnv], sk = process.env[cfg.secretKeyEnv];
+  const pk = env[cfg.publicKeyEnv], sk = env[cfg.secretKeyEnv];
   if ((!cfg.baseUrl || !pk || !sk) && cfg.sampleFile) {
     const s = readSample(root, cfg);
     return s.error ? s : { rows: s.observations.data.filter(o => o.traceId === traceId) };
@@ -259,9 +259,10 @@ function readSample(root, cfg) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { error: `Couldn't read ${cfg.sampleFile}: ${e.message}` }; }
 }
 
-async function fetchTelemetry(root, settings) {
+// env: where the key variables are read (main passes the environment plus the keychain values; see secrets-store.js).
+async function fetchTelemetry(root, settings, env = process.env) {
   const cfg = config(settings);
-  const pk = process.env[cfg.publicKeyEnv], sk = process.env[cfg.secretKeyEnv];
+  const pk = env[cfg.publicKeyEnv], sk = env[cfg.secretKeyEnv];
   const to = new Date(), from = new Date(to.getTime() - cfg.lookbackDays * 86400000);
   // Sample mode: same response shapes, read from a file, so the pipeline below is identical.
   if ((!cfg.baseUrl || !pk || !sk) && cfg.sampleFile) {
