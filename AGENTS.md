@@ -2,6 +2,48 @@
 
 Technical context for coding agents (and people) changing this codebase. Read this before editing. It describes what exists as of version 0.1.0; where the code and this file disagree, the code wins and this file should be fixed in the same change.
 
+## Folder map (start here)
+
+| Folder | What lives there |
+| --- | --- |
+| `renderer/` | The UI and the design compiler core (`core*.js`, `app.js`, `agent.js`): classic scripts, one shared global scope |
+| `extract/` | Deterministic code-map extraction (.NET, JS/TS) into a C4 model |
+| `lsp/`, `headless/` | Language server for the DSL, and the headless (no window) run of the compiler |
+| `audit/`, `agent-assurance/` | Health audit CLI and security scan; agent assurance (P-language monitors and guards) |
+| `recorder/` | Outside recorder for legacy UI parity scenarios |
+| `metamodel/` | The metamodel (`designc.yaml`) the registry is checked against |
+| `python/` | Python CLI twin of the compiler (`python/designc`), with its own tests in `python/tests` |
+| `integrations/` | Things other systems plug in: the MAF AG-UI host and the telemetry client |
+| `skills/` | Skills the agents use |
+| `scripts/` | Dev and CI scripts: lint ratchet, selfcheck, agent gate hook, generators, importers |
+| `test/` | Unit tests, `*.test.js` run by `node --test` (`npm test`); fixtures for them are in `fixtures/` and `test/data/` |
+| `tests/` | Not the unit tests: only `tests/selfcheck/`, the bash acceptance tests (`ac-*.sh`) for `scripts/selfcheck.sh`. It was added with selfcheck (#9) and is not picked up by `npm test`. Not merged into `test/` yet |
+| `e2e/` | Playwright end-to-end journeys (`*.spec.js`), their helpers, mock agents and fixtures |
+| `fixtures/`, `sample-registry/`, `sample-codebase/` | Input data for tests and demos |
+| `dev/` | Scripted mock servers and agents (gateway, AG-UI, ACP) |
+| `docker/` | The selfcheck runner image |
+| `docs/`, `demo/` | Schemas, contracts and plans; demo material and showcase |
+
+Root `.js` files are the Electron main process and its helpers (`main.js`, `preload.js`, and the `*-io.js`, `*-store.js` and similar modules); see the file map below.
+
+Terms (registry, handover, gate, work item, change and so on) are defined in `UBIQUITOUS_LANGUAGE.md`. Read it before naming anything new or when a word in this file is unclear, and use its terms in code, tests and comments.
+
+## Fast loop
+
+Run from the repo root after `npm ci`. Every command here was checked.
+
+```
+node --test test/change.test.js           # one unit test file (swap in your file); about 1 s
+node --test test/change.test.js test/gate-inputs.test.js   # a few files
+npm test                                  # all unit tests
+npx eslint path/to/file.js another.js     # lint only the files you touched
+npm run lint                              # the full lint ratchet; about 40 s; this is what CI runs
+```
+
+`npx eslint <files>` prints every finding in those files, including old ones already recorded in `lint-baseline.json`, so it can be non-zero on a file you only touched. Fix what you added; `npm run lint` (`scripts/lint-ratchet.js`) is the real gate and fails only when a count goes up.
+
+e2e (`npm run e2e`) is slow. Run it when you change what a journey shows or does (UI, IPC, gate, freeze), and before you finish such a change. Skip it for docs-only changes. Run it under `xvfb-run -a npm run e2e` so no window opens or steals focus; run one file with `xvfb-run -a npx playwright test e2e/<name>.spec.js`.
+
 ## What designc is
 
 designc is an Electron desktop IDE for system design in which the design is the source of truth and code is a build output. It hosts three systems of a design-to-code factory in one window:
