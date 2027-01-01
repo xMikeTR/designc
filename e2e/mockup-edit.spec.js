@@ -25,7 +25,9 @@ test('user can copy a screen spec to a mockup, add a table, move it, switch the 
   await expect(frame.locator('[data-ui-id]').first()).toBeVisible();
   // The real spec is untouched.
   expect(fs.existsSync(path.join(reg, 'ui/specs/bordereaux.json'))).toBe(true);
-  const before = await frame.locator('[data-component="DataTable"]').count();
+  // The frame is replaced once when the pinned pack's tokens arrive, so wait for the fixture's one DataTable instead of counting a frame mid-swap.
+  await expect(frame.locator('[data-component="DataTable"]')).toHaveCount(1);
+  const before = 1;
 
   // Add a table (the pack's DataTable) to the end of the main slot: the frame shows one more placement at once.
   await edit.getByRole('combobox', { name: 'Component to add' }).selectOption('DataTable');
@@ -48,7 +50,8 @@ test('user can copy a screen spec to a mockup, add a table, move it, switch the 
 
   // Switch the template: placements keep existing, the notice says where they went.
   const count = () => frame.locator('[data-ui-id]').count();
-  const n = await count();
+  const n = Object.values(readSpec(reg, 'claims-draft').slots).flat().length; // from disk: a count of a frame mid-swap can read 0
+  await expect.poll(count).toBe(n);
   await edit.getByRole('combobox', { name: 'Template' }).selectOption('popover-form');
   await expect(edit.locator('.mk-edit-note')).toContainText('moved to');
   await expect(page.locator('#mkFrame')).toHaveAttribute('src', /v=/);
@@ -91,8 +94,13 @@ test('user can change a design token in the Look section, see the frame change a
   expect(JSON.parse(fs.readFileSync(path.join(reg, 'design-tokens/tokens.json'), 'utf8')).color.primary.$value).toBe('primary');
 
   // A length: number and unit.
-  await edit.getByLabel('radius.md', { exact: true }).fill('12');
-  await expect.poll(() => frame.locator('.mk-pl').first().evaluate(e => getComputedStyle(e).borderTopLeftRadius)).toBe('12px');
+  // A number input fires change on Enter or blur, not on fill, and a late redraw of the panel can replace the input under the typing: type it again until it lands.
+  await expect(async () => {
+    const radius = edit.getByLabel('radius.md', { exact: true });
+    await radius.fill('12'); await radius.press('Enter');
+    await expect.poll(() => (readSpec(reg, 'look-draft').look || {})['radius.md'], { timeout: 2000 }).toBe('12px');
+  }).toPass({ timeout: 15000 });
+  await expect.poll(() => frame.locator('.mk-pl').first().evaluate(e => getComputedStyle(e).borderTopLeftRadius).catch(() => null)).toBe('12px'); // the frame is replaced on each edit
   expect(readSpec(reg, 'look-draft').look).toEqual({ 'color.primary': '#ff0000', 'radius.md': '12px' });
   await expect(edit.locator('.mk-look.on')).toHaveCount(2);
 
