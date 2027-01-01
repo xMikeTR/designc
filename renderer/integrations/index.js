@@ -14,13 +14,16 @@
    The facade below keeps the API the live pull always had: EXE, LIMITS, validate(source, raw), plan(source, cfg, mapped, opts), summary(plan),
    timeoutOf(file), read, count, notes. list(), get(id) and exes() expose the registry.
 
-   A system may also export `setup`, the steps that find and write its designc.json config (snowflake.js has it; the others are set up by hand for now):
+   A system may also export `setup`, the steps that find and write its designc.json config (all three have it; a system without it is set up by hand):
      setup.probe.cmd() / .read(stdout)     is the CLI installed?         -> {installed, version}
-     setup.discover.cmd() / .read(stdout)  what can I connect to?        -> [{name, isDefault}]
-     setup.status.cmd(name) / .read(stdout) is it signed in?             -> {ok, account?, user?, role?, warehouse?}
+     setup.discover.cmd() / .read(stdout)  what can I connect to?        -> [{id, name, isDefault?, detail?}]   id is what the card passes back to status and configure
+     setup.status.cmd(id) / .read(stdout)  is it signed in? OPTIONAL     -> {ok, account?, user?, role?, warehouse?, subscription?}   (cmd may ignore id; no status: the card has no Test)
      setup.timeouts                        {probe, discover, status} in ms
-     setup.configure(choice)               -> a designc.json patch {live: {...}}, never a whole file
-   Every step is fixed argv; the only input is a name checked against the shared pattern. setupOf(id) returns it, or null. */
+     setup.configure(id)                   -> a designc.json patch {live: {...}}, never a whole file; validates the id, only keys of the system
+     setup.words                           {find, empty, use}: the card's texts (`empty` is trusted static HTML from the module, the rest is escaped)
+     setup.shows                           the live key the card shows as "connected (...)"
+     setup.hint(stderr)                    OPTIONAL -> a plain sentence for a known stderr (not signed in, extension missing), or ''
+   Every step is fixed argv; the only input is an id checked against a strict pattern. setupOf(id) returns it, or null. */
 const systems = { snowflake: require('./snowflake.js'), appinsights: require('./appinsights.js'), newrelic: require('./newrelic.js') };
 
 const get = id => (Object.prototype.hasOwnProperty.call(systems, id) ? systems[id] : null);

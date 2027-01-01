@@ -55,4 +55,46 @@ function notes(stdouts, cfg = {}) {
   return out;
 }
 
-module.exports = { id: 'newrelic', label: 'New Relic', exe: 'newrelic', keys: KEYS, limits: LIMITS, timeout: 5 * 60000, validate, query, read, count, notes };
+// ---- setup: find the person's own New Relic accounts and write designc.json for one (no free-text argument, no key ever read) ----
+// Never `newrelic profile list`: its docs say it prints the profiles' credentials. One NerdGraph query lists the accounts the default profile can see; that it
+// answers also proves the sign-in, so there is no status step. The response shape is not documented: actor.accounts at the top or under data.
+const UNKNOWN = 'newrelic printed something designc does not recognise';
+const MAX_ITEMS = 500;
+const ACCOUNTS_QUERY = '{ actor { accounts { id name } } }';
+const ACCOUNT_ID = /^\d{1,12}$/;
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const accountId = v => { const s = typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : typeof v === 'string' ? v : ''; return ACCOUNT_ID.test(s) ? s : ''; };
+
+function probeRead(stdout) {
+  const m = /\d+\.\d+\.\d+/.exec(String(stdout));
+  if (!m) throw new Error(UNKNOWN);
+  return { installed: true, version: m[0] };
+}
+function accountsOf(j) {
+  const top = isObj(j) ? j : {}, actor = isObj(top.actor) ? top.actor : isObj(top.data) && isObj(top.data.actor) ? top.data.actor : null;
+  if (!actor || !Array.isArray(actor.accounts)) throw new Error(UNKNOWN);
+  return actor.accounts;
+}
+function discoverRead(stdout) {
+  let j; try { j = JSON.parse(String(stdout)); } catch { throw new Error(UNKNOWN); }
+  const items = accountsOf(j).filter(a => isObj(a) && accountId(a.id) && typeof a.name === 'string' && a.name.trim())
+    .slice(0, MAX_ITEMS).map(a => ({ id: accountId(a.id), name: a.name.trim().slice(0, 200), detail: `account ${accountId(a.id)}` }));
+  return items.length === 1 ? [{ ...items[0], isDefault: true }] : items;
+}
+// id: the account id, digits only
+function configure(id) {
+  const a = accountId(id);
+  if (!a) throw new Error('not a New Relic account id (digits only)');
+  return { live: { account: a } };
+}
+const hint = stderr => (/api[\s_-]*key/i.test(String(stderr || '')) ? 'not signed in: run newrelic profile add in a terminal' : '');
+const setup = {
+  probe: { cmd: () => S.cmd('newrelic', ['version']), read: probeRead },
+  discover: { cmd: () => S.cmd('newrelic', ['nerdgraph', 'query', ACCOUNTS_QUERY]), read: discoverRead },
+  words: { find: 'Find accounts', empty: 'No accounts visible: check <code>newrelic profile default</code> in a terminal, then Find accounts again', use: 'Use this account' },
+  shows: 'account',
+  timeouts: { probe: 20000, discover: 60000 },
+  configure, hint,
+};
+
+module.exports = { id: 'newrelic', label: 'New Relic', exe: 'newrelic', keys: KEYS, limits: LIMITS, timeout: 5 * 60000, setup, validate, query, read, count, notes };

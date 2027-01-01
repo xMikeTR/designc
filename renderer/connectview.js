@@ -1,14 +1,14 @@
 /* designc desktop: the Connect telemetry card in Play's calibration bar. Classic script, shares the renderer's global scope with app.js and playview.js
    (loaded after both; nothing here runs at load except the two listeners).
-   It lists the systems main knows (integration:list). For one with setup steps (Snowflake) it runs probe, discover and status through integration:setup and,
-   on "Use this connection", writes designc.json calibration.<id>.live itself: the button says exactly what it writes, so the click is the approval (like becomeBusinessOwner).
-   The pull stays behind the calibrationLive gate. The others show where to set them up by hand.
+   It lists the systems main knows (integration:list). For one with setup steps (all three: Snowflake, App Insights, New Relic) it runs probe, discover and (when the
+   system has one) status through integration:setup and, on the system's "use" button, writes designc.json calibration.<id>.live itself: the button says exactly what it writes, so the click is the approval (like becomeBusinessOwner).
+   The pull stays behind the calibrationLive gate. A system without setup shows where to set it up by hand. The texts, and the live key shown as connected, come from the system (setup.words, setup.shows).
    Every function here stays small on purpose: renderer files have no unit coverage, so the CRAP ratchet judges them at 0% (complexity 5 is the most that passes). */
 const Connect = { id: 0, open: false, systems: [], cfg: {}, st: {} };
-const CONNECT_KEY = { snowflake: 'connection', appinsights: 'app', newrelic: 'account' };   // the designc.json calibration.<id>.live key that names what it is connected to
 const connectButton = () => '<button type="button" data-connect="open" title="Find your signed-in CLI and write designc.json calibration for you">Connect telemetry</button>';
 const connectBox = () => document.getElementById('plConnect');
 const connectState = id => Connect.st[id] || {};
+const connectName = s => (((s.conns || []).find(c => c.id === s.picked)) || { name: s.picked }).name;   // what the person picked, as the card names it
 const connectLabel = id => (Connect.systems.find(x => x.id === id) || { label: id }).label;
 const cnote = t => `<span class="note">${t}</span>`;
 const cwarn = t => `<span class="warn">${esc(t)}</span>`;
@@ -17,27 +17,29 @@ const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ---- what the card shows ----
 function connectedNote(x) {
-  const live = plain(Connect.cfg.calibration) && plain(Connect.cfg.calibration[x.id]) ? Connect.cfg.calibration[x.id].live : null, v = plain(live) ? live[CONNECT_KEY[x.id]] : undefined;
+  const live = plain(Connect.cfg.calibration) && plain(Connect.cfg.calibration[x.id]) ? Connect.cfg.calibration[x.id].live : null, v = plain(live) ? live[x.shows] : undefined;
   return v === undefined ? '' : ' ' + cnote(`connected (${esc(v)})`);
 }
+const cwords = x => x.words || {};
 function probePart(x, s) {
   const pr = s.probe;
   if (!pr) return s.error ? cwarn(s.error) : cnote(`looking for ${esc(x.exe)}...`);
   if (!pr.installed) return cnote(`${esc(x.exe)} not found: install the ${esc(x.label)} CLI, then reopen this card`);
-  return `${cnote(`${esc(x.label)} CLI ${esc(pr.version)} found`)} <button type="button" data-connect="find" data-id="${esc(x.id)}"${cdis(s)}>Find connections</button>`;
+  return `${cnote(`${esc(x.label)} CLI ${esc(pr.version)} found`)} <button type="button" data-connect="find" data-id="${esc(x.id)}"${cdis(s)}>${esc(cwords(x).find)}</button>`;
 }
-const connItem = (x, s) => c => `<li><label><input type="radio" name="plConn-${esc(x.id)}" data-connect-pick="${esc(x.id)}" value="${esc(c.name)}"${s.picked === c.name ? ' checked' : ''}> ${esc(c.name)}${c.isDefault ? ' (default)' : ''}</label></li>`;
+const connDetail = c => (c.detail ? ' ' + cnote(esc(c.detail)) : '');
+const connItem = (x, s) => c => `<li><label><input type="radio" name="plConn-${esc(x.id)}" data-connect-pick="${esc(x.id)}" value="${esc(c.id)}"${s.picked === c.id ? ' checked' : ''}> ${esc(c.name)}${c.isDefault ? ' (default)' : ''}${connDetail(c)}</label></li>`;
 function pickedButtons(x, s) {
-  const id = esc(x.id), name = esc(s.picked);
-  return ` <button type="button" data-connect="test" data-id="${id}" title="Runs ${esc(x.exe)} connection test for ${name}; it may open your browser to sign in"${cdis(s)}>Test</button>`
-    + ` <button type="button" data-connect="use" data-id="${id}" title="Writes calibration.${id}.live.connection = ${name} to designc.json"${cdis(s)}>Use this connection</button>`;
+  const id = esc(x.id), name = esc(connectName(s));
+  const test = x.status ? ` <button type="button" data-connect="test" data-id="${id}" title="Checks that ${esc(x.exe)} is signed in for ${name}; it may open your browser to sign in"${cdis(s)}>Test</button>` : '';
+  return test + ` <button type="button" data-connect="use" data-id="${id}" title="Writes calibration.${id}.live for ${name} to designc.json"${cdis(s)}>${esc(cwords(x).use)}</button>`;
 }
 function connPart(x, s) {
   if (!s.conns) return '';
-  if (!s.conns.length) return ' ' + cnote('No connections yet: run <code>snow connection add</code> in a terminal, then Find connections again');
+  if (!s.conns.length) return ' ' + cnote(cwords(x).empty);   // trusted static HTML from the module
   return `<ul class="pl-conns">${s.conns.map(connItem(x, s)).join('')}</ul>${s.picked ? pickedButtons(x, s) : ''}`;
 }
-const okText = t => ['account', 'user', 'role'].filter(k => t[k]).map(k => `${k} ${t[k]}`).join(', ') || 'signed in';
+const okText = t => ['account', 'subscription', 'user', 'role'].filter(k => t[k]).map(k => `${k} ${t[k]}`).join(', ') || 'signed in';
 function testPart(s) {
   const t = s.test; if (!t) return '';
   if (t.ok) return ' ' + cnote(`OK: ${esc(okText(t))}`);
@@ -85,7 +87,7 @@ async function connectOpen() {
 }
 async function connectFind(id) {
   const s = connectState(id), r = await connectStep(id, 'discover'); if (!r) return;
-  s.conns = r; s.picked = (r.find(c => c.isDefault) || r[0] || {}).name; s.test = null; connectDraw();
+  s.conns = r; s.picked = (r.find(c => c.isDefault) || r[0] || {}).id; s.test = null; connectDraw();
 }
 async function connectTest(id) {
   const s = connectState(id); s.test = null; const r = await connectStep(id, 'status', s.picked);
@@ -102,17 +104,17 @@ function connectMerge(cfg, id, live) {
   return { ...cfg, calibration: { ...cal, [id]: { ...cur, live: { ...old, ...live } } } };
 }
 // false when designc.json is not valid JSON (readCfgFile says so, nothing is written)
-async function connectSave(id, name) {
-  const r = await connectCall(id, 'configure', name); if (r.error) throw new Error(`Cannot connect: ${r.error}`);
+async function connectSave(id, choice) {
+  const r = await connectCall(id, 'configure', choice); if (r.error) throw new Error(`Cannot connect: ${r.error}`);
   const cfg = await readCfgFile(); if (!cfg) return false;
   const next = connectMerge(cfg, id, r.result.live);
   await host.write('designc.json', JSON.stringify(next, null, 2) + '\n'); Connect.cfg = next; return true;
 }
 async function connectUse(id) {
-  const name = connectState(id).picked; if (!name) return;
-  try { if (!await connectSave(id, name)) return; } catch (e) { return toast(e.message, 'warning'); }
+  const s = connectState(id); if (!s.picked) return;
+  try { if (!await connectSave(id, s.picked)) return; } catch (e) { return toast(e.message, 'warning'); }
   connectDraw(); await playCalLoad(); PlayView.calKey = ''; playDraw();
-  toast(`${connectLabel(id)} connected (${name}). Refresh calibration pulls from it; the first pull asks you to approve the exact command.`);
+  toast(`${connectLabel(id)} connected (${connectName(s)}). Refresh calibration pulls from it; the first pull asks you to approve the exact command.`);
 }
 const CONNECT_ACT = Object.assign(Object.create(null), { open: () => connectOpen(), close: () => connectOpen(), find: connectFind, test: connectTest, use: connectUse });
 function connectClick(ev) {

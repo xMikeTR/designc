@@ -55,7 +55,7 @@ const jsonOf = text => { try { return JSON.parse(String(text)); } catch { throw 
 // a connection name reaches argv only through here: the shared pattern, and never something `snow` could read as an option
 const checkName = name => { if (!S.nameOk(name) || String(name).startsWith('-')) throw new Error('not a snow connection name (letters, digits and . _ : - only, not starting with -)'); return name; };
 const flag = v => v === true || /^true$/i.test(String(v).trim());
-// rows of {connection_name, is_default, parameters, ...} or {<name>: {...}}. Only the name and the default flag leave: `parameters` holds the account, user and a masked password.
+// rows of {connection_name, is_default, parameters, ...} or {<name>: {...}}. Only the name (as id and name) and the default flag leave: `parameters` holds the account, user and a masked password.
 function readList(stdout) {
   const j = jsonOf(stdout);
   let rows;
@@ -63,7 +63,7 @@ function readList(stdout) {
   else if (isObj(j) && Object.values(j).every(isObj)) rows = Object.entries(j).map(([name, v]) => ({ name, isDefault: flag(Object.fromEntries(Object.entries(v).map(([k, x]) => [norm(k), x])).isdefault) }));
   else throw new Error(UNKNOWN);
   if (rows.some(r => typeof r.name !== 'string' || !r.name)) throw new Error(UNKNOWN);
-  return rows.filter(r => S.nameOk(r.name) && !r.name.startsWith('-')).map(r => ({ name: r.name, isDefault: r.isDefault }));   // a name designc could not pass on is left out
+  return rows.filter(r => S.nameOk(r.name) && !r.name.startsWith('-')).map(r => ({ id: r.name, name: r.name, isDefault: r.isDefault }));   // a name designc could not pass on is left out
 }
 // {key, value} rows (the table form) or one flat object: Connection name, Status, Account, User, Role, Database, Warehouse
 function readStatus(stdout) {
@@ -91,6 +91,8 @@ const setup = {
     cmd: name => S.cmd('snow', ['connection', 'test', '-c', checkName(name), '--format', 'JSON']),
     read: readStatus,
   },
+  words: { find: 'Find connections', empty: 'No connections yet: run <code>snow connection add</code> in a terminal, then Find connections again', use: 'Use this connection' },
+  shows: 'connection',   // the live key the card shows as "connected (...)"
   timeouts: { probe: 20000, discover: 20000, status: 180000 },   // a test can open a browser for externalbrowser sign-in
   // choice: the connection name (or {connection}). A patch for designc.json calibration.snowflake, never a whole file.
   configure(choice) { return { live: { connection: checkName(isObj(choice) ? choice.connection : choice) } }; },
