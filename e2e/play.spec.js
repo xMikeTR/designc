@@ -120,3 +120,68 @@ test('Stop, Keep writes the sandbox edits to the model file', async () => {
   await expect(page.locator('body')).not.toHaveClass(/playing/);
   expect(fs.readFileSync(file, 'utf8')).not.toContain('per-item');
 });
+
+// The Play window: the live app opens in its own OS window (like a game engine's Play), the canvas keeps its width; Dock and Pop out move it.
+test('Play window: the live app opens in its own window, a chip click there changes the frame, Dock and Pop out move it, Stop closes it', async () => {
+  const { reg } = copyRegistry('fixtures/play-rows-registry');
+  session = await launch(reg);
+  const { app, page } = session;
+  const opened = app.waitForEvent('window');
+  await page.keyboard.press('F5');
+  const win = await opened;
+  await expect.poll(() => app.windows().length).toBe(2);
+  const pane = win.locator('#plApp');
+  await expect(pane.locator('.pa-chip.on')).toHaveText(/loading · 16\d s/, { timeout: 15000 });
+  await expect(pane.locator('.pa-frame')).toHaveAttribute('src', /mockup:\/\/m\/import-orders\?state=loading/);
+  await expect.poll(() => win.title()).toBe('Play · import-orders');
+  await expect(page.locator('#plApp')).toHaveCount(0);   // popped out: nothing docked, the canvas has its width back
+  expect(await page.evaluate(() => document.querySelector('#special.dcv, #special .dcv').classList.contains('pa-open'))).toBe(false);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#special .dcv-palette')).display)).not.toBe('none');
+  // the mockup frame loads inside the child window (the mockup: scheme works there)
+  await expect(pane.locator('.pa-frame')).toBeVisible();
+  const fr = win.frames().find(f => f.url().startsWith('mockup://'));
+  expect(fr).toBeTruthy();
+  await shot(page, 'play-window-main.png');
+  if (process.env.PLAY_SHOTS) { await win.waitForTimeout(500); await win.screenshot({ path: path.join(process.env.PLAY_SHOTS, 'play-window.png') }); }
+  // a control in the window works exactly as in the pane: Replay walks the states and ends on the resting chip
+  await pane.locator('[data-pa=replay]').click();
+  await expect(pane.locator('.pa-chip.on')).toHaveText(/ready after 1?\d\d s/, { timeout: 7000 });
+  await expect(pane.locator('.pa-frame')).toHaveAttribute('src', /state=ready/);
+  // Dock: the pane is back in the canvas tab and the window is gone
+  await pane.locator('[data-pa=dock]').click();
+  await expect(page.locator('#plApp')).toBeVisible({ timeout: 5000 });
+  await expect.poll(() => app.windows().length).toBe(1);
+  expect(await page.evaluate(() => document.querySelector('#special.dcv, #special .dcv').classList.contains('pa-open'))).toBe(true);
+  // Pop out: the window is back, the pane is gone
+  const again = app.waitForEvent('window');
+  await page.locator('#plApp [data-pa=pop]').click();
+  const win2 = await again;
+  await expect(win2.locator('#plApp .pa-chip.on')).toBeVisible({ timeout: 5000 });
+  await expect(page.locator('#plApp')).toHaveCount(0);
+  // F5 inside the Play window stops Play like in the main window: no edits, so nothing to ask
+  await win2.keyboard.press('F5').catch(() => {});   // Stop closes the window under the key press
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  await expect.poll(() => app.windows().length).toBe(1);
+});
+
+test('Play window: closing it by hand hides the live app but Play runs on; the toggle reopens it; Stop closes it', async () => {
+  const { reg } = copyRegistry('fixtures/play-rows-registry');
+  session = await launch(reg);
+  const { app, page } = session;
+  const opened = app.waitForEvent('window');
+  await page.keyboard.press('F5');
+  const win = await opened;
+  await expect(win.locator('#plApp .pa-chip.on')).toBeVisible({ timeout: 15000 });
+  await win.close();
+  await expect.poll(() => app.windows().length).toBe(1);
+  await expect(page.locator('body')).toHaveClass(/playing/);
+  await expect.poll(() => page.evaluate(() => PlayApp.state.open)).toBe(false);
+  await expect(page.locator('#plApp')).toHaveCount(0);
+  const again = app.waitForEvent('window');
+  await page.locator('#plLive').click();   // the run bar's toggle for the live app
+  const win2 = await again;
+  await expect(win2.locator('#plApp .pa-chip.on')).toBeVisible({ timeout: 5000 });
+  await page.locator('#playToggle').click();   // ■ Stop
+  await expect(page.locator('body')).not.toHaveClass(/playing/);
+  await expect.poll(() => app.windows().length).toBe(1);
+});

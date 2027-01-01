@@ -14,6 +14,7 @@ test('explore: the overlap and the missing schedule are found; a schedule edit c
   const { reg } = copyRegistry('fixtures/play-rows-registry');
   session = await launch(reg);
   const { page } = session;
+  await page.evaluate(() => { PlayApp.state.mode = 'dock'; });   // the docked pane
   await page.keyboard.press('F5');
   const finds = page.locator('#plFinds');
   await expect(finds.locator('.pl-f-bad', { hasText: 'Nightly Order Import holds 8/8 slots' }).first()).toBeVisible({ timeout: 15000 });

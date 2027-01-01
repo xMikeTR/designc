@@ -6,7 +6,7 @@
      PlayApp.checks(rt, rows): the ✗ as canvas checks (overlay extra), PlayApp.popExtra(sel): "Show screens fed by this" and the Add buttons in the popover
    Nothing here runs when Play is off, and nothing writes but mvEditApply (a mockup draft edit, one undo step). Needs: A, PlayView, MV, mockupview.js, mockupeditview.js. */
 const PlayApp = (() => {
-  const PA = { open: null, pick: null, items: [], replay: null, htmlKey: '', frameUrl: '', stripKey: '', loading: new Set() };
+  const PA = { mode: 'window', win: null, open: null, pick: null, items: [], replay: null, htmlKey: '', frameUrl: '', stripKey: '', loading: new Set() };
   const RS = RuntimeScreens;
 
   // Every mockup's spec we can read now; the others are read in the background and the next draw has them.
@@ -52,12 +52,12 @@ const PlayApp = (() => {
     const opts = RS.relationships(rt), cur = RS.refOf(spec), hit = cur ? RS.resolve(rt, cur) : null;
     return `<label class="mk-f">Data from (model)<select data-me="source" aria-label="Data from"${dis}><option value=""${cur ? '' : ' selected'}>(none)</option>${opts.map(o => `<option value="${esc(o.value)}"${hit && hit.id === o.id ? ' selected' : ''}>${esc(o.value)}</option>`).join('')}${cur && !hit ? `<option selected>${esc(cur)}</option>` : ''}</select></label>`;
   }
-  function paneHtml() {
+  function paneHtml(inWin) {
     const names = mvNames(), pick = names.includes(PA.pick) ? PA.pick : (PA.items[0] ? PA.items[0].name : names[0]), it = item(pick), c = MV.cache[pick], spec = c && c.spec;
     PA.pick = pick || null;
     const bound = new Set(PA.items.map(i => i.name));
     const rows = `${(PlayView.rows || 0).toLocaleString('en-GB')} rows`;
-    let h = `<div class="pa-head"><b>Live app</b><span class="note">${rows}</span><span class="spacer"></span><button type="button" class="btn" data-pa="new">New screen</button><button type="button" class="btn" data-pa="close" aria-label="Close the live app">✕</button></div>`;
+    let h = `<div class="pa-head"><b>Live app</b><span class="note">${rows}</span><span class="spacer"></span><button type="button" class="btn" data-pa="new">New screen</button>${inWin ? '<button type="button" class="btn" data-pa="dock" title="Put the live app back beside the canvas">Dock</button>' : '<button type="button" class="btn" data-pa="pop" title="Open the live app in its own window">Pop out</button>'}<button type="button" class="btn" data-pa="close" aria-label="Close the live app">✕</button></div>`;
     if (!names.length) return h + '<div class="note pa-note">No mockups yet. New screen makes one; set its Data from to a relationship of the model and it goes live here.</div>';
     h += `<div class="pa-row"><select data-pa-pick aria-label="Screen">${names.map(n => `<option value="${esc(n)}"${n === pick ? ' selected' : ''}>${esc(n)}${bound.has(n) ? ' · live' : ''}</option>`).join('')}</select>`
       + `<button type="button" class="btn" data-pa="edit" data-name="${esc(pick)}">Edit screen</button></div>`;
@@ -80,13 +80,48 @@ const PlayApp = (() => {
     for (const t of ['pointerdown', 'pointerup', 'dblclick', 'wheel', 'keydown', 'keyup']) pane.addEventListener(t, ev => { if (ev.key !== 'F5') ev.stopPropagation(); });
     dcv.appendChild(pane); PA.htmlKey = ''; PA.frameUrl = ''; return pane;
   }
+  // The live app in its own OS window (Play window): a same-origin child of this renderer that this file drives directly, so there is one runtime and one set of handlers.
+  function openWin() {
+    if (PA.win && !PA.win.closed) return PA.win;
+    const w = window.open('', 'designc-play', 'width=1100,height=800'); if (!w) return null;
+    const d = w.document; d.title = 'Play';
+    for (const l of document.querySelectorAll('link[rel="stylesheet"]')) { const n = d.createElement('link'); n.rel = 'stylesheet'; n.href = l.href; d.head.appendChild(n); }
+    d.documentElement.className = document.documentElement.className; d.documentElement.setAttribute('style', document.documentElement.getAttribute('style') || '');
+    d.body.className = 'pa-winbody';
+    const pane = d.createElement('aside'); pane.id = 'plApp'; pane.className = 'pa-pane pa-win'; pane.setAttribute('aria-label', 'Live app');
+    pane.innerHTML = '<div class="pa-top"></div><iframe class="pa-frame" title="Live app" sandbox="allow-scripts"></iframe>';
+    d.body.appendChild(pane);
+    d.addEventListener('click', onClick); d.addEventListener('change', onChange);
+    d.addEventListener('keydown', ev => { if (ev.key === 'F5' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); playToggle(); } });
+    PA.win = w; PA.htmlKey = ''; PA.frameUrl = ''; return w;
+  }
+  function closeWin() { const w = PA.win; PA.win = null; if (w && !w.closed) { try { w.close(); } catch { /* already gone */ } } }
+  window.addEventListener('pagehide', closeWin);   // reload or close of this window takes the Play window with it
+  function drawWin() {
+    if (PA.win && PA.win.closed) { PA.win = null; PA.open = false; return; }   // closed by hand: the live app is hidden, Play runs on; the toggle reopens it
+    const w = openWin(); if (!w) { PA.mode = 'dock'; return; }
+    const d = w.document, pane = d.getElementById('plApp'), top = pane.querySelector('.pa-top');
+    const html = paneHtml(true);
+    if (html !== PA.htmlKey && !(top.contains(d.activeElement) && d.activeElement.tagName === 'SELECT')) { PA.htmlKey = html; top.innerHTML = html; }
+    const title = `Play · ${PA.pick || 'live app'}`; if (d.title !== title) d.title = title;
+    const url = PA.pick && MV.cache[PA.pick] && MV.cache[PA.pick].spec ? frameUrl(item(PA.pick)) : 'about:blank', f = pane.querySelector('.pa-frame');
+    if (url !== PA.frameUrl) { PA.frameUrl = url; f.src = url; }
+  }
   function drawPane() {
-    const dcv = A.active === 'special:canvas' ? document.querySelector('#special.dcv, #special .dcv') : null; if (!dcv) return;
-    const want = isOpen(), had = dcv.classList.contains('pa-open');
-    if (!want) { const p = dcv.querySelector('#plApp'); if (p) p.remove(); if (had) { dcv.classList.remove('pa-open'); fitSoon(); } return; }
+    const dcv = A.active === 'special:canvas' ? document.querySelector('#special.dcv, #special .dcv') : null;
+    const want = isOpen(), docked = dcv && dcv.querySelector('#plApp');
+    if (want && PA.mode === 'window') {   // popped out: the canvas keeps its full width
+      if (docked) { docked.remove(); PA.htmlKey = ''; PA.frameUrl = ''; }
+      if (dcv && dcv.classList.contains('pa-open')) { dcv.classList.remove('pa-open'); fitSoon(); }
+      drawWin(); return;
+    }
+    if (PA.win) { closeWin(); PA.htmlKey = ''; PA.frameUrl = ''; }
+    if (!dcv) return;
+    const had = dcv.classList.contains('pa-open');
+    if (!want) { if (docked) docked.remove(); if (had) { dcv.classList.remove('pa-open'); fitSoon(); } return; }
     const pane = ensure(dcv);
     if (!had) { dcv.classList.add('pa-open'); fitSoon(); }
-    const html = paneHtml(), top = pane.querySelector('.pa-top');
+    const html = paneHtml(false), top = pane.querySelector('.pa-top');
     if (html !== PA.htmlKey && !(top.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) { PA.htmlKey = html; top.innerHTML = html; }
     const url = PA.pick && MV.cache[PA.pick] && MV.cache[PA.pick].spec ? frameUrl(item(PA.pick)) : 'about:blank', f = pane.querySelector('.pa-frame');
     if (url !== PA.frameUrl) { PA.frameUrl = url; f.src = url; }
@@ -111,6 +146,7 @@ const PlayApp = (() => {
   }
   function halt() {
     if (PA.replay) clearTimeout(PA.replay.timer);
+    closeWin();
     Object.assign(PA, { open: null, pick: null, items: [], replay: null, htmlKey: '', frameUrl: '', stripKey: '' });
     const dcv = document.querySelector('#special.dcv, #special .dcv');
     if (dcv) { const p = dcv.querySelector('#plApp'); if (p) p.remove(); if (dcv.classList.contains('pa-open')) { dcv.classList.remove('pa-open'); fitSoon(); } }
@@ -152,6 +188,8 @@ const PlayApp = (() => {
     const a = b.dataset.pa, name = b.dataset.name;
     if (a === 'replay' || a === 'poke') replay(name);   // poke: the same play-through, at the run's current clock and conditions (the framed mockup is cross-origin, so its own button cannot be mapped)
     else if (a === 'close') { PA.open = false; draw(); }
+    else if (a === 'dock') { PA.mode = 'dock'; PA.open = true; draw(); }
+    else if (a === 'pop') { PA.mode = 'window'; PA.open = true; draw(); }
     else if (a === 'show') { PA.open = true; PA.pick = name; if (A.active !== 'special:canvas') openSpecial('special:canvas'); draw(); }
     else if (a === 'edit') { mockupOpen(name); const it = item(name), st = it ? shownStep(it) : null; if (st && RS.stateFor(it.spec, st.kind)) { MV.state = RS.stateFor(it.spec, st.kind); renderMockups(); } }
     else if (a === 'new') { await mockupNew(); draw(); }
@@ -167,12 +205,13 @@ const PlayApp = (() => {
     if (PlayView.rt) compute(PlayView.rt, PlayView.rows);
     PA.htmlKey = ''; draw();
   }
-  document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-pa]'); if (b && A.play.on && !b.closest('#plPop')) act(b); });
-  document.addEventListener('change', ev => {
+  function onClick(ev) { const b = ev.target.closest && ev.target.closest('[data-pa]'); if (b && A.play.on && !b.closest('#plPop')) act(b); }
+  function onChange(ev) {
     const t = ev.target; if (!t.closest || !A.play.on) return;
     if (t.matches('[data-pa-pick]')) { PA.pick = t.value; MV.name = t.value; PA.htmlKey = ''; draw(); }
     else if (t.matches('[data-pa-src]') && PA.pick) { MV.name = PA.pick; setSource(t.value).catch(e => console.error('Data from failed', e)); }
-  });
+  }
+  document.addEventListener('click', onClick); document.addEventListener('change', onChange);   // the Play window gets the same two in openWin
 
   return { specMap: specs, replayFor, checks, popExtra, sourceHtml, draw, halt, toggle, act, mkStrip, replay, state: PA };
 })();
