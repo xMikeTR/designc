@@ -1,6 +1,10 @@
 workspace "Shop Orders (Play: rows and long jobs)" {
   model {
-    clerk = person "Clerk"
+    clerk = person "Clerk" {
+      properties {
+        "d.active" "08:00-18:00"
+      }
+    }
     shop = softwareSystem "Orders Platform" {
       ui = container "Orders UI" "Grid where rows are dropped and imports are started" "React" {
         properties {
@@ -25,6 +29,7 @@ workspace "Shop Orders (Play: rows and long jobs)" {
     ui -> api "Imports one dropped row" {
       properties {
         "d.calls" "per-item"
+        "d.items" "1..5000"
         "d.fanout" "sequential"
       }
     }

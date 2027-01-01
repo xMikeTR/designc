@@ -532,8 +532,8 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 
 /* Play on the Design canvas: the run bar and the popover sit on the canvas stage; the numbers themselves are SVG (canvas.css .dcv-ov) */
 .pl-bar { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 10px; background: var(--panel, var(--node)); border: 1px solid var(--ok); border-radius: 6px; font-size: 12px; z-index: 5; }
-.pl-bar label { display: flex; gap: 4px; align-items: center; }
-.pl-bar input { width: 64px; }
+
+
 .pl-tag { color: var(--ok); }
 .pl-delta { font-family: var(--mono); }
 .pl-pop { position: absolute; top: 48px; right: 8px; width: 400px; max-width: calc(100% - 16px); max-height: calc(100% - 120px); overflow: auto; padding: 10px 12px; background: var(--panel, var(--node)); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.2); font-size: 12px; z-index: 6; }
@@ -564,6 +564,29 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .pa-miss { color: var(--err, #cf222e); }
 .pa-pop { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
 .pa-mkstrip { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--edge); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+/* Play run bar: clock, one-day strip, worst found */
+.pl-bar { flex-direction: column; align-items: stretch; gap: 4px; }
+.pl-r1 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pl-clock { font-family: var(--mono); font-weight: 600; }
+.pl-tlbox { width: 100%; }
+.pl-tl { width: 100%; display: block; cursor: crosshair; background: var(--bg, transparent); border: 1px solid var(--edge); border-radius: 3px; }
+.pl-tl rect.pl-tl-use { fill: var(--ok); opacity: .28; }
+.pl-tl rect.pl-tl-job { fill: var(--warn, #c80); opacity: .75; }
+.pl-tl rect.assumed { fill-opacity: .35; stroke: currentColor; stroke-dasharray: 6 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pl-tl rect.pl-tl-peak { fill: var(--bad, #c33); opacity: .6; }
+.pl-tl path.pl-tl-cold { fill: #39c; }
+.pl-tl line.pl-tl-cur { stroke: var(--fg, #000); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pl-tl-axis { display: flex; justify-content: space-between; font-size: 9px; color: var(--fg2, #888); font-family: var(--mono); }
+.pl-fhead { display: flex; gap: 8px; align-items: baseline; }
+.pl-findbox { max-height: 150px; overflow: auto; }
+.pl-finds { list-style: none; margin: 0; padding: 0; }
+.pl-f { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; border-top: 1px solid var(--edge); }
+.pl-f.on { background: rgba(120, 160, 255, .12); }
+.pl-f-m { width: 1.2em; font-weight: 700; }
+.pl-f-bad .pl-f-m { color: var(--bad, #c33); }
+.pl-f-unknown .pl-f-m { color: var(--warn, #c80); }
+.pl-f-ok .pl-f-m { color: var(--ok); }
+.pl-f-t { flex: 1; }
 /* Readiness (special:readiness) */
 .rd-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
 .rd-group h3{margin-top:0}

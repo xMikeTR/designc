@@ -100,7 +100,7 @@ const RuntimeKinds = (() => {
   // that callee's other work queues behind it. Started by the "start a long run" scenario; it lasts the middle of its shortest and longest.
   const longJob = {
     serve: (n, s, a, dt) => { if (s.runLeft > 0) s.runLeft = Math.max(0, s.runLeft - dt); return { cap: Infinity, buf: 0 }; },
-    start: (n, s, c) => { s.runLeft = (c.p(n, 'durationMin') + c.p(n, 'durationMax')) / 2 * 60; s.runTotal = s.runLeft; },
+    start: (n, s, c) => { s.runLeft = (c.p(n, 'durationMin') + Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax'))) / 2 * 60; s.runTotal = s.runLeft; },
     holds: (n, s, c) => (s.runLeft > 0 ? { slots: c.p(n, 'slots'), leftS: s.runLeft } : { slots: 0, leftS: 0 }),
     duration: (n, c) => ({ minS: c.p(n, 'durationMin') * 60, maxS: Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax')) * 60 }),
     sub: (n, s, c) => (s.runLeft > 0 ? `${n.label} · ${c.fmt(s.runLeft / 60, 1)} min left` : `${n.label} · idle`),

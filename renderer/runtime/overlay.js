@@ -168,7 +168,7 @@ const RuntimeOverlay = (() => {
       if (sw && at) body += `<p id="plRead"><b>${f(rows)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>${curveSvg(sw, at)}
         <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls ${esc(e.calls)}${fixed && e.calls !== 'per-item' ? ' (was per-item)' : ''}, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
     }
-    if (e.notify) body += jobHtml(rt.job());
+    if (e.notify) body += jobHtml(rt.job({ edge: e.id }));
     return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>
       ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : ''}${body}`;
   }

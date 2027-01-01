@@ -41,7 +41,8 @@ const PlayApp = (() => {
   function stripHtml(it) {
     const cur = shownStep(it), r = PA.replay && PA.replay.name === it.name;
     return `<div class="pa-chips">${it.tl.steps.map(st => chipHtml(it, st, st === cur)).join('<span class="pa-then">then</span>')}${it.tl.risk ? `<span class="pa-chip pa-error risk${it.miss.some(m => m.kind === 'error') ? ' bad' : ''}" title="${esc(it.tl.risk.why)}">${it.miss.some(m => m.kind === 'error') ? '✗ ' : ''}${esc(RS.riskChip(it.tl))}</span>` : ''}
-      <button type="button" class="btn" data-pa="replay" data-name="${esc(it.name)}" title="Play the screen through its states, time-compressed (5 s at most)">${r ? 'Replaying…' : 'Replay'}</button></div>
+      <button type="button" class="btn" data-pa="replay" data-name="${esc(it.name)}" title="Play the screen through its states, time-compressed (5 s at most)">${r ? 'Replaying…' : 'Replay'}</button>
+      <button type="button" class="btn" data-pa="poke" data-name="${esc(it.name)}" title="Play this screen's action now, at the simulated time and conditions of the run">Play this action</button></div>
       ${it.tl.edge ? '' : `<div class="note">${esc(it.tl.reason)}</div>`}
       ${it.miss.map(m => `<div class="pa-miss"><span>✗ ${esc(m.why)}</span> <button type="button" class="btn" data-pa="add" data-name="${esc(it.name)}" data-kind="${esc(m.kind)}">Add ${esc(m.kind)} state</button></div>`).join('')}`;
   }
@@ -131,6 +132,13 @@ const PlayApp = (() => {
     next();
   }
 
+  // A worst-found case replayed from the run bar: the screen bound to the finding's relationship (or the first live one) plays through.
+  function replayFor(row) {
+    const edge = row && row.target && row.target.type === 'edge' ? row.target.id : null;
+    const it = (row && row.screen && item(row.screen)) || PA.items.find(i => i.tl.edge && i.tl.edge.id === edge) || PA.items[0];
+    if (!it) return; PA.open = true; PA.pick = it.name; replay(it.name);
+  }
+
   // ---------- from the canvas ----------
   function popExtra(sel) {
     if (!sel || !PlayView.rt) return '';
@@ -142,7 +150,7 @@ const PlayApp = (() => {
   // ---------- clicks ----------
   async function act(b) {
     const a = b.dataset.pa, name = b.dataset.name;
-    if (a === 'replay') replay(name);
+    if (a === 'replay' || a === 'poke') replay(name);   // poke: the same play-through, at the run's current clock and conditions (the framed mockup is cross-origin, so its own button cannot be mapped)
     else if (a === 'close') { PA.open = false; draw(); }
     else if (a === 'show') { PA.open = true; PA.pick = name; if (A.active !== 'special:canvas') openSpecial('special:canvas'); draw(); }
     else if (a === 'edit') { mockupOpen(name); const it = item(name), st = it ? shownStep(it) : null; if (st && RS.stateFor(it.spec, st.kind)) { MV.state = RS.stateFor(it.spec, st.kind); renderMockups(); } }
@@ -166,5 +174,5 @@ const PlayApp = (() => {
     else if (t.matches('[data-pa-src]') && PA.pick) { MV.name = PA.pick; setSource(t.value).catch(e => console.error('Data from failed', e)); }
   });
 
-  return { checks, popExtra, sourceHtml, draw, halt, toggle, act, mkStrip, replay, state: PA };
+  return { specMap: specs, replayFor, checks, popExtra, sourceHtml, draw, halt, toggle, act, mkStrip, replay, state: PA };
 })();

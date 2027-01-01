@@ -53,7 +53,7 @@ const RuntimeScenarios = (() => {
     }
     // How long until the person is told a long run is over (worst case): the run on the element, and the d.notify relationship.
     if (isNotify(sc)) {
-      const j = rt.job(), el = [...rt.graph.nodes].find(n => n.name === sc.artifact || n.id === sc.artifact);
+      const el = [...rt.graph.nodes].find(n => n.name === sc.artifact || n.id === sc.artifact), j = el && el.rule.duration ? rt.job({ id: el.id }) : rt.job();
       if (!j || !el || el.id !== j.id) return unknown(`${sc.artifact} is not a long run the runtime knows`);
       if (!j.notify) return unknown(`nothing says how ${j.name} tells anyone it is done: no relationship has d.notify`);
       const target = toMs(m.value, m.unit);
