@@ -1,0 +1,36 @@
+{
+  "screen": "import-run",
+  "component": "ImportRun",
+  "intent": "A clerk starts the order import and sees when it has finished.",
+  "template": "list-detail",
+  "source": {
+    "relationship": "Orders API -> Import Run"
+  },
+  "data": {
+    "orders": {
+      "shape": "table",
+      "source": "POST /api/imports",
+      "sample": [
+        { "Order": "SO-1001", "Customer": "Acme Ltd", "Lines": 3, "Total": "$240.00" },
+        { "Order": "SO-1002", "Customer": "Globex", "Lines": 1, "Total": "$99.50" },
+        { "Order": "SO-1003", "Customer": "Initech", "Lines": 7, "Total": "$1,310.00" }
+      ]
+    }
+  },
+  "slots": {
+    "header": [
+      { "id": "hdr", "component": "PageHeader", "props": { "title": "Import orders" } }
+    ],
+    "header.actions": [
+      { "id": "import", "component": "Button", "props": { "label": "Import", "variant": "primary", "onClick": "startImport" } }
+    ],
+    "main": [
+      { "id": "table", "component": "DataTable", "props": { "density": "compact" }, "bind": { "rows": "orders" } }
+    ]
+  },
+  "states": {
+    "ready": { "description": "Import finished and orders listed" },
+    "waiting": { "description": "Import running" }
+  },
+  "status": "minted"
+}

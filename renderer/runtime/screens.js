@@ -1,7 +1,8 @@
 /* designc runtime: screens. What a screen of the app shows while Play runs, worked out from the runtime and the screen's spec (no ticks, no DOM):
      relationships(rt)            [{id, value, label, src, dst, name}] the model's relationships (leaf elements), what "Data from" lists
      resolve(rt, ref)             the relationship a mockup's spec.source.relationship names: its id, "From -> To: description", "From -> To", or the description
-     timeline(rt, spec, {rows})   null when the spec has no source; else {edge, steps: [{kind, atMs, ms, why}], totalMs, final, reason, mustStayOpen, rows}
+     timeline(rt, spec, {rows})   null when the spec has no source; else {edge, steps: [{kind, atMs, ms, why}], totalMs, final, reason, mustStayOpen, rows, job}
+                                  job: plain data of the long run the relationship tells about or starts, {id, name, meanS, interval, polls, delayMs, mustStayOpen, heldS, starter, alt}, else null
                                   kind is 'loading' | 'waiting' | 'ready' | 'error'. The call the person waits on is the action from the relationship's
                                   source with `rows` rows (rt.action): loading lasts that long, then ready; error when the call can fail (success < 99 %,
                                   a node that rejects with 429, a callee over the relationship's d.timeout, a node that is down); a d.notify relationship
@@ -13,6 +14,8 @@
      headline(tl)                 the step the screen rests on: the first one when the wait is longer than a person waits (PATIENCE_MS), else the last
      riskChip(tl)                 "or error · 39 % of runs" when no step is the error but a call can fail (tl.risk)
      chip(tl, step)               "loading · 168 s", "ready after 2.9 s", "error · 429 from Gateway", "waiting · 7.5 min · keep this window open"
+     running(tl, elapsedS)        the run started from the screen (tl.job, null without one): {kind: 'waiting'|'ready', elapsedS, leftS, pollsSoFar, toldAtS, text}
+     altChip(tl)                  "as push: window can close · told 55 ms after it ends": the same run told the other way
      schedule(tl, {capMs, floorMs})   the play-through: [{kind, realMs, ms}] time-compressed so the whole run takes at most capMs
      screensFor(rt, specs, target)    names of the specs fed by an edge, or by the edges into a node ({type: 'edge'|'node', id})
    Pure, no DOM, no I/O. Dual-load: <script src="runtime/screens.js"> after overlay.js, require() from tests. */
@@ -58,15 +61,19 @@ const RuntimeScreens = (() => {
   function timeline(rt, spec, { rows = 50 } = {}) {
     const ref = refOf(spec); if (ref == null) return null;
     const rel = resolve(rt, ref);
-    if (!rel) return { ref, edge: null, steps: [], totalMs: 0, final: null, reason: `the model has no relationship "${ref}"`, mustStayOpen: false, rows };
+    if (!rel) return { ref, edge: null, steps: [], totalMs: 0, final: null, reason: `the model has no relationship "${ref}"`, mustStayOpen: false, rows, job: null };
     const e = rt.graph.edges.find(x => x.id === rel.id), steps = [];
     let reason = null, mustStayOpen = false, risk = null;
-    if (e.notify) {
-      const j = rt.job({ edge: e.id });
-      if (j && j.notify) {
-        mustStayOpen = !!j.notify.mustStayOpen;
+    let job = null;
+    if (e.notify || e.starts) {   // a long run: the relationship that tells about it, or the one that starts it
+      const j = e.notify ? rt.job({ edge: e.id }) : rt.job({ id: e.dst });
+      if (j && (j.notify || e.starts)) {
+        const nt = j.notify, delay = nt ? nt.delayMs : 0, w = rt.wait({ id: j.id });
+        mustStayOpen = !!(nt && nt.mustStayOpen);
         steps.push({ kind: 'waiting', atMs: 0, ms: j.meanS * 1000, why: `${j.name} runs about ${f(j.meanS / 60, 1)} min${mustStayOpen ? '; the person polls and must keep the window open' : ''}` });
-        steps.push({ kind: 'ready', atMs: j.meanS * 1000 + j.notify.delayMs, ms: 0, why: `told ${t(j.notify.delayMs)} after it ends (${j.notify.mode})` });
+        steps.push({ kind: 'ready', atMs: j.meanS * 1000 + delay, ms: 0, why: nt ? `told ${t(delay)} after it ends (${nt.mode})` : 'the run ends' });
+        job = { id: j.id, name: j.name, meanS: j.meanS, interval: nt ? nt.interval : null, polls: nt ? nt.polls : 0, delayMs: delay, mustStayOpen, heldS: w ? w.heldS : 0, starter: w && w.starter ? w.starter.name : null,
+          alt: w && w.alt ? { mode: w.alt.mode, delayMs: w.alt.delayMs, mustStayOpen: w.alt.mustStayOpen, heldS: w.alt.heldS } : null };
       }
     } else {
       const a = rt.action({ from: e.src, items: rows }), bad = failure(rt, e), wait = bad ? bad.ms : a ? a.ms : 0;
@@ -80,7 +87,7 @@ const RuntimeScreens = (() => {
       }
     }
     const last = steps[steps.length - 1];
-    return { ref, edge: rel, steps, totalMs: last ? last.atMs : 0, final: last ? last.kind : null, reason, risk, mustStayOpen, rows };
+    return { ref, edge: rel, steps, totalMs: last ? last.atMs : 0, final: last ? last.kind : null, reason, risk, mustStayOpen, rows, job };
   }
 
   // ---------- the screen's own states ----------
@@ -119,6 +126,22 @@ const RuntimeScreens = (() => {
     return tl.steps.map(s => ({ kind: s.kind, ms: s.ms, atMs: s.atMs, realMs: Math.floor(Math.min(capMs / n, floorMs) + (s.ms / total) * spare) }));
   }
 
+  // ---------- the run started from the screen (tl.job), on the model's clock ----------
+  // elapsedS is model seconds since Start. waiting until the person is told (the run's length plus the wait to be told), then ready.
+  function running(tl, elapsedS) {
+    const j = tl && tl.job; if (!j) return null;
+    const el = Math.max(0, Number.isFinite(elapsedS) ? elapsedS : 0), toldAtS = j.meanS + j.delayMs / 1000, kind = el >= toldAtS ? 'ready' : 'waiting';
+    const pollsSoFar = j.interval > 0 ? Math.min(j.polls, Math.floor(Math.min(el, j.meanS) / j.interval)) : 0, leftS = Math.max(0, j.meanS - el);
+    const text = kind === 'ready' ? `told after ${f(toldAtS / 60, 1)} min`
+      : `waiting · ${f(Math.min(el, j.meanS) / 60, 1)} of ${f(j.meanS / 60, 1)} min${leftS <= 0 ? ' · ended, not told yet' : ''}${j.interval > 0 ? ` · poll ${f(pollsSoFar)}` : ''}${j.mustStayOpen ? ' · keep this window open' : ''}`;
+    return { kind, elapsedS: el, leftS, pollsSoFar, toldAtS, text };
+  }
+  // The same run told the other way (d.notify flipped), as one line under the chips.
+  function altChip(tl) {
+    const a = tl && tl.job && tl.job.alt; if (!a) return '';
+    return `as ${a.mode}: ${a.mustStayOpen ? 'keep this window open' : 'window can close'} · told ${a.mode === 'poll' ? '≤ ' : ''}${t(a.delayMs)} after it ends`;
+  }
+
   // ---------- from the canvas ----------
   function screensFor(rt, specs, target) {
     if (!target) return [];
@@ -126,7 +149,7 @@ const RuntimeScreens = (() => {
     return Object.entries(specs || {}).filter(([, spec]) => { const r = resolve(rt, refOf(spec)); return r && ids.has(r.id); }).map(([name]) => name).sort();
   }
 
-  const m = { PATIENCE_MS, relationships, resolve, refOf, timeline, stateKind, stateFor, missing, headline, chip, riskChip, schedule, screensFor };
+  const m = { PATIENCE_MS, relationships, resolve, refOf, timeline, stateKind, stateFor, missing, headline, chip, riskChip, schedule, running, altChip, screensFor };
   if (node) module.exports = m;
   return m;
 })();

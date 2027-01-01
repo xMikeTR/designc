@@ -565,6 +565,7 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .pa-chip { padding: 2px 8px; border: 1px solid var(--edge); border-radius: 10px; white-space: nowrap; }
 .pa-chip.on { border-color: var(--ok); font-weight: 600; }
 .pa-chip.bad { border-color: var(--err, #cf222e); color: var(--err, #cf222e); }
+.pa-alt { opacity: .6; font-style: italic; }
 .pa-then { color: var(--fg2); font-size: 11px; }
 .pa-miss { color: var(--err, #cf222e); }
 .pa-pop { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
