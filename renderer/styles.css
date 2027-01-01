@@ -399,6 +399,8 @@ pre.yamlprev{padding:6px 8px;white-space:pre-wrap}
 .su-skip,.su-check{display:flex;align-items:center;gap:6px;font-weight:400;color:var(--fg2)}
 .su-check{margin-top:10px}
 .su-env{margin-top:10px;color:var(--fg2);display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.su-keybox{display:flex;align-items:center;gap:6px;flex-basis:100%}
+.su-keywhy{flex-basis:100%;color:var(--fg2)}
 .su-env pre{flex-basis:100%;margin:4px 0 0;padding:6px 9px;background:var(--editor);border:1px solid var(--edge);border-radius:3px;user-select:text}
 .su-act{display:flex;align-items:center;gap:12px;margin-top:12px}
 .su-res{color:var(--fg2)} .su-res.ok{color:var(--ok)} .su-res.err{color:var(--err)}
@@ -562,3 +564,18 @@ a.tag.term i{font-style:normal;opacity:.7;font-weight:400}
 .pa-miss { color: var(--err, #cf222e); }
 .pa-pop { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--edge); }
 .pa-mkstrip { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--edge); display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+/* Readiness (special:readiness) */
+.rd-bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+.rd-group h3{margin-top:0}
+.rd-row{display:flex;align-items:flex-start;gap:12px;padding:8px 0;border-top:1px solid var(--edge)}
+.rd-row:first-of-type{border-top:0}
+.rd-mark{width:18px;text-align:center;font-weight:700;flex:none}
+.rd-row.ok .rd-mark{color:var(--ok)}
+.rd-row.bad .rd-mark{color:var(--err)}
+.rd-row.unk .rd-mark{color:var(--warn)}
+.rd-main{flex:1;min-width:0}
+.rd-label{font-weight:600}
+.rd-why{color:var(--fg2);margin-top:2px;user-select:text}
+.rd-act{display:flex;align-items:center;gap:8px;flex:none}
+.rd-tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:0 5px}
+.rd-link{margin:0 0 14px;color:var(--warn)}

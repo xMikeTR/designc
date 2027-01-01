@@ -122,8 +122,8 @@ async function mockupFromScreen(screen) {
   toast(`Mockup ${name} drafted from ${plural(d.skeleton.placements.length, 'control')} in the code map${notes ? `; ${plural(notes, 'control')} had no role or name and was left out` : ''}.`, 'info');
   mockupOpen(name);
 }
-async function mockupNew() {
-  const raw = await askText('Name the new screen (lower case letters, digits and hyphens)');
+async function mockupNew(preset) {
+  const raw = typeof preset === 'string' ? preset : await askText('Name the new screen (lower case letters, digits and hyphens)');
   if (raw == null) return;
   const name = Mockup.slug(raw);
   if (!Mockup.validName(name)) return toast('A screen name starts with a letter and uses lower case letters, digits and hyphens.', 'warning');
@@ -394,7 +394,7 @@ window.addEventListener('message', e => {
     MV.sel = t.list;
     if (box && t.added) box.value = `${box.value && !/\s$/.test(box.value) ? `${box.value} ` : box.value}${line}`;
     if (box && t.removed) box.value = Mockup.removeLine(box.value, t.removed);
-    MV.pick = m.id; MV.pickFor = MV.name;
+    if (t.added) { MV.pick = m.id; MV.pickFor = MV.name; } else if (MV.pick === m.id) MV.pick = null;
     mvPostSel(); if (typeof mvEdit === 'function') mvEdit(MV.name);
   } else if (d.type === 'mockup-state' && typeof d.to === 'string') { MV.state = d.to; renderMockups(); }
 });

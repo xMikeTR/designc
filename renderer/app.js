@@ -1120,7 +1120,7 @@ async function onDiskChanged(paths) {
   const any = pre => paths.some(p => p === pre || p.startsWith(pre + '/'));
   if (paths.length) A.tree = await host.tree();
   if (typeof mockupChanged === 'function' && any('mockups')) mockupChanged(paths);
-  if (paths.includes('designc.json')) { await loadSettings(); loadTelemetry(); }
+  if (paths.includes('designc.json')) { await loadSettings(); loadTelemetry(); gatherReadiness(); }
   if (any('telemetry')) loadTelemetry();
   if (paths.some(p => (p === A.cfg.model || Core.modelFiles([p], A.cfg.model).length) && !(A.buffers.get(p) || {}).dirty)) await loadModel();
   if (REG_DIRS.some(any) || any('factory') || any('work') || any('inbox') || any('verdicts') || any('procedures') || any('study') || any('parity') || any('test-scenarios') || any('domain') || any('behaviour') || any('ui') || any('features') || any(Invariants.FILE)) await loadRegistry();
@@ -2424,17 +2424,17 @@ function renderBadges() {
   const b6 = $('#badge-work'); b6.textContent = wd || ''; b6.className = 'badge' + (wd ? ' on bad' : '');
 }
 function tabTitle(id) { return tabBase(id) + (typeof playTag === 'function' ? playTag(id) : ''); }
-function tabBase(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id.split('/').pop(); }
+function tabBase(id) { return id === 'special:setup' ? 'Set up' : id === 'special:compare' ? 'Compare' : id === 'special:build' ? 'Build' : id === 'special:improve' ? 'Improve' : id === 'special:codemap' ? 'Code map' : id === 'special:canvas' ? 'Canvas' : id === 'special:deployment' ? 'Deployment' : id === 'special:topology' ? 'Agent topology' : id === 'special:work' ? 'Work' : id === 'special:review' ? 'Review' : id === 'special:study' ? 'Study' : id === 'special:parity' ? 'Parity' : id === 'special:mockups' ? 'Mockups' : id === 'special:wizard' ? 'Wizard' : id === 'special:readiness' ? 'Readiness' : id.split('/').pop(); }
 function renderTabs() {
   $('#tabs').innerHTML = A.tabs.map(id => {
-    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : 'IM'] : iconFor(id.replace(/^code:/, ''));
+    const b = A.buffers.get(id); const [cls, ch] = id.startsWith('special:') ? ['special', id === 'special:setup' ? 'SET' : id === 'special:compare' ? 'GIT' : id === 'special:build' ? 'BD' : id === 'special:codemap' ? 'AB' : id === 'special:canvas' ? 'CV' : id === 'special:deployment' ? 'DP' : id === 'special:topology' ? 'AT' : id === 'special:work' ? 'WK' : id === 'special:review' ? 'RV' : id === 'special:study' ? 'ST' : id === 'special:parity' ? 'PY' : id === 'special:mockups' ? 'MK' : id === 'special:wizard' ? 'WZ' : id === 'special:readiness' ? 'RD' : 'IM'] : iconFor(id.replace(/^code:/, ''));
     return `<div class="tab ${id === A.active ? 'active' : ''} ${b && b.dirty ? 'dirty' : ''}" data-tab="${esc(id)}" title="${esc(id)}" role="tab" aria-selected="${id === A.active}"><span class="ticon ${cls}">${esc(ch)}</span>${esc(tabTitle(id))}<button class="x" data-close="${esc(id)}" aria-label="Close ${esc(tabTitle(id))}">✕</button></div>`;
   }).join('');
   const on = $('#tabs .tab.active'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 function renderCrumbs() {
   const id = A.active;
-  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder' }[id]}</span>`
+  $('#crumbs').innerHTML = !id ? '' : id.startsWith('special:') ? `<span>${esc(A.root ? A.root.name : '')}</span>›<span>${{ 'special:build': 'Build (coding pipeline)', 'special:improve': 'Improve (evals and improvement)', 'special:codemap': 'Code map (as built)', 'special:canvas': 'Canvas (draw the design)', 'special:deployment': 'Deployment (where it runs)', 'special:topology': 'Agent topology (who calls what)', 'special:work': 'Work (items in progress)', 'special:review': 'Review (error analysis)', 'special:study': 'Study (learn before deciding)', 'special:parity': 'Parity (new app against legacy)', 'special:mockups': 'Mockups (draft a screen live)', 'special:wizard': 'Work item wizard', 'special:compare': 'Compare with revision', 'special:setup': 'Set up this folder', 'special:readiness': 'Readiness (what this folder still needs)' }[id]}</span>`
     : id.startsWith('code:@') ? id.slice(6).split('/').map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : id.startsWith('code:') ? [String(A.cfg.codebase || '').split('/').pop(), ...id.slice(5).split('/')].map(esc).join(' › ') + ' <span style="margin-left:8px">(read-only)</span>'
     : [A.root ? A.root.name : '', ...id.split('/')].map(esc).join(' › ');
@@ -2456,6 +2456,7 @@ function renderStatus() {
     ${gitStatusButton()}
     <div class="spacer"></div>
     ${pos ? `<button>${pos}</button>` : ''}${lang ? `<button>${lang}</button>` : ''}
+    ${A.ready ? `<button data-s="ready" class="${A.ready.summary.missing ? 'gate-no' : ''}" title="What designc and Factory still need in this folder">${A.ready.summary.missing ? `Setup: ${A.ready.summary.missing} missing` : 'Ready'}</button>` : ''}
     ${A.settingsPending ? '<button data-s="approve" title="designc.json names addresses that would receive secrets or programs to run. Review and approve them.">Approve settings</button>' : ''}
     <button data-s="tel" title="Langfuse telemetry (click to refresh)">${A.tel.loading ? 'Langfuse: loading…' : A.tel.error ? (A.tel.error.error === 'not_configured' ? 'Langfuse: off' : 'Langfuse: error') : A.tel.meta ? `Langfuse${A.tel.meta.source === 'sample' ? ' (sample)' : ''}: ${plural(A.tel.runs.length, 'run')}` : 'Langfuse: off'}</button>
     <button data-s="llm" title="Model gateway for grill-me and drafting">${esc(llm)}</button>
@@ -3336,7 +3337,7 @@ function chipsSvg(n, chips) {
 }
 
 // ---------------------------------------------------------------- dashboards (Build / Improve)
-function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
+function renderSpecial() { const el = $('#special'); if (A.active === 'special:setup') return renderSetup(); if (A.active === 'special:codemap') return renderCodemap(); if (A.active === 'special:canvas') return renderCanvasView(); if (A.active === 'special:deployment') return renderDeployment(); if (A.active === 'special:topology') return renderTopology(); if (A.active === 'special:work') return renderWork(); if (A.active === 'special:review') return renderReview(); if (A.active === 'special:study') return renderStudy(); if (A.active === 'special:parity') return renderParity(); if (A.active === 'special:mockups') return renderMockups(); if (A.active === 'special:wizard') return renderWizard(); if (A.active === 'special:compare') return renderCompare(); if (A.active === 'special:readiness') return renderReadiness(); el.innerHTML = A.active === 'special:build' ? buildDash() : improveDash(); }
 
 // ---------------------------------------------------------------- views: canvas (designc-canvas)
 function ensureModelBuffer() {
@@ -3804,6 +3805,7 @@ document.addEventListener('click', async e => {
       return loadTelemetry();
     }
     if (d.s === 'approve') return approveSettings();
+    if (d.s === 'ready') return openSpecial('special:readiness');
     if (d.s === 'tel') { if (A.tel.error && A.tel.error.needsApproval) return approveSettings(); if (A.tel.error && A.tel.error.error === 'not_configured') return openSetup(); if (A.tel.error) toast(telErrorText(A.tel.error), 'warning'); return loadTelemetry(); }
     if (d.s === 'folder') return showActivity('explorer');
   }
@@ -3820,8 +3822,9 @@ document.addEventListener('click', async e => {
   if (a === 'freeze') return freezeHandover();
   if (a === 'work') return showActivity('work');
   if (a === 'suggestcode') return suggestCodeAreas(d.el);
-  if (a === 'setupux') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-ux'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
-  if (a === 'factoryrefs') return openSetup().then(() => setTimeout(() => { const s = document.getElementById('suSec-references'); if (s) s.scrollIntoView({ block: 'start' }); }, 50));
+  if (a === 'setupux') return openSetupAt('ux');
+  if (a === 'factoryrefs') return openSetupAt('references');
+  if (a === 'readiness') return openSpecial('special:readiness');
   if (a === 'dispatch') return dispatchHandover(d.id);
   if (a === 'compilecontracts') return compileContracts();
   if (a === 'togglewarn') { A.warnOpen = !A.warnOpen; return renderSidebar(); }
@@ -3967,6 +3970,7 @@ async function onFolder(info) {
   A.root = info; if (typeof mvReset === 'function') mvReset(); A.testDeps = null; A.tree = await host.tree();
   // The folder the pages were imported from last time, for this registry (main remembers it; null when none or gone).
   A.importDir = await host.importRemembered().catch(() => null); A.concerns = {};
+  A.ready = null;
   await reloadAll();
   lspStart();
   if (A.model.elements.size || A.model.errors.length) await openFile(A.cfg.model); else activate(null);
@@ -3979,6 +3983,7 @@ async function onFolder(info) {
   document.querySelectorAll('#activity button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.act === start)));
   renderAll();
   gitRefresh();
+  gatherReadiness();
 }
 
 // ---------------------------------------------------------------- boot

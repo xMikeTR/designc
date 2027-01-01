@@ -110,3 +110,15 @@ test('mockup: protocol reads the project tokens, else the named registry; a bad 
     assert.match(serve(root, 'mockup://m/look-me?tokens=pack', opts).body, /--dc-radius-md:3px/, 'the project file wins');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('validValue: a font family with an unbalanced quote is refused', () => {
+  for (const v of ['"Segoe UI, sans-serif', "'Segoe UI, sans-serif", 'a"b', `"a' b`]) assert.notEqual(Mockup.validValue('fontFamily.body', v), null, v);
+  assert.equal(Mockup.validValue('fontFamily.body', `'Segoe UI', "Open Sans", serif`), null);
+});
+
+test('keepPlan: a {value, unit} token is written back as {value:number, unit}', () => {
+  const text = JSON.stringify({ radius: { md: { $type: 'dimension', $value: { value: 6, unit: 'px' } } } });
+  const p = Mockup.keepPlan({ tokensText: text, look: { 'radius.md': '1.5rem' } });
+  assert.deepEqual(JSON.parse(p.text).radius.md.$value, { value: 1.5, unit: 'rem' });
+  assert.equal(JSON.parse(p.text).radius.md.$type, 'dimension');
+});

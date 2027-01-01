@@ -38,17 +38,31 @@ function mvTokens() {
   if (A.tokens != null) { const doc = parse(A.tokens); return doc ? { doc, text: A.tokens, source: 'project' } : null; }
   const pin = Ui.latestPin(A.ledger || []), t = MV.tok;
   if (!pin || !pin.registry) return null;
-  if (!t || t.root !== mvRootKey() || t.registry !== pin.registry) {
+  const key = `${pin.registry}\n${JSON.stringify(pin)}`;
+  if (!t || t.root !== mvRootKey() || t.key !== key) {
     const root = mvRootKey(), registry = pin.registry;
-    MV.tok = { root, registry, text: null, loading: true };
-    const apply = text => { if (root !== mvRootKey()) return; MV.tok = { root, registry, text }; if (text != null) { MV.rev++; renderMockups(); } };
+    MV.tok = { root, registry, key, text: null, loading: true };
+    const apply = text => { if (root !== mvRootKey() || !MV.tok || MV.tok.key !== key) return; MV.tok = { root, registry, key, text }; if (text != null) { MV.rev++; renderMockups(); } };
     host.registryRead(registry, MV_TOKENS).then(text => { apply(text); return text; }, () => { apply(null); return null; }).catch(e => console.error('mockup tokens failed', e));
     return null;
   }
   const doc = t.text != null ? parse(t.text) : null;
   return doc ? { doc, text: t.text, source: 'registry', registry: t.registry } : null;
 }
-const mvHex = v => { const t = String(v).trim().toLowerCase(); return /^#[0-9a-f]{6}$/.test(t) ? t : /^#[0-9a-f]{3}$/.test(t) ? `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}` : '#000000'; };
+// A CSS colour as #rrggbb: the canvas turns any colour the browser knows (names, rgb(), hsl()) into hex; '#000000' when it is not one.
+const mvHex = v => {
+  const t = String(v).trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(t)) return t;
+  if (/^#[0-9a-f]{3}$/.test(t)) return `#${t[1]}${t[1]}${t[2]}${t[2]}${t[3]}${t[3]}`;
+  try {
+    const g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000000'; g.fillStyle = t;
+    const r = String(g.fillStyle).toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(r)) return r;
+    const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(r);
+    if (m) return `#${[m[1], m[2], m[3]].map(x => Number(x).toString(16).padStart(2, '0')).join('')}`;
+  } catch { /* no canvas: fall through */ }
+  return '#000000';
+};
 const mvLen = v => { const m = /^(\d+(?:\.\d+)?)(px|rem|em|%)?$/.exec(String(v).trim()); return m ? { n: m[1], u: m[2] || '' } : { n: '', u: 'px' }; };
 function mvLookHtml(spec, dis) {
   const tk = mvTokens();
@@ -62,7 +76,7 @@ function mvLookHtml(spec, dis) {
     else if (f.kind === 'length' || f.kind === 'space') {
       const { n, u } = mvLen(f.value), units = f.kind === 'space' ? ['', 'px', 'rem', 'em'] : ['px', 'rem', 'em', '%'];
       ctl = `<span class="mk-len"><input type="number" min="0" step="any" data-me="look-n" data-key="${esc(f.key)}" data-kind="${esc(f.kind)}" aria-label="${esc(f.key)}" value="${esc(n)}"${dis}><select data-me="look-u" data-key="${esc(f.key)}" data-kind="${esc(f.kind)}" aria-label="${esc(f.key)} unit"${dis}>${units.map(x => `<option value="${x}" ${x === u ? 'selected' : ''}>${x || 'step'}</option>`).join('')}</select></span>`;
-    } else ctl = `<select ${a}${dis}>${f.kind === 'density' ? `<option value="">default</option>` : ''}${[...new Set([...(f.kind === 'density' ? [] : [f.base]), ...(f.options || []), ...(f.changed || f.kind === 'density' ? [f.value] : [])])].filter(x => x !== '' || f.kind === 'density').map(x => `<option ${x === f.value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+    } else ctl = `<select ${a}${dis}>${f.kind === 'density' ? `<option value="">default</option>` : ''}${[...new Set([...(f.kind === 'density' ? [] : [f.base]), ...(f.options || []), ...(f.changed || f.kind === 'density' ? [f.value] : [])])].filter(x => x !== '').map(x => `<option ${x === f.value ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
     return `<label class="mk-f mk-look${f.changed ? ' on' : ''}"><span>${esc(f.key)}${f.changed ? ' <b class="tag warning">changed</b>' : ''}</span>${ctl}${f.changed ? `<button class="btn" data-me="look-reset" data-key="${esc(f.key)}" title="Back to the tokens file's value"${dis}>Reset</button>` : ''}</label>`;
   }).join('');
   const n = Object.keys(spec.look || {}).length;
@@ -103,7 +117,7 @@ function mvLookSet(t) {
     v = n === '' ? '' : `${n}${u}`;
   } else v = t.value;
   const tk = mvTokens(), f = tk ? Mockup.lookFields(tk.doc, {}).find(x => x.key === key) : null;
-  if (f && kind !== 'density' && v.toLowerCase() === String(f.base).toLowerCase()) v = '';
+  if (f && kind !== 'density' && (kind === 'color' ? mvHex(v) === mvHex(f.base) : v.toLowerCase() === String(f.base).toLowerCase())) v = '';
   mvEditApply(s => MockupEdit.setLook(s, key, v), { pick: undefined });
 }
 
@@ -125,6 +139,8 @@ function mvEdit(name) {
   const slotOpts = (cur) => slots.map(s => `<option value="${esc(s.path)}" ${s.path === cur ? 'selected' : ''}>${esc(s.path)}</option>`).join('');
   const cats = [...new Set(pal.map(p => p.category))];
   const addSlot = form.slot && slots.some(s => s.path === form.slot) ? form.slot : (sel ? sel.slot : (slots[0] || {}).path);
+  const canRef = !!(sel && sel.slot === addSlot), want = form.at || (sel ? 'after' : 'end'), atSel = want !== 'end' && !canRef ? 'end' : want;
+  if (form.at && form.at !== atSel) form.at = atSel;
   let h = `<div class="mk-edit-h"><b>Edit</b>${locked ? ' <span class="hint">Agreed, so read-only.</span>' : ' <span class="hint">Changes are written at once. Undo steps back.</span>'}</div>`;
   if (MV.editError) h += `<div class="note mk-edit-err" role="alert">${esc(MV.editError)}</div>`;
   if (MV.notice) h += `<div class="note mk-edit-note" role="status">${esc(MV.notice)}</div>`;
@@ -154,7 +170,7 @@ function mvEdit(name) {
     <label class="mk-f">Component<select data-me="comp" aria-label="Component to add"${dis}>${cats.map(cat => `<optgroup label="${esc(cat || 'other')}">${pal.filter(p => p.category === cat).map(p => `<option value="${esc(p.name)}" ${p.name === form.comp ? 'selected' : ''} title="${esc(p.description)}">${esc(p.name)}${p.isNew ? ' (new)' : ''}</option>`).join('')}</optgroup>`).join('') || '<option value="">No pack: type a name</option>'}</select></label>
     <label class="mk-f">or a new component name<input data-me="custom" value="${esc(cust)}" placeholder="for example Heatmap" aria-label="New component name"${dis}></label>
     <label class="mk-f">Slot<select data-me="slot" aria-label="Slot to add to"${dis}>${slotOpts(addSlot)}</select></label>
-    <label class="mk-f">Position<select data-me="at" aria-label="Position"${dis}>${[['end', 'End of the slot'], ['before', 'Before the selected'], ['after', 'After the selected']].map(([v, l]) => `<option value="${v}" ${form.at === v || (!form.at && v === (sel ? 'after' : 'end')) ? 'selected' : ''} ${v !== 'end' && !(sel && sel.slot === addSlot) ? 'disabled' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="mk-f">Position<select data-me="at" aria-label="Position"${dis}>${[['end', 'End of the slot'], ['before', 'Before the selected'], ['after', 'After the selected']].map(([v, l]) => `<option value="${v}" ${v === atSel ? 'selected' : ''} ${v !== 'end' && !(sel && sel.slot === addSlot) ? 'disabled' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn primary" data-me="add"${dis}>Add</button>
     <datalist id="mkComps">${pal.map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
     <div class="hint">The frame draws labelled boxes and real controls from each placement, not the pack's own components. Turn on Real components to see those.</div>`;
@@ -167,7 +183,8 @@ function mvEditAdd() {
   const comp = (el.querySelector('[data-me=custom]').value.trim() || el.querySelector('[data-me=comp]').value).trim();
   const slot = el.querySelector('[data-me=slot]').value, at = el.querySelector('[data-me=at]').value;
   if (!comp) { MV.editError = 'Pick a component, or type a name for a new one.'; return mvEdit(MV.name); }
-  const ref = MV.pick && at !== 'end' ? MV.pick : null;
+  const sel = MV.pick ? MockupEdit.find(MV.cache[MV.name].spec, MV.pick) : null;
+  const ref = sel && sel.slot === slot && at !== 'end' ? MV.pick : null;
   MV.form = { ...MV.form, custom: '' };
   mvEditApply(s => MockupEdit.add(s, { component: comp, slot, ref, where: ref ? at : 'end', manifest: mvManifest(comp) }));
 }
@@ -194,7 +211,10 @@ document.addEventListener('change', e => {
     mvEditApply(s => MockupEdit.switchTemplate(s, t.value, tpl || null));
   } else if (a === 'moveslot' && id) mvEditApply(s => MockupEdit.moveToSlot(s, id, t.value));
   else if (a === 'component' && id) { if (t.value.trim()) mvEditApply(s => MockupEdit.setProps(s, id, {}, { component: t.value.trim() })); }
-  else if (a === 'prop' && id) mvEditApply(s => MockupEdit.setProps(s, id, { [t.dataset.key]: t.value }, { types: { [t.dataset.key]: t.dataset.type } }));
+  else if (a === 'prop' && id) {
+    const sp = MockupEdit.find(MV.cache[MV.name].spec, id), m = sp && mvManifest(sp.pl.component), mp = m && m.props && m.props[t.dataset.key];
+    mvEditApply(s => MockupEdit.setProps(s, id, { [t.dataset.key]: t.value }, { types: { [t.dataset.key]: t.dataset.type }, enums: mp && Array.isArray(mp.values) ? { [t.dataset.key]: mp.values } : {} }));
+  }
   else if (a === 'source') mvEditApply(s => MockupEdit.setSource(s, t.value));
   else if (a === 'look' || a === 'look-n' || a === 'look-u') mvLookSet(t);
   else if (a === 'locator' && id) mvEditApply(s => MockupEdit.setLocator(s, id, t.value));

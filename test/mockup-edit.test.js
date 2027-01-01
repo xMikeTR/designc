@@ -131,3 +131,28 @@ test('setLocator: renames the control, keeps the role, leaves a placement withou
   assert.deepEqual(ME.setLocator(withLoc, 'go', ' ').spec.slots.main[0].locator, { role: 'button', name: 'Save' });
   assert.equal(ME.setLocator(withLoc, 'tbl', 'x').spec.slots.main[1].locator, undefined);
 });
+
+test('withIds: explicit ids are reserved before implicit ones are given', () => {
+  const s = { slots: { main: [{ component: 'A' }, { component: 'B' }], side: [{ id: 'main-2', component: 'C' }] } };
+  const o = ME.withIds(s);
+  assert.equal(o.slots.side[0].id, 'main-2');
+  assert.equal(o.slots.main[0].id, 'main-1');
+  assert.notEqual(o.slots.main[1].id, 'main-2');
+});
+
+test('no-op operations return the original spec', () => {
+  const s = { slots: { main: [{ component: 'A' }, { component: 'B', locator: { role: 'button', name: 'Go' } }], side: [] } };
+  assert.equal(ME.moveBy(s, 'main-1', -1).spec, s);
+  assert.equal(ME.moveBy(s, 'main-2', 1).spec, s);
+  assert.equal(ME.setLocator(s, 'main-2', '  ').spec, s);
+  assert.equal(ME.moveToSlot(s, 'main-2', 'main').spec, s);
+  assert.equal(ME.moveToSlot(s, 'main-1', 'main', { ref: 'main-2', where: 'before' }).spec, s);
+  assert.notEqual(ME.moveToSlot(s, 'main-1', 'main').spec, s);
+});
+
+test('fieldsFor: props outside the manifest are typed from their value; enum choices map back to typed values', () => {
+  const f = ME.fieldsFor({ props: {} }, { props: { n: 3, b: true, s: 'x', o: { a: 1 } } });
+  assert.deepEqual(f.map(x => x.type), ['number', 'boolean', 'string', 'other']);
+  const r = ME.setProps({ slots: { m: [{ id: 'p', component: 'C' }] } }, 'p', { size: '2' }, { types: { size: 'enum' }, enums: { size: [1, 2, 3] } });
+  assert.strictEqual(r.spec.slots.m[0].props.size, 2);
+});

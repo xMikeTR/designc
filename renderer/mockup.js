@@ -158,7 +158,7 @@ const Mockup = (() => {
     if (kind === 'color') return /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) || /^(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-z.\s,%/-]+\)$/i.test(t) || COLOR_NAMES.has(t.toLowerCase()) ? null : `${key}: "${t}" is not a colour (use #rrggbb, rgb(), hsl() or a basic colour name)`;
     if (kind === 'length') return /^(?:0|\d+(?:\.\d+)?(?:px|rem|em|%))$/.test(t) ? null : `${key}: "${t}" is not a length (a number with px, rem or em)`;
     if (kind === 'space') return /^(?:\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:px|rem|em))$/.test(t) ? null : `${key}: "${t}" is not a spacing (a step number, or a length)`;
-    if (kind === 'family') return /^[A-Za-z0-9 ,'"_-]+$/.test(t) ? null : `${key}: "${t}" is not a list of font family names`;
+    if (kind === 'family') return /^[A-Za-z0-9 ,'"_-]+$/.test(t) && !/['"]/.test(t.replace(/'[^']*'|"[^"]*"/g, '')) ? null : `${key}: "${t}" is not a list of font family names`;
     return /^[a-z][a-z-]*$/.test(t) ? null : `${key}: "${t}" is not a density name`;
   }
   // A token value as plain CSS: a unitless space step is four pixels (the pack's space steps 0..8), a unitless 0 is 0.
@@ -246,7 +246,11 @@ const Mockup = (() => {
       let node = doc; for (const part of key.split('.')) node = isMap(node) ? node[part] : undefined;
       if (!isMap(node) || !('$value' in node)) { skipped.push(`${key}: not in the tokens file, so it stays in the mockup`); continue; }
       const from = isMap(node.$value) && 'value' in node.$value ? `${node.$value.value}${node.$value.unit || ''}` : String(node.$value), to = String(v).trim();
-      if (from !== to) { changes.push({ key, from, to }); node.$value = to; }
+      if (from !== to) {
+        changes.push({ key, from, to });
+        const m = isMap(node.$value) ? /^(\d+(?:\.\d+)?)([a-z%]*)$/i.exec(to) : null;
+        node.$value = m ? { ...node.$value, value: Number(m[1]), unit: m[2] } : to;
+      }
     }
     return { changes, skipped, text: changes.length ? JSON.stringify(doc, null, 2) + '\n' : null };
   }

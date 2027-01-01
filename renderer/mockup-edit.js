@@ -15,13 +15,17 @@ const MockupEdit = (() => {
   function withIds(spec) {
     const out = clone(spec), used = new Set();
     out.slots = isMap(out.slots) ? out.slots : {};
+    for (const list of Object.values(out.slots)) if (Array.isArray(list)) for (const pl of list) if (isMap(pl) && typeof pl.id === 'string' && pl.id) used.add(pl.id);
+    const seen = new Set();
     for (const [slot, list] of Object.entries(out.slots)) {
       if (!Array.isArray(list)) continue;
       list.forEach((pl, i) => {
         if (!isMap(pl)) return;
+        const explicit = typeof pl.id === 'string' && pl.id;
+        if (explicit && !seen.has(pl.id)) { seen.add(pl.id); return; }
         let id = idOf(pl, slot, i), n = 2; const base = id;
         while (used.has(id)) id = `${base}-${n++}`;
-        used.add(id); pl.id = id;
+        used.add(id); seen.add(id); pl.id = id;
       });
     }
     return out;
@@ -91,7 +95,7 @@ const MockupEdit = (() => {
     const out = withIds(spec), at = locate(out, id);
     if (!at) return { error: `There is no placement ${id}.` };
     const j = at.i + (dir < 0 ? -1 : 1);
-    if (j < 0 || j >= at.l.length) return { spec: out, moved: false };
+    if (j < 0 || j >= at.l.length) return { spec, moved: false };
     [at.l[at.i], at.l[j]] = [at.l[j], at.l[at.i]];
     return { spec: out, moved: true };
   }
@@ -104,6 +108,7 @@ const MockupEdit = (() => {
     const dest = Array.isArray(out.slots[slot]) ? out.slots[slot] : (out.slots[slot] = []);
     let to = dest.length;
     if (ref && where !== 'end') { const i = dest.findIndex(p => isMap(p) && p.id === ref); if (i >= 0) to = where === 'before' ? i : i + 1; }
+    if (at.l === dest && to === at.i) return { spec };
     dest.splice(to, 0, pl);
     return { spec: out };
   }
@@ -126,13 +131,14 @@ const MockupEdit = (() => {
   }
   // setProps(spec, id, patch, {component}): a prop set to '' or null is removed; the others are set. A value that parses as a number or true/false
   // stays text unless the manifest says otherwise (types: {prop: 'number'|'boolean'|...}). component renames the placement's component.
-  function setProps(spec, id, patch = {}, { component = null, types = {} } = {}) {
+  function setProps(spec, id, patch = {}, { component = null, types = {}, enums = {} } = {}) {
     const out = withIds(spec), at = locate(out, id);
     if (!at) return { error: `There is no placement ${id}.` };
     const pl = at.l[at.i], props = isMap(pl.props) ? { ...pl.props } : {};
     for (const [k, v] of Object.entries(patch)) {
       if (v === '' || v === null || v === undefined) { delete props[k]; continue; }
       const t = types[k];
+      if (Array.isArray(enums[k])) { const x = enums[k].find(e => String(e) === String(v)); props[k] = x !== undefined ? x : v; continue; }
       props[k] = t === 'number' && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : t === 'boolean' ? v === true || v === 'true' : v;
     }
     if (Object.keys(props).length) pl.props = props; else delete pl.props;
@@ -145,7 +151,7 @@ const MockupEdit = (() => {
     const out = withIds(spec), at = locate(out, id);
     if (!at) return { error: `There is no placement ${id}.` };
     const pl = at.l[at.i];
-    if (!isMap(pl.locator) || !String(name || '').trim()) return { spec: out };
+    if (!isMap(pl.locator) || !String(name || '').trim()) return { spec };
     pl.locator = { ...pl.locator, name: String(name) };
     return { spec: out };
   }
@@ -187,7 +193,7 @@ const MockupEdit = (() => {
       seen.add(k);
       out.push({ key: k, type: p.type === 'enum' ? 'enum' : p.type === 'number' || p.type === 'boolean' || p.type === 'string' ? p.type : 'other', values: Array.isArray(p.values) ? p.values : [] });
     }
-    for (const k of Object.keys(isMap(pl && pl.props) ? pl.props : {})) if (!seen.has(k)) out.push({ key: k, type: 'string', values: [] });
+    for (const k of Object.keys(isMap(pl && pl.props) ? pl.props : {})) if (!seen.has(k)) { const v = pl.props[k]; out.push({ key: k, type: typeof v === 'number' || typeof v === 'boolean' ? typeof v : typeof v === 'string' ? 'string' : 'other', values: [] }); }
     return out;
   }
   // setLook(spec, key, value): spec.look[key] = value; '' or null removes the override (and spec.look when it is empty). The value is checked as plain CSS.
