@@ -226,6 +226,8 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' };
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  // The Play window is as locked as this one: it cannot navigate or open windows of its own.
+  win.webContents.on('did-create-window', child => { child.webContents.on('will-navigate', e => e.preventDefault()); child.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); });
   // Headless screenshots for CI/docs: DESIGNC_SNAPSHOT=prefix, DESIGNC_STEPS=JSON array of renderer scripts.
   if (process.env.DESIGNC_SNAPSHOT) {
     const wait = ms => new Promise(r => setTimeout(r, ms));
