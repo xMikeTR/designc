@@ -74,6 +74,54 @@ test('read: App Insights tables, strings coerced by column type, calibrates like
   assert.deepEqual(ts.requests.map(r => r.duration), [1500, 86400000]);
 });
 
+// ---- gateway logs: a Log Analytics workspace next to the App Insights app ----
+const WS = '99999999-8888-4777-8666-555555555555';
+const GWROW = { TimeGenerated: '2026-09-01T08:00:00Z', ApiId: 'quotes-api', OperationId: 'get-quote', CorrelationId: 'c-1', ResponseCode: 200, BackendResponseCode: 200, TotalTime: 30, BackendTime: 20, IsRequestSuccess: true };
+test('validate: the workspace is a GUID, nothing else, and is a known key', () => {
+  assert.deepEqual(Live.validate('appinsights', { app: GUID, workspace: WS }), { ok: true, cfg: { days: 28, app: GUID, workspace: WS } });
+  assert.equal(Live.validate('appinsights', { app: GUID, workspace: WS.toUpperCase() }).ok, true);
+  for (const bad of ['', 'my-workspace', '--flag', '-' + WS, WS + ' x', WS + ';ls', 5, null, {}, [WS]]) assert.match(Live.validate('appinsights', { app: GUID, workspace: bad }).error, /calibration\.appinsights\.live\.workspace must be the Log Analytics workspace ID \(a GUID\)/, JSON.stringify(bad));
+  assert.match(Live.validate('snowflake', { connection: 'c', workspace: WS }).error, /workspace is not a setting/);
+});
+test('plan: without a workspace the two commands are unchanged; with one a third, the gateway query, follows', () => {
+  const two = Live.plan('appinsights', { app: 'my-app', resourceGroup: 'rg-1', days: 7 });
+  assert.equal(two.length, 2);
+  const three = Live.plan('appinsights', { app: 'my-app', resourceGroup: 'rg-1', days: 7, workspace: WS });
+  assert.equal(three.length, 3);
+  assert.deepEqual(three.slice(0, 2), two);   // byte for byte
+  assert.deepEqual(three[2].args, ['monitor', 'log-analytics', 'query', '-w', WS, '--timespan', 'P7D', '--analytics-query', 'ApiManagementGatewayLogs | project TimeGenerated, ApiId, OperationId, CorrelationId, ResponseCode, BackendResponseCode, TotalTime, BackendTime, IsRequestSuccess | take 500000', '-o', 'json']);
+  assert.equal(three[2].file, 'az');
+  assert.equal(three[2].display, `az monitor log-analytics query -w ${WS} --timespan P7D --analytics-query "ApiManagementGatewayLogs | project TimeGenerated, ApiId, OperationId, CorrelationId, ResponseCode, BackendResponseCode, TotalTime, BackendTime, IsRequestSuccess | take 500000" -o json`);
+  assert.ok(Live.plan('appinsights', { app: GUID, workspace: WS, days: 90 })[2].args.includes('P90D'));
+});
+test('summary: the approval text shows the gateway command in full as well', () => {
+  const s = Live.summary(Live.plan('appinsights', { app: GUID, workspace: WS }));
+  assert.match(s, /^az monitor app-insights query --apps 0{8}-.*requests \|/);
+  assert.ok(s.includes(`az monitor log-analytics query -w ${WS} --timespan P28D --analytics-query "ApiManagementGatewayLogs | project `));
+  assert.match(s, /\.\.\.and 1 more call like it, for other days$/);
+  assert.equal(Live.summary(Live.plan('appinsights', { app: GUID })).includes('log-analytics'), false);
+});
+test('read: gateway logs as an array of rows (typed JSON or strings coerced), or as {tables}; count and notes include them', () => {
+  const [rq, dp] = azOut();
+  const a = Live.read('appinsights', [rq, dp, JSON.stringify([GWROW, { ...GWROW, ResponseCode: '502', TotalTime: '7', IsRequestSuccess: 'false', TableName: 'PrimaryResult' }, 5, null, [1]])]);
+  assert.equal(a.gatewayLogs.length, 2);
+  assert.deepEqual(a.gatewayLogs[0], GWROW);
+  assert.strictEqual(a.gatewayLogs[1].ResponseCode, 502); assert.strictEqual(a.gatewayLogs[1].TotalTime, 7); assert.strictEqual(a.gatewayLogs[1].IsRequestSuccess, false);
+  const cols = Object.keys(GWROW), types = { TimeGenerated: 'datetime', ResponseCode: 'int', BackendResponseCode: 'int', TotalTime: 'long', BackendTime: 'long', IsRequestSuccess: 'bool' };
+  const t = Live.read('appinsights', [rq, dp, JSON.stringify({ tables: [{ name: 'PrimaryResult', columns: cols.map(name => ({ name, type: types[name] || 'string' })), rows: [cols.map(c => String(GWROW[c]))] }] })]);
+  assert.deepEqual(t.gatewayLogs, [GWROW]);
+  assert.equal(Live.count('appinsights', a), a.requests.length + a.dependencies.length + 2);
+  assert.deepEqual(Live.read('appinsights', [rq, dp, '[]']).gatewayLogs, []);
+  assert.throws(() => Live.read('appinsights', [rq, dp, '{}']), /no result table/);
+  assert.throws(() => Live.read('appinsights', [rq, dp, 'nope']), /did not print JSON/);
+  const big = JSON.stringify(Array.from({ length: 500000 }, () => ({ ApiId: 'a' })));
+  assert.deepEqual(Live.notes('appinsights', [table([], ['id']), table([], ['id']), big]), ['gatewayLogs truncated at 500,000 rows: lower days']);
+});
+test('read without a workspace has no gatewayLogs key at all', () => {
+  assert.equal('gatewayLogs' in Live.read('appinsights', azOut()), false);
+  assert.equal(Live.count('appinsights', Live.read('appinsights', azOut())), Live.read('appinsights', azOut()).requests.length + Live.read('appinsights', azOut()).dependencies.length);
+});
+
 test('read: Snowflake rows, upper-case keys, numbers and times coerced', () => {
   const rows = Live.read('snowflake', snowOut());
   assert.strictEqual(rows[0].EXECUTION_TIME, J('snowflake-query-history-sample.json').rows[0].EXECUTION_TIME);
@@ -103,6 +151,20 @@ const ELS = [EL('pricingApi', 'service', { 'd.telemetry.service': 'pricing-api' 
 const runner = outs => { const calls = []; const run = async (file, args, o) => { calls.push({ file, args, timeout: o.timeout }); const out = outs.shift(); if (out instanceof Error) throw out; return { stdout: out }; }; run.calls = calls; return run; };
 const SET = { calibration: { appinsights: { live: { app: GUID } }, snowflake: { live: { connection: 'work', days: 14 } }, newrelic: { live: { account: '7', days: 2 } } } };
 
+test('refresh live with a workspace: three commands, the approval lists the gateway command, and the gateway rows calibrate the apim element', async () => {
+  const root = tmp(), shown = [], set = { calibration: { appinsights: { live: { app: GUID, workspace: WS } } } };
+  const gw = JSON.stringify([{ ...GWROW, ApiId: 'quotes-api' }, { ...GWROW, CorrelationId: 'c-2', TotalTime: 50, BackendTime: 30 }]);
+  const run = runner([...azOut(), gw]);
+  const els = [...ELS, EL('gw', 'apim', { 'd.telemetry.apim.api': 'quotes-api' })];
+  const r = await Io.refresh(root, set, 'appinsights', els, [], { live: true, run, approve: async d => { shown.push(d); return null; } });
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  assert.deepEqual(run.calls.map(c => c.args.slice(0, 3).join(' ')), ['monitor app-insights query', 'monitor app-insights query', 'monitor log-analytics query']);
+  assert.ok(shown[0].includes(`az monitor log-analytics query -w ${WS} `));
+  const live = JSON.parse(fs.readFileSync(path.join(root, 'telemetry/appinsights-live.json'), 'utf8'));
+  assert.equal(live.gatewayLogs.length, 2);
+  assert.equal(r.live.n, live.requests.length + live.dependencies.length + 2);
+  assert.ok(r.file.elements.gw && r.file.elements.gw.latency, 'the gateway element is measured: ' + JSON.stringify(r.file.elements));
+});
 test('refresh live: the CLI output is written to telemetry/<source>-live.json and calibrated; approval sees the exact command', async () => {
   const root = tmp(), run = runner(azOut()), shown = [];
   const r = await Io.refresh(root, SET, 'appinsights', ELS, [], { live: true, run, approve: async d => { shown.push(d); return null; } });
@@ -173,6 +235,7 @@ test('trust-settings: a live block is a program item for the calibrationLive fea
   assert.equal(TS.pending(p, 'calibrationLive', 'calibration.snowflake').length, 1);
   assert.equal(TS.pending(p, 'calibrationLive', 'calibration.appinsights')[0].kind, 'program');
   assert.notEqual(TS.hash(SET), TS.hash({ calibration: { appinsights: { sampleFile: 'x' } } }));
+  assert.notEqual(TS.hash(SET), TS.hash({ calibration: { ...SET.calibration, appinsights: { live: { app: GUID, workspace: WS } } } }));   // adding a gateway workspace asks again
   assert.notEqual(TS.hash(SET), TS.hash({ calibration: { ...SET.calibration, snowflake: { live: { connection: 'other' } } } }));
   assert.equal(TS.hash({ calibration: { snowflake: { sampleFile: 'a.json' } } }), TS.hash({}));   // a sample file alone is not sensitive
 });
