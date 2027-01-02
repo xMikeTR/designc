@@ -174,6 +174,7 @@ const RuntimeExplore = (() => {
       const run = new Map(cond.jobs.map(j => [j.id, j.leftS]));
       for (const n of g.nodes) if (n.rule.duration) v.s[n.id].runLeft = run.get(n.id) || 0;
       E.applyHolds(g, v);
+      CA.coldAll(g, v);   // scenarios are judged on the not-cached figure whatever the hour
       for (const id of coldIds) CA.cold(g, v, id);
       return v;
     };

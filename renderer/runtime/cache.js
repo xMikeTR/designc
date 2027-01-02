@@ -66,7 +66,7 @@ const RuntimeCache = (() => {
     if (c.stated != null) return { hit: c.stated / 100, source: 'stated', rpk: null, why: 'measured and stated in the model' };
     const t = Number.isFinite(traffic) ? Math.max(0, traffic) : 0;
     if (isBrowser(c)) {
-      if (!(c.keep >= 0) || !(c.keysEach > 0) || !(c.people > 0)) return unknown('a browser cache needs d.cache.keep, d.cache.keys.each and d.people');
+      if (!Number.isFinite(c.keep) || !(c.keep >= 0) || !(c.keysEach > 0) || !(c.people > 0)) return unknown('a browser cache needs d.cache.keep, d.cache.keys.each and d.people');
       const visits = t / c.people / c.keysEach;
       return { hit: 1 - Math.exp(-visits * c.keep), source: 'estimated', rpk: visits, why: `each person opens a key ${fmt(visits * 60, 2)} times a minute and the answer is kept ${fmt(c.keep)} s after the last screen closes` };
     }
@@ -87,7 +87,7 @@ const RuntimeCache = (() => {
   }
   // The time and success of a call through the cache, from the call as it would be without: a hit costs the lookup, a miss the lookup and the call.
   function apply(e, es, t, S) {
-    if (!e.cache) return { t, S };
+    if (!e.cache || !known(e.cache)) return { t, S };
     const h = es.hit || 0;
     return { t: e.cache.lookupMs + (1 - h) * t, S: h + (1 - h) * S };
   }

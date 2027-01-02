@@ -206,3 +206,31 @@ api -> wh "reads" ${P({ ...r, 'd.cache.in': 'Redis' })}
   assert.ok(lat.Both < lat['No cache'] && lat['Redis only'] < lat['No cache'] && lat['RTK only'] < lat['No cache'], JSON.stringify(lat));
   assert.ok(!('winner' in res));
 });
+
+test('a browser cache with people and keys.each but no keep is unknown, not 0%; a cache on a queue delivery is ignored; DC017 checks every shared branch', () => {
+  const rt = play(two({ 'd.cache': 'browser', 'd.cache.keys.each': 5 }, RE), 60, { u: { rps: 2 } });
+  const b = rt.graph.edges.find(e => e.src === 'u');
+  assert.match(CA.label(b, rt.state.e[b.id], 2)[0], /^cache \? ·/);
+  const q = parse(`u = person "U"
+s = softwareSystem "S" {
+  api = container "Api"
+  q = container "Events" "" "Azure Service Bus"
+  w = container "Worker" "" "Azure Function"
+}
+u -> api "calls"
+api -> q "publishes"
+q -> w "delivers" ${P({ 'd.cache': 'shared', 'd.cache.hit': 100 })}`);
+  const r = play(q, 30);
+  assert.ok(r.state.s.w.inR > 1, `delivered ${r.state.s.w.inR}`);
+  const two2 = parse(`u = person "People" ${P({ 'd.people': 40 })}
+s = softwareSystem "S" {
+  api = container "Api"
+  a = container "A" "" "Snowflake"
+  b = container "B" "" "Snowflake"
+}
+u -> api "opens" ${P(BR)}
+api -> a "reads" ${P(RE)}
+api -> b "reads" ${P(RE)}
+api -> b "writes" ${P({ 'd.writes': 'Order' })}`);
+  assert.equal(Core.check(two2).filter(x => x.code === 'DC017' && /browser cache sits/.test(x.msg)).length, 1);
+});

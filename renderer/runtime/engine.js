@@ -44,7 +44,7 @@ const RuntimeEngine = (() => {
       const dst = byId.get(r.dst), retryOff = get(r, 'd.retry') === 'none';
       const async = get(r, 'd.interaction') === 'async' || !!dst.rule.buffers;
       const starts = !!dst.rule.duration;   // a relationship into a long run starts it: the call returns once the run is accepted
-      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0, cache: CA.read(get, r, CA.context(get, rels, m.elements, r, async)) };
+      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0, cache: CA.read(get, r, CA.context(get, rels, m.elements, r, async || starts || !!byId.get(r.src).rule.buffers)) };
     });
     edges.push(...edges.flatMap(e => CA.attach(e.cache, e, nodes, edges) || []));   // a cache the design draws (d.cache.in) is looked up by a call of its own
     const out = id => edges.filter(e => e.src === id), col = {}, cyc = new Set();

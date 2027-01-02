@@ -18,15 +18,17 @@
   // A browser cache in front of a shared one, where something writes to the store behind them and nothing says what empties them.
   function twoLayerWrite(m, r) {
     if (get(r, 'd.cache') !== 'browser' || get(r, 'd.cache.clear')) return null;
-    const inner = downstream(m, r.dst).find(x => get(x, 'd.cache') === 'shared' && !get(x, 'd.cache.clear'));
-    if (!inner) return null;
-    return m.rels.find(w => w.dst === inner.dst && writes(w)) || null;
+    for (const inner of downstream(m, r.dst).filter(x => get(x, 'd.cache') === 'shared' && !get(x, 'd.cache.clear'))) {
+      const w = m.rels.find(y => y.dst === inner.dst && writes(y));
+      if (w) return w;
+    }
+    return null;
   }
   function one(m, r) {
     const out = [], at = m.locRel(r), mode = get(r, 'd.cache');
     if (writes(r) || interaction(r) === 'async') out.push(D('DC017', 'warning', `a ${mode} cache on ${writes(r) ? 'an arrow that writes' : 'an async arrow'} answers from memory what should reach the callee`, at, { hint: 'cache the read arrow; leave writes and async messages uncached' }));
     const keepsFor = mode === 'browser' ? get(r, 'd.cache.keep') : get(r, 'd.cache.ttl');
-    if (!keepsFor) out.push(D('DC017', 'warning', `the ${mode} cache has no ${mode === 'browser' ? 'd.cache.keep' : 'd.cache.ttl'}, so nothing says how old an answer can be`, at, { hint: `set ${mode === 'browser' ? 'd.cache.keep' : 'd.cache.ttl'} in seconds` }));
+    if (keepsFor == null || keepsFor === '') out.push(D('DC017', 'warning', `the ${mode} cache has no ${mode === 'browser' ? 'd.cache.keep' : 'd.cache.ttl'}, so nothing says how old an answer can be`, at, { hint: `set ${mode === 'browser' ? 'd.cache.keep' : 'd.cache.ttl'} in seconds` }));
     const w = twoLayerWrite(m, r);
     if (w) out.push(D('DC017', 'warning', `the browser cache sits in front of a shared cache and ${m.elements.get(w.src).name} writes behind them, with no d.cache.clear: a person can keep seeing the old answer`, at, { hint: 'set d.cache.clear: on-write or ttl-only on the cache arrows, so the design says what empties them' }));
     return out;
