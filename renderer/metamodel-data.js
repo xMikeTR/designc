@@ -32,6 +32,14 @@ const MetamodelData = {
    "doc": "Receiver handles this idempotently.",
    "handover": true
   },
+  "d.guard": {
+   "kind": "enum",
+   "values": [
+    "single-run"
+   ],
+   "group": "Design",
+   "doc": "A second start of the same job for the same item is refused or joins the running one (DC016)."
+  },
   "d.retry": {
    "kind": "enum",
    "values": [
@@ -318,6 +326,12 @@ const MetamodelData = {
    "values": [
     "yes",
     "no"
+   ]
+  },
+  "d.guard": {
+   "kind": "enum",
+   "values": [
+    "single-run"
    ]
   },
   "d.cached": {

@@ -15,6 +15,7 @@ relationship:
   d.interaction: {kind: enum, values: [sync, async], group: Design, doc: "Call style.", handover: true}
   d.delivery: {kind: enum, values: [at-most-once, at-least-once, exactly-once], group: Design, doc: "Delivery guarantee (async).", handover: true}
   d.idempotent: {kind: enum, values: [yes, no], group: Design, doc: "Receiver handles this idempotently.", handover: true}
+  d.guard: {kind: enum, values: [single-run], group: Design, doc: "A second start of the same job for the same item is refused or joins the running one (DC016)."}
   d.retry: {kind: enum, values: [none, fixed, backoff], group: Design, doc: "Caller retry policy.", handover: true}
   d.retry.max: {kind: int, group: Design, doc: "Max retry attempts.", handover: true}
   d.encrypted: {kind: enum, values: [yes, no], group: Design, doc: "Encrypted in transit.", handover: true}
@@ -61,6 +62,7 @@ element:
   d.api: {kind: enum, values: [api-first, none], principle: true, note: "N5 principle, inherited"}
   d.ui: {kind: enum, values: [thin, none], principle: true, note: "N5 principle, inherited"}
   d.idempotent: {kind: enum, values: [yes, no]}
+  d.guard: {kind: enum, values: [single-run]}
   d.cached: {kind: str}
   d.p.machine: {kind: list, note: "the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change"}
   d.idempotent.p: {kind: str, note: "the P test case that proves d.idempotent in the model"}
