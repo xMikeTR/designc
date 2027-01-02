@@ -206,6 +206,11 @@ function playCalHtml(sel) {
   };
   return `<div class="pl-pars"><b>Parameters</b><ul>${rows.map(li).join('')}</ul></div>`;
 }
+// The chip after the calibration summary when the newest data is old, naming the button that refreshes it; '' when fresh. Display only: nothing is pulled.
+function playStaleChip(cal, hasLive) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return '';
+  return ` <span class="warn" title="${esc(`The newest data ends ${st.to}. ${hasLive ? 'Pull live' : 'Refresh calibration'} to bring it up to date; nothing is pulled automatically.`)}">${esc(`data ends ${st.to} · ${st.age} days old`)}</span>`;
+}
 // The run bar's calibration line: which files are in, what is measured, what mapped to nothing. Rebuilt only when it changes (a details box stays open).
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
@@ -217,7 +222,7 @@ function playCalBar(bar) {
   const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
   const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };
   const sugHtml = sug.suggestions.length || sug.unsure.length ? `<div class="pl-sug"><b>Suggested mappings</b>${sug.suggestions.length > 1 ? ' <button type="button" id="plMapAll">Map all</button>' : ''}<ul>${sug.suggestions.map((x, i) => `<li>${esc(x.value)} → ${esc(x.key)}${nameOf(x.key)} <span class="note">${esc(x.prop)}, ${x.strength} match, n=${x.count}</span> <button type="button" data-plmap="${i}">Map</button></li>`).join('')}${sug.unsure.map(x => `<li class="warn">${esc(x.value)}: ${esc(x.field)} of ${x.keys.map(esc).join(' or ')}? <span class="note">set d.telemetry on the right one yourself</span></li>`).join('')}</ul></div>` : '';
-  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
+  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${playStaleChip(cal, hasLive)}${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
 // the person approves the diff card; a value the model has no property for becomes a work item card.
@@ -331,6 +336,11 @@ function playDraw() {
 }
 
 // ---------- ▶ and ■ ----------
+// One info toast at ▶ when the calibration data is old; it only says what to press.
+function playStaleToast(cal) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return;
+  toast(`Calibration data ends ${st.to} (${st.age} days ago): ${(A.calibration.live || []).length ? 'Pull live' : 'Refresh calibration'} to refresh.`, 'info');
+}
 async function playBegin() {
   const V = PlayView;
   if (V.beginning) return;
@@ -350,6 +360,7 @@ async function playBegin() {
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
   else openSpecial('special:canvas');
   playStart(); V.drawAt = performance.now(); playDraw(); playExploreSoon(0);
+  playStaleToast(V.cal);
 }
 function playHalt() {
   playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);

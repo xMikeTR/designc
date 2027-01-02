@@ -78,3 +78,17 @@ test('An invalid calibration file is ignored with a warning and Play runs on the
   await expect(page.locator('#plCal')).toContainText('1 ignored');
   expect(await page.evaluate(() => Object.keys(PlayView.cal.overrides).length)).toBe(0);
 });
+
+test('Old calibration data shows a chip in the bar and one info toast at ▶; nothing is pulled', async () => {
+  const { reg } = copyRegistry('fixtures/play-calibration-registry');
+  fs.mkdirSync(path.join(reg, 'play/calibration'), { recursive: true });
+  const old = { version: 1, source: { kind: 'snowflake', file: 'x', from: '2020-01-01', to: '2020-01-31' }, elements: { wh: { queryTime: { value: 2, unit: 's', stat: 'mean', n: 10 } } }, unmapped: [] };
+  fs.writeFileSync(path.join(reg, 'play/calibration/snowflake.json'), JSON.stringify(old));
+  session = await launch(reg);
+  const { page } = session;
+  await page.keyboard.press('F5');
+  await expect(page.locator('#plCal .warn')).toContainText(/data ends 2020-01-31 · \d+ days old/);
+  await expect(page.locator('#plCal .warn')).toHaveAttribute('title', /Pull live|Refresh calibration/);
+  await expect(page.locator('#toasts .toast').filter({ hasText: /Calibration data ends 2020-01-31 \(\d+ days ago\): (Pull live|Refresh calibration) to refresh\./ })).toHaveCount(1);
+  expect(JSON.parse(fs.readFileSync(path.join(reg, 'play/calibration/snowflake.json'), 'utf8'))).toEqual(old);   // not rewritten: no pull ran
+});
