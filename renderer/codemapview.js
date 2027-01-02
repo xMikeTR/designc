@@ -141,7 +141,7 @@ function codemapSidebar() {
 function cmInteractionRows(row) {
   const list = A.idrift || []; if (!list.length) return '';
   return `<div class="hint" style="padding-bottom:2px"><b>Call style differs from the design</b></div>` + list.map(f => row(`${esc(f.from)} → ${esc(f.to)}`,
-    `designed ${esc(f.designed)}, built ${esc(f.built)}${f.evidence.map(v => ` · ${esc(v.file)}:${v.line}`).join('')}`, f.evidence.length ? `data-code="${esc(f.evidence[0].file)}" data-line="${f.evidence[0].line}"` : '')).join('');
+    `designed ${esc(f.designed)}, built ${esc(f.built)}${f.evidence.map(v => ` · ${esc(v.file)}:${v.line}`).join('')}`, f.evidence.length ? `${f.evidence[0].file === 'designc.json' ? 'data-open' : 'data-code'}="${esc(f.evidence[0].file)}" data-line="${f.evidence[0].line}"` : '')).join('');
 }
 // What a repo document declares it depends on (designc.json extract.intent) against the model. Display only.
 function intentBody() {
