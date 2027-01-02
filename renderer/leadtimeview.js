@@ -5,7 +5,7 @@
    columns stay blank. Nothing here writes. */
 const LT = { git: null, key: null };
 
-function leadTimeKey() { return `${A.root}|${(A.requirements || []).length}|${(A.acceptance || []).length}`; }
+function leadTimeKey() { return `${(A.root && A.root.root) || ''}|${(A.requirements || []).length}|${(A.acceptance || []).length}`; }
 
 async function leadTimeLoadGit() {
   const key = leadTimeKey();
