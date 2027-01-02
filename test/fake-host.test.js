@@ -3,18 +3,40 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { fakeHost, hostNames } = require('./support/fake-host.js');
+const vm = require('vm');
+const { fakeHost, hostNames, hostKinds } = require('./support/fake-host.js');
 
-test('the fake has exactly the methods preload.js exposes', () => {
+// An independent capture: preload.js in its own vm with a counting stub, not the fake's helper.
+function independentCapture() {
   const src = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
-  const block = src.slice(src.indexOf("exposeInMainWorld('host', {"));
-  const lines = block.split('\n').filter(l => /^ {2}[A-Za-z_]\w*:/.test(l)).length;
+  let obj = null;
+  const noop = () => {};
+  const electron = { contextBridge: { exposeInMainWorld: (n, o) => { if (n === 'host') obj = o; } }, ipcRenderer: { invoke: noop, send: noop, on: noop, removeListener: noop } };
+  vm.runInNewContext(src, { require: () => electron });
+  return { obj, sends: (src.match(/ipcRenderer\.send\(/g) || []).length, ons: (src.match(/^const on = /gm) || []).length };
+}
+
+test('the fake has exactly the methods preload.js exposes, with the right kinds', () => {
+  const { obj, sends } = independentCapture();
   const names = hostNames();
   assert.ok(names.length > 100, `only ${names.length} names`);
-  assert.equal(new Set(names).size, names.length, 'duplicate names');
-  assert.equal(names.length, lines);
+  assert.deepEqual([...names].sort(), Object.keys(obj).sort());
   const host = fakeHost();
   for (const n of names) assert.equal(typeof host[n], 'function', n);
+  const kinds = hostKinds();
+  assert.equal(Object.values(kinds).filter(k => k === 'send').length, sends);
+  assert.equal(kinds.lspSend, 'send');
+  assert.equal(kinds.onChanged, 'on');
+  assert.equal(kinds.read, 'invoke');
+  for (const n of names) if (/^on[A-Z]/.test(n)) assert.equal(kinds[n], 'on', n);
+});
+
+test('send-style methods return undefined, invoke-style resolve undefined', async () => {
+  const host = fakeHost();
+  assert.equal(host.lspSend({}), undefined);
+  const p = host.read('a');
+  assert.ok(p instanceof Promise);
+  assert.equal(await p, undefined);
 });
 
 test('calls are recorded with their arguments, and invoke-style defaults resolve undefined', async () => {
@@ -47,4 +69,23 @@ test('on... methods store the listener, emit fires it, and unsubscribe stops it'
   host.emit('onChanged', ['again']);
   assert.equal(seen.length, 1);
   host.emit('onLsp', 'nobody listening');
+});
+
+test('each subscription is its own registration: the same fn twice fires twice and unsubscribes are independent', () => {
+  const host = fakeHost();
+  let n = 0;
+  const fn = () => { n++; };
+  const off1 = host.onChanged(fn), off2 = host.onChanged(fn);
+  host.emit('onChanged', 1);
+  assert.equal(n, 2);
+  off1();
+  host.emit('onChanged', 1);
+  assert.equal(n, 3);
+  off1();   // a second call removes nothing more
+  host.emit('onChanged', 1);
+  assert.equal(n, 4);
+  off2();
+  host.emit('onChanged', 1);
+  assert.equal(n, 4);
+  assert.equal(host.listeners('onChanged').length, 0);
 });
