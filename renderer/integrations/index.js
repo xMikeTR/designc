@@ -23,6 +23,11 @@
      setup.words                           {find, empty, use}: the card's texts (`empty` is trusted static HTML from the module, the rest is escaped)
      setup.shows                           the live key the card shows as "connected (...)"
      setup.hint(stderr)                    OPTIONAL -> a plain sentence for a known stderr (not signed in, extension missing), or ''
+     setup.extra                           OPTIONAL [{key, shows, timeout, words: {label, find, empty, use}, discover: {cmd(), read(stdout)}, configure(id)}]
+                                           further pickers on the same card, each writing one more key of the same live block (App Insights: `workspace`, the Log Analytics
+                                           workspace of the APIM gateway logs). The card runs them as the steps 'discover:<key>' and 'configure:<key>' (no probe or status of their own: the
+                                           system's probe covers the CLI); configure(id) returns a patch {live: {<key>: ...}} that is MERGED into the existing live block, never replacing it.
+                                           integration:list carries only {key, shows, words} of each (data, no functions). Keep the generic card generic: no system id checks.
    Every step is fixed argv; the only input is an id checked against a strict pattern. setupOf(id) returns it, or null. */
 const systems = { snowflake: require('./snowflake.js'), appinsights: require('./appinsights.js'), newrelic: require('./newrelic.js') };
 
@@ -46,12 +51,19 @@ function plan(source, rawCfg, mapped = {}, opts = {}) {
   const s = get(source), v = validate(source, rawCfg); if (!v.ok) throw new Error(v.error);
   return s.query(v.cfg, mapped, opts);
 }
-// What the approval dialog shows: the first command in full, and how many more follow (they differ only in the dates).
-const summary = p => (p.length > 1 ? `${p[0].display}\n\n...and ${p.length - 1} more call${p.length === 2 ? '' : 's'} like it, for other days` : p[0].display);
+// What the approval dialog shows: the first command in full, every command of another kind in full (App Insights + a gateway workspace: az monitor log-analytics query),
+// and how many more follow that only differ from a shown one in the table or the dates.
+const kindOf = c => c.args.slice(0, 3).join(' ');
+function summary(p) {
+  const shown = [p[0], ...p.slice(1).filter(c => kindOf(c) !== kindOf(p[0]))], rest = p.length - shown.length;
+  return shown.map(c => c.display).join('\n\n') + (rest ? `\n\n...and ${rest} more call${rest === 1 ? '' : 's'} like it, for other days` : '');
+}
 const timeoutOf = file => (list().find(s => s.exe === file) || { timeout: 5 * 60000 }).timeout;
 const read = (source, stdouts) => need(source).read(stdouts);
 const count = (source, data) => need(source).count(data);
 const notes = (source, stdouts, cfg = {}) => (get(source) ? get(source).notes(stdouts, cfg) : []);
+// the system's plain sentence for a known stderr (setup.hint), or '': the live pull shows it in place of the raw first line
+const hint = (source, stderr) => { const st = setupOf(source); return (st && st.hint && st.hint(stderr)) || ''; };
 
-const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
+const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes, hint };
 module.exports = m;

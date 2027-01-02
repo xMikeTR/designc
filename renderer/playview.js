@@ -6,7 +6,7 @@
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
   sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false, model0: null };
-A.play = { on: false, snap: null };
+A.play = { on: false, snap: null };   // while playing it also holds variants: [{id, name, files, layout}] and active (renderer/playvariants.js)
 A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
 const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
@@ -48,8 +48,8 @@ function playSync(force) {
   const V = PlayView;
   if (!A.play.on || !A.model || !A.model.elements.size) return false;
   if (V.rt && V.model === A.model && !force) return true;
-  try { V.rt = playLoad(V.rt); } catch (e) { V.model = A.model; return !!V.rt; }
-  V.model = A.model; V.ov = null; V.appliedKey = null; playExploreSoon(); return true;
+  try { V.rt = playLoad(V.rt); } catch (e) { V.model = A.model; playVarEdited(); return !!V.rt; }
+  V.model = A.model; playVarEdited(); V.ov = null; V.appliedKey = null; playExploreSoon(); return true;
 }
 function playCollect() {
   const V = PlayView; if (!V.rt) return null;
@@ -89,7 +89,7 @@ function playExploreRun() {
     if (V.exJob !== job || !A.play.on) return;
     job.step(PLAY_EX_SLICE_MS);
     if (!job.done) { V.exTimer = setTimeout(slice, 0); return; }
-    V.exTimer = null; V.ex = job.result(); V.exJob = null; V.appliedKey = null; V.barKey = ''; playDraw();
+    V.exTimer = null; V.ex = job.result(); V.exJob = null; V.appliedKey = null; V.barKey = ''; playDraw(); playVarAfterExplore();
   };
   slice();
 }
@@ -206,6 +206,11 @@ function playCalHtml(sel) {
   };
   return `<div class="pl-pars"><b>Parameters</b><ul>${rows.map(li).join('')}</ul></div>`;
 }
+// The chip after the calibration summary when the newest data is old, naming the button that refreshes it; '' when fresh. Display only: nothing is pulled.
+function playStaleChip(cal, hasLive) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return '';
+  return ` <span class="warn" title="${esc(`The newest data ends ${st.to}. ${hasLive ? 'Pull live' : 'Refresh calibration'} to bring it up to date; nothing is pulled automatically.`)}">${esc(`data ends ${st.to} · ${st.age} days old`)}</span>`;
+}
 // The run bar's calibration line: which files are in, what is measured, what mapped to nothing. Rebuilt only when it changes (a details box stays open).
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
@@ -217,7 +222,7 @@ function playCalBar(bar) {
   const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
   const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };
   const sugHtml = sug.suggestions.length || sug.unsure.length ? `<div class="pl-sug"><b>Suggested mappings</b>${sug.suggestions.length > 1 ? ' <button type="button" id="plMapAll">Map all</button>' : ''}<ul>${sug.suggestions.map((x, i) => `<li>${esc(x.value)} → ${esc(x.key)}${nameOf(x.key)} <span class="note">${esc(x.prop)}, ${x.strength} match, n=${x.count}</span> <button type="button" data-plmap="${i}">Map</button></li>`).join('')}${sug.unsure.map(x => `<li class="warn">${esc(x.value)}: ${esc(x.field)} of ${x.keys.map(esc).join(' or ')}? <span class="note">set d.telemetry on the right one yourself</span></li>`).join('')}</ul></div>` : '';
-  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
+  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${playStaleChip(cal, hasLive)}${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
 // the person approves the diff card; a value the model has no property for becomes a work item card.
@@ -327,17 +332,22 @@ function playDraw() {
   const cur = bar.querySelector('#plTl .pl-tl-cur'); if (cur) { cur.setAttribute('x1', V.clock); cur.setAttribute('x2', V.clock); }
   bar.querySelector('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline';
   bar.querySelector('#plRead2').innerHTML = RuntimeOverlay.deltaText(V.rt.metrics(), V.base).map(d => `<span class="pl-d-${d.cls}">${esc(d.text)}</span>`).join(' · ');
-  playCalBar(bar); playPopover(); PlayApp.draw();
+  playCalBar(bar); playVarBar(bar); playPopover(); PlayApp.draw();
 }
 
 // ---------- ▶ and ■ ----------
+// One info toast at ▶ when the calibration data is old; it only says what to press.
+function playStaleToast(cal) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return;
+  toast(`Calibration data ends ${st.to} (${st.age} days ago): ${(A.calibration.live || []).length ? 'Pull live' : 'Refresh calibration'} to refresh.`, 'info');
+}
 async function playBegin() {
   const V = PlayView;
   if (V.beginning) return;
   if (!A.root || !A.model || !A.model.elements.size) return toast('Open a folder with a design model first: there is nothing to play.', 'warning');
   V.beginning = true; await playCalLoad(); V.beginning = false;
   if (A.play.on) return;
-  A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
+  A.play = { on: true, snap: { files: playTexts(), layout: playLayout() }, variants: [], active: 'base' };
   V.calStart = null; V.model0 = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
@@ -350,37 +360,35 @@ async function playBegin() {
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
   else openSpecial('special:canvas');
   playStart(); V.drawAt = performance.now(); playDraw(); playExploreSoon(0);
+  playStaleToast(V.cal);
 }
 function playHalt() {
-  playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
+  playStop(); PlayApp.halt(); playVarHalt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
   Object.assign(PlayView, { sug: null, cal: null, calStart: null, model0: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
+// Stop: playStopPick (playvariants.js) says what to keep, if anything: one variant's texts, or nothing (the design as it was at ▶).
 async function playEnd() {
-  const snap = A.play.snap, now = playTexts(), d = RuntimeOverlay.forkDiff(snap.files, now);
-  const layChanged = JSON.stringify(A.canvasLayout ?? null) !== JSON.stringify(snap.layout ?? null), n = d.count + (layChanged ? 1 : 0);
-  let choice = 'discard';
-  if (n) {
-    const where = [...d.files.map(f => f.path), ...(layChanged ? ['the canvas layout'] : [])].join(', ');
-    choice = await askChoice(`The sandbox has ${n} change${n === 1 ? '' : 's'} (${where}). Keep them, or go back to the design as it was when you pressed Play?`,
-      [{ value: 'keep', label: `Keep ${n} change${n === 1 ? '' : 's'}`, primary: true }, { value: 'discard', label: 'Discard' }, { label: 'Cancel', value: null }]);
-    if (!choice) return;   // Cancel: it keeps running
-  }
+  const pick = await playStopPick();
+  if (!pick) return;   // Cancel: it keeps running
+  const snap = A.play.snap, variants = A.play.variants;
   playHalt(); A.play = { on: false, snap: null };
-  if (choice === 'keep') {
-    for (const f of d.files) { if (A.buffers.get(f.path)) await save(f.path); else await host.write(f.path, now[f.path]); }
-    if (layChanged) host.write(layoutPathFor(A.cfg.model), JSON.stringify(A.canvasLayout)).catch(() => {});
-    toast(`Kept ${n} change${n === 1 ? '' : 's'}.`);
-  } else {
-    for (const [p, text] of Object.entries(snap.files)) {
-      const b = A.buffers.get(p);
-      if (b) { if (b.model.getValue() !== text) b.model.setValue(text); } else if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
-    }
-    A.canvasLayout = snap.layout;
-    if (n) toast('Discarded the sandbox: the design is as it was when you pressed Play.');
-  }
+  if (pick.keep) await playKeepVariant(pick.keep, snap, pick.n);
+  else { playWriteTexts(snap.files, snap.layout); if (pick.n) toast('Discarded the sandbox: the design is as it was when you pressed Play.'); }
   playButton(); recompile(); renderAll({ keepEditor: true }); renderTabs(); renderStatus();
+  if (pick.keep) playRecordWhy(pick.keep, variants);
+}
+// Put a set of file texts (and a canvas layout) into the buffers: ■ Discard, and switching variants. Monaco's setValue clears the editor's undo history.
+const playSetBuffer = (b, text, force) => { if (force || b.model.getValue() !== text) b.model.setValue(text); };
+function playWriteText(p, text, force) {
+  const b = A.buffers.get(p);
+  if (b) return playSetBuffer(b, text, force);
+  if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
+}
+function playWriteTexts(files, layout, force) {   // force: set the text even when equal, so the editor's undo history is cleared (a switch)
+  for (const [p, text] of Object.entries(files)) playWriteText(p, text, force);
+  A.canvasLayout = layout;
 }
 const playToggle = () => (A.play.on ? playEnd() : playBegin());
 document.addEventListener('keydown', ev => { if (ev.key === 'F5' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); playToggle(); } });

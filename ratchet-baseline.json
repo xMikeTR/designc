@@ -2144,7 +2144,6 @@
       "playCalRefresh": 90,
       "playClockStep": 72,
       "playDraw": 182,
-      "playEnd": 420,
       "playEnsureBar><anon>#2": 132,
       "playKeep": 156,
       "playLoad": 110,
@@ -2415,6 +2414,14 @@
       "<anon>>schedule": 7,
       "<anon>>stateKind": 11,
       "<anon>>timeline": 35
+    },
+    "renderer/runtime/variants.js": {
+      "<anon>": 6,
+      "<anon>>cellHtml": 6,
+      "<anon>>chipsHtml": 7,
+      "<anon>>labelOf": 7,
+      "<anon>>reselect": 8,
+      "<anon>>stableKey": 6
     },
     "renderer/runtime/wait.js": {
       "<anon>>compare": 6,

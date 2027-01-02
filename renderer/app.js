@@ -2830,15 +2830,15 @@ function idemInfo(x) {
   return { plan, ...d, label: HealthStatus.label(d.status, true) };
 }
 function propertiesHtml() {
-  const list = idemDeclared();
-  if (!list.length) return '';
+  const list = idemDeclared(), arrows = RelProofView.items({ model: A.model, ledger: A.ledger || [], value: Core._shared.get, structural: Core._shared.structural, freshFor, status: HealthStatus }, esc);
+  if (!list.length && !arrows.length) return '';
   ensureFreshness();
   const probs = Core.propertyProblems({ model: A.model, behaviour: A.behaviourFiles || [] });
   const body = list.map(x => {
     const i = idemInfo(x), note = probs.find(p => p.element === x.id);
     return `<div class="item" data-prop="${esc(x.id)}"><div class="l1"><span class="dot ${i.status === 'violated' ? 'fail' : /^verified/.test(i.status) ? 'pass' : ''}"></span><span class="id">${esc(x.name)}</span><span class="tag" data-propstatus="${esc(x.id)}">idempotent: ${esc(i.label)}</span></div><div class="l2">P test case ${esc(x.p)}${i.model === 'stale' ? ' · the P model or the design it covers changed since the last run' : ''}${note ? ` · ⚠ ${esc(note.text.replace(/^[^:]*: /, ''))}` : ''}</div><div class="acts"><button class="lnk" data-proveidem="${esc(x.id)}" title="Runs p compile and p check on the P test case this element names, on this machine (the folder must be trusted)">Prove in model</button></div></div>`;
   }).join('');
-  return section('properties', `Properties (${list.length})`, body, '');
+  return section('properties', `Properties (${list.length + arrows.length})`, body + arrows.join(''), '');
 }
 // The logging contract (P events the code of each element must log, for PObserve to check the logs against the spec monitors). Shown when behaviour announces events.
 function loggingHtml() {
@@ -3363,7 +3363,7 @@ function canvasHostFor() {
     getLayout: () => A.canvasLayout,
     overlay: () => (typeof playOverlay === 'function' ? playOverlay() : null),   // Play: the numbers drawn on the canvas
     onSelect: (sel) => { if (typeof playSelect === 'function') playSelect(sel); },
-    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
+    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return playVarEdited(); host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),
