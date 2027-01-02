@@ -318,7 +318,7 @@ function playSelect(sel) {
 
 function playDraw() {
   const V = PlayView; if (!A.play.on || !V.rt) return;
-  playCollect(); playStrip();
+  playCollect(); playStrip(); PlayFocus.sync(true);
   const stage = playStage(); if (!stage) return;
   const bar = playEnsureBar(stage);
   if (A.canvasApi) A.canvasApi.redraw();

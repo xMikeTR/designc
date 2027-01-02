@@ -14,7 +14,7 @@ const PlayFocus = (() => {
   }
   // Called from every playDraw and at Stop (playing false): turns body.pf-on to match, and re-fits once when it changes.
   function sync(playing) {
-    const want = wanted(playing, state.on, Boolean(document.querySelector('#special .dcv-stage')));
+    const want = wanted(playing, state.on, A.active === 'special:canvas' && Boolean(document.querySelector('#special .dcv-stage')));
     paintButton();
     if (document.body.classList.contains('pf-on') === want) return;
     document.body.classList.toggle('pf-on', want); fitSoon();
