@@ -68,6 +68,9 @@
    "d.timeout": {
     "k": "int"
    },
+   "d.exercised.by": {
+    "k": "str"
+   },
    "d.suppress": {
     "k": "suppress"
    },
@@ -369,6 +372,15 @@
    ],
    "group": "Design",
    "doc": "Concurrency control on writes.",
+   "source": "designc"
+  },
+  {
+   "key": "d.exercised.by",
+   "target": "relationship",
+   "kind": "str",
+   "values": null,
+   "group": "Design",
+   "doc": "Proof: the id of an API scenario, served by the arrow's source, that makes this call. With it the Factory proves d.retry and d.timeout in code; without it they stay declared.",
    "source": "designc"
   },
   {

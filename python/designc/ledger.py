@@ -40,6 +40,9 @@ def _rule(rid, ev):
     if rid == 'check_needs_subject':
         if 'decision' not in ev and 'criterion' not in ev and not ('element' in ev and 'property' in ev):
             return 'decision: required (or criterion, for an acceptance criterion)'
+    elif rid == 'rel_shape':
+        r = ev.get('rel')
+        if 'rel' in ev and not (isinstance(r, dict) and isinstance(r.get('from'), str) and r['from'] and isinstance(r.get('to'), str) and r['to']): return 'rel: must be {from, to}'
     elif rid == 'fail_needs_evidence':
         if ev.get('outcome') == 'fail' and 'exit_code' not in ev and not ev.get('reason'):
             return "exit_code: required when outcome is 'fail' (or give reason)"
