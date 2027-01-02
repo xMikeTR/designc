@@ -368,12 +368,14 @@ async function playEnd() {
   if (pick.keep) playRecordWhy(pick.keep, variants);
 }
 // Put a set of file texts (and a canvas layout) into the buffers: ■ Discard, and switching variants. Monaco's setValue clears the editor's undo history.
-function playWriteText(p, text) {
+const playSetBuffer = (b, text, force) => { if (force || b.model.getValue() !== text) b.model.setValue(text); };
+function playWriteText(p, text, force) {
   const b = A.buffers.get(p);
-  if (b) { if (b.model.getValue() !== text) b.model.setValue(text); } else if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
+  if (b) return playSetBuffer(b, text, force);
+  if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
 }
-function playWriteTexts(files, layout) {
-  for (const [p, text] of Object.entries(files)) playWriteText(p, text);
+function playWriteTexts(files, layout, force) {   // force: set the text even when equal, so the editor's undo history is cleared (a switch)
+  for (const [p, text] of Object.entries(files)) playWriteText(p, text, force);
   A.canvasLayout = layout;
 }
 const playToggle = () => (A.play.on ? playEnd() : playBegin());

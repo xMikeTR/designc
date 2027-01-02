@@ -4,11 +4,16 @@
 //
 //   A.play.variants = [{id, name, files, layout}], A.play.active = 'base' | a variant id. A.play.snap stays "As it was": read-only, editing it makes "Variant 1".
 //   In memory only: disk is written by Keep, through the same save path as before. Each function is small on purpose (no unit coverage reaches DOM code).
-const PlayVar = { job: null, timer: null, res: null, view: '', want: null, switching: false, html: '' };
+const PlayVar = { hold: false, job: null, timer: null, res: null, view: '', want: null, switching: false, html: '' };
 const playVarList = () => A.play.variants || [];
 const playVarEntries = () => RuntimeVariants.entries(A.play.snap, playVarList());
 const playVarInvalidate = () => { PlayVar.html = ''; };
 const playVarFind = id => playVarEntries().find(v => v.id === id);
+// An edit of "As it was" that could not become a variant (all five are taken): it is not lost, and it is not silently overwritten.
+function playVarPending() {
+  const p = A.play;
+  return p.active === RuntimeVariants.BASE && RuntimeVariants.edited(p.snap, playTexts(), A.canvasLayout) ? { id: 'pending', name: 'The sandbox', files: playTexts(), layout: playLayout() } : null;
+}
 
 // ---------- the list ----------
 function playVarStore() {   // the sandbox as it is now goes into the active variant ("As it was" is never written)
@@ -47,7 +52,7 @@ async function playVarRemove(id) {
   const ok = await askChoice(`Remove "${v.name}"? Its changes in the sandbox are lost. Nothing on disk changes.`, [{ value: 'yes', label: 'Remove', primary: true }, { value: null, label: 'Cancel' }]);
   if (!ok) return;
   if (A.play.active === id) await playVarSwitch(RuntimeVariants.BASE);
-  A.play.variants = RuntimeVariants.remove(playVarList(), id).list; PlayVar.res = null; playVarInvalidate(); playDraw();
+  A.play.variants = RuntimeVariants.remove(playVarList(), id).list; playVarCancelCompare(); PlayVar.view = ''; PlayVar.res = null; playVarInvalidate(); playDraw();
 }
 
 // ---------- switching ----------
@@ -75,19 +80,29 @@ function playVarCarryCase(key) {
   if (!PlayView.case) return;
   if (key) PlayVar.want = { key, replay: false }; else playVarLost();
 }
+const playVarNode = sel => (sel && sel.type === 'node' ? A.model.elements.get(sel.id) : null);
+const playVarRel = sel => (sel && sel.type === 'edge' ? A.model.rels.find(r => r.id === sel.id) : null);
+function playVarPick(sel) {   // the new canvas starts with nothing selected: select what still exists
+  const api = A.canvasApi; if (!api) return;
+  const n = playVarNode(sel), r = playVarRel(sel);
+  if (n) api.select(n.ident || n.name); else if (r) api.selectLine(r.line);
+}
 function playVarRebuild(was) {
   const V = PlayView;
   playVarLoad(); V.ov = null; V.ex = null; V.appliedKey = null; V.barKey = '';   // the clock, rows, traffic and any replay case are kept
-  V.sel = RuntimeVariants.reselect(was.model, A.model, was.sel);
+  V.sel = RuntimeVariants.reselect(was.model, A.model, was.sel); playVarPick(V.sel);
+  PlayVar.hold = !V.live && !V.case;
   playVarCarryCase(was.caseKey); playExploreSoon(0);
 }
 async function playVarSwitch(id) {
   const P = PlayVar, to = playVarFind(id);
   if (!to || P.switching || id === A.play.active) return;
-  playVarSettle(); P.switching = true;
+  playVarSettle();
+  if (playVarPending()) return toast(`Play holds ${RuntimeVariants.MAX} variants and the sandbox has edits of its own: remove a variant first, or Stop and keep them.`, 'warning');
+  P.switching = true;
   try {
     const was = playVarLeave();
-    playWriteTexts(to.files, to.layout); A.play.active = id; playVarRemount();
+    playWriteTexts(to.files, to.layout, true); A.play.active = id; playVarRemount();
     recompile(); renderAll({ keepEditor: true }); playVarRebuild(was);
   } finally { P.switching = false; }
   playVarInvalidate(); playDraw();
@@ -98,11 +113,15 @@ function playVarLost() {
   const v = playVarFind(A.play.active);
   playGoLive(); toast(`That case is not in ${v ? v.name : 'this variant'}: Play went back to live.`, 'info');
 }
-function playVarFound(w, i) {
-  if (w.replay) return playReplay(i);
-  if (PlayView.case) PlayView.case.key = PlayView.ex.rows[i].key;
+function playVarFound(w, i) {   // a carried case keeps the conditions it was made with: that is what makes two variants comparable at the same moment
+  if (w.replay) playReplay(i);
+}
+function playVarHold() {   // a clock held on the timeline: its conditions go on the rebuilt run, as playSetClock does
+  const V = PlayView; PlayVar.hold = false;
+  if (!V.live && !V.case && V.ex) playApplyCase(RuntimeExplore.conditionAt(V.ex.world, V.clock, { assumed: false }), RuntimeExplore.coldAt(V.ex.world, Math.floor(V.clock)));
 }
 function playVarAfterExplore() {
+  if (PlayVar.hold) playVarHold();
   const w = PlayVar.want; if (!w) return;
   PlayVar.want = null;
   const i = playVarRowIndex(w.key);
@@ -182,20 +201,23 @@ function playVarButtons(changed) {
   if (changed.length === 1) return [{ value: changed[0].id, label: `Keep ${playVarPlural(changed[0].n)}`, primary: true }, { value: 'discard', label: 'Discard' }, { label: 'Cancel', value: null }];
   return [...changed.map((c, i) => ({ value: c.id, label: `Keep ${c.name} (${playVarPlural(c.n)})`, primary: !i })), { value: 'discard', label: 'Discard all' }, { label: 'Cancel', value: null }];
 }
-function playVarStopQuestion(changed, snap) {
+function playVarStopQuestion(changed, snap, list) {
   if (changed.length > 1) return `${changed.length} variants differ from the design as it was when you pressed Play. Keep one of them, or discard them all? Only the one you keep is written.`;
-  const v = playVarFind(changed[0].id);
+  const v = list.find(x => x.id === changed[0].id);
   return `The sandbox has ${playVarPlural(changed[0].n)} (${playVarStopText(v, snap)}). Keep them, or go back to the design as it was when you pressed Play?`;
 }
 // null = Cancel; {keep: null, n} = discard; {keep: variant, n} = write that variant only.
+const playVarStopList = () => { const pend = playVarPending(); return pend ? [...playVarList(), pend] : playVarList(); };
+function playVarChoice(v, list, changed) {
+  const keep = v === 'discard' ? null : list.find(x => x.id === v);
+  return { keep, n: keep ? changed.find(c => c.id === v).n : changed.length };
+}
 async function playStopPick() {
   playVarSettle();
-  const snap = A.play.snap, changed = RuntimeVariants.stopPlan(snap, playVarList()).changed;
+  const snap = A.play.snap, list = playVarStopList(), changed = RuntimeVariants.stopPlan(snap, list).changed;
   if (!changed.length) return { keep: null, n: 0 };
-  const v = await askChoice(playVarStopQuestion(changed, snap), playVarButtons(changed));
-  if (!v) return null;
-  const keep = v === 'discard' ? null : playVarFind(v);
-  return { keep, n: keep ? changed.find(c => c.id === v).n : changed.length };
+  const v = await askChoice(playVarStopQuestion(changed, snap, list), playVarButtons(changed));
+  return v ? playVarChoice(v, list, changed) : null;
 }
 const playVarLayoutDiffers = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 const playVarWrite = (f, files) => (A.buffers.get(f.path) ? save(f.path) : host.write(f.path, files[f.path]));
