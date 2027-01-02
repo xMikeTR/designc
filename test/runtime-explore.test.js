@@ -84,3 +84,11 @@ test('a notify check on a poll edge is skipped when nobody is around as the job 
   assert.ok(nt.every(x => x.notApplicable && /does not apply/.test(x.text)), nt.map(x => x.text).join('\n'));
   assert.ok(!r.rows.some(x => x.status === 'unknown' && /Told when the job ends.*08:00/.test(x.text)));
 });
+const demand = (noActive) => withSched('on demand').replace('    nightly -> wh "Loads order history"', '    nightly -> wh "Loads order history"\n    ui -> nightly "Starts the import"').replace(noActive ? '"d.active" "08:00-18:00"' : '\0', '"d.x" "1"');
+const jobOcc = dsl => Ex.world(Runtime.load({ model: Core.parse(dsl), scenarios: SCEN })).jobs.find(j => j.name === 'Nightly Order Import').occ;
+test('an on-demand job can run while a person who reaches it is active', () => {
+  assert.deepEqual(jobOcc(demand(false)), [[480, 1080]]);
+});
+test('an on-demand job reached by someone with no d.active can run any time', () => {
+  assert.deepEqual(jobOcc(demand(true)), [[0, Ex.DAY]]);
+});
