@@ -647,7 +647,7 @@
       insertTemplate, openReview: () => { S.review = true; renderReview(); },
       review: () => R.generate(Core, S.model, S.diags, { capacity: S.cap, ...(host.patternInputs ? host.patternInputs() : {}) }),
       state: () => ({ text: S.text, layout: JSON.parse(JSON.stringify(S.layout)), selection: S.sel, diagnostics: S.diags }),
-      destroy: () => { document.removeEventListener('pointerdown', menuAway, true); el.innerHTML = ''; el.classList.remove('dcv'); },
+      destroy: () => { clearTimeout(layoutTimer); document.removeEventListener('pointerdown', menuAway, true); el.innerHTML = ''; el.classList.remove('dcv'); },
     };
   }
   return { mount };
