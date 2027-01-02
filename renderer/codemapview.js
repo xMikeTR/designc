@@ -299,7 +299,7 @@ function renderCodemap() {
       ${lyBar()}${typeof mmBar === 'function' ? mmBar() : ''}
       ${A.cmLevel === 'code' ? '<span class="legend"><i class="lg ghost"></i>type in another component</span>' : ''}
       ${A.cmLevel === 'data' ? '<span class="legend">arrows run upstream to downstream: ref, source, called by · click a group to collapse or open it</span>' : ''}
-      ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
+      ${A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<span class="legend"><i class="lg ok"></i>in the design <i class="lg warn"></i>not in the design${(A.idrift || []).length ? ' or call style differs' : ''} ${A.drift ? '<i class="lg ghost"></i>designed, not in code' : ''}</span>` : ''}
       ${A.cmLevel === 'ui' ? cmUiBar() : ''}
       ${A.cmLevel === 'ui' && cmUiHasScreens(cmUiGraph()) ? `<label class="chk">Screen <select data-cmscreen aria-label="Screen">${cmUiGraph().screens.map(s => `<option value="${esc(s.name)}" ${s.name === A.cmScreen ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label><button class="btn" data-mockup-from="${esc(A.cmScreen)}" title="Draw this screen as a mockup you can click and rearrange">Mock up</button>` : ''}
       <span class="spacer"></span>${A.drift && A.cmLevel !== 'context' && A.cmLevel !== 'code' && A.cmLevel !== 'ui' && A.cmLevel !== 'data' ? `<label class="chk"><input type="checkbox" data-a="ghost" ${A.showGhost ? 'checked' : ''}> Show designed-only edges</label>` : ''}

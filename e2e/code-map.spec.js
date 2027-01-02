@@ -468,3 +468,24 @@ test('user sees each element as built, planned or drift, and drift turns planned
   await expect(page.locator('#sheetscroll .node', { hasText: 'Audit Log' })).toContainText('planned (');
   await expect(block.locator('[data-gap-status="planned"]')).toHaveCount(1);
 });
+
+test('user sees an arrow whose call style differs from the design', async () => {
+  // Fares Portal -> Fares API is sync HTTP in the sample code; the design says async. Long arrow labels are cut, so only the start is checked.
+  const { reg } = copyRegistry('sample-registry', { codebase: true });
+  const dsl = path.join(reg, 'model/workspace.dsl');
+  const lines = fs.readFileSync(dsl, 'utf8').split('\n');
+  const at = lines.findIndex(l => l.includes('portal -> api'));
+  const prop = lines.findIndex((l, k) => k > at && l.includes('"d.interaction"'));
+  lines[prop] = lines[prop].replace('"sync"', '"async"');
+  fs.writeFileSync(dsl, lines.join('\n'));
+  session = await launch(reg);
+  const { page } = session;
+  await page.getByRole('button', { name: 'Code map' }).click();
+  await page.locator('#sbBody').getByRole('button', { name: 'Extract the as-built map' }).click();
+  await expect(page.getByText(/^Mapped \d+ deployables/)).toBeVisible();
+  const side = page.locator('#sbBody');
+  await expect(side).toContainText('Call style differs from the design');
+  await expect(side).toContainText(/designed async, built sync · src\/Fares\.Portal\/Program\.cs:\d+/);
+  await expect(page.locator('.legend', { hasText: 'designed, not in code' })).toContainText('not in the design or call style differs');
+  await expect(page.locator('#special svg text', { hasText: 'Calls via FaresApi (designed' }).first()).toBeVisible();
+});
