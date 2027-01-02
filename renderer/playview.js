@@ -6,7 +6,7 @@
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
   sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
-A.play = { on: false, snap: null };   // on: variants: [{id, name, files, layout}], active (renderer/playvariants.js)
+A.play = { on: false, snap: null };   // while playing it also holds variants: [{id, name, files, layout}] and active (renderer/playvariants.js)
 A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
 const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
