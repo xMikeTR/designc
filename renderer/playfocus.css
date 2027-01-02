@@ -1,0 +1,24 @@
+/* Play focus (renderer/playfocus.js): one block, keyed on body.pf-on, which exists only while ▶ runs on the canvas with Focus on.
+   The canvas stage spans the whole canvas; its svg stops 380px short of the right edge, where the run bar docks full height.
+   The inspector takes the lower 40% of that strip when something is selected (.is-idle is the "nothing selected" help text). */
+body.pf-on .shell { grid-template-columns: 48px 0 0 minmax(0, 1fr) var(--agcol); }
+body.pf-on .sidebar { visibility: hidden; }   /* out of the tab order while it is 0 wide */
+body.pf-on .workbench { grid-template-rows: minmax(0, 1fr) 0 0; }
+body.pf-on .workbench .panel, body.pf-on .workbench .psash { display: none; }
+body.pf-on .dcv { --pf-w: 380px; grid-template-columns: minmax(0, 1fr) var(--pf-w); }
+body.pf-on .dcv.pa-open { grid-template-columns: minmax(0, 1fr) var(--pf-w) var(--pf-w2, 340px); }
+body.pf-on .dcv .dcv-palette { display: none; }
+body.pf-on .dcv .dcv-stage { grid-column: 1 / -1; grid-row: 1; }
+body.pf-on .dcv .dcv-svg { right: var(--pf-w); width: calc(100% - var(--pf-w)); }
+body.pf-on .dcv.pa-open .dcv-svg { right: calc(var(--pf-w) + var(--pf-w2, 340px)); width: calc(100% - var(--pf-w) - var(--pf-w2, 340px)); }
+body.pf-on .dcv .dcv-inspector { grid-column: 2; grid-row: 1; align-self: end; height: 40%; z-index: 7; border-top: 1px solid var(--edge); }
+body.pf-on .dcv .dcv-inspector:is(.is-idle, :empty) { display: none; }
+body.pf-on .dcv.pa-open #plApp { grid-column: 3; grid-row: 1; z-index: 7; }
+body.pf-on .pl-bar { left: auto; right: 0; top: 0; bottom: 0; width: var(--pf-w); border-radius: 0; border-width: 0 0 0 1px; overflow: auto; flex-wrap: nowrap; justify-content: flex-start; z-index: 4; }   /* under the Design review overlay (z 5) */
+body.pf-on .dcv:has(.dcv-inspector:not(.is-idle)) .pl-bar { bottom: 40%; }
+body.pf-on .pl-pop { width: 340px; right: calc(var(--pf-w) + 8px); top: 56px; max-width: calc(100% - var(--pf-w) - 16px); }
+#plFocus[aria-pressed="true"] { border-color: var(--ok); font-weight: 600; }
+/* the docked Live app pane (Play window mode "dock") is a third column: the strip moves left of it */
+body.pf-on .dcv.pa-open .pl-bar { right: var(--pf-w2, 340px); }
+body.pf-on .dcv.pa-open .pl-pop { right: calc(var(--pf-w) + var(--pf-w2, 340px) + 8px); }
+body.pf-on .dcv.pa-open .dcv-inspector:not(.is-idle, :empty) { display: block; }   /* styles.css hides it in a narrow window while the pane is docked */
