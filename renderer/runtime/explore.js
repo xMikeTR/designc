@@ -56,6 +56,11 @@ const RuntimeExplore = (() => {
     });
     const usage = sources.some(s => !s.active) || !sources.length ? [[0, DAY]] : merge(sources.flatMap(s => win(s.active)));
     const usageText = sources.length && sources.every(s => s.active) ? `while ${sources.map(s => `${s.name} is active (${hh(s.active.from)}-${hh(s.active.to)})`).join(' and ')}` : 'at any time';
+    // on demand: someone can start it while a person who reaches it is active
+    const demandOcc = id => {
+      const who = sources.filter(x => x.reach.has(id));
+      return who.length && who.every(x => x.active) ? merge(who.flatMap(x => win(x.active))) : [[0, DAY]];
+    };
     const jobs = g.nodes.filter(n => n.rule.duration).map(n => {
       const e = props(n.id), sched = get(e, 'd.schedule'), d = n.rule.duration(n, { p }), D = (d.minS + d.maxS) / 2, Dm = D / 60;
       const badRaw = bad(n.id, 'd.schedule');
@@ -66,7 +71,7 @@ const RuntimeExplore = (() => {
       } else if (sched.kind === 'daily') { starts = [sched.at]; occ = merge(segs(sched.at, sched.at + Dm)); }
       else if (sched.kind === 'every') { for (let s = 0; s < DAY; s += sched.every) starts.push(s); occ = merge(starts.flatMap(s => segs(s, s + Dm))); }
       else if (sched.kind === 'window') occ = merge(win(sched));
-      else occ = [[0, DAY]];   // on demand: someone can start it any time
+      else occ = demandOcc(n.id);
       // when a run ends (null: any time, so it can end while anyone is around)
       const ends = sched && sched.kind === 'window' ? [sched.to % DAY] : starts.length ? starts.map(s => (s + Dm) % DAY) : null;
       return { id: n.id, name: n.name, mode, sched: sched || null, assumed: !sched, D, Dm, starts, ends, occ, calls: g.kids(n.id).map(k => k.dst) };

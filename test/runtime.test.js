@@ -525,6 +525,18 @@ test('a long run holds slots of what it calls, so other calls to it queue behind
   assert.equal(rt.state.s.wh.held, 0, 'let go when it ends');
 });
 
+test('runs at once: N runs hold N x slots of what they call, and the texts say so', () => {
+  const rt = load(shop({ wh: P({ 'd.instances': '1' }) }), { imp: { runs: 3, slots: 8 } });
+  rt.startRuns();
+  assert.equal(rt.state.s.wh.held, 24);
+  const n = rt.graph.byId.get('imp'), c = { p: (x, k) => x.params[k].value, fmt: Engine.fmt };
+  assert.match(n.rule.live(n, { runLeft: 270 }, c), /^Running 3 at once, 4\.5 min left, holding 24 slots of what it calls$/);
+  assert.match(n.rule.report(n, { runLeft: 270 }, c).rows[0][1], /: 3 runs at once for 4\.5 more min hold 24 slots of what it calls$/);
+  const one = load(shop()).graph.byId.get('imp');
+  assert.equal(one.rule.live(one, { runLeft: 270 }, c), 'Running, 4.5 min left, holding 8 slots of what it calls');
+  assert.match(one.rule.report(one, { runLeft: 270 }, c).rows[0][1], / is running for 4\.5 more min and holds 8 slots of what it calls$/);
+});
+
 test('poll or push: who is told when a run ends, the polls made and whether the window must stay open', () => {
   const poll = load(shop({ every: 10 })).job(), push = load(shop({ notify: 'push' })).job(), none = load(shop({ notify: null })).job();
   assert.equal(poll.name, 'Nightly Import'); assert.deepEqual([poll.minS, poll.maxS, poll.meanS], [300, 600, 450]);

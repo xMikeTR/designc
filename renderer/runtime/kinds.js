@@ -98,14 +98,15 @@ const RuntimeKinds = (() => {
 
   // A long run: it is not fed by traffic. While it runs it HOLDS `slots` of whatever it calls (the engine adds them up on the callee), so
   // that callee's other work queues behind it. Started by the "start a long run" scenario; it lasts the middle of its shortest and longest.
+  const heldBy = (n, c) => c.p(n, 'slots') * c.p(n, 'runs');   // runs at once, each holding `slots`
   const longJob = {
     serve: (n, s, a, dt) => { if (s.runLeft > 0) s.runLeft = Math.max(0, s.runLeft - dt); return { cap: Infinity, buf: 0 }; },
     start: (n, s, c) => { s.runLeft = (c.p(n, 'durationMin') + Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax'))) / 2 * 60; s.runTotal = s.runLeft; },
-    holds: (n, s, c) => (s.runLeft > 0 ? { slots: c.p(n, 'slots'), leftS: s.runLeft } : { slots: 0, leftS: 0 }),
+    holds: (n, s, c) => (s.runLeft > 0 ? { slots: heldBy(n, c), leftS: s.runLeft } : { slots: 0, leftS: 0 }),
     duration: (n, c) => ({ minS: c.p(n, 'durationMin') * 60, maxS: Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax')) * 60 }),
     sub: (n, s, c) => (s.runLeft > 0 ? `${n.label} · ${c.fmt(s.runLeft / 60, 1)} min left` : `${n.label} · idle`),
-    live: (n, s, c) => (s.runLeft > 0 ? `Running, ${c.fmt(s.runLeft / 60, 1)} min left, holding ${c.p(n, 'slots')} slots of what it calls` : `Idle. Start a job and leave runs it for ${c.p(n, 'durationMin')} to ${c.p(n, 'durationMax')} min.`),
-    report: (n, s, c) => ({ rows: s.runLeft > 0 ? [['warn', `${n.name} is running for ${c.fmt(s.runLeft / 60, 1)} more min and holds ${c.p(n, 'slots')} slots of what it calls`]] : [], stop: false }),
+    live: (n, s, c) => (s.runLeft > 0 ? `Running${c.p(n, 'runs') > 1 ? ` ${c.p(n, 'runs')} at once` : ''}, ${c.fmt(s.runLeft / 60, 1)} min left, holding ${heldBy(n, c)} slots of what it calls` : `Idle. Start a job and leave runs it for ${c.p(n, 'durationMin')} to ${c.p(n, 'durationMax')} min.`),
+    report: (n, s, c) => ({ rows: s.runLeft > 0 ? [['warn', c.p(n, 'runs') > 1 ? `${n.name}: ${c.p(n, 'runs')} runs at once for ${c.fmt(s.runLeft / 60, 1)} more min hold ${heldBy(n, c)} slots of what it calls` : `${n.name} is running for ${c.fmt(s.runLeft / 60, 1)} more min and holds ${heldBy(n, c)} slots of what it calls`]] : [], stop: false }),
   };
 
   const RULES = { source, passThrough, rateLimit429, workerPull, slotPool, longJob };
