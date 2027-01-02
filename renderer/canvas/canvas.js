@@ -283,6 +283,7 @@
     function renderInspector() {
       const m = S.model; if (!m) return;
       const s = selected();
+      insp.classList.toggle('is-idle', !s);
       if (!s) {
         const live = S.diags.filter(d => !d.suppressed && d.sev !== 'note');
         const agents = [...m.elements.values()].filter(e => e.tags.has('Agent'));

@@ -128,6 +128,8 @@ test('Play window: the live app opens in its own window, a chip click there chan
   const { app, page } = session;
   const opened = app.waitForEvent('window');
   await page.keyboard.press('F5');
+  await expect(page.locator('#plFocus')).toBeAttached({ timeout: 15000 });
+  await page.evaluate(() => PlayFocus.toggle());   // this journey checks the palette and the canvas width of the normal layout; focus has its own spec (play-focus.spec.js)
   const win = await opened;
   await expect.poll(() => app.windows().length).toBe(2);
   const pane = win.locator('#plApp');

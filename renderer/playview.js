@@ -273,7 +273,7 @@ function playEnsureBar(stage) {
   bar = document.createElement('div'); bar.id = 'plBar'; bar.className = 'pl-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Play run bar');
   bar.innerHTML = `<div class="pl-r1"><b class="pl-tag" title="Edits apply to a copy; nothing is written until you stop and keep them">▶ Sandbox</b>
     <span class="pl-clock" id="plClock" title="The simulated time of day: one minute per second while live"></span><button type="button" id="plRun" title="Back to free running: the clock moves and the model's own schedules start jobs">Live</button>
-    <button type="button" id="plPin"></button><button type="button" id="plLive" title="Show the screens the model feeds, in the state the run puts them in">Live app</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button>
+    <button type="button" id="plPin"></button><button type="button" id="plLive" title="Show the screens the model feeds, in the state the run puts them in">Live app</button><button type="button" id="plReset" title="Restart the run on the edited design">Reset</button><button type="button" id="plFocus" aria-pressed="true" title="Focus: the diagram gets the room; the explorer, the panel and the palette step aside and this bar docks on the right">Focus: on</button>
     <span id="plRead2" class="pl-delta"></span><span class="note">Not saved until Stop → Keep.</span></div>
     <div id="plCal" class="pl-calbar"></div><div id="plConnect" class="pl-calbar"></div><div id="plBacktest" class="pl-calbar"></div><div id="plTlBox" class="pl-tlbox"></div><div class="pl-fhead"><b>Worst found</b><span id="plExNote" class="note"></span></div><div id="plFindBox" class="pl-findbox"></div>`;
   for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'keydown', 'keyup']) bar.addEventListener(t, ev => { if (ev.key !== 'F5') ev.stopPropagation(); });
@@ -292,7 +292,7 @@ function playEnsureBar(stage) {
     else return;
     playDraw();
   });
-  stage.appendChild(bar); return bar;
+  PlayFocus.wire(bar); stage.appendChild(bar); return bar;
 }
 function playEnsurePop(stage) {
   let pop = stage.querySelector('#plPop'); if (pop) return pop;
@@ -332,7 +332,7 @@ function playDraw() {
   const cur = bar.querySelector('#plTl .pl-tl-cur'); if (cur) { cur.setAttribute('x1', V.clock); cur.setAttribute('x2', V.clock); }
   bar.querySelector('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline';
   bar.querySelector('#plRead2').innerHTML = RuntimeOverlay.deltaText(V.rt.metrics(), V.base).map(d => `<span class="pl-d-${d.cls}">${esc(d.text)}</span>`).join(' · ');
-  playCalBar(bar); playVarBar(bar); playPopover(); PlayApp.draw();
+  playCalBar(bar); playVarBar(bar); playPopover(); PlayApp.draw(); PlayFocus.sync(true);
 }
 
 // ---------- ▶ and ■ ----------
@@ -366,7 +366,7 @@ function playHalt() {
   playStop(); PlayApp.halt(); playVarHalt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
   Object.assign(PlayView, { sug: null, cal: null, calStart: null, model0: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
-  document.body.classList.remove('playing');
+  document.body.classList.remove('playing'); PlayFocus.sync(false);
 }
 // Stop: playStopPick (playvariants.js) says what to keep, if anything: one variant's texts, or nothing (the design as it was at ▶).
 async function playEnd() {
