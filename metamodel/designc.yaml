@@ -15,7 +15,7 @@ relationship:
   d.interaction: {kind: enum, values: [sync, async], group: Design, doc: "Call style.", handover: true}
   d.delivery: {kind: enum, values: [at-most-once, at-least-once, exactly-once], group: Design, doc: "Delivery guarantee (async).", handover: true}
   d.idempotent: {kind: enum, values: [yes, no], group: Design, doc: "Receiver handles this idempotently.", handover: true}
-  d.guard: {kind: enum, values: [single-run], group: Design, doc: "A second start of the same job for the same item is refused or joins the running one (DC015)."}
+  d.guard: {kind: enum, values: [single-run], group: Design, doc: "A second start of the same job for the same item is refused or joins the running one (DC016)."}
   d.retry: {kind: enum, values: [none, fixed, backoff], group: Design, doc: "Caller retry policy.", handover: true}
   d.retry.max: {kind: int, group: Design, doc: "Max retry attempts.", handover: true}
   d.encrypted: {kind: enum, values: [yes, no], group: Design, doc: "Encrypted in transit.", handover: true}

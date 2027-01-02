@@ -38,7 +38,7 @@ const MetamodelData = {
     "single-run"
    ],
    "group": "Design",
-   "doc": "A second start of the same job for the same item is refused or joins the running one (DC015)."
+   "doc": "A second start of the same job for the same item is refused or joins the running one (DC016)."
   },
   "d.retry": {
    "kind": "enum",

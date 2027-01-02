@@ -1,4 +1,4 @@
-// ===== designc core: DC015 Double start =====
+// ===== designc core: DC016 Double start =====
 // Part of Core, split out like core-refs.js. Dual-loaded: a classic script in the renderer (after core-refs.js) and required by core.js under Node.
 // It registers one rule through Core.registerRules, so the rule set and check() are unchanged.
 (Core => {
@@ -25,7 +25,7 @@
     return people;
   }
 
-  Core.registerRules([{ code: 'DC015', title: 'Double start', source: 'Mike job riff 2027-01-01 (concept, not yet incident-backed)',
+  Core.registerRules([{ code: 'DC016', title: 'Double start', source: 'Mike job riff 2027-01-01 (concept, not yet incident-backed)',
     doc: 'A relationship into a long job starts it. When more than one person (a role such as Clerk stands for many people) can reach that start, two of them can start the same job for the same item, unless the job or the starting relationship declares d.idempotent: yes or d.guard: single-run. Whether a second start is rejected, attached to the running job or queued is a design choice; proof of it belongs in the P model (d.idempotent.p).',
     fn(m) {
       const out = [], jobs = jobIds(m);
@@ -36,7 +36,7 @@
         const people = personsReaching(m, r.src);
         if (!people.length) continue;
         const more = people.length > 1 ? ` and ${people.length - 1} more` : '';
-        out.push(D('DC015', 'warning', `two ${people[0].name}s${more} can start "${job.name}" for the same item`, m.locRel(r), { hint: 'set d.idempotent: yes with d.idempotency.key (e.g. the work item id), or a single-run guard (d.guard: single-run)' }));
+        out.push(D('DC016', 'warning', `two ${people[0].name}s${more} can start "${job.name}" for the same item`, m.locRel(r), { hint: 'set d.idempotent: yes with d.idempotency.key (e.g. the work item id), or a single-run guard (d.guard: single-run)' }));
       }
       return out;
     } }]);
