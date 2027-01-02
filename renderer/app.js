@@ -867,7 +867,7 @@ function recompile() {
   reindex();
   A.drift = A.asbuilt && A.model.elements.size ? Core.driftModels(Core.atLevel(A.model, 'container'), A.asbuilt) : null;
   A.cdrift = A.asbuiltFull && A.model.elements.size ? Core.driftComponents(A.model, A.asbuiltFull) : null;
-  A.areas = A.facts ? Core.codeAreaDrift(A.model, A.facts.files) : null;
+  A.idrift = A.facts ? Core.interactionDrift(A.model, A.facts) : null; A.areas = A.facts ? Core.codeAreaDrift(A.model, A.facts.files) : null;
   A.intent = A.facts ? Core.intentDrift(A.model, A.facts.intent) : null;
 }
 async function reloadAll() {
