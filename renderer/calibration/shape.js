@@ -116,7 +116,16 @@ const CalibrationShape = (() => {
   // Only a param with a `model: {prop, map}` binding can be kept into a d.* property; the rest stay in the calibration file.
   const promotable = (kinds, kind, param) => !!(kinds.has(kind) && kinds.def(kind).params[param] && kinds.def(kind).params[param].model);
 
-  const m = { VERSION, validate, merge, describe, promotable };
+  // How old the newest data is: {to, age} (ISO date, whole days before `now`, a Date) for the newest source.to across `files`; null when none has a valid to or the age is under `days`.
+  const STALE_DAYS = 14;
+  function staleness(files, now, days = STALE_DAYS) {
+    const tos = (files || []).map(f => f && f.source && f.source.to).filter(isDate).map(t => t.slice(0, 10)).sort();
+    if (!tos.length) return null;
+    const to = tos[tos.length - 1], age = Math.floor((Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(to)) / 86400000);
+    return age < days ? null : { to, age };
+  }
+
+  const m = { VERSION, STALE_DAYS, validate, merge, describe, promotable, staleness };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();
