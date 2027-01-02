@@ -238,3 +238,27 @@ test('d.why: free text on elements and relationships, never an error, not in the
   assert.equal(out.elements.find(e => e.name === 'A').why, 'Chosen by the user.');
   assert.equal(out.elements.find(e => e.name === 'B').why, undefined);
 });
+
+// ---- an arrow's retry or timeout proof (Slice 3a): the same check row, with the arrow it is about
+test('ledger: a check may name its arrow as rel {from, to}, and nothing else', () => {
+  const ok = { ...base, element: 'Shop/Api', property: 'retry', proof: 'code', commit: 'abc1234', ms: 3, exit_code: 0, rel: { from: 'Shop/Api', to: 'Shop/Db' } };
+  assert.deepEqual(Ledger.validate(ok), []);
+  assert.ok(Ledger.validate({ ...ok, rel: { from: 'Shop/Api' } }).some(e => /rel/.test(e)));
+  assert.ok(Ledger.validate({ ...ok, rel: 'Shop/Db' }).some(e => /rel/.test(e)));
+});
+test('health-status: an arrow reads only its own proof, and an element property reads none of the arrows', () => {
+  const ab = { from: 'A', to: 'B' }, ac = { from: 'A', to: 'C' };
+  const ledger = [
+    { kind: 'check', element: 'A', property: 'retry', proof: 'code', commit: 'c1', outcome: 'pass', rel: ab, _ts: 1 },
+    { kind: 'check', element: 'A', property: 'retry', proof: 'code', commit: 'c2', outcome: 'fail', rel: ac, _ts: 2 },
+    { kind: 'check', element: 'A', property: 'idempotent', proof: 'code', commit: 'c3', outcome: 'pass', _ts: 3 },
+  ];
+  assert.deepEqual(HS.fromLedger(ledger, 'A', 'retry', ab).map(e => [e.result, e.commit]), [['pass', 'c1']]);
+  assert.deepEqual(HS.fromLedger(ledger, 'A', 'retry', ac).map(e => [e.result, e.commit]), [['fail', 'c2']]);
+  assert.deepEqual(HS.fromLedger(ledger, 'A', 'retry'), [], 'no arrow asked, no arrow proof returned');
+  assert.equal(HS.fromLedger(ledger, 'A', 'idempotent').length, 1);
+  const fresh = () => false, stale = () => true;
+  assert.equal(HS.detail({ claim: true, evidence: HS.fromLedger(ledger, 'A', 'retry', ab), changedSince: fresh }).status, 'verified');
+  assert.equal(HS.detail({ claim: true, evidence: HS.fromLedger(ledger, 'A', 'retry', ab), changedSince: stale }).status, 'declared');
+  assert.equal(HS.detail({ claim: true, evidence: HS.fromLedger(ledger, 'A', 'retry', ac), changedSince: fresh }).status, 'violated');
+});

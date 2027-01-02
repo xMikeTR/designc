@@ -114,10 +114,9 @@ const Ledger = (() => {
   const FINAL_KIND_FIELDS = {
     check: {
       required: ['check', 'outcome', 'source'],
-      optional: ['ms', 'exit_code', 'reason', 'decision', 'criterion', 'p_hash', 'property', 'proof', 'commit'],
-      enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'], proof: ['model', 'code'] },
-      types: { decision: 'string', criterion: 'string', p_hash: 'string', property: 'string', commit: 'string' },
-      rules: ['check_needs_subject', 'fail_needs_evidence'],
+      optional: ['ms', 'exit_code', 'reason', 'decision', 'criterion', 'p_hash', 'property', 'proof', 'commit', 'rel'],
+      enums: { outcome: ['pass', 'fail'], source: ['local', 'pipeline'], proof: ['model', 'code'] }, types: { decision: 'string', criterion: 'string', p_hash: 'string', property: 'string', commit: 'string', rel: 'object' },
+      rules: ['check_needs_subject', 'fail_needs_evidence', 'rel_shape'],
     },
     fitness: {
       required: ['scenario', 'check', 'outcome', 'source'],
@@ -562,6 +561,7 @@ const CAUSE_RE = /^(stalled|abandoned|parked|gate_failed:[a-z0-9_.-]+)$/;
     // or an element's design property (`element` + `property`, with `proof`: model carrying `p_hash`, code carrying `commit`).
     check_needs_subject: ev => (ev.decision === undefined && ev.criterion === undefined && !(ev.element !== undefined && ev.property !== undefined)
       ? 'decision: required (or criterion, for an acceptance criterion)' : null),
+    rel_shape: ev => (ev.rel === undefined || (isPlainObject(ev.rel) && typeof ev.rel.from === 'string' && ev.rel.from && typeof ev.rel.to === 'string' && ev.rel.to) ? null : 'rel: must be {from, to}'),
     fail_needs_evidence: ev => (ev.outcome === 'fail' && ev.exit_code === undefined && !ev.reason ? "exit_code: required when outcome is 'fail' (or give reason)" : null),
     // change_sent: a new row names its PR and the pushed commit; an old one names the merge commit.
     change_sent_shape: ev => (ev.merge_commit !== undefined ? null : ev.pr === undefined ? 'pr: required (or merge_commit, on a row from before the registry PR)' : ev.commit === undefined ? 'commit: required with pr' : null),

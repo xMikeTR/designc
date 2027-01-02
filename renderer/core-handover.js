@@ -793,6 +793,7 @@ export { expect };
     const depsDoc = handoverDependencies(src, elementsDoc);
     // The design values on the arrows (handover-relationships.js, docs/handover-relationships.schema.json). Derived from the copied model, so outside the id, as dependencies.json.
     const relsFile = relationshipsFile(parsedModel, elementsDoc);
+    const relProofs = relProofsFor(parsedModel, elementsDoc, scn);
     // IC3: the model's taste rules (invariants.yaml), a derived invariants.json; an invalid list refuses the freeze, so a hard rule is never dropped silently.
     // Inside the id when present (a different rule is a different handover); a registry without any is unchanged.
     const INV = typeof Invariants !== 'undefined' ? Invariants : require('./invariants.js');
@@ -826,7 +827,7 @@ export { expect };
     // The Factory generates the test from the operation and the scenario rows; the key (the header carrying the idempotency key) is left out when the element names none.
     const propertyTests = elementsDoc.elements.filter(e => (e.in_scope === undefined || e.in_scope) && e.properties && e.properties.idempotent)
       .flatMap(e => [...new Set((e.interfaces || []).filter(i => i.kind === 'operation' && i.role === 'serves').map(i => i.id))].sort()
-        .map(op => ({ element: e.id, property: 'idempotent', operation: op, ...(e.properties.idempotent.key ? { key: e.properties.idempotent.key } : {}) })));
+        .map(op => ({ element: e.id, property: 'idempotent', operation: op, ...(e.properties.idempotent.key ? { key: e.properties.idempotent.key } : {}) }))).concat(relProofs.entries);
     // The .pproj files those test cases run through travel with the .p files, so the Factory can run them; a project no handed-over criterion uses is not copied (a handover without p criteria is unchanged).
     const pprojCopies = projects.filter(f => pTests.some(t => t.pproj === f.path));
     const content = [{ path: model.path, text: model.text }, ...includes, ...(dom ? dom.copies : []), ...ctr, ...apiContracts, ...requirements, ...decisions, ...evals, ...scenarios, ...acceptance, ...(tokens ? [tokens] : []), ...behaviour, ...pprojCopies, ...vocabulary, ...(uiPart ? uiPart.copies : []), ...(scn ? scn.copies : []), ...refMapFiles, ...feat.copies].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
@@ -864,7 +865,7 @@ scenarios: ${q(scenarios.map(idOf))}
 ${acceptance.length ? `acceptance: ${q(acceptance.map(idOf))}\n` : ''}${pTests.length ? `p_tests: ${q(pTests)}\n` : ''}${propertyTests.length ? `property_tests: ${q(propertyTests)}\n` : ''}${pobserve.length ? `pobserve: ${q(pobserve)}\n` : ''}${tokens ? `tokens: ${q(tokens.path)}\n` : ''}${refs.length ? `references: ${q(refs)}\n` : ''}${specs.files.length ? `specs: ${q(specs.files.map(f => f.path))}\n${specs.loop ? `loop_specs: ${q(specs.loop)}\n` : ''}` : ''}${checksFile ? `acceptance_checks: ${q(checksFile.path)}\n` : ''}${forecast ? `forecast: ${q(forecast)}\n` : ''}${feat.paths.length ? `features: ${q(feat.paths)}\n` : ''}files:
 ${frozen.map(f => `  - { path: ${q(f.path)}, hash: ${hash16(f.text)} }`).join('\n')}
 ${changeId ? manifestYaml(changeId, unitList) : ''}`;
-    return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes] };
+    return { id, files: [{ path: dir + 'handover.yaml', text: head }, ...frozen.map(f => ({ path: dir + f.path, text: f.text }))], binaryCopies: uiPart ? uiPart.binary.map(b => ({ from: b.from, to: dir + b.rel, sha256: b.sha256 })) : [], testsUnmapped: testsDoc ? testsDoc.unmapped : [], notes: [...notes, ...feat.notes, ...relProofs.notes] };
   }
 
   // relationships.json and its wiring, kept out of handoverPlan and buildBrief (CRAP ratchet): null when no arrow qualifies.
@@ -874,6 +875,8 @@ ${changeId ? manifestYaml(changeId, unitList) : ''}`;
     const d = HR.doc({ model, elementsDoc, carried: MM.load().HANDOVER, value: get, structural });
     return d ? { path: 'relationships.json', text: JSON.stringify(d, null, 2) + '\n' } : null;
   }
+  // The retry and timeout proofs of the arrows that name d.exercised.by (handover-rel-proofs.js): property_tests entries, and notes for what could not be stated.
+  const relProofsFor = (model, elementsDoc, scn) => (typeof HandoverRelProofs !== 'undefined' ? HandoverRelProofs : require('./handover-rel-proofs.js')).forHandover({ model, elementsDoc, scn, value: get, structural });
   const optionalFile = f => (f ? [f] : []);
   const manifestLine = (key, f, q) => (f ? `${key}: ${q(f.path)}\n` : '');
   function relationshipsRule(out, n, on, code) {

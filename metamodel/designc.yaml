@@ -22,6 +22,7 @@ relationship:
   d.writes: {kind: list, group: Design, doc: "Entities written to the destination store.", handover: true}
   d.concurrency: {kind: enum, values: [none, optimistic, pessimistic], group: Design, doc: "Concurrency control on writes.", handover: true}
   d.timeout: {kind: int, handover: true}
+  d.exercised.by: {kind: str, group: Design, doc: "Proof: the id of an API scenario, served by the arrow's source, that makes this call. With it the Factory proves d.retry and d.timeout in code; without it they stay declared."}
   d.suppress: {kind: suppress}
   d.why: {kind: str, note: "free text: why it is this way; never checked, never blocks", handover: true}
   d.operation: {kind: str, note: "R4: the OpenAPI operationId (sync) or pack event (async) this relationship carries"}

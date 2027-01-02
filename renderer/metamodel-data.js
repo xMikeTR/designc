@@ -90,6 +90,11 @@ const MetamodelData = {
    "kind": "int",
    "handover": true
   },
+  "d.exercised.by": {
+   "kind": "str",
+   "group": "Design",
+   "doc": "Proof: the id of an API scenario, served by the arrow's source, that makes this call. With it the Factory proves d.retry and d.timeout in code; without it they stay declared."
+  },
   "d.suppress": {
    "kind": "suppress"
   },
