@@ -260,7 +260,7 @@ const READERS = {
       repo: A.facts.repo, extractedAt: A.facts.extractedAt,
       elements: A.facts.elements.map(e => ({ name: e.name, kind: e.kind, tech: e.tech, inDesign: d ? d.toDesign.has('e_' + e.key) || !!designNameFor(e.name) : null })),
       dependencies: A.facts.edges.map(e => ({ from: e.from, to: e.to, kind: e.kind, label: e.label, evidence: e.evidence.slice(0, 2).map(v => `${v.file}:${v.line}`) })),
-      drift: d ? { inCodeNotDesign: d.undeclared.map(u => `${u.from} -> ${u.to}`), elementsInCodeOnly: d.unknownEls, designedNotInCode: d.unrealised.map(u => `${u.from} -> ${u.to}`), designElementsNotFound: d.missingEls } : 'no design to compare',
+      drift: d ? { inCodeNotDesign: d.undeclared.map(u => `${u.from} -> ${u.to}`), elementsInCodeOnly: d.unknownEls, designedNotInCode: d.unrealised.map(u => `${u.from} -> ${u.to}`), designElementsNotFound: d.missingEls, ...Core.interactionDriftContext(A.idrift) } : 'no design to compare',
       declaredIntent: A.intent ? (A.intent.error ? `${A.intent.file}: ${A.intent.error}` : { file: A.intent.file, declared: A.intent.declared, missingFromDesign: A.intent.missing }) : 'none configured (designc.json extract.intent)',
       codeAreas: A.areas ? { areas: A.areas.areas.map(a => ({ element: a.name, pattern: a.pattern, files: a.matched, ...(a.hint ? { hint: a.hint } : {}) })), filesInCodebase: A.areas.files, inNoArea: A.areas.unclaimed.length, inNoAreaFirst: A.areas.unclaimed.slice(0, 50), ...(A.areas.areas.length ? {} : { note: 'no areas defined, drift is container-level only' }) } : 're-extract to see code areas',
       unresolved: A.facts.unresolved.map(u => `${u.where}: ${u.what} (${u.file}:${u.line})`),
@@ -1541,7 +1541,7 @@ function designcState() {
     findings: { errors: live.filter(f => f.sev === 'error').length, warnings: live.filter(f => f.sev === 'warning').length,
       top: live.slice(0, 25).map(f => ({ code: f.code, severity: f.sev, where: f.loc.label, line: f.loc.line })) },
     gate: { ready: !!(A.gate && A.gate.ready), blocking: A.gate ? A.gate.clauses.slice(0, 25).map(c => c.text) : [], worth_a_look: A.gate ? (A.gate.warnings || []).slice(0, 25).map(c => c.text) : [] },
-    drift: A.drift ? { inCodeNotDesign: A.drift.undeclared.map(u => `${u.from} -> ${u.to}`), elementsInCodeOnly: A.drift.unknownEls } : null,
+    drift: A.drift ? { inCodeNotDesign: A.drift.undeclared.map(u => `${u.from} -> ${u.to}`), elementsInCodeOnly: A.drift.unknownEls, ...Core.interactionDriftContext(A.idrift) } : null,
     decisions: A.decisions.map(d => ({ id: d.id, status: d.status, statement: d.statement })),
   } };
 }
