@@ -12,6 +12,7 @@
     "by": { "type": "string" },
     "model": { "type": "string" },
     "elements": { "type": "string" },
+    "events": { "type": "string", "description": "events.json (designc.handover.events/1): the events on in-scope arrows with resolved payloads, for generating publisher and consumer types. Absent when no event is on an arrow." },
     "relationships": { "type": "string", "description": "relationships.json (designc.handover.relationships/1): the design values on the arrows. Absent when no arrow carries one." },
     "requirements": { "type": "array", "items": { "type": "string" } },
     "decisions": { "type": "array", "items": { "type": "string" } },

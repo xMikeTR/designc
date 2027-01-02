@@ -22,7 +22,7 @@ const EarlierQuestions = (() => {
   // The one place revision strings are made comparable: the ledger stores 7de46471, handover.yaml has r-7de46471.
   const normRev = v => str(v).replace(/^r-/i, '').toLowerCase();
   // The one place that says which frozen files designc generates (not design inputs). A test keeps it in step with core-handover.js.
-  const GENERATED_NAMES = new Set(['elements.json', 'BUILD.md', 'dependencies.json', 'relationships.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json']);
+  const GENERATED_NAMES = new Set(['elements.json', 'BUILD.md', 'dependencies.json', 'relationships.json', 'events.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json']);
   const GENERATED_PREFIXES = ['tests/acceptance/', 'references/', 'ui-contract/tests/'];
   const isGenerated = p => GENERATED_NAMES.has(String(p)) || GENERATED_PREFIXES.some(x => String(p).startsWith(x));
   // {path: hash} of the design-input files a handover.yaml lists; null when it has no readable `files:` list.
