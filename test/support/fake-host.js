@@ -12,7 +12,9 @@ function hostNames() {
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'preload.js'), 'utf8');
   const start = src.indexOf("exposeInMainWorld('host', {");
   if (start < 0) throw new Error("fake-host: no exposeInMainWorld('host', {...}) in preload.js");
-  const body = src.slice(start + "exposeInMainWorld('host', {".length);
+  const rest = src.slice(start + "exposeInMainWorld('host', {".length);
+  const end = rest.search(/^\}\);/m); // the object closes at column 0; keys after it belong to something else
+  const body = end < 0 ? rest : rest.slice(0, end);
   const names = [];
   // A method starts a line at two-space indent: `name: ...`. Deeper lines (multi-line bodies) are indented further.
   for (const m of body.matchAll(/^ {2}([A-Za-z_]\w*):/gm)) names.push(m[1]);
