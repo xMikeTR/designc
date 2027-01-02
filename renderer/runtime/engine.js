@@ -36,7 +36,7 @@ const RuntimeEngine = (() => {
         const v = K.fromDesign(kinds, kind, k, q, prop => get(e, prop));
         if (v != null) { q.value = v; q.from = 'model'; }
       }
-      D.applyJob(params, get(e, 'd.duration'));   // a job's d.duration; measured times and the sandbox (overrides) win over it
+      D.applyJob(params, get(e, 'd.duration'));   // an element's d.duration; measured times and the sandbox (overrides) win over it
       for (const [k, v] of Object.entries(ov)) if (params[k] && Number.isFinite(+v)) { params[k].value = +v; params[k].from = 'sandbox'; }
       return { id: e.id, name: e.name, kind, label: kinds.def(kind).label, rule: kinds.rule(kind), why, explicit: /from d\.kind$/.test(why), params, parallel: get(e, 'd.fanout') === 'parallel', down: !!ov.down, line: e.line };
     });

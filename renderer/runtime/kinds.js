@@ -103,14 +103,20 @@ const RuntimeKinds = (() => {
   // A long run: it is not fed by traffic. While it runs it HOLDS `slots` of whatever it calls (the engine adds them up on the callee), so
   // that callee's other work queues behind it. Started by the "start a long run" scenario; it lasts the middle of its shortest and longest.
   const heldBy = (n, c) => c.p(n, 'slots') * c.p(n, 'runs');   // runs at once, each holding `slots`
+  // "Running 3 at once," (the runs parameter) or "2 running, 1 waiting, the first" (starts that overlapped) or "Running,"
+  const liveHead = (n, s, c) => (R.text(s) ? `${R.text(s)}, the first` : c.p(n, 'runs') > 1 ? `Running ${c.p(n, 'runs')} at once,` : 'Running,');
+  const reportText = (n, s, c) => {
+    const held = heldBy(n, c) * Math.max(1, R.running(s)), t = leftText(s.runLeft, c.fmt).replace(/ (s|min)$/, " more $1"), more = R.waiting(s) ? ` (${R.text(s)})` : '';
+    return c.p(n, 'runs') > 1 ? `${n.name}: ${c.p(n, 'runs')} runs at once for ${t} hold ${held} slots of what it calls${more}` : `${n.name} is running for ${t} and holds ${held} slots of what it calls${more}`;
+  };
   const longJob = {
     serve: (n, s, a, dt, c) => { R.tick(s, dt, R.roomOf(n, c.kids, c.p)); return { cap: Infinity, buf: 0 }; },
     start: (n, s, c) => { const d = (c.p(n, 'durationMin') + Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax'))) / 2 * 60; R.add(s, d, R.roomOf(n, c.kids || [], c.p)); },
     holds: (n, s, c) => (s.runLeft > 0 ? { slots: heldBy(n, c) * Math.max(1, R.running(s)), leftS: R.left(s) } : { slots: 0, leftS: 0 }),
     duration: (n, c) => ({ minS: c.p(n, 'durationMin') * 60, maxS: Math.max(c.p(n, 'durationMin'), c.p(n, 'durationMax')) * 60 }),
     sub: (n, s, c) => (s.runLeft > 0 ? `${n.label} · ${R.text(s) || `${leftText(s.runLeft, c.fmt)} left`}` : `${n.label} · idle`),
-    live: (n, s, c) => (s.runLeft > 0 ? `${R.text(s) ? `${R.text(s)}, the first` : 'Running,'} ${leftText(s.runLeft, c.fmt)} left, holding ${heldBy(n, c)} slots of what it calls each` : `Idle. Start a job and leave runs it for ${c.p(n, 'durationMin')} to ${c.p(n, 'durationMax')} min.`),
-    report: (n, s, c) => ({ rows: s.runLeft > 0 ? [['warn', `${n.name} is running for ${leftText(s.runLeft, c.fmt)} more and holds ${heldBy(n, c) * Math.max(1, R.running(s))} slots of what it calls${R.waiting(s) ? ` (${R.text(s)})` : ''}`]] : [], stop: false }),
+    live: (n, s, c) => (s.runLeft > 0 ? `${liveHead(n, s, c)} ${leftText(s.runLeft, c.fmt)} left, holding ${heldBy(n, c)} slots of what it calls${R.text(s) ? " each" : ""}` : `Idle. Start a job and leave runs it for ${c.p(n, 'durationMin')} to ${c.p(n, 'durationMax')} min.`),
+    report: (n, s, c) => ({ rows: s.runLeft > 0 ? [['warn', reportText(n, s, c)]] : [], stop: false }),
   };
 
   const RULES = { source, passThrough, rateLimit429, workerPull, slotPool, longJob };
