@@ -86,3 +86,11 @@ test('a design without the new properties is unchanged', () => {
   assert.ok(!rt.graph.edges.some(e => e.duration));
   assert.ok(rt.call('importRun') === undefined || rt.call('importRun').L <= Engine.MAXMS);
 });
+
+test('an arrow with d.duration says how long it takes on the canvas; one without says nothing of it', () => {
+  const Overlay = require('../renderer/runtime/overlay.js');
+  const rt = load(DSL), ov = Overlay.collect(rt, { rows: 1 });
+  const slow = rt.graph.edges.find(e => e.src === 'quote' && e.dst === 'wh'), quick = rt.graph.edges.find(e => e.src === 'rates' && e.dst === 'wh');
+  assert.match(ov.edges[slow.id].label, /takes 20 to 90 s/);
+  assert.doesNotMatch(ov.edges[quick.id].label, /takes/);
+});

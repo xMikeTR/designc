@@ -3,6 +3,7 @@
      ms(edge, mode)            the milliseconds one arrow adds for 'min' | 'mid' | 'max' (null without d.duration)
      applyJob(params, range)   d.duration on a job: its shortest and longest run, as the kind's parameters (minutes); true when it did
      span(minS, maxS)          "20 to 90 s" or "5.0 to 10.0 min"
+     label(edge)               the arrow's label part: ["takes 20 to 90 s"], or [] without d.duration
      latText(ms, ceiling)      a latency for the read-out: "over 5 s" at the engine's ceiling, never "5,000 ms"
      findings(g, state, walk)  advisory rows: a person waits on a synchronous call that can take over PATIENCE_MS (the longest duration is used)
    A d.duration on an arrow replaces the callee's own time for that arrow only (engine.js walk, actions.js timeCall); on a job it is the run's length.
@@ -36,8 +37,9 @@ const RuntimeDuration = (() => {
   }
 
   const or = (dur, own) => (dur != null ? dur : own);   // an arrow's d.duration, else the callee's own time
+  const label = e => (e.duration ? [`takes ${span(e.duration.minS, e.duration.maxS)}`] : []);
   const range = (g, timeAt) => (g.edges.some(e => e.duration) ? { minMs: timeAt('min'), maxMs: timeAt('max') } : null);   // the shortest and longest case, when any arrow has a d.duration
-  const m = { PATIENCE_MS, edge, ms, applyJob, span, latText, findings, or, range };
+  const m = { PATIENCE_MS, edge, ms, applyJob, span, label, latText, findings, or, range };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();

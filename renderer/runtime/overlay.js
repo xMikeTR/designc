@@ -109,6 +109,7 @@ const RuntimeOverlay = (() => {
       } else {
         const flow = (st.s[e.src] || {}).flow || 0; if (flow > 0.05) parts.push(`${f(flow)} req/s`);
         parts.push(...CA.label(e, st.e[e.id], flow));
+        parts.push(...D.label(e));   // d.duration: how long the callee takes for this arrow
         if (e.calls === 'per-item') { const a = rt.action({ from: e.src, items: rows }); if (a) parts.push(`×${f(rows)} calls · ${t(a.ms)}`); }
       }
       edges[e.id] = { label: parts.join(' · '), mark: mark('edge', e.id) };
