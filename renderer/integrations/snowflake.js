@@ -1,21 +1,34 @@
 /* designc integrations: Snowflake query history through the user's own signed-in `snow`. Pure, Node only. See index.js for the contract. */
 const S = require('./shared.js');
 
-const LIMITS = { rows: 200000 };
-const KEYS = ['connection', 'days'];
+const LIMITS = { rows: 200000, infoRows: 10000 };   // infoRows: RESULT_LIMIT of the INFORMATION_SCHEMA.QUERY_HISTORY table function (1..10000)
+const KEYS = ['connection', 'days', 'history'];
+const HISTORIES = ['account_usage', 'information_schema'];
+const INFO_DAYS = 7;   // the table function only reaches back 7 days; older ranges are an error in Snowflake
 const SNOW_COLS = ['QUERY_ID', 'QUERY_TYPE', 'WAREHOUSE_NAME', 'WAREHOUSE_SIZE', 'QUERY_TAG', 'START_TIME', 'TOTAL_ELAPSED_TIME', 'EXECUTION_TIME', 'COMPILATION_TIME', 'QUEUED_PROVISIONING_TIME', 'EXECUTION_STATUS'];
 const SNOW_NUM = ['TOTAL_ELAPSED_TIME', 'EXECUTION_TIME', 'COMPILATION_TIME', 'QUEUED_PROVISIONING_TIME'];
+
+// live.history: where the rows come from. account_usage (default) needs IMPORTED PRIVILEGES or a SNOWFLAKE database role; information_schema does not. Explicit, never a retry.
+function history(raw, b) {
+  const h = raw.history === undefined ? HISTORIES[0] : raw.history;
+  if (!HISTORIES.includes(h)) throw new Error(`${b.at('history')} must be ${HISTORIES.join(' or ')}`);
+  if (h === HISTORIES[1] && raw.days === undefined) b.cfg.days = INFO_DAYS;   // the default 28 would be out of reach there
+  else if (h === HISTORIES[1] && b.cfg.days > INFO_DAYS) throw new Error(`calibration.snowflake.live.days must be ${INFO_DAYS} or less with history information_schema (Snowflake keeps ${INFO_DAYS} days there)`);
+  b.cfg.history = h;
+}
 
 // raw: designc.json calibration.snowflake.live. {ok: true, cfg} with defaults filled, or {ok: false, error}.
 function validate(raw) {
   const b = S.begin('snowflake', KEYS, raw); if (b.error) return { ok: false, error: b.error };
-  try { b.need('connection', 'a snow connection name'); } catch (e) { return { ok: false, error: e.message }; }
+  try { b.need('connection', 'a snow connection name'); history(raw, b); } catch (e) { return { ok: false, error: e.message }; }
   return { ok: true, cfg: b.cfg };
 }
 
 function query(cfg, mapped = {}) {
   const wh = S.good(mapped.warehouses, S.SQL_NAME).map(x => x.toUpperCase());
-  const sql = `SELECT ${SNOW_COLS.join(', ')} FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY WHERE START_TIME >= DATEADD(day, -${cfg.days}, CURRENT_TIMESTAMP())${wh.length ? ` AND WAREHOUSE_NAME IN (${S.list(wh)})` : ''} LIMIT ${LIMITS.rows}`;
+  const sql = cfg.history === HISTORIES[1]
+    ? `SELECT ${SNOW_COLS.join(', ')} FROM TABLE(INFORMATION_SCHEMA.QUERY_HISTORY(END_TIME_RANGE_START => DATEADD(day, -${cfg.days}, CURRENT_TIMESTAMP()), END_TIME_RANGE_END => CURRENT_TIMESTAMP(), RESULT_LIMIT => ${LIMITS.infoRows}))${wh.length ? ` WHERE WAREHOUSE_NAME IN (${S.list(wh)})` : ''}`
+    : `SELECT ${SNOW_COLS.join(', ')} FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY WHERE START_TIME >= DATEADD(day, -${cfg.days}, CURRENT_TIMESTAMP())${wh.length ? ` AND WAREHOUSE_NAME IN (${S.list(wh)})` : ''} LIMIT ${LIMITS.rows}`;
   return [S.cmd('snow', ['sql', '-c', cfg.connection, '--format', 'JSON', '--silent', '--enhanced-exit-codes', '-q', sql])];
 }
 
@@ -30,6 +43,7 @@ function snowRow(r) {
   const o = {}; for (const [k, v] of Object.entries(r && typeof r === 'object' ? r : {})) o[k.toUpperCase()] = v;
   for (const k of SNOW_NUM) if (S.isNum(o[k])) o[k] = +o[k];
   if (o.START_TIME !== undefined) o.START_TIME = isoOf(o.START_TIME);
+  if (typeof o.EXECUTION_STATUS === 'string') o.EXECUTION_STATUS = o.EXECUTION_STATUS.toUpperCase();   // the table function writes "success", the view "SUCCESS"
   return o;
 }
 function read(stdouts) {
@@ -39,9 +53,10 @@ function read(stdouts) {
   return rows.map(snowRow);
 }
 const count = data => data.length;
-function notes(stdouts) {
-  const out = [];
-  if (read(S.asList(stdouts)).length === LIMITS.rows) out.push(`truncated at ${LIMITS.rows.toLocaleString('en-US')} rows: lower days`);
+function notes(stdouts, cfg = {}) {
+  const info = cfg.history === HISTORIES[1], limit = info ? LIMITS.infoRows : LIMITS.rows, out = [];
+  if (info) out.push(`information_schema: the last ${INFO_DAYS} days of your own queries, plus warehouses your role can MONITOR`);
+  if (read(S.asList(stdouts)).length === limit) out.push(`truncated at ${limit.toLocaleString('en-US')} rows: lower days`);
   return out;
 }
 
@@ -78,7 +93,14 @@ function readStatus(stdout) {
   for (const k of ['account', 'user', 'role', 'warehouse']) if (typeof m[k] === 'string' && m[k]) out[k] = m[k].slice(0, 200);
   return out;
 }
+// a known stderr as a sentence the person can act on (setup steps and the live pull, calibration-io.js, show it)
+function hint(stderr) {
+  const e = String(stderr || '');
+  if (/ACCOUNT_USAGE/i.test(e) && /not authorized|does not exist/i.test(e)) return `cannot read SNOWFLAKE.ACCOUNT_USAGE: ask for a SNOWFLAKE database role, or set calibration.snowflake.live.history to ${HISTORIES[1]} (last ${INFO_DAYS} days)`;
+  return '';
+}
 const setup = {
+  hint,
   probe: {
     cmd: () => S.cmd('snow', ['--version']),
     read(stdout) { const m = /\d+\.\d+(?:\.\d+)?/.exec(String(stdout)); if (!m) throw new Error(UNKNOWN); return { installed: true, version: m[0] }; },
