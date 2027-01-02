@@ -7,33 +7,35 @@
    Pure, no DOM, no I/O. Dual-load: <script src="runtime/actions.js"> after engine.js, require() from tests and scripts. */
 const RuntimeActions = (() => {
   const E = typeof module === 'object' && module.exports ? require('./engine.js') : RuntimeEngine;
+  const D = typeof module === 'object' && module.exports ? require('./duration.js') : RuntimeDuration;
   const { p, MAXMS } = E;
   const DEFAULT_ROWS = [1, 10, 50, 100, 500, 1000];
   const DEFAULT_POLL_S = 10;   // d.poll.interval when the relationship says nothing
 
   // Time of one call into `id` carrying `rows`: {ms, calls, touched (ids of nodes whose rule times calls by rows)}. `o.batch` makes every
   // per-item edge one call. `o.hold` ({id: {slots, leftMs}}) overrides what is held now, to ask "while the long run is going".
-  function timeCall(g, state, id, rows, o, seen = new Set()) {
+  // `dur` (ms) is a d.duration on the arrow into `id`: it replaces the callee's own time for this arrow only. `o.dur` ('min' | 'mid' | 'max') picks which end.
+  function timeCall(g, state, id, rows, o, seen = new Set(), dur = null) {
     const n = g.byId.get(id), s = state.s[id] || { backlog: 0 };
     if (n.down) return { ms: MAXMS, calls: 1, touched: [] };
     const h = (o.hold && o.hold[id]) || { slots: s.held || 0, leftMs: s.heldLeftMs || 0 };
-    const c = { p, rows, MAXMS, held: h.slots, heldLeftMs: h.leftMs };
-    if (n.rule.latency && !n.rule.callTime) return { ms: n.rule.latency(n, s, { p, MAXMS }).L, calls: 1, touched: [] };
-    const own = n.rule.callTime ? n.rule.callTime(n, s, c) : n.rule.source ? 0 : p(n, 'latency') + s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
+    const c = { p, rows, MAXMS, held: h.slots, heldLeftMs: h.leftMs, durationMs: dur };
+    if (n.rule.latency && !n.rule.callTime) return { ms: n.rule.latency(n, s, { p, MAXMS, durationMs: dur }).L, calls: 1, touched: [] };
+    const own = n.rule.callTime ? n.rule.callTime(n, s, c) : n.rule.source ? 0 : (dur != null ? dur : p(n, 'latency')) + s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
     const times = []; let calls = 1; const touched = n.rule.callTime ? [id] : [];
     const next = new Set(seen).add(id);
     for (const e of g.kids(id)) {
       if (e.handoff) { times.push(1); continue; }   // a hand-off ends the call
       if (next.has(e.dst)) continue;
       if (e.calls === 'per-item' && !o.batch) {
-        const one = timeCall(g, state, e.dst, 1, o, next);
+        const d = D.ms(e.duration, o.dur), one = timeCall(g, state, e.dst, 1, o, next, d);
         const par = (e.fanout || (n.parallel ? 'parallel' : 'sequential')) === 'parallel';
         // A holder's remaining time (and a cold pool's resume) is waited out once, when the chain starts: after that a slot is free for every call. So take the wait
         // out of each call and add it once (the same call with the holder's time left at 0 is the call without the wait).
         const keep = {}; for (const k of [e.dst, ...one.touched]) { const sl = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 }; keep[k] = { slots: sl.slots, leftMs: 0 }; }
         // A suspended pool resumes once too: the first call wakes it, the rest find it running.
         const warm = { ...state, s: { ...state.s } }; for (const k of Object.keys(keep)) if (warm.s[k]) warm.s[k] = { ...warm.s[k], susp: false, resumeLeft: 0 };
-        const free = timeCall(g, warm, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next), wait = Math.max(0, one.ms - free.ms);
+        const free = timeCall(g, warm, e.dst, 1, { ...o, hold: { ...(o.hold || {}), ...keep } }, next, d), wait = Math.max(0, one.ms - free.ms);
         // all at once, but no more than the slowest-to-grow pool beneath the callee runs together. Once the holder's time is waited out its slots are free again
         const slots = Math.min(Infinity, ...[e.dst, ...one.touched].map(k => {
           const t = g.byId.get(k), hh = (o.hold && o.hold[k]) || { slots: (state.s[k] || {}).held || 0 };
@@ -42,7 +44,7 @@ const RuntimeActions = (() => {
         times.push(wait + (par ? Math.ceil(rows / Math.max(1, slots)) * free.ms : rows * free.ms));
         calls += rows * one.calls; touched.push(...one.touched);
       } else {
-        const k = timeCall(g, state, e.dst, rows, o, next);
+        const k = timeCall(g, state, e.dst, rows, o, next, D.ms(e.duration, o.dur));
         times.push(k.ms); calls += k.calls; touched.push(...k.touched);
       }
     }
@@ -55,9 +57,10 @@ const RuntimeActions = (() => {
   function action(g, state, { from, items = 1, batch = false, hold } = {}) {
     const n = entryOf(g, from); if (!n) return null;
     const r = timeCall(g, state, n.id, items, { batch, hold });
+    const range = g.edges.some(e => e.duration) ? { minMs: timeCall(g, state, n.id, items, { batch, hold, dur: 'min' }).ms, maxMs: timeCall(g, state, n.id, items, { batch, hold, dur: 'max' }).ms } : null;   // d.duration: the shortest and the longest case
     const path = [n.name]; let at = n.id;
     for (const seen = new Set([at]); ;) { const e = g.kids(at).find(x => !x.handoff && !seen.has(x.dst)); if (!e) break; at = e.dst; seen.add(at); path.push(g.byId.get(at).name); }
-    return { from: n.id, items, ms: r.ms, calls: r.calls, path };
+    return { from: n.id, items, ms: r.ms, calls: r.calls, path, ...(range || {}) };
   }
 
   // The per-item edges on the path an action takes, as "A → B" (what the batch alternative flips).

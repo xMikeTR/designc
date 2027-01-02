@@ -109,6 +109,9 @@
    },
    "d.items": {
     "k": "range"
+   },
+   "d.duration": {
+    "k": "range"
    }
   },
   "element": {
@@ -161,6 +164,12 @@
      "sequential",
      "parallel"
     ]
+   },
+   "d.duration": {
+    "k": "range"
+   },
+   "d.slots": {
+    "k": "int"
    },
    "d.schedule": {
     "k": "schedule"
@@ -438,6 +447,15 @@
    "source": "designc"
   },
   {
+   "key": "d.duration",
+   "target": "relationship",
+   "kind": "range",
+   "values": null,
+   "group": "Design",
+   "doc": "Play: how long this one synchronous call takes, in seconds, as A..B (e.g. 20..90). It replaces the callee's own time for this arrow only and is never cut at 5 s. Measured times win.",
+   "source": "designc"
+  },
+  {
    "key": "d.instances",
    "target": "element",
    "kind": "int",
@@ -514,6 +532,24 @@
    ],
    "group": "Design",
    "doc": "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name.",
+   "source": "designc"
+  },
+  {
+   "key": "d.duration",
+   "target": "element",
+   "kind": "range",
+   "values": null,
+   "group": "Design",
+   "doc": "Play: how long one run of this job takes, in seconds, as A..B (e.g. 20..90). Measured times win over it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.slots",
+   "target": "element",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Play: how many warehouse slots one run of this job holds (assumed 8, one cluster's default, until you say).",
    "source": "designc"
   },
   {
@@ -858,17 +894,17 @@
    },
    "params": {
     "durationMin": {
-     "min": 1,
+     "min": 0.02,
      "max": 240,
-     "step": 1,
+     "step": 0.02,
      "unit": "min",
      "default": 5,
      "label": "Shortest run"
     },
     "durationMax": {
-     "min": 1,
+     "min": 0.02,
      "max": 240,
-     "step": 1,
+     "step": 0.02,
      "unit": "min",
      "default": 10,
      "label": "Longest run"
@@ -879,7 +915,11 @@
      "step": 1,
      "unit": "slots",
      "default": 8,
-     "label": "Slots it holds on what it calls"
+     "label": "Slots it holds on what it calls (assumed 8)",
+     "model": {
+      "prop": "d.slots",
+      "map": "count"
+     }
     }
    }
   },

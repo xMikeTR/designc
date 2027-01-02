@@ -33,6 +33,7 @@ const Runtime = (() => {
     rt.metrics = () => E.metrics(rt.graph, rt.state);
     rt.findings = () => E.findings(rt.graph, rt.state);
     rt.call = id => E.callOf(rt.graph, rt.state, id);
+    rt.callMax = e => E.callMax(rt.graph, rt.state, e);
     rt.evaluate = id => { const sc = rt.scenarios.find(x => x.id === id); return sc ? S.evaluate(rt, sc) : { status: 'unknown', value: null, why: `no scenario ${id}`, path: [] }; };
     rt.kindsUsed = () => rt.graph.kinds.map(k => ({ ...k }));
     rt.keep = ({ id, key, rps } = {}) => K.keep(kinds, rt.graph.byId.get(id), key, { rps }, E.fmt);

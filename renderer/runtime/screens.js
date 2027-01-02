@@ -53,7 +53,8 @@ const RuntimeScreens = (() => {
       const n = g.byId.get(id), s = st.s[id] || {};
       if (n.rule.throttle && s.thr > 0.05 && s.fail > 1 - OK_BELOW) return { reason: `429 from ${n.name}`, ms: c.L, kind: '429' };
     }
-    if (e.timeout != null && c.L > e.timeout) return { reason: `timeout: ${t(c.L)} against d.timeout ${t(e.timeout)}`, ms: e.timeout, kind: 'timeout' };
+    const longest = e.timeout != null && e.duration ? rt.callMax(e) : c.L;   // d.duration: the longest case is the one that times out
+    if (e.timeout != null && longest > e.timeout) return { reason: `timeout: ${t(longest)} against d.timeout ${t(e.timeout)}`, ms: e.timeout, kind: 'timeout' };
     if (c.S < OK_BELOW) { const w = order.map(id => g.byId.get(id)).find(n => (st.s[n.id] || {}).fail > 1 - OK_BELOW); return { reason: `${w ? w.name : 'the call'} fails ${f((1 - c.S) * 100, 1)} %`, ms: c.L, kind: 'failure' }; }
     return null;
   }

@@ -14,6 +14,7 @@ const RuntimeOverlay = (() => {
   const E = node ? require('./engine.js') : RuntimeEngine;
   const X = node ? require('./actions.js') : RuntimeActions;
   const W = node ? require('./wait.js') : RuntimeWait;
+  const D = node ? require('./duration.js') : RuntimeDuration, F4 = node ? require('./fourways.js') : RuntimeFourWays;
   const { p, fmt: f } = E;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t = ms => (!Number.isFinite(ms) ? '-' : ms >= 1000 ? `${f(ms / 1000, ms < 10000 ? 1 : 0)} s` : `${f(ms)} ms`);
@@ -145,7 +146,7 @@ const RuntimeOverlay = (() => {
   function jobHtml(j) {
     if (!j) return '';
     const nt = j.notify;
-    return `<ul id="plJob"><li>${esc(j.name)} runs ${f(j.minS / 60, 1)} to ${f(j.maxS / 60, 1)} min; holds ${f(j.holds.slots)} slots of ${esc(j.holds.on.join(', ') || 'nothing')}</li>
+    return `<ul id="plJob"><li>${esc(j.name)} runs ${D.span(j.minS, j.maxS)}; holds ${f(j.holds.slots)} slots of ${esc(j.holds.on.join(', ') || 'nothing')}</li>
     ${nt ? `<li>The person is told by ${esc(nt.mode)}${nt.interval ? ` every ${f(nt.interval)} s` : ''}: ${t(nt.delayMs)} after it ends (the next poll plus one call)</li>
     <li>${f(nt.polls)} polls during the run${nt.touches.length ? `, each loading ${esc(nt.touches.join(', '))}` : ''}: ${t(nt.pollMs)} when the run is not holding slots</li>
     ${nt.queuedMs > 1 ? `<li>A poll made while the run holds the slots is queued until it frees one (up to ${t(nt.queuedMs)} behind it)</li>` : ''}
@@ -170,7 +171,7 @@ const RuntimeOverlay = (() => {
       const info = res.nodes[n.id], j = n.rule.duration ? rt.job({ id: n.id }) : null;
       return `<h3>${esc(n.name)} <span class="note">${esc(n.label)}</span></h3><div class="note">${esc(n.why)}</div>
         <ul>${info.lines.map(l => `<li class="pl-${l.cls || 'plain'}">${esc(l.text)}</li>`).join('')}</ul>
-        ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : '<div class="note">Nothing to flag here.</div>'}${n.rule.duration ? waitHtml(rt, { id: n.id }) : ''}${jobHtml(j)}`;
+        ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : '<div class="note">Nothing to flag here.</div>'}${n.rule.duration ? waitHtml(rt, { id: n.id }) + F4.html(rt, { id: n.id }) : ''}${jobHtml(j)}`;
     }
     const e = g.edges.find(x => x.id === target.id); if (!e) return '';
     const name = `${g.byId.get(e.src).name} → ${g.byId.get(e.dst).name}`;
@@ -181,7 +182,7 @@ const RuntimeOverlay = (() => {
       if (sw && at) body += `<p id="plRead"><b>${f(rows)} rows:</b> ${t(at.ms)} as modelled (${f(at.calls)} calls) · ${t(at.batchMs)} as one batch (${f(at.batchCalls)} calls)</p>${curveSvg(sw, at)}
         <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls ${esc(e.calls)}${fixed && e.calls !== 'per-item' ? ' (was per-item)' : ''}, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
     }
-    if (e.notify) body += waitHtml(rt, { edge: e.id }) + jobHtml(rt.job({ edge: e.id }));
+    if (e.notify) body += waitHtml(rt, { edge: e.id }) + F4.html(rt, { edge: e.id }) + jobHtml(rt.job({ edge: e.id }));
     return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>
       ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : ''}${body}`;
   }
@@ -189,11 +190,11 @@ const RuntimeOverlay = (() => {
   // ---------- the strip ----------
   const stripText = (rt, findings) => {
     const mt = rt.metrics(), w = findings.find(x => x[0] === 'bad') || findings.find(x => x[0] === 'warn') || findings[0];
-    return `${Number.isFinite(mt.lat) ? f(mt.lat) + ' ms' : '-'} · ${Number.isFinite(mt.ok) ? f(mt.ok, 1) + ' %' : '-'} ok · ${w ? w[1] : ''}`;
+    return `${D.latText(mt.lat, E.MAXMS)} · ${Number.isFinite(mt.ok) ? f(mt.ok, 1) + ' %' : '-'} ok · ${w ? w[1] : ''}`;
   };
   // "latency 12 ms (-3 vs baseline) · ok 99.9 %": the run bar's read-out
   const deltaText = (mt, base) => ['lat', 'ok', 'thr'].map(k => {
-    const label = { lat: 'latency', ok: 'ok', thr: 'throughput' }[k], v = Number.isFinite(mt[k]) ? `${f(mt[k], k === 'ok' ? 1 : 0)} ${{ lat: 'ms', ok: '%', thr: 'req/s' }[k]}` : '-';
+    const label = { lat: 'latency', ok: 'ok', thr: 'throughput' }[k], v = k === 'lat' ? D.latText(mt.lat, E.MAXMS) : Number.isFinite(mt[k]) ? `${f(mt[k], k === 'ok' ? 1 : 0)} ${{ ok: '%', thr: 'req/s' }[k]}` : '-';
     const d = base ? E.delta(k, base.m[k], mt[k]) : null;
     return { text: `${label} ${v}${d && d.text ? ` (${d.text} vs baseline)` : ''}`, cls: d ? d.cls : 'same' };
   });

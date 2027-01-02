@@ -8,6 +8,7 @@
 const RuntimeEngine = (() => {
   const C = typeof module === 'object' && module.exports ? require('../core.js') : Core;
   const K = typeof module === 'object' && module.exports ? require('./kinds.js') : RuntimeKinds;
+  const D = typeof module === 'object' && module.exports ? require('./duration.js') : RuntimeDuration;
   const get = C._shared.get;
 
   const DT = 0.1, MAXMS = 5000;
@@ -35,6 +36,7 @@ const RuntimeEngine = (() => {
         const v = K.fromDesign(kinds, kind, k, q, prop => get(e, prop));
         if (v != null) { q.value = v; q.from = 'model'; }
       }
+      D.applyJob(params, get(e, 'd.duration'));   // a job's d.duration; measured times and the sandbox (overrides) win over it
       for (const [k, v] of Object.entries(ov)) if (params[k] && Number.isFinite(+v)) { params[k].value = +v; params[k].from = 'sandbox'; }
       return { id: e.id, name: e.name, kind, label: kinds.def(kind).label, rule: kinds.rule(kind), why, explicit: /from d\.kind$/.test(why), params, parallel: get(e, 'd.fanout') === 'parallel', down: !!ov.down, line: e.line };
     });
@@ -43,7 +45,7 @@ const RuntimeEngine = (() => {
       const dst = byId.get(r.dst), retryOff = get(r, 'd.retry') === 'none';
       const async = get(r, 'd.interaction') === 'async' || !!dst.rule.buffers;
       const starts = !!dst.rule.duration;   // a relationship into a long run starts it: the call returns once the run is accepted
-      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
+      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), duration: D.edge(get(r, 'd.duration')), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
     });
     const out = id => edges.filter(e => e.src === id), col = {}, cyc = new Set();
     const dfs = id => { col[id] = 1; for (const e of out(id)) { if (col[e.dst] === 1) cyc.add(e); else if (!col[e.dst]) dfs(e.dst); } col[id] = 2; };
@@ -69,21 +71,27 @@ const RuntimeEngine = (() => {
   // ---------- one call ----------
   // Latency, success and per-attempt failure of each call, from the current state. Sync calls add latency in sequence (or the slowest, for
   // a node that fans out in parallel); a node whose rule ends the call by itself (a hand-off) says its own latency.
-  function walk(g, state) {
+  // `mode` 'mid' (default) takes the middle of each d.duration, 'max' its longest. A d.duration on an arrow is the callee's time for that arrow only (`dur`, ms):
+  // such a call is never cut at the ceiling (`long`), and a d.timeout is checked against the longest case.
+  function walk(g, state, mode = 'mid') {
     const memo = new Map(), attempt = {}, worst = new Map();
-    const visit = id => {
-      if (memo.has(id)) return memo.get(id);
+    let longest = null;
+    const visit = (id, dur = null) => {
+      const key = dur == null ? id : `${id}|${dur}`;
+      if (memo.has(key)) return memo.get(key);
       const n = g.byId.get(id), s = state.s[id] || { backlog: 0, fail: 0 };
       let r;
       if (n.down) r = { L: MAXMS, S: 0 };
-      else if (n.rule.latency) r = n.rule.latency(n, s, { p, fmt, MAXMS });
+      else if (n.rule.latency) r = { ...n.rule.latency(n, s, { p, fmt, MAXMS, durationMs: dur }), long: dur != null };
       else {
-        const times = []; let S = 1 - s.fail, slow = null;
+        const times = []; let S = 1 - s.fail, slow = null, long = dur != null;
         for (const e of g.kids(id)) {
           if (e.handoff) { times.push(1); S *= 1 - state.s[e.dst].fail; continue; }
-          const c = visit(e.dst), late = e.timeout != null && c.L > e.timeout;
+          const c = visit(e.dst, D.ms(e.duration, mode)), cm = e.duration && e.timeout != null && mode !== 'max' ? (longest || (longest = walk(g, state, 'max'))).visit(e.dst, D.ms(e.duration, 'max')) : c;
+          const late = e.timeout != null && cm.L > e.timeout;
           const a = late ? 0 : c.S, f = 1 - a, tries = sumTries(f, e.retries);
-          attempt[e.id] = { fail: f, tries, late, L: c.L };
+          long = long || !!c.long;
+          attempt[e.id] = { fail: f, tries, late, L: late ? cm.L : c.L };
           const t = tries * (e.timeout != null ? Math.min(c.L, e.timeout) : c.L);
           times.push(t); if (!slow || t > slow.t) slow = { t, to: e.dst };
           S *= 1 - f ** (e.retries + 1);
@@ -91,9 +99,10 @@ const RuntimeEngine = (() => {
         if (slow) worst.set(id, slow.to);
         const kidMs = n.parallel ? times.reduce((x, y) => Math.max(x, y), 0) : times.reduce((x, y) => x + y, 0);
         const qd = n.rule.source ? 0 : s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
-        r = { L: Math.min(MAXMS, (n.rule.source ? 0 : p(n, 'latency')) + qd + kidMs), S };
+        const own = dur != null ? dur : n.rule.source ? 0 : p(n, 'latency'), L = own + qd + kidMs;
+        r = { L: long ? L : Math.min(MAXMS, L), S, long };
       }
-      memo.set(id, r); return r;
+      memo.set(key, r); return r;
     };
     g.sources.forEach(n => visit(n.id));   // fills `attempt` for every call a source can reach
     return { visit, attempt, worst };
@@ -114,14 +123,14 @@ const RuntimeEngine = (() => {
   // Begins a run on every node whose rule has one (the "start a long run" scenario). Returns how many started.
   function startRuns(g, state) {
     const ns = g.nodes.filter(n => n.rule.start && !n.down);
-    ns.forEach(n => n.rule.start(n, state.s[n.id], { p }));
+    ns.forEach(n => n.rule.start(n, state.s[n.id], { p, kids: g.kids(n.id).map(e => g.byId.get(e.dst)) }));
     applyHolds(g, state); return ns.length;
   }
 
   // Begins the run on one node (by id) through its rule's start. Returns whether it started.
   function startRun(g, state, id) {
     const n = g.byId.get(id); if (!n || !n.rule.start || n.down) return false;
-    n.rule.start(n, state.s[id], { p }); applyHolds(g, state); return true;
+    n.rule.start(n, state.s[id], { p, kids: g.kids(id).map(e => g.byId.get(e.dst)) }); applyHolds(g, state); return true;
   }
 
   // ---------- one tick ----------
@@ -178,6 +187,9 @@ const RuntimeEngine = (() => {
     return { L: r.L, S: r.S, path };
   }
 
+  // The longest time (ms) one arrow's callee can take: its d.duration at the longest end, else as the sim sees it now. d.timeout is checked against it.
+  const callMax = (g, state, e) => walk(g, state, 'max').visit(e.dst, D.ms(e.duration, 'max')).L;
+
   function findings(g, state) {
     const out = [], w = walk(g, state);
     if (!g.sources.length) out.push(['bad', 'No person in the model sends traffic, so nothing runs. Add a person that calls a container.']);
@@ -199,6 +211,7 @@ const RuntimeEngine = (() => {
       if (at.late) out.push(['warn', `${name} takes about ${fmt(at.L)} ms but d.timeout is ${fmt(e.timeout)} ms, so these calls count as failures`]);
       if (e.retries && state.e[e.id].fail > 0.05) out.push(['warn', `${name} is failing ${fmt(state.e[e.id].fail * 100)}% and is retried up to ${e.retries}x: ${g.byId.get(e.dst).name} sees ${fmt(at.tries, 1)}x the load`]);
     }
+    out.push(...D.findings(g, state, walk));
     if (!out.length) out.push(['ok', 'Nothing is under stress']);
     return out;
   }
@@ -218,7 +231,7 @@ const RuntimeEngine = (() => {
     return { text: `${d > 0 ? '+' : '-'}${fmt(Math.abs(d), Math.abs(d) < 10 ? 1 : 0)}`, cls: d * dir > 0 ? 'better' : 'worse' };
   }
 
-  const m = { DT, MAXMS, build, newState, step, metrics, callOf, findings, coldStart, startRuns, startRun, applyHolds, delta, fmt, p, sumTries };
+  const m = { DT, MAXMS, walk, callMax, build, newState, step, metrics, callOf, findings, coldStart, startRuns, startRun, applyHolds, delta, fmt, p, sumTries };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();
