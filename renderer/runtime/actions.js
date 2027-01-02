@@ -15,13 +15,13 @@ const RuntimeActions = (() => {
   // Time of one call into `id` carrying `rows`: {ms, calls, touched (ids of nodes whose rule times calls by rows)}. `o.batch` makes every
   // per-item edge one call. `o.hold` ({id: {slots, leftMs}}) overrides what is held now, to ask "while the long run is going".
   // `dur` (ms) is a d.duration on the arrow into `id`: it replaces the callee's own time for this arrow only. `o.dur` ('min' | 'mid' | 'max') picks which end.
-  function timeCall(g, state, id, rows, o, seen = new Set(), dur = null) {
+  function timeCall(g, state, id, rows, o, seen = new Set(), dur) {
     const n = g.byId.get(id), s = state.s[id] || { backlog: 0 };
     if (n.down) return { ms: MAXMS, calls: 1, touched: [] };
     const h = (o.hold && o.hold[id]) || { slots: s.held || 0, leftMs: s.heldLeftMs || 0 };
     const c = { p, rows, MAXMS, held: h.slots, heldLeftMs: h.leftMs, durationMs: dur };
     if (n.rule.latency && !n.rule.callTime) return { ms: n.rule.latency(n, s, { p, MAXMS, durationMs: dur }).L, calls: 1, touched: [] };
-    const own = n.rule.callTime ? n.rule.callTime(n, s, c) : n.rule.source ? 0 : (dur != null ? dur : p(n, 'latency')) + s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
+    const own = n.rule.callTime ? n.rule.callTime(n, s, c) : n.rule.source ? 0 : D.or(dur, p(n, 'latency')) + s.backlog / Math.max(p(n, 'capacity'), 1) * 1000;
     const times = []; let calls = 1; const touched = n.rule.callTime ? [id] : [];
     const next = new Set(seen).add(id);
     for (const e of g.kids(id)) {
@@ -57,7 +57,7 @@ const RuntimeActions = (() => {
   function action(g, state, { from, items = 1, batch = false, hold } = {}) {
     const n = entryOf(g, from); if (!n) return null;
     const r = timeCall(g, state, n.id, items, { batch, hold });
-    const range = g.edges.some(e => e.duration) ? { minMs: timeCall(g, state, n.id, items, { batch, hold, dur: 'min' }).ms, maxMs: timeCall(g, state, n.id, items, { batch, hold, dur: 'max' }).ms } : null;   // d.duration: the shortest and the longest case
+    const range = D.range(g, (k) => timeCall(g, state, n.id, items, { batch, hold, dur: k }).ms);   // d.duration: the shortest and the longest case
     const path = [n.name]; let at = n.id;
     for (const seen = new Set([at]); ;) { const e = g.kids(at).find(x => !x.handoff && !seen.has(x.dst)); if (!e) break; at = e.dst; seen.add(at); path.push(g.byId.get(at).name); }
     return { from: n.id, items, ms: r.ms, calls: r.calls, path, ...(range || {}) };

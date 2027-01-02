@@ -35,7 +35,9 @@ const RuntimeDuration = (() => {
     return out;
   }
 
-  const m = { PATIENCE_MS, edge, ms, applyJob, span, latText, findings };
+  const or = (dur, own) => (dur != null ? dur : own);   // an arrow's d.duration, else the callee's own time
+  const range = (g, timeAt) => (g.edges.some(e => e.duration) ? { minMs: timeAt('min'), maxMs: timeAt('max') } : null);   // the shortest and longest case, when any arrow has a d.duration
+  const m = { PATIENCE_MS, edge, ms, applyJob, span, latText, findings, or, range };
   if (typeof module === 'object' && module.exports) module.exports = m;
   return m;
 })();
