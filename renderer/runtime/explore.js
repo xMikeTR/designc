@@ -21,6 +21,7 @@ const RuntimeExplore = (() => {
   const C = node ? require('../core.js') : Core, SCH = node ? require('../schedule.js') : Schedule, R = node ? require('./index.js') : Runtime;
   const A = node ? require('./actions.js') : RuntimeActions, E = node ? require('./engine.js') : RuntimeEngine, O = node ? require('./overlay.js') : RuntimeOverlay, S = node ? require('./scenarios.js') : RuntimeScenarios;
   const RS = node ? require('./screens.js') : RuntimeScreens;
+  const CA = node ? require('./cache.js') : RuntimeCache;
   const get = C._shared.get, { p } = E;
   const DAY = 1440, GRID = 15, MAX_EVAL = 5000, SETTLE_TICKS = 100, DEFAULT_ROWS = 50;
   const RANK = { bad: 3, unknown: 2, ok: 1 };
@@ -81,18 +82,19 @@ const RuntimeExplore = (() => {
       ...sources.filter(s => s.reach.has(id)).map(s => (s.active ? win(s.active) : [[0, DAY]])),
       ...jobs.filter(j => j.calls.some(k => k === id || reachOf(k).has(id))).map(j => j.occ)].flat();
     const cold = [];
-    for (const n of g.nodes) {
-      if (!n.rule.coldStart || !n.params.autoSuspend || !(p(n, 'autoSuspend') > 0)) continue;
-      const busy = merge(users(n.id)); if (!busy.length) continue;
-      const gapMin = p(n, 'autoSuspend') / 60, first = [];
+    const subjects = [...g.nodes.filter(n => n.rule.coldStart && n.params.autoSuspend && p(n, 'autoSuspend') > 0).map(n => ({ id: n.id, by: n.id, name: n.name, gapMin: p(n, 'autoSuspend') / 60 })), ...CA.coldSubjects(g)];
+    for (const { id, by, name, gapMin } of subjects) {
+      const busy = merge(users(by)); if (!busy.length) continue;
+      const first = [];
       busy.forEach(([a], i) => {
         const prevEnd = busy.length === 1 ? (busy[0][1] >= DAY && busy[0][0] <= 0 ? null : busy[0][1] - DAY) : (i ? busy[i - 1][1] : busy[busy.length - 1][1] - DAY);
         if (prevEnd == null) return;
         if (busy.length > 1 && i === 0 && busy[busy.length - 1][1] >= DAY && a <= 0) return;   // the busy run wraps midnight: not a first use
         if (a - prevEnd >= gapMin) first.push(a);
       });
-      if (first.length) cold.push({ id: n.id, name: n.name, at: first });
+      if (first.length) cold.push({ id, name, at: first });
     }
+    unknowns.push(...CA.unknowns(g));
     return { sources, jobs, edges, cold, usage, usageText, unknowns, g, reachOf };
   }
 
@@ -117,7 +119,7 @@ const RuntimeExplore = (() => {
     const g = rt.graph, st = rt.state, run = new Map((cond.jobs || []).map(j => [j.id, j.leftS]));
     st.mult = cond.traffic || 1;
     for (const n of g.nodes) if (n.rule.duration) { const s = st.s[n.id]; s.runLeft = run.get(n.id) || 0; }
-    for (const id of cold) { const n = g.byId.get(id); if (n && n.rule.coldStart) n.rule.coldStart(st.s[id]); }
+    for (const id of cold) CA.cold(g, st, id);
     E.applyHolds(g, st);
     return rt;
   }
@@ -167,12 +169,12 @@ const RuntimeExplore = (() => {
       settled.set(key, st); return st;
     };
     const variant = (cond, coldIds) => {
-      const base = settle(cond.traffic, cond.jobs.map(j => j.id).sort()), v = { t: base.t, mult: base.mult, s: {}, e: base.e };
+      const base = settle(cond.traffic, cond.jobs.map(j => j.id).sort()), v = { t: base.t, mult: base.mult, s: {}, e: CA.cloneE(base.e) };
       for (const id of Object.keys(base.s)) v.s[id] = { ...base.s[id] };
       const run = new Map(cond.jobs.map(j => [j.id, j.leftS]));
       for (const n of g.nodes) if (n.rule.duration) v.s[n.id].runLeft = run.get(n.id) || 0;
       E.applyHolds(g, v);
-      for (const id of coldIds) { const n = g.byId.get(id); n.rule.coldStart(v.s[id]); }
+      for (const id of coldIds) CA.cold(g, v, id);
       return v;
     };
     const applicable = (c, t) => {
@@ -240,12 +242,12 @@ const RuntimeExplore = (() => {
       const val = x => (ms ? tm(x) : `${f(x, 2)} %`);
       const limitText = limit == null ? null : `${m.op === '>=' || m.op === '>' ? 'need ≥' : 'limit'} ${val(limit)}`;
       const t = `${hh(cond.t)}`;
-      const jobsT = cond.jobs.map(j => (j.slots > 0 ? `${j.name} holds ${f(j.slots)}${j.total ? `/${f(j.total)}` : ''} slots` : `${j.name} runs`)), coldT = cond.coldIds.map(id => `${g.byId.get(id).name} is cold`), trT = cond.traffic > 1 ? [`traffic ×${f(cond.traffic, 1)}`] : [];
+      const jobsT = cond.jobs.map(j => (j.slots > 0 ? `${j.name} holds ${f(j.slots)}${j.total ? `/${f(j.total)}` : ''} slots` : `${j.name} runs`)), coldT = cond.coldIds.map(id => `${CA.coldName(g, id)} is cold`), trT = cond.traffic > 1 ? [`traffic ×${f(cond.traffic, 1)}`] : [];
       const clause = [...jobsT, ...coldT, ...trT];
       const head = `${t} · ${cond.rows != null ? `${f(cond.rows)} rows` : c.title}${clause.length ? ` while ${clause.join(', ')}` : ''}`;
       const text = Number.isFinite(c.value) ? `${head} → ${val(c.value)}${limitText ? ` (${limitText})` : c.status === 'unknown' ? ' (no limit in the model)' : ''}` : c.why;
       return { key, status: c.status, title: c.title, why: c.why, text, value: Number.isFinite(c.value) ? c.value : null, unit: c.unit || null, limit, limitText, target: c.target || null, screen: c.screen || null, assumed: cond.jobs.some(j => (w.jobs.find(x => x.id === j.id) || {}).assumed),
-        conditions: { t: cond.t, timeText: t, rows: cond.rows, jobs: cond.jobs, cold: cond.coldIds.map(id => g.byId.get(id).name), coldIds: cond.coldIds, traffic: cond.traffic } };
+        conditions: { t: cond.t, timeText: t, rows: cond.rows, jobs: cond.jobs, cold: cond.coldIds.map(id => CA.coldName(g, id)), coldIds: cond.coldIds, traffic: cond.traffic } };
     });
     // a check that rests on an assumption the model does not make is also a question: say so in the row
     for (const r of rows) if (r.assumed) r.text += ' · assumed: no d.schedule';

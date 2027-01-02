@@ -12,7 +12,7 @@ Variants live in memory only. Disk changes only when you Keep.
 ## What variants cannot do
 
 - Play compares what the **model** can express (batch, poll or push, retries, timeouts, instances, an extra queue). It does not run code.
-- Caching shows no effect until caching in Play is built. Do not read a cached variant as faster.
+- Caching is compared as the design says it (see [Caching in Play](play-cache.md)). A cache with no keys or ttl runs as uncached, so it does not look faster.
 - It cannot compare two algorithms inside one service: that needs built code.
 - Mockup drafts are not in the sandbox, so a screen edit shows in every variant.
 - Undo does not cross variants: switching clears the editor's and the canvas's undo history.

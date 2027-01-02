@@ -156,7 +156,7 @@ const RuntimeVariants = (() => {
   }
   const helpHtml = () => `<details class="pl-vhelp"><summary>What can variants compare?</summary><ul>
     <li>Play compares what the <b>model</b> can express: batch or per item, poll or push, sync or async, retries, timeouts, instances, an extra queue or service. It does not run code.</li>
-    <li>Caching shows no effect until caching in Play is built. Do not read a cached variant as faster.</li>
+    <li>Caching is compared as the design says it (d.cache, d.cache.ttl, d.cache.keys): no cache, memory, shared or browser. A cache with no keys or ttl is run as uncached and shown with ?.</li>
     <li>It cannot compare two algorithms inside one service: that needs built code.</li>
     <li>Mockup drafts are not in the sandbox, so a screen edit shows in every variant.</li>
     <li>Undo does not cross variants: switching clears the undo history of the editor and the canvas.</li></ul></details>`;

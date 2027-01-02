@@ -155,6 +155,69 @@ const MetamodelData = {
    "doc": "Play: seconds between polls on a d.notify poll relationship (default 10).",
    "handover": true
   },
+  "d.cache": {
+   "kind": "enum",
+   "values": [
+    "memory",
+    "shared",
+    "browser"
+   ],
+   "group": "Design",
+   "doc": "Play: the caller keeps answers to this call. memory = in each instance, shared = in a store all instances use (name it in d.cache.in), browser = on the person's screen.",
+   "handover": true
+  },
+  "d.cache.ttl": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Seconds an answer is kept (memory, shared).",
+   "handover": true
+  },
+  "d.cache.keys": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "How many different answers the call can have (the keys). Without it the hit rate is unknown.",
+   "handover": true
+  },
+  "d.cache.hit": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Measured hit rate in percent (0-100). Wins over the estimate.",
+   "handover": true
+  },
+  "d.cache.in": {
+   "kind": "str",
+   "group": "Design",
+   "doc": "The element (name or id) that holds a shared cache. Its latency is the lookup cost.",
+   "handover": true
+  },
+  "d.cache.key": {
+   "kind": "str",
+   "group": "Design",
+   "doc": "What the answer is keyed by. For the coding agent; Play ignores it.",
+   "handover": true
+  },
+  "d.cache.keep": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Browser: seconds the answer is kept after the last screen using it closes.",
+   "handover": true
+  },
+  "d.cache.keys.each": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Browser: how many keys one person works with.",
+   "handover": true
+  },
+  "d.cache.clear": {
+   "kind": "enum",
+   "values": [
+    "on-write",
+    "ttl-only"
+   ],
+   "group": "Design",
+   "doc": "What empties the cache when something is written: on-write = a write clears it, ttl-only = it waits for the ttl.",
+   "handover": true
+  },
   "d.items": {
    "kind": "range",
    "group": "Design",
@@ -166,6 +229,11 @@ const MetamodelData = {
    "kind": "int",
    "group": "Design",
    "doc": "Running instances."
+  },
+  "d.people": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Play: how many people use this at the same time (on the person). A browser cache needs it."
   },
   "d.critical": {
    "kind": "enum",
@@ -335,7 +403,8 @@ const MetamodelData = {
    ]
   },
   "d.cached": {
-   "kind": "str"
+   "kind": "str",
+   "note": "legacy: still accepted, its meaning is not guessed; use d.cache"
   },
   "d.p.machine": {
    "kind": "list",
