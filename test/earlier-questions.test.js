@@ -106,7 +106,7 @@ test('earlier content unreadable (nothing, no files list, a different shape): un
 });
 
 test('isGenerated: designc output is not a design input; every file of a real plan is one or the other', () => {
-  for (const p of ['elements.json', 'BUILD.md', 'dependencies.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json', 'tests/acceptance/x/AC-1.spec.ts', 'references/k.map.json', 'ui-contract/tests/s.scenarios.page.test.tsx']) assert.ok(EQ.isGenerated(p), p);
+  for (const p of ['elements.json', 'BUILD.md', 'dependencies.json', 'events.json', 'tests.json', 'landing.json', 'evidence.json', 'agents.json', 'acceptance-checks.json', 'domain.json', 'ui.json', 'scenarios.json', 'tests/acceptance/x/AC-1.spec.ts', 'references/k.map.json', 'ui-contract/tests/s.scenarios.page.test.tsx']) assert.ok(EQ.isGenerated(p), p);
   for (const p of ['model/workspace.dsl', 'requirements/R-1.yaml', 'acceptance/AC-1.yaml', 'ui/specs/s.json', 'ui/pack/templates/menu.json', 'design-tokens/tokens.json', 'domain/orders.yaml', 'contracts/openapi/o.yaml', 'features/f.yaml', 'scenarios/S-1.yaml', 'decisions/D-1.yaml']) assert.ok(!EQ.isGenerated(p), p);
   // the writer of the handover names every generated top-level file as a literal: each must be classified here
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'renderer', 'core-handover.js'), 'utf8');
