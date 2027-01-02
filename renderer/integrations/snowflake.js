@@ -12,7 +12,8 @@ const SNOW_NUM = ['TOTAL_ELAPSED_TIME', 'EXECUTION_TIME', 'COMPILATION_TIME', 'Q
 function history(raw, b) {
   const h = raw.history === undefined ? HISTORIES[0] : raw.history;
   if (!HISTORIES.includes(h)) throw new Error(`${b.at('history')} must be ${HISTORIES.join(' or ')}`);
-  if (h === HISTORIES[1] && b.cfg.days > INFO_DAYS) throw new Error(`calibration.snowflake.live.days must be ${INFO_DAYS} or less with history information_schema (Snowflake keeps ${INFO_DAYS} days there)`);
+  if (h === HISTORIES[1] && raw.days === undefined) b.cfg.days = INFO_DAYS;   // the default 28 would be out of reach there
+  else if (h === HISTORIES[1] && b.cfg.days > INFO_DAYS) throw new Error(`calibration.snowflake.live.days must be ${INFO_DAYS} or less with history information_schema (Snowflake keeps ${INFO_DAYS} days there)`);
   b.cfg.history = h;
 }
 
@@ -92,7 +93,7 @@ function readStatus(stdout) {
   for (const k of ['account', 'user', 'role', 'warehouse']) if (typeof m[k] === 'string' && m[k]) out[k] = m[k].slice(0, 200);
   return out;
 }
-// a known stderr as a sentence the person can act on (shown by setup steps only: the live pull prints the first stderr line, see calibration-io.js)
+// a known stderr as a sentence the person can act on (setup steps and the live pull, calibration-io.js, show it)
 function hint(stderr) {
   const e = String(stderr || '');
   if (/ACCOUNT_USAGE/i.test(e) && /not authorized|does not exist/i.test(e)) return `cannot read SNOWFLAKE.ACCOUNT_USAGE: ask for a SNOWFLAKE database role, or set calibration.snowflake.live.history to ${HISTORIES[1]} (last ${INFO_DAYS} days)`;

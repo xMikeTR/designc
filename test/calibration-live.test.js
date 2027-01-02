@@ -205,11 +205,21 @@ test('refresh live: the CLI is missing, the files are used and the note says so;
 
 test('refresh live: a failing CLI shows its first stderr line, capped; bad output writes nothing', async () => {
   const root = tmp();
-  const fail = Object.assign(new Error('Command failed'), { code: 2, stderr: '\n  ERROR: Please run az login\nmore\n' });
-  assert.equal((await Io.refresh(root, SET, 'appinsights', ELS, [], { live: true, run: runner([fail]) })).error, 'az: ERROR: Please run az login');
+  const fail = Object.assign(new Error('Command failed'), { code: 2, stderr: '\n  ERROR: The subscription is disabled\nmore\n' });
+  assert.equal((await Io.refresh(root, SET, 'appinsights', ELS, [], { live: true, run: runner([fail]) })).error, 'az: ERROR: The subscription is disabled');
+  const login = Object.assign(new Error('Command failed'), { code: 2, stderr: 'ERROR: Please run az login\n' });   // a known stderr: the system's hint
+  assert.equal((await Io.refresh(root, SET, 'appinsights', ELS, [], { live: true, run: runner([login]) })).error, 'az: not signed in: run az login in a terminal');
   const long = Object.assign(new Error('x'), { code: 1, stderr: 'E'.repeat(900) });
   assert.equal((await Io.refresh(root, SET, 'snowflake', ELS, [], { live: true, run: runner([long]) })).error.length, 'snow: '.length + 300);
   assert.match((await Io.refresh(root, SET, 'snowflake', ELS, [], { live: true, run: runner(['not json']) })).error, /snow did not print JSON/);
+  assert.ok(!fs.existsSync(path.join(root, 'telemetry')));
+});
+
+test('refresh live: a known stderr shows the system hint in place of the raw line', async () => {
+  const root = tmp();
+  const denied = Object.assign(new Error('Command failed'), { code: 1, stderr: "002003 (02000): SQL compilation error:\nObject 'SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY' does not exist or not authorized.\n" });
+  assert.equal((await Io.refresh(root, SET, 'snowflake', ELS, [], { live: true, run: runner([denied]) })).error,
+    'snow: cannot read SNOWFLAKE.ACCOUNT_USAGE: ask for a SNOWFLAKE database role, or set calibration.snowflake.live.history to information_schema (last 7 days)');
   assert.ok(!fs.existsSync(path.join(root, 'telemetry')));
 });
 

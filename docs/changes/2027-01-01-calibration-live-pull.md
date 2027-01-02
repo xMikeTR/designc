@@ -24,7 +24,7 @@ Pull live -> approval (trusted folder + the exact command, then the settings gat
 
 - `days` is a whole number 1 to 90, default 28. Names and ids match `^[A-Za-z0-9._:-]{1,128}$`; `account` is digits only; `windowMinutes` 1 to 60; `atHourUtc` 0 to 23. Anything else is rejected with a message naming the setting, and nothing runs.
 - There is no query, argument or command setting. An unknown key under `live` is an error. `app` as a name needs `resourceGroup`.
-- Snowflake only: `history` is `account_usage` (default) or `information_schema` (no SNOWFLAKE database role needed; the last 7 days, so `days` 7 or less). See 2027-01-02-snowflake-information-schema.md.
+- Snowflake only: `history` is `account_usage` (default) or `information_schema` (no SNOWFLAKE database role needed; the last 7 days, so `days` 7 or less, default 7 there). See 2027-01-02-snowflake-information-schema.md.
 - The `d.telemetry.*` properties already on elements narrow the query (Snowflake warehouses, New Relic services); names outside the pattern drop the narrowing rather than being quoted in.
 - `sampleFile` and files dropped in `telemetry/` work exactly as before. With no `live` block nothing changes. The Refresh button reads "Pull live" when a source has one. It only runs when you click it, never on its own.
 

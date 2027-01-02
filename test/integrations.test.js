@@ -61,7 +61,7 @@ test('snowflake history: an enum, default account_usage, and information_schema 
   assert.equal(I.validate('snowflake', { connection: 'work', history: 'information_schema', days: 7 }).cfg.history, 'information_schema');
   assert.match(I.validate('snowflake', { connection: 'work', history: 'nope' }).error, /calibration\.snowflake\.live\.history must be account_usage or information_schema$/);
   assert.equal(I.validate('snowflake', { connection: 'work', history: 'information_schema', days: 8 }).error, 'calibration.snowflake.live.days must be 7 or less with history information_schema (Snowflake keeps 7 days there)');
-  assert.equal(I.validate('snowflake', { connection: 'work', history: 'information_schema' }).ok, false);   // the default 28 days is too long
+  assert.equal(I.validate('snowflake', { connection: 'work', history: 'information_schema' }).cfg.days, 7);   // no days set: 7 there, not the default 28
   assert.equal(I.validate('snowflake', { connection: 'work', days: 30 }).ok, true);
 });
 test('snowflake query: the INFORMATION_SCHEMA SQL is exact, the ACCOUNT_USAGE SQL is unchanged', () => {

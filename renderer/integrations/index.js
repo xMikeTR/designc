@@ -62,6 +62,8 @@ const timeoutOf = file => (list().find(s => s.exe === file) || { timeout: 5 * 60
 const read = (source, stdouts) => need(source).read(stdouts);
 const count = (source, data) => need(source).count(data);
 const notes = (source, stdouts, cfg = {}) => (get(source) ? get(source).notes(stdouts, cfg) : []);
+// the system's plain sentence for a known stderr (setup.hint), or '': the live pull shows it in place of the raw first line
+const hint = (source, stderr) => { const st = setupOf(source); return (st && st.hint && st.hint(stderr)) || ''; };
 
-const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes };
+const m = { systems, list, get, setupOf, exes, EXE, LIMITS, validate, plan, summary, timeoutOf, read, count, notes, hint };
 module.exports = m;

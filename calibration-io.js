@@ -122,7 +122,7 @@ async function pull(root, settings, source, els, opts) {
     try { outs.push((await opts.run(cmd.file, cmd.args, { timeout: Live.timeoutOf(cmd.file) })).stdout); }
     catch (e) {
       if (e && e.code === 'ENOENT') return { fallback: `${cmd.file} is not installed; using ${TELEMETRY}/ files` };
-      return { error: `${cmd.file}: ${(oneLine(e && e.stderr) || oneLine(e && e.message) || 'failed').slice(0, 300)}` };
+      return { error: `${cmd.file}: ${(Live.hint(source, e && e.stderr) || oneLine(e && e.stderr) || oneLine(e && e.message) || 'failed').slice(0, 300)}` };
     }
   }
   let data, notes;
