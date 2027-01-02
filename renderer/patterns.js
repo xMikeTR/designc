@@ -347,6 +347,7 @@ const Patterns = (() => {
     DC012: ['Mixing synchronous calls into an event-driven design couples the services in time.', 'Why must the sender wait for this answer?'],
     DC013: ['API-first means the contract exists before the caller.', 'Which operation in the API does this call use?'],
     DC014: ['A thin UI keeps rules in one place.', 'Is this logic the UI\'s job, or does another client need it too?'],
+    DC015: ['Starting a job twice for the same item wastes a run or corrupts it.', 'If two people press start on the same item, what happens to the second?'],
     AG001: ['Never give one agent untrusted input, private data and a way out together.', 'If an attacker controls the input, what can leave?'],
     AG002: ['An agent should have the least agency that does the job.', 'Who approves this write before it happens?'],
     AG003: ['Loops need a stop.', 'What stops this agent if it keeps going?'],

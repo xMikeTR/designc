@@ -23,6 +23,12 @@
      "no"
     ]
    },
+   "d.guard": {
+    "k": "enum",
+    "v": [
+     "single-run"
+    ]
+   },
    "d.retry": {
     "k": "enum",
     "v": [
@@ -228,6 +234,12 @@
      "no"
     ]
    },
+   "d.guard": {
+    "k": "enum",
+    "v": [
+     "single-run"
+    ]
+   },
    "d.cached": {
     "k": "str"
    },
@@ -278,6 +290,17 @@
    ],
    "group": "Design",
    "doc": "Receiver handles this idempotently.",
+   "source": "designc"
+  },
+  {
+   "key": "d.guard",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "single-run"
+   ],
+   "group": "Design",
+   "doc": "A second start of the same job for the same item is refused or joins the running one (DC015).",
    "source": "designc"
   },
   {
