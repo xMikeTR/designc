@@ -220,6 +220,67 @@ test('setup runs az for App Insights: the hint replaces the first stderr line, n
   assert.match((await Run.setup('appinsights', 'configure', '--x', { execFile: stub('') })).error, /not an App Insights app/);
 });
 
+// ---- App Insights: the optional gateway-logs workspace picker (setup.extra) ----
+const WS = '99999999-8888-4777-8666-555555555555', WS2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const SHARED = { sharedKeys: { primarySharedKey: 'fake-primary-key-0001', secondarySharedKey: 'fake-secondary-key-0002' }, primarySharedKey: 'fake-primary-key-0003', secondarySharedKey: 'fake-secondary-key-0004' };
+const ws = (o = {}) => ({ name: 'apim-logs', resourceGroup: 'rg-gateway', customerId: WS, location: 'westeurope', sku: { name: 'PerGB2018' }, id: '/subscriptions/fake-sub/resourceGroups/rg-gateway/providers/Microsoft.OperationalInsights/workspaces/apim-logs', ...SHARED, ...o });
+const wx = ai.extra[0];
+
+test('the workspace picker is listed as data only, and only for App Insights', () => {
+  const l = Run.list().find(s => s.id === 'appinsights');
+  assert.deepEqual(l.extra, [{ key: 'workspace', shows: 'workspace', words: wx.words }]);
+  assert.equal(JSON.stringify(l).includes('function'), false);
+  assert.equal(Run.list().filter(s => s.extra).length, 1);
+  assert.equal(wx.words.find, 'Find workspaces'); assert.equal(wx.words.use, 'Use this workspace'); assert.equal(wx.words.label, 'Gateway logs (APIM)');
+});
+test('workspace discover is the fixed az workspace list argv, with no argument from anyone', () => {
+  assert.deepEqual(wx.discover.cmd('ignored; rm -rf').args, ['monitor', 'log-analytics', 'workspace', 'list', '-o', 'json']);
+  assert.equal(wx.discover.cmd().file, 'az');
+  assert.doesNotMatch(wx.discover.cmd().display, /shared-keys/);
+});
+test('workspace discover.read takes name, resourceGroup and customerId, and nothing else, whatever the item holds', () => {
+  const out = wx.discover.read(JSON.stringify([ws(), ws({ name: 'other', customerId: WS2, resourceGroup: undefined })]));
+  assert.deepEqual(out, [{ id: WS, name: 'apim-logs', detail: 'rg-gateway' }, { id: WS2, name: 'other', detail: 'rg-gateway' }]);   // the second: the group from the resource id
+  const text = JSON.stringify(out);
+  assert.doesNotMatch(text, /fake-|sharedKeys|SharedKey|westeurope|PerGB2018|subscriptions/i);
+  for (const it of out) assert.deepEqual(Object.keys(it).filter(k => !['id', 'name', 'detail'].includes(k)), []);
+});
+test('workspace discover.read: one object, any key case, no group, drops items without a GUID customerId, caps at 500', () => {
+  assert.deepEqual(wx.discover.read(JSON.stringify({ Name: 'N', CustomerId: WS, ...SHARED })), [{ id: WS, name: 'N' }]);
+  assert.deepEqual(wx.discover.read(JSON.stringify([ws({ customerId: 'nope' }), ws({ customerId: '--x' }), 5, null, 'x', {}, ws()])), [{ id: WS, name: 'apim-logs', detail: 'rg-gateway' }]);
+  assert.deepEqual(wx.discover.read('[]'), []);
+  assert.equal(wx.discover.read(JSON.stringify(Array.from({ length: 700 }, (_, i) => ws({ name: `w${i}` })))).length, 500);
+  for (const bad of ['', 'nope', 'null', '7', '"x"']) assert.throws(() => wx.discover.read(bad), /az printed something designc does not recognise/, bad);
+});
+test('workspace configure: a GUID only, as a patch of the workspace key alone', () => {
+  assert.deepEqual(wx.configure(WS), { live: { workspace: WS } });
+  for (const p of [wx.configure(WS), wx.configure(WS.toUpperCase())]) assert.equal(I.validate('appinsights', { app: GUID, ...p.live }).ok, true);
+  for (const bad of ['', 'x', '--x', WS + ' ', 'rg/name', 'x'.repeat(129), undefined, null, 5, {}, [WS]]) assert.throws(() => wx.configure(bad), /not a Log Analytics workspace ID/, JSON.stringify(bad));
+});
+test('setup runs the workspace steps through discover:workspace and configure:workspace, and refuses other extra steps', async () => {
+  calls.length = 0;
+  assert.deepEqual(await Run.setup('appinsights', 'discover:workspace', undefined, { execFile: stub(JSON.stringify([ws()])) }), { ok: true, result: [{ id: WS, name: 'apim-logs', detail: 'rg-gateway' }] });
+  assert.deepEqual(calls.map(c => c.argv), [['monitor', 'log-analytics', 'workspace', 'list', '-o', 'json']]);
+  assert.equal(calls[0].timeout, 120000);
+  assert.deepEqual(await Run.setup('appinsights', 'configure:workspace', WS, { execFile: stub('') }), { ok: true, result: { live: { workspace: WS } } });
+  assert.match((await Run.setup('appinsights', 'configure:workspace', '--x', { execFile: stub('') })).error, /not a Log Analytics workspace ID/);
+  const n = calls.length;
+  for (const step of ['status:workspace', 'probe:workspace', 'discover:nope', 'configure:', 'discover:workspace:x', 'discover:__proto__', 'configure:constructor']) assert.match((await Run.setup('appinsights', step, WS, { execFile: stub('') })).error, /unknown setup step/, step);
+  assert.match((await Run.setup('snowflake', 'discover:workspace', undefined, { execFile: stub('') })).error, /unknown setup step/);
+  assert.equal(calls.length, n);   // nothing started for a refused step
+});
+test('the extra picker merges into the existing live block in the card (connectMerge keeps app and resourceGroup)', () => {
+  const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'connectview.js'), 'utf8');
+  const box = { document: { addEventListener() {}, getElementById: () => null }, esc: x => x, host: {}, console };
+  vm.createContext(box); vm.runInContext(src + '\nthis.connectMerge = connectMerge; this.connectSk = connectSk;', box);
+  const cfg = { other: 1, calibration: { appinsights: { sampleFile: 'x.json', live: { app: 'claims-ai', resourceGroup: 'rg-claims', days: 7 } }, snowflake: { live: { connection: 'w' } } } };
+  const out = JSON.parse(JSON.stringify(box.connectMerge(cfg, 'appinsights', wx.configure(WS).live)));   // through JSON: the vm has its own Object
+  assert.deepEqual(out.calibration.appinsights.live, { app: 'claims-ai', resourceGroup: 'rg-claims', days: 7, workspace: WS });
+  assert.equal(out.calibration.appinsights.sampleFile, 'x.json'); assert.deepEqual(out.calibration.snowflake, cfg.calibration.snowflake); assert.equal(out.other, 1);
+  assert.equal(box.connectSk('appinsights', 'workspace'), 'appinsights:workspace'); assert.equal(box.connectSk('appinsights'), 'appinsights');
+});
+
 // ---- New Relic ----
 const nr = I.setupOf('newrelic');
 test('New Relic commands: fixed argv, the query is one argument, no status step, never a profile', () => {

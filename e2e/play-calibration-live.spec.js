@@ -17,6 +17,7 @@ function makeFakeAzQuery() {
     requests: table(data.requests, ['id', 'operation_Id', 'operation_ParentId', 'timestamp', 'name', 'duration', 'resultCode', 'success', 'cloud_RoleName']),
     dependencies: table(data.dependencies, ['id', 'operation_Id', 'operation_ParentId', 'timestamp', 'name', 'duration', 'resultCode', 'success', 'cloud_RoleName', 'type', 'target']),
   };
+  answers.gateway = data.gatewayLogs;   // `az monitor log-analytics query` prints an array of row objects
   fs.writeFileSync(path.join(bin, 'answers.json'), JSON.stringify(answers));
   fs.writeFileSync(path.join(bin, 'az'), `#!${process.execPath}
 const fs = require('fs'); const a = process.argv.slice(2);
@@ -25,6 +26,7 @@ const q = a[a.indexOf('--analytics-query') + 1] || '';
 const ans = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(bin, 'answers.json'))}, 'utf8'));
 if (a[0] === 'monitor' && /^requests \\|/.test(q)) console.log(JSON.stringify(ans.requests));
 else if (a[0] === 'monitor' && /^dependencies \\|/.test(q)) console.log(JSON.stringify(ans.dependencies));
+else if (a[0] === 'monitor' && a[1] === 'log-analytics' && a[2] === 'query' && /^ApiManagementGatewayLogs \\|/.test(q)) console.log(JSON.stringify(ans.gateway));
 else { console.error('fake az: unexpected ' + a.join(' ')); process.exit(2); }
 `, { mode: 0o755 });
   return { bin, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []), cleanup: () => fs.rmSync(bin, { recursive: true, force: true }) };
@@ -54,6 +56,31 @@ test('Pull live runs the user\'s az with the fixed queries, writes telemetry/app
     expect(fs.existsSync(path.join(reg, 'play/calibration/appinsights.json'))).toBe(true);
     await expect.poll(() => page.evaluate(() => PlayView.cal && Object.keys(PlayView.cal.overrides).length)).toBeGreaterThan(0);
     await page.evaluate(() => { PlayView.sel = { type: 'node', id: 'pricingApi' }; playPopover(); });
+    await expect(page.locator('#plPop')).toContainText(/measured from appinsights/);
+  } finally { az.cleanup(); }
+});
+
+test('With a gateway workspace configured, Pull live runs the third command and the gateway shows a measured value', async () => {
+  const { reg } = copyRegistry('fixtures/play-calibration-live-registry');
+  const WS = '00000000-0000-4000-8000-0000000000a1', cfgPath = path.join(reg, 'designc.json'), dsl = path.join(reg, 'model/workspace.dsl');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); cfg.calibration.appinsights.live.workspace = WS; fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+  fs.writeFileSync(dsl, fs.readFileSync(dsl, 'utf8').replace('"Azure API Management"\n', '"Azure API Management" {\n        properties {\n          "d.telemetry.apim.api" "quotes-api"\n        }\n      }\n'));
+  const az = makeFakeAzQuery();
+  try {
+    session = await launch(reg, { az });
+    const { page } = session;
+    await page.keyboard.press('F5');
+    await expect(page.locator('#plCalRefresh')).toHaveText('Pull live');
+    await page.locator('#plCalRefresh').click();   // trust and settings approval are bypassed in e2e; unit tests cover the approval text listing the third command
+    await expect(page.getByText(/appinsights: pulled 14 days \(n=\d+\)/)).toBeVisible();
+    const calls = az.calls();
+    expect(calls).toHaveLength(3);
+    expect(calls[2].slice(0, 8)).toEqual(['monitor', 'log-analytics', 'query', '-w', WS, '--timespan', 'P14D', '--analytics-query']);
+    expect(calls[2][8]).toMatch(/^ApiManagementGatewayLogs \| project TimeGenerated, ApiId, .* \| take 500000$/);
+    const live = JSON.parse(fs.readFileSync(path.join(reg, 'telemetry/appinsights-live.json'), 'utf8'));
+    expect(live.gatewayLogs.length).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => PlayView.cal && PlayView.cal.overrides && Object.keys(PlayView.cal.overrides).includes('quotesApi'))).toBe(true);
+    await page.evaluate(() => { PlayView.sel = { type: 'node', id: 'quotesApi' }; playPopover(); });
     await expect(page.locator('#plPop')).toContainText(/measured from appinsights/);
   } finally { az.cleanup(); }
 });

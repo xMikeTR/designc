@@ -92,6 +92,25 @@ test('Connect telemetry finds the App Insights apps, tests az, writes designc.js
   for (const secret of az.secrets) expect(body).not.toContain(secret);
   expect(fs.readFileSync(cfgPath, 'utf8')).not.toMatch(/fake-/);
   expect(az.calls().some(a => a[0] === 'monitor' && a[2] === 'query')).toBe(false);   // never automatic
+  // the optional second picker: the Log Analytics workspace of the APIM gateway logs, merged into the same live block
+  const row = card.locator('li', { hasText: 'Azure Application Insights' });
+  expect(az.calls().some(a => a[2] === 'workspace')).toBe(false);   // nothing until a click
+  await row.getByRole('button', { name: 'Find workspaces' }).click();
+  await expect(card.getByRole('radio', { name: /apim-logs/ })).toBeVisible();
+  await expect(card).toContainText('rg-gateway'); await expect(card).toContainText('rg-other');   // the group from the resource id
+  await card.getByRole('radio', { name: /apim-logs/ }).check();
+  expect(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).calibration.appinsights.live).toEqual({ app: 'claims-ai', resourceGroup: 'rg-claims' });   // nothing written yet
+  await row.getByRole('button', { name: 'Use this workspace' }).click();
+  await expect(page.getByText('Azure Application Insights workspace connected (apim-logs). Refresh calibration pulls from it; the first pull asks you to approve the exact command.')).toBeVisible();
+  const merged = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  expect(merged.calibration.appinsights.live).toEqual({ app: 'claims-ai', resourceGroup: 'rg-claims', workspace: '00000000-0000-4000-8000-0000000000a1' });
+  const rest2 = { ...merged }; delete rest2.calibration; expect(rest2).toEqual(before);
+  await expect(card).toContainText('connected (00000000-0000-4000-8000-0000000000a1)');
+  const body2 = await page.evaluate(() => document.body.innerText + document.documentElement.outerHTML);
+  for (const secret of az.secrets) expect(body2).not.toContain(secret);   // no shared key, instrumentation key or subscription id anywhere
+  expect(fs.readFileSync(cfgPath, 'utf8')).not.toMatch(/fake-/);
+  expect(az.calls().filter(a => a[2] === 'workspace')).toEqual([['monitor', 'log-analytics', 'workspace', 'list', '-o', 'json']]);   // never get-shared-keys
+  expect(az.calls().some(a => a[2] === 'query')).toBe(false);
 });
 
 test('Connect telemetry finds the New Relic accounts and writes designc.json without ever running newrelic profile', async () => {

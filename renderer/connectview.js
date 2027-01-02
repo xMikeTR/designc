@@ -13,6 +13,10 @@ const connectLabel = id => (Connect.systems.find(x => x.id === id) || { label: i
 const cnote = t => `<span class="note">${t}</span>`;
 const cwarn = t => `<span class="warn">${esc(t)}</span>`;
 const cdis = s => (s.busy ? ' disabled' : '');
+// a system's extra picker (setup.extra, e.g. App Insights' gateway-logs workspace) keeps its own state under '<id>:<key>'; the IPC step is '<step>:<key>'
+const connectSk = (id, key) => (key ? `${id}:${key}` : id);
+const connectStepName = (step, key) => (key ? `${step}:${key}` : step);
+const xsk = x => connectSk(x.id, x.key);
 const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // ---- what the card shows ----
@@ -28,11 +32,11 @@ function probePart(x, s) {
   return `${cnote(`${esc(x.label)} CLI ${esc(pr.version)} found`)} <button type="button" data-connect="find" data-id="${esc(x.id)}"${cdis(s)}>${esc(cwords(x).find)}</button>`;
 }
 const connDetail = c => (c.detail ? ' ' + cnote(esc(c.detail)) : '');
-const connItem = (x, s) => c => `<li><label><input type="radio" name="plConn-${esc(x.id)}" data-connect-pick="${esc(x.id)}" value="${esc(c.id)}"${s.picked === c.id ? ' checked' : ''}> ${esc(c.name)}${c.isDefault ? ' (default)' : ''}${connDetail(c)}</label></li>`;
+const connItem = (x, s) => c => `<li><label><input type="radio" name="plConn-${esc(xsk(x))}" data-connect-pick="${esc(xsk(x))}" value="${esc(c.id)}"${s.picked === c.id ? ' checked' : ''}> ${esc(c.name)}${c.isDefault ? ' (default)' : ''}${connDetail(c)}</label></li>`;
 function pickedButtons(x, s) {
-  const id = esc(x.id), name = esc(connectName(s));
+  const id = esc(x.id), name = esc(connectName(s)), key = x.key ? ` data-key="${esc(x.key)}"` : '';
   const test = x.status ? ` <button type="button" data-connect="test" data-id="${id}" title="Checks that ${esc(x.exe)} is signed in for ${name}; it may open your browser to sign in"${cdis(s)}>Test</button>` : '';
-  return test + ` <button type="button" data-connect="use" data-id="${id}" title="Writes calibration.${id}.live for ${name} to designc.json"${cdis(s)}>${esc(cwords(x).use)}</button>`;
+  return test + ` <button type="button" data-connect="use" data-id="${id}"${key} title="Writes calibration.${id}.live for ${name} to designc.json"${cdis(s)}>${esc(cwords(x).use)}</button>`;
 }
 function connPart(x, s) {
   if (!s.conns) return '';
@@ -49,8 +53,15 @@ function setupPart(x, s) {
   if (!s.probe || !s.probe.installed) return probePart(x, s);
   return probePart(x, s) + connPart(x, s) + testPart(s) + (s.error ? ' ' + cwarn(s.error) : '');
 }
+// one setup.extra picker of a system, shown as a second line of its row: same look as the main one, its own find / pick / use
+function extraPart(x, e) {
+  const y = { ...x, key: e.key, words: e.words, shows: e.shows, status: false }, s = connectState(xsk(y));
+  const find = `<button type="button" data-connect="find" data-id="${esc(x.id)}" data-key="${esc(e.key)}"${cdis(s)}>${esc(e.words.find)}</button>`;
+  return `<div class="pl-extra"><b>${esc(e.words.label)}</b>${connectedNote(y)} ${find}${connPart(y, s)}${s.error ? ' ' + cwarn(s.error) : ''}</div>`;
+}
+const extrasPart = x => (x.setup && connectState(x.id).probe && connectState(x.id).probe.installed ? (x.extra || []).map(e => extraPart(x, e)).join('') : '');
 function connectRow(x) {
-  const body = x.setup ? setupPart(x, connectState(x.id)) : cnote(`set up by hand for now: designc.json calibration.${esc(x.id)}.live`);
+  const body = (x.setup ? setupPart(x, connectState(x.id)) : cnote(`set up by hand for now: designc.json calibration.${esc(x.id)}.live`)) + extrasPart(x);
   return `<li><b>${esc(x.label)}</b>${connectedNote(x)} ${body}</li>`;
 }
 function connectDraw() {
@@ -60,7 +71,7 @@ function connectDraw() {
 
 // ---- what the buttons do ----
 async function connectReadCfg() { try { const t = await readText('designc.json'); return t ? JSON.parse(t) : {}; } catch { return {}; } }
-const connectCall = async (id, step, input) => { try { return await host.integrationSetup(id, step, input); } catch (e) { return { error: e.message }; } };
+const connectCall = async (id, step, input, key) => { try { return await host.integrationSetup(id, connectStepName(step, key), input); } catch (e) { return { error: e.message }; } };
 // what a step answered, put on the row's state; the result to go on with, or null
 function connectLand(s, step, r) {
   if (r.notInstalled) { s.probe = { installed: false }; return null; }
@@ -68,10 +79,10 @@ function connectLand(s, step, r) {
   return r.result;
 }
 // one setup step; ignored when the card was closed or reopened meanwhile
-async function connectStep(id, step, input) {
-  const run = Connect.id, s = (Connect.st[id] = connectState(id));
+async function connectStep(id, step, input, key) {
+  const run = Connect.id, sk = connectSk(id, key), s = (Connect.st[sk] = connectState(sk));
   s.busy = true; s.error = ''; connectDraw();
-  const r = await connectCall(id, step, input);
+  const r = await connectCall(id, step, input, key);
   if (run !== Connect.id) return null;
   s.busy = false; const out = connectLand(s, step, r); connectDraw(); return out;
 }
@@ -85,8 +96,8 @@ async function connectOpen() {
   if (run !== Connect.id) return;
   connectDraw(); await Promise.all(Connect.systems.filter(x => x.setup).map(connectProbe));
 }
-async function connectFind(id) {
-  const s = connectState(id), r = await connectStep(id, 'discover'); if (!r) return;
+async function connectFind(id, key) {
+  const sk = connectSk(id, key), s = (Connect.st[sk] = connectState(sk)), r = await connectStep(id, 'discover', undefined, key); if (!r) return;
   s.conns = r; s.picked = (r.find(c => c.isDefault) || r[0] || {}).id; s.test = null; connectDraw();
 }
 async function connectTest(id) {
@@ -104,23 +115,23 @@ function connectMerge(cfg, id, live) {
   return { ...cfg, calibration: { ...cal, [id]: { ...cur, live: { ...old, ...live } } } };
 }
 // false when designc.json is not valid JSON (readCfgFile says so, nothing is written)
-async function connectSave(id, choice) {
-  const r = await connectCall(id, 'configure', choice); if (r.error) throw new Error(`Cannot connect: ${r.error}`);
+async function connectSave(id, choice, key) {
+  const r = await connectCall(id, 'configure', choice, key); if (r.error) throw new Error(`Cannot connect: ${r.error}`);
   const cfg = await readCfgFile(); if (!cfg) return false;
   const next = connectMerge(cfg, id, r.result.live);
   await host.write('designc.json', JSON.stringify(next, null, 2) + '\n'); Connect.cfg = next; return true;
 }
-async function connectUse(id) {
-  const s = connectState(id); if (!s.picked) return;
-  try { if (!await connectSave(id, s.picked)) return; } catch (e) { return toast(e.message, 'warning'); }
+async function connectUse(id, key) {
+  const s = connectState(connectSk(id, key)); if (!s.picked) return;
+  try { if (!await connectSave(id, s.picked, key)) return; } catch (e) { return toast(e.message, 'warning'); }
   connectDraw(); await playCalLoad(); PlayView.calKey = ''; playDraw();
-  toast(`${connectLabel(id)} connected (${connectName(s)}). Refresh calibration pulls from it; the first pull asks you to approve the exact command.`);
+  toast(`${connectLabel(id)}${key ? ' ' + key : ''} connected (${connectName(s)}). Refresh calibration pulls from it; the first pull asks you to approve the exact command.`);
 }
 const CONNECT_ACT = Object.assign(Object.create(null), { open: () => connectOpen(), close: () => connectOpen(), find: connectFind, test: connectTest, use: connectUse });
 function connectClick(ev) {
   const b = ev.target.closest && ev.target.closest('[data-connect]');
   if (!b || !PlayView.rt) return;
-  const act = CONNECT_ACT[b.dataset.connect]; return act ? act(b.dataset.id) : undefined;
+  const act = CONNECT_ACT[b.dataset.connect]; return act ? act(b.dataset.id, b.dataset.key) : undefined;
 }
 function connectPick(ev) {
   const r = ev.target.closest && ev.target.closest('[data-connect-pick]'); if (!r) return;

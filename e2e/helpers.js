@@ -56,11 +56,17 @@ function copyRegistry(registry, { codebase = false, siblings = [] } = {}) {
 // `repos pr list` is empty until `repos pr create` has run once, so a second send off finds the PR and updates it.
 // Returns {bin, log, remote}: bin goes on PATH; `remote` is the Azure DevOps url the registry's origin should read as.
 const FAKE_AZ_REMOTE = 'https://dev.azure.com/org/proj/_git/registry';
-const FAKE_AZ_SECRETS = ['fake-ikey-9f3a1c', 'fake-conn-7d2b40', 'fake-sub-id-0001', 'fake-tenant-id-0002'];
+const FAKE_AZ_SECRETS = ['fake-ikey-9f3a1c', 'fake-conn-7d2b40', 'fake-sub-id-0001', 'fake-tenant-id-0002', 'fake-primary-key-5e1a', 'fake-secondary-key-8c3d'];
 const FAKE_AZ_APPS = [
   { name: 'pricing-ai', resourceGroup: 'rg-pricing', appId: '00000000-0000-4000-8000-000000000001', instrumentationKey: FAKE_AZ_SECRETS[0], connectionString: `InstrumentationKey=${FAKE_AZ_SECRETS[0]};IngestionEndpoint=https://${FAKE_AZ_SECRETS[1]}.invalid/`, location: 'westeurope' },
   { name: 'claims-ai', id: '/subscriptions/fake-sub-id-0001/resourceGroups/rg-claims/providers/microsoft.insights/components/claims-ai', appId: '00000000-0000-4000-8000-000000000002', instrumentationKey: FAKE_AZ_SECRETS[0], connectionString: FAKE_AZ_SECRETS[1] },
 ];
+// `az monitor log-analytics workspace list` items: customerId is the GUID the gateway query takes; the shared keys must never reach designc's page or designc.json
+const FAKE_AZ_WORKSPACES = [
+  { name: 'apim-logs', resourceGroup: 'rg-gateway', customerId: '00000000-0000-4000-8000-0000000000a1', location: 'westeurope', primarySharedKey: FAKE_AZ_SECRETS[4], secondarySharedKey: FAKE_AZ_SECRETS[5], sharedKeys: { primarySharedKey: FAKE_AZ_SECRETS[4] } },
+  { name: 'other-logs', id: '/subscriptions/fake-sub-id-0001/resourceGroups/rg-other/providers/Microsoft.OperationalInsights/workspaces/other-logs', customerId: '00000000-0000-4000-8000-0000000000a2', primarySharedKey: FAKE_AZ_SECRETS[4] },
+];
+const FAKE_AZ_GATEWAY = [0, 1, 2].map(i => ({ TimeGenerated: `2026-09-01T08:0${i}:00Z`, ApiId: 'quotes-api', OperationId: 'get-quote', CorrelationId: `op-000${i}`, ResponseCode: 200, BackendResponseCode: 200, TotalTime: 150 + i, BackendTime: 135, IsRequestSuccess: true }));
 function makeFakeAz() {
   const bin = scratch('designc-e2e-az-'), log = path.join(bin, 'az.log'), made1 = path.join(bin, 'pr-created');
   const body = `#!${process.execPath}
@@ -72,6 +78,8 @@ if (a[0] === '--version') say('azure-cli 2.0');
 else if (a[0] === 'version') say({ 'azure-cli': '2.61.0', 'azure-cli-core': '2.61.0', extensions: {} });
 else if (a[0] === 'account') say({ id: ${JSON.stringify(FAKE_AZ_SECRETS[2])}, tenantId: ${JSON.stringify(FAKE_AZ_SECRETS[3])}, name: 'Acme Test Subscription', user: { name: 'me@acme.test', type: 'user' } });
 else if (a[0] === 'monitor' && a[1] === 'app-insights' && a[2] === 'component' && a[3] === 'show') say(${JSON.stringify(FAKE_AZ_APPS)});
+else if (a[0] === 'monitor' && a[1] === 'log-analytics' && a[2] === 'workspace' && a[3] === 'list') say(${JSON.stringify(FAKE_AZ_WORKSPACES)});
+else if (a[0] === 'monitor' && a[1] === 'log-analytics' && a[2] === 'query') say(${JSON.stringify(FAKE_AZ_GATEWAY)});
 else if (a[0] === 'extension') say([{ name: 'azure-devops' }]);
 else if (a[1] === 'pr' && a[2] === 'list') say(fs.existsSync(${JSON.stringify(made1)}) ? pr : []);
 else if (a[1] === 'pr' && a[2] === 'create') { fs.writeFileSync(${JSON.stringify(made1)}, '1'); say(pr[0]); }
