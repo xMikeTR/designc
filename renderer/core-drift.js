@@ -189,3 +189,4 @@
 
   Object.assign(Core, { drift, driftModels, driftComponents, codeAreaDrift, intentDrift, resolveElement, resolveElementDetail, fromExtraction, matchKey: key });
 })(typeof module === 'object' && typeof require === 'function' ? require('./core.js') : Core);
+if (typeof module === 'object') require('./core-interaction-drift.js'); // advisory call-style drift, part of the same drift family

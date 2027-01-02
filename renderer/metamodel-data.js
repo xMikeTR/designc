@@ -8,7 +8,8 @@ const MetamodelData = {
     "async"
    ],
    "group": "Design",
-   "doc": "Call style."
+   "doc": "Call style.",
+   "handover": true
   },
   "d.delivery": {
    "kind": "enum",
@@ -18,7 +19,8 @@ const MetamodelData = {
     "exactly-once"
    ],
    "group": "Design",
-   "doc": "Delivery guarantee (async)."
+   "doc": "Delivery guarantee (async).",
+   "handover": true
   },
   "d.idempotent": {
    "kind": "enum",
@@ -27,7 +29,8 @@ const MetamodelData = {
     "no"
    ],
    "group": "Design",
-   "doc": "Receiver handles this idempotently."
+   "doc": "Receiver handles this idempotently.",
+   "handover": true
   },
   "d.retry": {
    "kind": "enum",
@@ -37,12 +40,14 @@ const MetamodelData = {
     "backoff"
    ],
    "group": "Design",
-   "doc": "Caller retry policy."
+   "doc": "Caller retry policy.",
+   "handover": true
   },
   "d.retry.max": {
    "kind": "int",
    "group": "Design",
-   "doc": "Max retry attempts."
+   "doc": "Max retry attempts.",
+   "handover": true
   },
   "d.encrypted": {
    "kind": "enum",
@@ -51,7 +56,8 @@ const MetamodelData = {
     "no"
    ],
    "group": "Design",
-   "doc": "Encrypted in transit."
+   "doc": "Encrypted in transit.",
+   "handover": true
   },
   "d.authenticated": {
    "kind": "enum",
@@ -60,12 +66,14 @@ const MetamodelData = {
     "no"
    ],
    "group": "Design",
-   "doc": "Caller is authenticated."
+   "doc": "Caller is authenticated.",
+   "handover": true
   },
   "d.writes": {
    "kind": "list",
    "group": "Design",
-   "doc": "Entities written to the destination store."
+   "doc": "Entities written to the destination store.",
+   "handover": true
   },
   "d.concurrency": {
    "kind": "enum",
@@ -75,17 +83,20 @@ const MetamodelData = {
     "pessimistic"
    ],
    "group": "Design",
-   "doc": "Concurrency control on writes."
+   "doc": "Concurrency control on writes.",
+   "handover": true
   },
   "d.timeout": {
-   "kind": "int"
+   "kind": "int",
+   "handover": true
   },
   "d.suppress": {
    "kind": "suppress"
   },
   "d.why": {
    "kind": "str",
-   "note": "free text: why it is this way; never checked, never blocks"
+   "note": "free text: why it is this way; never checked, never blocks",
+   "handover": true
   },
   "d.operation": {
    "kind": "str",
@@ -102,7 +113,8 @@ const MetamodelData = {
     "per-item"
    ],
    "group": "Design",
-   "doc": "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once)."
+   "doc": "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once).",
+   "handover": true
   },
   "d.fanout": {
    "kind": "enum",
@@ -111,7 +123,8 @@ const MetamodelData = {
     "parallel"
    ],
    "group": "Design",
-   "doc": "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots)."
+   "doc": "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots).",
+   "handover": true
   },
   "d.notify": {
    "kind": "enum",
@@ -120,12 +133,14 @@ const MetamodelData = {
     "push"
    ],
    "group": "Design",
-   "doc": "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."
+   "doc": "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it.",
+   "handover": true
   },
   "d.poll.interval": {
    "kind": "int",
    "group": "Design",
-   "doc": "Play: seconds between polls on a d.notify poll relationship (default 10)."
+   "doc": "Play: seconds between polls on a d.notify poll relationship (default 10).",
+   "handover": true
   },
   "d.items": {
    "kind": "range",

@@ -125,8 +125,9 @@ function codemapSidebar() {
     const body = (d.undeclared.length ? `<div class="hint" style="padding-bottom:2px"><b>In code, not in the design</b></div>` + d.undeclared.map(u => row(`${esc(u.from)} → ${esc(u.to)}`, 'dependency', `data-cmsel="${esc(A.asbuilt.relById.get(u.builtRel).src)}"`)).join('') + d.unknownEls.map(n => row(esc(n), 'element', byName(n))).join('') : d.unknownEls.map(n => row(esc(n), 'element in code only', byName(n))).join(''))
       + (d.unrealised.length || d.missingEls.length ? `<div class="hint" style="padding-bottom:2px"><b>Designed, not found in code</b></div>` + d.unrealised.map(u => row(`${esc(u.from)} → ${esc(u.to)}`, 'dependency', `data-cmsel="${esc(u.src)}"`)).join('') + d.missingEls.map(n => row(esc(n), 'element', '')).join('') : '')
       + ((d.uiUntagged || []).length ? `<div class="hint" style="padding-bottom:2px"><b>Single-page app not tagged UI</b></div>` + d.uiUntagged.map(n => row(esc(n), 'add the UI tag so acceptance criteria apply', '')).join('') : '')
+      + cmInteractionRows(row)
       || '<div class="hint">The code matches the design.</div>';
-    h += section('drift', `Drift (${d.undeclared.length + d.unknownEls.length + d.unrealised.length + d.missingEls.length + (d.uiUntagged || []).length})`, body);
+    h += section('drift', `Drift (${d.undeclared.length + d.unknownEls.length + d.unrealised.length + d.missingEls.length + (d.uiUntagged || []).length + (A.idrift || []).length})`, body);
   } else if (A.asbuilt) h += section('drift', 'Drift', `<div class="hint">Drift appears once ${esc(A.cfg.model)} has elements to compare against.</div>`);
   if (A.intent) h += section('intent', `Declared intent (${A.intent.missing.length})`, intentBody());
   if (A.cdrift && cmHasComponents()) h += section('cdrift', 'Components', cmDriftBody());
@@ -135,6 +136,12 @@ function codemapSidebar() {
   if (f && f.unresolved.length) h += section('unres', `Unresolved (${f.unresolved.length})`, `<div class="hint">Extraction saw these but could not tie them to an element, so they are not on the map.</div>` +
     f.unresolved.map(u => `<div class="item" data-code="${esc(u.file)}" data-line="${u.line}"><div class="l1"><span class="id">${esc(u.where)}</span></div><div class="l2">${esc(u.what)}</div><div class="l2" style="font-family:var(--mono);font-size:11px">${esc(u.file)}:${u.line}</div></div>`).join(''));
   return h;
+}
+// Advisory: arrows the design and the code both have, where the designed sync/async differs from the call in the code. Not in the gate.
+function cmInteractionRows(row) {
+  const list = A.idrift || []; if (!list.length) return '';
+  return `<div class="hint" style="padding-bottom:2px"><b>Call style differs from the design</b></div>` + list.map(f => row(`${esc(f.from)} → ${esc(f.to)}`,
+    `designed ${esc(f.designed)}, built ${esc(f.built)}${f.evidence.map(v => ` · ${esc(v.file)}:${v.line}`).join('')}`, f.evidence.length ? `${f.evidence[0].file === 'designc.json' ? 'data-open' : 'data-code'}="${esc(f.evidence[0].file)}" data-line="${f.evidence[0].line}"` : '')).join('');
 }
 // What a repo document declares it depends on (designc.json extract.intent) against the model. Display only.
 function intentBody() {
@@ -318,6 +325,7 @@ function drawCodemap() {
       const as = Core.interaction(r) === 'async', hot = A.cmSel && (r.src === A.cmSel || r.dst === A.cmSel);
       const compRel = compOf(r.src) || compOf(r.dst);
       const st = compRel ? (cd ? cd.relStatus.get(r.id) : null) : d ? d.relStatus.get(r.id) : 'matched';
+      if (!compRel && d && Core.interactionFor(A.idrift, m.elements.get(r.src).name, m.elements.get(r.dst).name)) return { color: 'var(--warn)', width: hot ? 2.8 : 2.1, dash: as ? '6 4' : '', marker: 'warning', labelColor: 'var(--warn)', label: `${r.description} (designed ${as ? 'sync' : 'async'})` };
       if (st === 'undeclared' || (!compRel && d && st !== 'matched')) return { color: 'var(--warn)', width: hot ? 2.8 : 2.1, dash: as ? '6 4' : '', marker: 'warning', labelColor: 'var(--warn)', label: `${r.description}${st === 'undeclared' ? ' (not in design)' : ''}` };
       return { color: hot ? 'var(--accent)' : 'var(--ink3)', width: hot ? 2.2 : 1.3, dash: as ? '6 4' : '', label: r.description };
     }),
