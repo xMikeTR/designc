@@ -77,6 +77,7 @@
   ],
   "rules": [
     "check_needs_subject",
+    "rel_shape",
     "fail_needs_evidence",
     "change_sent_shape",
     "failures_shape",
@@ -286,7 +287,8 @@
         "p_hash",
         "property",
         "proof",
-        "commit"
+        "commit",
+        "rel"
       ],
       "enums": {
         "outcome": [
@@ -307,11 +309,13 @@
         "criterion": "string",
         "p_hash": "string",
         "property": "string",
-        "commit": "string"
+        "commit": "string",
+        "rel": "object"
       },
       "rules": [
         "check_needs_subject",
-        "fail_needs_evidence"
+        "fail_needs_evidence",
+        "rel_shape"
       ]
     },
     "code_merged": {
