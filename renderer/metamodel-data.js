@@ -639,6 +639,14 @@ const MetamodelData = {
       "prop": "d.slots",
       "map": "count"
      }
+    },
+    "runs": {
+     "min": 1,
+     "max": 50,
+     "step": 1,
+     "unit": "runs",
+     "default": 1,
+     "label": "Runs at once"
     }
    }
   },

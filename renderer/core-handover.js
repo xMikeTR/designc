@@ -9,6 +9,7 @@
   const AC = typeof require === 'function' && typeof module === 'object' ? require('./acceptance-checks.js') : AcceptanceChecks;
   const SG = typeof require === 'function' && typeof module === 'object' ? require('./ui-graph.js') : UiStateGraph;
   const UM = typeof require === 'function' && typeof module === 'object' ? require('./ui-modal.js') : UiModal;
+  const HE = typeof HandoverEvents !== 'undefined' ? HandoverEvents : require('./handover-events.js');
   const UL = typeof require === 'function' && typeof module === 'object' ? require('./ui-layout.js') : UiLayout;
   // ---------- handover ----------
   // The model resolved for whatever coding agent takes the handover (docs/handover-elements.schema.json), so
@@ -124,6 +125,7 @@
     const files = {}; for (const f of apiContracts) files[f.path] = f.text;
     const ops = Core.operations({ files, yamlLoad: load }), events = Core.packEvents(packs);
     const reads = packs.map(p => DM.read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack);
+    const eventVersion = (pk, ev) => HE.version(pk, ev, hash16);
     const docs = new Map(), byId = new Map(elements.map(e => [e.id, e]));
     const docOf = file => { if (!docs.has(file)) docs.set(file, load(files[file])); return docs.get(file); };
     const found = new Map();
@@ -143,8 +145,8 @@
         const res = Core.resolveMessage(events, msg);
         if (!res.error) {
           const { pack, name } = res.event;
-          const ev = reads.find(p => (p.id || '') === pack).events.find(e => e.name === name);
-          iface = { kind: 'event', id: `${pack}/${name}`, pack, name, fields: ev.fields, version: hash16(JSON.stringify(ev.fields)) };
+          const pk = reads.find(p => (p.id || '') === pack), ev = pk.events.find(e => e.name === name);
+          iface = { kind: 'event', id: `${pack}/${name}`, pack, name, fields: ev.fields, version: eventVersion(pk, ev) };
           roles = ['publishes', 'consumes'];
         }
       }
@@ -453,7 +455,7 @@ export { expect };
   // pipeline, no time and no person, so the same content always gives the same text.
   // focus: the element names the requirements and bound decisions name (a whole handover only); they become "Build these"
   // and every other code area is context the agent may write only when the change needs it.
-  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, relationships, invariants = null, landings = [], evidence = [], features = false }) {
+  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, relationships, events, invariants = null, landings = [], evidence = [], features = false }) {
     const code = s => '`' + s + '`';
     const list = (xs, f = code) => xs.map(x => `- ${f(x)}`).join('\n');
     const coded = e => e.code && e.code.length;
@@ -524,6 +526,7 @@ export { expect };
     if (scenarioTests && scenarioTests.copies.length) out.push(`${++n}. ${code('scenarios.json')} lists the scenario tests designc generated from the bound test scenarios. Never edit ${code('ui-contract/tests/*.scenarios.page.test.tsx')}: they are how the screen's requests are judged.`);
     if (dependencies) out.push(`${++n}. ${code('dependencies.json')} lists, per element, the other elements its code may depend on (from the design's relationships). Do not add a project reference, namespace use or import between two elements it does not allow: that needs a relationship in the design, which is a new handover.`);
     n = relationshipsRule(out, n, relationships, code);
+    n = HE.rule(out, n, events, code);
     if (invariants) out.push(`${++n}. ${code('invariants.json')} lists the design's taste rules (${invariants.invariants.map(i => `${i.id} ${i.severity}`).join(', ')}). Each says why it exists and what to do instead. A new breach of a hard rule fails the gate; a soft one is advice.`);
     if (scenarioTests && scenarioTests.hasApi) out.push(`${++n}. ${code('scenarios.json')} ${code('api')} lists example rows: ${code('given')} rows are seeded, the operation is called, ${code('then')} rows are expected after it (only the listed fields). The Factory generates API tests from them. Never edit those tests; implement the repo's seed/query adapter once.`);
     if (features) out.push(`${++n}. ${code('features/')} lists the user journeys that prove the work; do not edit them.`);
@@ -792,7 +795,7 @@ export { expect };
     const feat = handoverFeatures({ files: features, item, elementsDoc, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [] });
     const depsDoc = handoverDependencies(src, elementsDoc);
     // The design values on the arrows (handover-relationships.js, docs/handover-relationships.schema.json). Derived from the copied model, so outside the id, as dependencies.json.
-    const relsFile = relationshipsFile(parsedModel, elementsDoc);
+    const relsFile = relationshipsFile(parsedModel, elementsDoc), evFile = HE.file(elementsDoc, domain, DM.read); // events.json (handover-events.js), outside the id
     const relProofs = relProofsFor(parsedModel, elementsDoc, scn);
     // IC3: the model's taste rules (invariants.yaml), a derived invariants.json; an invalid list refuses the freeze, so a hard rule is never dropped silently.
     // Inside the id when present (a different rule is a different handover); a registry without any is unchanged.
@@ -838,7 +841,7 @@ export { expect };
     const reqProfile = requirementProfile(requirements);
     const agentsDoc = handoverAgents(src);
     const agents = agentsDoc.agents.length ? { path: 'agents.json', text: JSON.stringify(agentsDoc, null, 2) + '\n' } : null;
-    const build = { path: 'BUILD.md', text: buildBrief({ id, elements: JSON.parse(elements.text), item, focus, requirements: requirements.map(f => idOf(f)), decisions, scenarios, evals, acceptance, tokens, specs, domain: !!dom, references: refs, ui: uiPart, tests: testsDoc, scenarioTests: scn, dependencies: !!depsDoc, relationships: !!relsFile, invariants: invDoc, landings: landingItems, evidence: evidenceDoc, features: feat.paths.length > 0 }) };
+    const build = { path: 'BUILD.md', text: buildBrief({ id, elements: JSON.parse(elements.text), item, focus, requirements: requirements.map(f => idOf(f)), decisions, scenarios, evals, acceptance, tokens, specs, domain: !!dom, references: refs, ui: uiPart, tests: testsDoc, scenarioTests: scn, dependencies: !!depsDoc, relationships: !!relsFile, events: !!evFile, invariants: invDoc, landings: landingItems, evidence: evidenceDoc, features: feat.paths.length > 0 }) };
     const depsFile = depsDoc ? { path: 'dependencies.json', text: JSON.stringify(depsDoc, null, 2) + '\n' } : null;
     const testsFile = testsDoc ? { path: 'tests.json', text: JSON.stringify(testsDoc, null, 2) + '\n' } : null;
     // /1 when every layer is a requirement's (byte for byte as before); /2 as soon as one is a work item's: each entry names its
@@ -849,7 +852,7 @@ export { expect };
     const landingFile = landingItems.length ? { path: 'landing.json', text: JSON.stringify({ schema: v2 ? 'designc.handover.landing/2' : 'designc.handover.landing/1', landings: landingItems.map(landingEntry) }, null, 2) + '\n' } : null;
     // acceptance-checks.json (docs/handover-acceptance-checks.schema.json): per UI criterion and visible case, its own assertions (0 = test.fixme). Absent when no spec carries the data.
     const checksFile = specs.checks && specs.checks.length ? { path: 'acceptance-checks.json', text: JSON.stringify(AC.doc(specs.checks), null, 2) + '\n' } : null;
-    const frozen = [...content, elements, build, ...(checksFile ? [checksFile] : []), ...(depsFile ? [depsFile] : []), ...optionalFile(relsFile), ...(invFile ? [invFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const frozen = [...content, elements, build, ...(checksFile ? [checksFile] : []), ...(depsFile ? [depsFile] : []), ...optionalFile(relsFile), ...optionalFile(evFile), ...(invFile ? [invFile] : []), ...(testsFile ? [testsFile] : []), ...(landingFile ? [landingFile] : []), ...(evidenceFile ? [evidenceFile] : []), ...(agents ? [agents] : []), ...(dom ? [dom.json] : []), ...(uiPart ? [uiPart.json] : []), ...(scn ? [scn.json] : []), ...specs.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     const q = JSON.stringify;
     const head = `id: ${id}
 revision: ${modelRevision(model.text, includes)}
@@ -857,7 +860,7 @@ created: ${q(now)}
 by: ${q(by)}
 model: ${q(model.path)}
 elements: ${q(elements.path)}
-${depsFile ? `dependencies: ${q(depsFile.path)}\n` : ''}${manifestLine('relationships', relsFile, q)}${invFile ? `invariants: ${q(invFile.path)}\n` : ''}build: ${q(build.path)}
+${depsFile ? `dependencies: ${q(depsFile.path)}\n` : ''}${manifestLine('relationships', relsFile, q)}${manifestLine('events', evFile, q)}${invFile ? `invariants: ${q(invFile.path)}\n` : ''}build: ${q(build.path)}
 ${agents ? `agents: ${q(agents.path)}\n` : ''}${contracts ? `contracts: ${q({ result: contracts.result.path, agents: contracts.agents, uncontracted: contracts.uncontracted, ...(contracts.compiler ? { compiler: contracts.compiler } : {}) })}\n` : ''}${apiContracts.length ? `contracts_api: ${q(apiContracts.map(f => f.path).sort())}\n` : ''}${dom ? `domain: ${q(dom.json.path)}\n` : ''}${uiPart ? `ui: ${q(uiPart.json.path)}\nui_screens: ${q(uiPart.screens)}\n` : ''}${uiUnchecked.length ? `ui_unchecked: ${q(uiUnchecked)}\n` : ''}${uiRequired === true ? 'ui_required: true\n' : ''}${testsFile ? `tests: ${q(testsFile.path)}\n` : ''}${landingFile ? `landing: ${q(landingFile.path)}\n` : ''}${evidenceFile ? `evidence: ${q(evidenceFile.path)}\n` : ''}${scn ? `scenario_tests: ${q(scn.json.path)}\n` : ''}${item && !item._change ? `work_item: ${q(item.id)}\ndesign_version: ${modelRevision(model.text, includes)}\nin_scope: ${q(item.elements)}\n` : ''}${reqProfile.risk ? `requirement_risk: ${q(reqProfile.risk)}\n` : ''}${reqProfile.dataClass ? `requirement_data_class: ${q(reqProfile.dataClass)}\n` : ''}requirements: ${q(requirements.map(idOf))}
 decisions: ${q(decisions.map(idOf))}
 evals: ${q(Object.fromEntries(evals.map(f => [idOf(f), evalHash({ _text: f.text })])))}

@@ -689,6 +689,8 @@ Each handover also carries `dependencies.json`, an allow list derived from the r
 
 A handover also carries `relationships.json` when an arrow with code at one end declares design values such as `d.retry`, `d.retry.max` or `d.timeout`: one entry per arrow, with the values typed (a number stays a number). The Factory puts them in the brief of the task building that end, as settled decisions. Which properties travel is the `handover: true` flag in `metamodel/designc.yaml`.
 
+A handover also carries `events.json` when an async arrow names a domain-pack event (`d.message`): each event once, with the elements that publish and consume it, its payload resolved (value objects such as Money as named definitions) and one version that covers the definitions. A coding agent or the Factory generates the publisher's and consumer's types from it, so both sides share one type.
+
 The meaning of a pattern is written down once, as test cases in `docs/path-patterns.json`, which designc runs and any coding agent that reads `d.code` should run too. `extract.components`, `extract.coverage` and `extract.exclude` in `designc.json` use the same meaning.
 
 ## Agent contracts

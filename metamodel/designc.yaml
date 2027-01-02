@@ -141,6 +141,7 @@ kinds:
       durationMin: {min: 0.02, max: 240, step: 0.02, unit: min, default: 5, label: Shortest run}
       durationMax: {min: 0.02, max: 240, step: 0.02, unit: min, default: 10, label: Longest run}
       slots: {min: 1, max: 64, step: 1, unit: slots, default: 8, label: Slots it holds on what it calls (assumed 8), model: {prop: d.slots, map: count}}
+      runs: {min: 1, max: 50, step: 1, unit: runs, default: 1, label: Runs at once}
   db:
     label: Database
     rule: passThrough
