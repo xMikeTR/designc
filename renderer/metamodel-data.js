@@ -222,6 +222,12 @@ const MetamodelData = {
    "kind": "range",
    "group": "Design",
    "doc": "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."
+  },
+  "d.duration": {
+   "kind": "range",
+   "group": "Design",
+   "doc": "Play: how long this one synchronous call takes, in seconds, as A..B (e.g. 20..90). It replaces the callee's own time for this arrow only and is never cut at 5 s. Measured times win.",
+   "handover": true
   }
  },
  "element": {
@@ -293,6 +299,16 @@ const MetamodelData = {
     "sequential",
     "parallel"
    ]
+  },
+  "d.duration": {
+   "kind": "range",
+   "group": "Design",
+   "doc": "Play: how long one run of this job takes, in seconds, as A..B (e.g. 20..90). Measured times win over it."
+  },
+  "d.slots": {
+   "kind": "int",
+   "group": "Design",
+   "doc": "Play: how many warehouse slots one run of this job holds (assumed 8, one cluster's default, until you say)."
   },
   "d.schedule": {
    "kind": "schedule",
@@ -666,17 +682,17 @@ const MetamodelData = {
    },
    "params": {
     "durationMin": {
-     "min": 1,
+     "min": 0.02,
      "max": 240,
-     "step": 1,
+     "step": 0.02,
      "unit": "min",
      "default": 5,
      "label": "Shortest run"
     },
     "durationMax": {
-     "min": 1,
+     "min": 0.02,
      "max": 240,
-     "step": 1,
+     "step": 0.02,
      "unit": "min",
      "default": 10,
      "label": "Longest run"
@@ -687,7 +703,11 @@ const MetamodelData = {
      "step": 1,
      "unit": "slots",
      "default": 8,
-     "label": "Slots it holds on what it calls"
+     "label": "Slots it holds on what it calls (assumed 8)",
+     "model": {
+      "prop": "d.slots",
+      "map": "count"
+     }
     },
     "runs": {
      "min": 1,

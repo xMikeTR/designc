@@ -42,6 +42,7 @@ relationship:
   d.cache.keys.each: {kind: int, group: Design, doc: "Browser: how many keys one person works with.", handover: true}
   d.cache.clear: {kind: enum, values: [on-write, ttl-only], group: Design, doc: "What empties the cache when something is written: on-write = a write clears it, ttl-only = it waits for the ttl.", handover: true}
   d.items: {kind: range, group: Design, doc: "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."}
+  d.duration: {kind: range, group: Design, doc: "Play: how long this one synchronous call takes, in seconds, as A..B (e.g. 20..90). It replaces the callee's own time for this arrow only and is never cut at 5 s. Measured times win.", handover: true}
 
 element:
   d.instances: {kind: int, group: Design, doc: "Running instances."}
@@ -54,6 +55,8 @@ element:
   d.latency.max: {kind: int}
   d.kind: {kind: enum, values: [client, frontdoor, apim, service, queue, worker, db, snowflake, job], group: Design, doc: "How Play runs this element (Play mode only). Without it Play infers the kind from technology, tags and name."}
   d.fanout: {kind: enum, values: [sequential, parallel]}
+  d.duration: {kind: range, group: Design, doc: "Play: how long one run of this job takes, in seconds, as A..B (e.g. 20..90). Measured times win over it."}
+  d.slots: {kind: int, group: Design, doc: "Play: how many warehouse slots one run of this job holds (assumed 8, one cluster's default, until you say)."}
   d.schedule: {kind: schedule, group: Design, doc: "Play: when a long job runs: daily HH:MM, every Nm | Nh, HH:MM-HH:MM (it runs in that window), or on demand (a person starts it from a screen; if it is polled for, that person is held at the screen). Without it Play assumes the job can run any time a person uses the system."}
   d.active: {kind: window, group: Design, doc: "Play: when this person or client uses the system, HH:MM-HH:MM (e.g. 08:00-18:00). Without it Play assumes any time."}
   d.peak: {kind: peak, group: Design, doc: "Play: a burst of traffic from this client: a multiplier and a window, e.g. x3 09:00-09:30."}
@@ -145,9 +148,9 @@ kinds:
     rule: longJob
     infer: {label: job, pattern: "\\b(nightly|scheduled|cron|etl)\\b|long[- ]running|(import|export|batch|report|sync) job", needs: unfed}
     params:
-      durationMin: {min: 1, max: 240, step: 1, unit: min, default: 5, label: Shortest run}
-      durationMax: {min: 1, max: 240, step: 1, unit: min, default: 10, label: Longest run}
-      slots: {min: 1, max: 64, step: 1, unit: slots, default: 8, label: Slots it holds on what it calls}
+      durationMin: {min: 0.02, max: 240, step: 0.02, unit: min, default: 5, label: Shortest run}
+      durationMax: {min: 0.02, max: 240, step: 0.02, unit: min, default: 10, label: Longest run}
+      slots: {min: 1, max: 64, step: 1, unit: slots, default: 8, label: Slots it holds on what it calls (assumed 8), model: {prop: d.slots, map: count}}
       runs: {min: 1, max: 50, step: 1, unit: runs, default: 1, label: Runs at once}
   db:
     label: Database
