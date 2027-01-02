@@ -111,3 +111,39 @@ test('backtest: an observed time of 0 has an infinite gap and is outside toleran
   const out = BT.run({ model: m, overrides: { web: { latency: 5 } }, evidence: { web: { endToEnd: { value: 0, unit: 'ms', n: 3 } } } });
   assert.equal(out.rows[0].gapPct, Infinity); assert.equal(out.rows[0].within, false);
 });
+
+// ---- compare: Today against the telemetry, With your changes against Today ----
+const FAST_API = DSL().replace('"d.telemetry.service" "api"', '"d.telemetry.service" "api" "d.latency.max" "10"');
+function experiment(sandboxDsl) {
+  const model0 = load(DSL()), g0 = Runtime.load({ model: model0 }).graph, file = AppI.calibrate(telemetry(21, { webMs: 150, apiMs: 100, ruleMs: 60 }), CalPlay.elementsOf(g0, model0), kinds, { file: 'ai.json', relations: CalPlay.relationsOf(g0) });
+  const files = [{ name: 'ai.json', file }], evidence = BT.evidenceOf([file]), start = CalPlay.modelParams(g0);
+  return { model0, res: BT.compare({ model0, model: sandboxDsl ? load(sandboxDsl) : model0, files, start, evidence }), file };
+}
+
+test('compare: with no sandbox edit, With your changes equals Today and nothing has moved', () => {
+  const { res } = experiment();
+  assert.deepEqual(res.rows.map(r => r.key), ['web', 'api']);
+  for (const r of res.rows) { assert.deepEqual(r.changed, r.today); assert.equal(r.deltaMs, 0); assert.equal(r.deltaPct, 0); }
+  assert.deepEqual(res.summary, { within: 0, total: 2, changed: 0 });
+});
+
+test('compare: a sandbox that lowers Api latency leaves the Today gap as it was and makes With your changes faster', () => {
+  const base = experiment(), { res } = experiment(FAST_API);
+  const a0 = base.res.rows.find(r => r.key === 'api'), a1 = res.rows.find(r => r.key === 'api');
+  assert.equal(a1.today.ms, a0.today.ms); assert.equal(a1.gapPct, a0.gapPct); assert.equal(a1.within, false, 'Today is still outside tolerance');
+  assert.ok(a1.changed.ms < a1.today.ms && a1.deltaMs < 0 && a1.deltaPct < 0, JSON.stringify(a1));
+  assert.ok(res.summary.changed >= 1);
+});
+
+test('compare: an element the sandbox removes has no With your changes row', () => {
+  const noApi = `workspace { model {
+ u = person "User"
+ s = softwareSystem "S" {
+  web = container "Web" "" ".NET" { properties { "d.telemetry.service" "web" } }
+ }
+ u -> web "asks"
+} }`;
+  const { res } = experiment(noApi), api = res.rows.find(r => r.key === 'api');
+  assert.equal(api.changed, null); assert.equal(api.deltaMs, null); assert.equal(api.deltaPct, null);
+  assert.ok(api.today.ms > 0 && api.observed.ms > 0, 'Today and the telemetry are untouched');
+});

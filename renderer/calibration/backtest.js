@@ -11,10 +11,17 @@
      model      a loaded design (Core.parse)
      overrides  the calibration overrides Play built (CalibrationPlay.resolve(...).overrides)
      evidence   {elementKey: {endToEnd, failed, rps: {value, unit, n}}}, merged over the calibration files (evidenceOf)
-     rows       [{key, name, observed: {ms, failed}, predicted: {ms, failed}, gapPct, within}], failed in %, gapPct = 100 * (model - observed) / observed */
+     rows       [{key, name, observed: {ms, failed}, predicted: {ms, failed}, gapPct, within}], failed in %, gapPct = 100 * (model - observed) / observed
+
+   compare({model0, model, files, start, evidence, scenarios?}) -> {rows, summary: {within, total, changed}, notes, traffic}
+     model0     the design as it stood when Play started (TODAY: calibrated, no sandbox layer); judged against the observed time within TOLERANCE
+     model      the sandbox now (WITH YOUR CHANGES): Play's layers on it, settled the same way; compared with Today, never with the telemetry
+     rows       [{key, name, observed, today: {ms, failed}, changed: {ms, failed} | null (removed in the sandbox), gapPct, within, deltaMs, deltaPct}]
+     summary    changed = the rows whose |deltaPct| >= 1 */
 const CalibrationBacktest = (() => {
   const node = typeof module === 'object' && module.exports;
   const RT = node ? require('../runtime/index.js') : Runtime;
+  const Play = node ? require('./play.js') : CalibrationPlay;
 
   const TOLERANCE = 0.25;   // Mike's call; one place to change. A service is "within" when the model's mean is this close to the observed mean (a fraction).
   const STEADY_S = 60, MIN_S = 10, CHECK_EVERY = 10, SETTLED = 1e-4;   // simulated seconds; ticks between looks; relative change that counts as settled
@@ -75,16 +82,56 @@ const CalibrationBacktest = (() => {
     return { key, name: n.name, observed: { ms: obs, failed }, predicted: { ms: c.L, failed: 100 * (1 - c.S) }, gapPct: gap, within: Math.abs(gap) <= TOLERANCE * 100 };
   }
 
+  // One simulation: the design with these overrides, at the observed load, settled. keys: the evidence keys the design has.
+  function simulate(model, scenarios, overrides, ev, wanted) {
+    const probe = RT.load({ model, scenarios }), { over, traffic, notes } = trafficOf(probe.graph, overrides, ev);
+    const keys = wanted.filter(k => probe.graph.byId.has(k));
+    return { rt: settle(RT.load({ model, scenarios, overrides: over }), keys), keys, traffic, notes };
+  }
+  const watched = ev => Object.keys(ev).filter(k => val(ev, k, 'endToEnd') !== null);
+  const summaryOf = rows => ({ within: rows.filter(r => r.within).length, total: rows.length });
+
   function run({ model, overrides, evidence, scenarios } = {}) {
-    const ev = evidence || {}, probe = RT.load({ model, scenarios: scenarios || [] });
-    const { over, traffic, notes } = trafficOf(probe.graph, overrides, ev);
-    const keys = Object.keys(ev).filter(k => probe.graph.byId.has(k) && val(ev, k, 'endToEnd') !== null);
-    const rt = settle(RT.load({ model, scenarios: scenarios || [], overrides: over }), keys);
-    const rows = keys.map(k => rowOf(rt, ev, k));
-    return { rows, summary: { within: rows.filter(r => r.within).length, total: rows.length }, notes, traffic };
+    const ev = evidence || {}, sim = simulate(model, scenarios || [], overrides, ev, watched(ev));
+    const rows = sim.keys.map(k => rowOf(sim.rt, ev, k));
+    return { rows, summary: summaryOf(rows), notes: sim.notes, traffic: sim.traffic };
   }
 
-  const m = { TOLERANCE, run, evidenceOf, trafficOf };
+  // The calibration overrides for a design: what Play's layers give it (a sandbox-changed param beats a measurement), from the model alone as graph0.
+  function overridesOf(model, files, start) {
+    const rt0 = RT.load({ model });
+    return Play.resolve({ graph0: rt0.graph, model, kinds: rt0.kinds, files, start }).overrides;
+  }
+  const predictedOf = (rt, key) => { const c = rt.call(key); return { ms: c.L, failed: 100 * (1 - c.S) }; };
+  function deltaOf(today, changed) {
+    if (!changed) return { deltaMs: null, deltaPct: null };
+    const d = changed.ms - today.ms;
+    return { deltaMs: d, deltaPct: today.ms > 0 ? 100 * d / today.ms : 0 };
+  }
+  function compareRow(today, changedSim, ev, key) {
+    const t = rowOf(today.rt, ev, key), changed = changedSim.keys.includes(key) ? predictedOf(changedSim.rt, key) : null;
+    return { key, name: t.name, observed: t.observed, today: t.predicted, changed, gapPct: t.gapPct, within: t.within, ...deltaOf(t.predicted, changed) };
+  }
+  // A traffic note that differs between the runs is the sandbox's own.
+  function notesOfBoth(today, changed) {
+    const seen = new Set(today), out = [...today];
+    for (const n of changed) if (!seen.has(n)) out.push(/ traffic kept from the design/.test(n) ? `With your changes: ${n}` : n);
+    return out;
+  }
+
+  // compare({model0, model, files, start, evidence, scenarios}): TODAY (model0, the design as it stood at Play's start, with calibration) is judged against the
+  // observed time; WITH YOUR CHANGES (model, the sandbox now, with the same calibration layer) is compared with Today, never with the telemetry.
+  // files: [{name, file}] as Play holds them; start: Play.modelParams of model0's graph.
+  function compare({ model0, model, files, start, evidence, scenarios } = {}) {
+    const ev = evidence || {}, sc = scenarios || [], wanted = watched(ev);
+    const today = simulate(model0, sc, overridesOf(model0, files, start), ev, wanted);
+    const changed = model0 === model ? today : simulate(model, sc, overridesOf(model, files, start), ev, wanted);
+    const rows = today.keys.map(k => compareRow(today, changed, ev, k));
+    const summary = { ...summaryOf(rows), changed: rows.filter(r => r.deltaPct !== null && Math.abs(r.deltaPct) >= 1).length };
+    return { rows, summary, notes: notesOfBoth(today.notes, changed.notes), traffic: today.traffic };
+  }
+
+  const m = { TOLERANCE, run, compare, evidenceOf, trafficOf };
   if (node) module.exports = m;
   return m;
 })();
