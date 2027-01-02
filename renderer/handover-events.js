@@ -58,7 +58,7 @@ const HandoverEvents = (() => {
 
   // events.json as a frozen file, or null (no file, no key, no rule). read: Domain.read; packs: {text, load, key} as handoverPlan gets them.
   function file(elementsDoc, packs, read) {
-    const reads = packs.map(p => read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack);
+    const reads = (packs || []).map(p => read(p.text, p.load, p.key)).filter(r => r.pack && !r.error).map(r => r.pack);
     const d = doc({ elementsDoc, packs: reads });
     return d ? { path: 'events.json', text: JSON.stringify(d, null, 2) + '\n' } : null;
   }

@@ -455,7 +455,7 @@ export { expect };
   // pipeline, no time and no person, so the same content always gives the same text.
   // focus: the element names the requirements and bound decisions name (a whole handover only); they become "Build these"
   // and every other code area is context the agent may write only when the change needs it.
-  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, relationships, events = false, invariants = null, landings = [], evidence = [], features = false }) {
+  function buildBrief({ id, elements, item, focus, requirements, decisions, scenarios, evals, acceptance, tokens, specs, domain = null, references = [], ui = null, tests = null, scenarioTests = null, dependencies = false, relationships, events, invariants = null, landings = [], evidence = [], features = false }) {
     const code = s => '`' + s + '`';
     const list = (xs, f = code) => xs.map(x => `- ${f(x)}`).join('\n');
     const coded = e => e.code && e.code.length;
@@ -795,7 +795,7 @@ export { expect };
     const feat = handoverFeatures({ files: features, item, elementsDoc, requirementIds: requirements.map(f => { const m = /^id:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$/m.exec(f.text); return m ? m[1] : f.path.split('/').pop().replace(/\.ya?ml$/, ''); }), uiPart, specs: uiIn ? uiIn.specs : [] });
     const depsDoc = handoverDependencies(src, elementsDoc);
     // The design values on the arrows (handover-relationships.js, docs/handover-relationships.schema.json). Derived from the copied model, so outside the id, as dependencies.json.
-    const relsFile = relationshipsFile(parsedModel, elementsDoc), evFile = HE.file(elementsDoc, domain || [], DM.read); // events.json (handover-events.js), outside the id
+    const relsFile = relationshipsFile(parsedModel, elementsDoc), evFile = HE.file(elementsDoc, domain, DM.read); // events.json (handover-events.js), outside the id
     // IC3: the model's taste rules (invariants.yaml), a derived invariants.json; an invalid list refuses the freeze, so a hard rule is never dropped silently.
     // Inside the id when present (a different rule is a different handover); a registry without any is unchanged.
     const INV = typeof Invariants !== 'undefined' ? Invariants : require('./invariants.js');
