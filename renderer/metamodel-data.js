@@ -32,6 +32,14 @@ const MetamodelData = {
    "doc": "Receiver handles this idempotently.",
    "handover": true
   },
+  "d.guard": {
+   "kind": "enum",
+   "values": [
+    "single-run"
+   ],
+   "group": "Design",
+   "doc": "A second start of the same job for the same item is refused or joins the running one (DC016)."
+  },
   "d.retry": {
    "kind": "enum",
    "values": [
@@ -89,6 +97,11 @@ const MetamodelData = {
   "d.timeout": {
    "kind": "int",
    "handover": true
+  },
+  "d.exercised.by": {
+   "kind": "str",
+   "group": "Design",
+   "doc": "Proof: the id of an API scenario, served by the arrow's source, that makes this call. With it the Factory proves d.retry and d.timeout in code; without it they stay declared."
   },
   "d.suppress": {
    "kind": "suppress"
@@ -313,6 +326,12 @@ const MetamodelData = {
    "values": [
     "yes",
     "no"
+   ]
+  },
+  "d.guard": {
+   "kind": "enum",
+   "values": [
+    "single-run"
    ]
   },
   "d.cached": {

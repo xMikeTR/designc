@@ -56,7 +56,7 @@ What is converted: App Insights tables (`{tables: [{columns, rows}]}`) become `{
 
 ## Not pulled
 
-APIM gateway logs live in Log Analytics (`ApiManagementGatewayLogs`), not App Insights, so `gatewayLogs` is not pulled in this slice; drop a gateway export into `telemetry/` as before. Snowflake `ACCOUNT_USAGE.QUERY_HISTORY` lags by up to about 45 minutes. New Relic is a sample (above).
+APIM gateway logs live in Log Analytics (`ApiManagementGatewayLogs`), not App Insights, so `gatewayLogs` is not pulled in this slice (see `2027-01-01-live-gateway-logs.md` for the optional workspace pull); drop a gateway export into `telemetry/` as before. Snowflake `ACCOUNT_USAGE.QUERY_HISTORY` lags by up to about 45 minutes. New Relic is a sample (above).
 
 ## Verify on first run
 

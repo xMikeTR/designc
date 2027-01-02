@@ -5,7 +5,7 @@
 // disk is written only by save(), which is blocked while playing. ▶ snapshots the text of the model files; ■ either keeps the edits (save) or puts the snapshot back.
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
-  sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
+  sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false, model0: null };
 A.play = { on: false, snap: null };   // while playing it also holds variants: [{id, name, files, layout}] and active (renderer/playvariants.js)
 A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
@@ -206,6 +206,11 @@ function playCalHtml(sel) {
   };
   return `<div class="pl-pars"><b>Parameters</b><ul>${rows.map(li).join('')}</ul></div>`;
 }
+// The chip after the calibration summary when the newest data is old, naming the button that refreshes it; '' when fresh. Display only: nothing is pulled.
+function playStaleChip(cal, hasLive) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return '';
+  return ` <span class="warn" title="${esc(`The newest data ends ${st.to}. ${hasLive ? 'Pull live' : 'Refresh calibration'} to bring it up to date; nothing is pulled automatically.`)}">${esc(`data ends ${st.to} · ${st.age} days old`)}</span>`;
+}
 // The run bar's calibration line: which files are in, what is measured, what mapped to nothing. Rebuilt only when it changes (a details box stays open).
 function playCalBar(bar) {
   const V = PlayView, cal = V.cal, box = bar.querySelector('#plCal'); if (!box) return;
@@ -217,7 +222,7 @@ function playCalBar(bar) {
   const list = [...cal.notes.map(u => `<li class="${u.warn ? 'warn' : ''}">${u.warn ? 'check' : 'measured'} (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.unmapped.map(u => `<li>unmapped (${esc(u.name)}): ${esc(u.text)}</li>`), ...cal.bad.map(b => `<li>ignored ${esc(b.name)}: ${esc(b.errors.slice(0, 3).join('; '))}</li>`), ...notes.map(t => `<li>detect: ${esc(t)}</li>`)].join('');
   const nameOf = k => { const e = A.model && A.model.elements.get(k); return e && e.name && e.name !== k ? ` (${esc(e.name)})` : ''; };
   const sugHtml = sug.suggestions.length || sug.unsure.length ? `<div class="pl-sug"><b>Suggested mappings</b>${sug.suggestions.length > 1 ? ' <button type="button" id="plMapAll">Map all</button>' : ''}<ul>${sug.suggestions.map((x, i) => `<li>${esc(x.value)} → ${esc(x.key)}${nameOf(x.key)} <span class="note">${esc(x.prop)}, ${x.strength} match, n=${x.count}</span> <button type="button" data-plmap="${i}">Map</button></li>`).join('')}${sug.unsure.map(x => `<li class="warn">${esc(x.value)}: ${esc(x.field)} of ${x.keys.map(esc).join(' or ')}? <span class="note">set d.telemetry on the right one yourself</span></li>`).join('')}</ul></div>` : '';
-  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
+  box.innerHTML = `<details class="pl-caldet"><summary>Calibration: ${esc(src)} · ${n} measured · ${cal.unmapped.length} unmapped${cal.bad.length ? ` · ${cal.bad.length} ignored` : ''}</summary>${list ? `<ul>${list}</ul>` : '<div class="note">Every entry mapped to an element.</div>'}</details>${playStaleChip(cal, hasLive)}${cfgd ? (hasLive ? ' <button type="button" id="plCalRefresh" title="Run your signed-in CLI with a fixed read-only query (you approve the exact command first), then rewrite play/calibration; the model is not changed">Pull live</button>' : ' <button type="button" id="plCalRefresh" title="Read the telemetry export (telemetry/ or designc.json calibration) and rewrite play/calibration; the model is not changed">Refresh calibration</button>') : ''}${connectButton()}${backtestButton()}${sugHtml}`;
 }
 // Keep this on a measured value: never writes by itself. A model edit lands in the sandbox buffer (kept or discarded at Stop like any other edit) after
 // the person approves the diff card; a value the model has no property for becomes a work item card.
@@ -331,6 +336,11 @@ function playDraw() {
 }
 
 // ---------- ▶ and ■ ----------
+// One info toast at ▶ when the calibration data is old; it only says what to press.
+function playStaleToast(cal) {
+  const st = cal && CalibrationShape.staleness(cal.valid, new Date()); if (!st) return;
+  toast(`Calibration data ends ${st.to} (${st.age} days ago): ${(A.calibration.live || []).length ? 'Pull live' : 'Refresh calibration'} to refresh.`, 'info');
+}
 async function playBegin() {
   const V = PlayView;
   if (V.beginning) return;
@@ -338,22 +348,24 @@ async function playBegin() {
   V.beginning = true; await playCalLoad(); V.beginning = false;
   if (A.play.on) return;
   A.play = { on: true, snap: { files: playTexts(), layout: playLayout() }, variants: [], active: 'base' };
-  V.calStart = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
+  V.calStart = null; V.model0 = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
   if (!playSync()) { A.play = { on: false, snap: null }; return toast('The model does not load for Play yet.', 'warning'); }
+  V.model0 = A.model;   // the design as it stood at ▶: the backtest's Today
   { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem, held: ov0.held }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
   document.body.classList.add('playing');
   playButton(); renderTabs(); renderStatus();
   if (modelSpans()) toast(`This model spans ${A.model.sources.length} files: the canvas cannot show it, so Play shows its numbers in the status bar. Edits still go to the sandbox.`, 'info');
   else openSpecial('special:canvas');
   playStart(); V.drawAt = performance.now(); playDraw(); playExploreSoon(0);
+  playStaleToast(V.cal);
 }
 function playHalt() {
   playStop(); PlayApp.halt(); playVarHalt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
-  Object.assign(PlayView, { sug: null, cal: null, calStart: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
+  Object.assign(PlayView, { sug: null, cal: null, calStart: null, model0: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
 // Stop: playStopPick (playvariants.js) says what to keep, if anything: one variant's texts, or nothing (the design as it was at ▶).

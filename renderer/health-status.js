@@ -50,12 +50,14 @@ const HealthStatus = (() => {
   }
   const compute = input => detail(input).status;
 
+  // An arrow's proof names its rel; a property proof of the element itself has none. Asking for one never returns the other.
+  const sameRel = (a, b) => (!a && !b) || !!(a && b && a.from === b.from && a.to === b.to);
   // Ledger `check` events for one element property, as evidence for compute(): the latest event per proof wins (a rerun replaces the last run).
   // `element` is the elements.json id. proof: model -> p_hash; proof: code -> commit. Events with other proofs or none are not about a proof.
-  function fromLedger(ledger, element, property) {
+  function fromLedger(ledger, element, property, rel) {
     const latest = {};
     for (const e of Array.isArray(ledger) ? ledger : []) {
-      if (!e || e.kind !== 'check' || e.element !== element || e.property !== property || (e.proof !== 'model' && e.proof !== 'code')) continue;
+      if (!e || e.kind !== 'check' || e.element !== element || e.property !== property || !sameRel(e.rel, rel) || (e.proof !== 'model' && e.proof !== 'code')) continue;
       if (!latest[e.proof] || (e._ts || 0) >= (latest[e.proof]._ts || 0)) latest[e.proof] = e;
     }
     return Object.values(latest).map(e => ({ kind: 'check', by: 'ledger', result: e.outcome === 'pass' ? 'pass' : 'fail', proof: e.proof, ...(e.p_hash ? { p_hash: e.p_hash } : {}), ...(e.commit ? { commit: e.commit } : {}) }));

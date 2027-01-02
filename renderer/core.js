@@ -1507,12 +1507,12 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 
   // The findings a decision says it resolved that the model still raises on an element it binds (suppressed ones do not count).
   const stillRaised = (diags, dec) => (diags || []).filter(f => !f.suppressed && (dec.resolves || []).includes(f.code) && (dec.binds || []).some(b => f.loc.names.includes(b)));
-  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, repoOf, codeAreas, propertyProblems, pSlice, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
+  return { stillRaised, tokenize, includePath, modelFiles, locFile, _shared: { makeModel, hash16, KINDS, SKIP, RESERVED_TEST_PATH, DM, PP, get, structural, D, interaction, SURCHARGES }, parse, check, gate, domainOwners, scopedGate, gateByRequirement, acceptanceClauses, pClauses, idempotentDeclared, repoOf, codeAreas, propertyProblems, pSlice, verifiedBy, VERIFIED_BY, tokenClauses, DEFAULT_MIN_TEXT, decisionsFor, bindProblems, slugId, diffModels, timing, amplificationFrom, fingerprint, resolveBinding, modelRevision, verdictHash, gateRecord, GATE_INPUTS, LOCATOR_ROLES, dirtyInputs, designCommitMessage, latestCheck, checkRegressed, checkVerdict, RULES, get, isStore, interaction, principle, registerProperties, registerRules, specsFor };
 })();
 if (typeof module !== 'undefined') {
   module.exports = Core;
   require('./core-drift.js');
-  require('./core-refs.js');
+  require('./core-refs.js'); require('./core-double-start.js');
   require('./core-deployment.js');
   require('./core-scenarios.js');
   require('./core-blast.js');

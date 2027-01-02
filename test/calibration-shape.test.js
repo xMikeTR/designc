@@ -59,3 +59,20 @@ test('only params with a model binding can be kept into d.*', () => {
   assert.equal(Shape.promotable(kinds, 'job', 'durationMin'), false);
   assert.equal(Shape.promotable(kinds, 'nokind', 'x'), false);
 });
+
+// staleness: the newest source.to across the files, in whole days; null when fresh or when no file has a valid to.
+const at = (to) => ({ source: { to } }), NOW = new Date('2026-12-15T10:00:00Z');
+test('staleness: the newest to wins, whatever the order', () => {
+  assert.deepEqual(Shape.staleness([at('2026-11-01'), at('2026-12-01'), at('2026-10-01')], NOW), { to: '2026-12-01', age: 14 });
+});
+test('staleness: an invalid or missing to is ignored; null when none is valid', () => {
+  assert.deepEqual(Shape.staleness([at('nope'), at(undefined), { source: {} }, {}, null, at('2026-11-01')], NOW), { to: '2026-11-01', age: 44 });
+  assert.equal(Shape.staleness([at('nope'), {}], NOW), null);
+  assert.equal(Shape.staleness([], NOW), null);
+});
+test('staleness: 13 days old is fresh, 14 is stale, and days can be passed', () => {
+  assert.equal(Shape.staleness([at('2026-12-02')], NOW), null);
+  assert.deepEqual(Shape.staleness([at('2026-12-01')], NOW), { to: '2026-12-01', age: 14 });
+  assert.equal(Shape.staleness([at('2026-12-01')], NOW, 15), null);
+  assert.equal(Shape.STALE_DAYS, 14);
+});
