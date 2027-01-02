@@ -9,26 +9,27 @@
 #   doc:       the inspector's one-line help
 #   principle: true for a principle that elements inherit from their parents
 #   note:      free commentary, not used by the tools
+#   handover:  true for a relationship property the handover carries to the build (relationships.json); values only, never defaults
 
 relationship:
-  d.interaction: {kind: enum, values: [sync, async], group: Design, doc: "Call style."}
-  d.delivery: {kind: enum, values: [at-most-once, at-least-once, exactly-once], group: Design, doc: "Delivery guarantee (async)."}
-  d.idempotent: {kind: enum, values: [yes, no], group: Design, doc: "Receiver handles this idempotently."}
-  d.retry: {kind: enum, values: [none, fixed, backoff], group: Design, doc: "Caller retry policy."}
-  d.retry.max: {kind: int, group: Design, doc: "Max retry attempts."}
-  d.encrypted: {kind: enum, values: [yes, no], group: Design, doc: "Encrypted in transit."}
-  d.authenticated: {kind: enum, values: [yes, no], group: Design, doc: "Caller is authenticated."}
-  d.writes: {kind: list, group: Design, doc: "Entities written to the destination store."}
-  d.concurrency: {kind: enum, values: [none, optimistic, pessimistic], group: Design, doc: "Concurrency control on writes."}
-  d.timeout: {kind: int}
+  d.interaction: {kind: enum, values: [sync, async], group: Design, doc: "Call style.", handover: true}
+  d.delivery: {kind: enum, values: [at-most-once, at-least-once, exactly-once], group: Design, doc: "Delivery guarantee (async).", handover: true}
+  d.idempotent: {kind: enum, values: [yes, no], group: Design, doc: "Receiver handles this idempotently.", handover: true}
+  d.retry: {kind: enum, values: [none, fixed, backoff], group: Design, doc: "Caller retry policy.", handover: true}
+  d.retry.max: {kind: int, group: Design, doc: "Max retry attempts.", handover: true}
+  d.encrypted: {kind: enum, values: [yes, no], group: Design, doc: "Encrypted in transit.", handover: true}
+  d.authenticated: {kind: enum, values: [yes, no], group: Design, doc: "Caller is authenticated.", handover: true}
+  d.writes: {kind: list, group: Design, doc: "Entities written to the destination store.", handover: true}
+  d.concurrency: {kind: enum, values: [none, optimistic, pessimistic], group: Design, doc: "Concurrency control on writes.", handover: true}
+  d.timeout: {kind: int, handover: true}
   d.suppress: {kind: suppress}
-  d.why: {kind: str, note: "free text: why it is this way; never checked, never blocks"}
+  d.why: {kind: str, note: "free text: why it is this way; never checked, never blocks", handover: true}
   d.operation: {kind: str, note: "R4: the OpenAPI operationId (sync) or pack event (async) this relationship carries"}
   d.message: {kind: str, note: "R4: the pack event (async) this relationship carries"}
-  d.calls: {kind: enum, values: [once, per-item], group: Design, doc: "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once)."}
-  d.fanout: {kind: enum, values: [sequential, parallel], group: Design, doc: "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots)."}
-  d.notify: {kind: enum, values: [poll, push], group: Design, doc: "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it."}
-  d.poll.interval: {kind: int, group: Design, doc: "Play: seconds between polls on a d.notify poll relationship (default 10)."}
+  d.calls: {kind: enum, values: [once, per-item], group: Design, doc: "Play: once = one call carries every item (a batch); per-item = one call per item an action carries (default once).", handover: true}
+  d.fanout: {kind: enum, values: [sequential, parallel], group: Design, doc: "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots).", handover: true}
+  d.notify: {kind: enum, values: [poll, push], group: Design, doc: "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it.", handover: true}
+  d.poll.interval: {kind: int, group: Design, doc: "Play: seconds between polls on a d.notify poll relationship (default 10).", handover: true}
   d.items: {kind: range, group: Design, doc: "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."}
 
 element:
