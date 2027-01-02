@@ -3363,7 +3363,7 @@ function canvasHostFor() {
     getLayout: () => A.canvasLayout,
     overlay: () => (typeof playOverlay === 'function' ? playOverlay() : null),   // Play: the numbers drawn on the canvas
     onSelect: (sel) => { if (typeof playSelect === 'function') playSelect(sel); },
-    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return; host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
+    setLayout: (lay) => { A.canvasLayout = lay; if (A.play.on) return playVarEdited(); host.write(layoutPathFor(A.cfg.model), JSON.stringify(lay)).catch(() => {}); },
     onReveal: (line) => openFile(A.cfg.model, line),
     onEditDetails: editDetails,
     renameElement: (e, name) => renameWithRefs(A.model.elements.get(e.id) || e, name),

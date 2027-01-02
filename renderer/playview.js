@@ -6,7 +6,7 @@
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
   sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
-A.play = { on: false, snap: null };
+A.play = { on: false, snap: null };   // on: variants: [{id, name, files, layout}], active (renderer/playvariants.js)
 A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
 const PLAY_EX_DEBOUNCE_MS = 400, PLAY_EX_SLICE_MS = 40;
@@ -48,8 +48,8 @@ function playSync(force) {
   const V = PlayView;
   if (!A.play.on || !A.model || !A.model.elements.size) return false;
   if (V.rt && V.model === A.model && !force) return true;
-  try { V.rt = playLoad(V.rt); } catch (e) { V.model = A.model; return !!V.rt; }
-  V.model = A.model; V.ov = null; V.appliedKey = null; playExploreSoon(); return true;
+  try { V.rt = playLoad(V.rt); } catch (e) { V.model = A.model; playVarEdited(); return !!V.rt; }
+  V.model = A.model; playVarEdited(); V.ov = null; V.appliedKey = null; playExploreSoon(); return true;
 }
 function playCollect() {
   const V = PlayView; if (!V.rt) return null;
@@ -89,7 +89,7 @@ function playExploreRun() {
     if (V.exJob !== job || !A.play.on) return;
     job.step(PLAY_EX_SLICE_MS);
     if (!job.done) { V.exTimer = setTimeout(slice, 0); return; }
-    V.exTimer = null; V.ex = job.result(); V.exJob = null; V.appliedKey = null; V.barKey = ''; playDraw();
+    V.exTimer = null; V.ex = job.result(); V.exJob = null; V.appliedKey = null; V.barKey = ''; playDraw(); playVarAfterExplore();
   };
   slice();
 }
@@ -327,7 +327,7 @@ function playDraw() {
   const cur = bar.querySelector('#plTl .pl-tl-cur'); if (cur) { cur.setAttribute('x1', V.clock); cur.setAttribute('x2', V.clock); }
   bar.querySelector('#plPin').textContent = V.base ? 'Clear baseline' : 'Pin baseline';
   bar.querySelector('#plRead2').innerHTML = RuntimeOverlay.deltaText(V.rt.metrics(), V.base).map(d => `<span class="pl-d-${d.cls}">${esc(d.text)}</span>`).join(' · ');
-  playCalBar(bar); playPopover(); PlayApp.draw();
+  playCalBar(bar); playVarBar(bar); playPopover(); PlayApp.draw();
 }
 
 // ---------- ▶ and ■ ----------
@@ -337,7 +337,7 @@ async function playBegin() {
   if (!A.root || !A.model || !A.model.elements.size) return toast('Open a folder with a design model first: there is nothing to play.', 'warning');
   V.beginning = true; await playCalLoad(); V.beginning = false;
   if (A.play.on) return;
-  A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
+  A.play = { on: true, snap: { files: playTexts(), layout: playLayout() }, variants: [], active: 'base' };
   V.calStart = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
@@ -351,35 +351,30 @@ async function playBegin() {
   playStart(); V.drawAt = performance.now(); playDraw(); playExploreSoon(0);
 }
 function playHalt() {
-  playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
+  playStop(); PlayApp.halt(); playVarHalt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
   Object.assign(PlayView, { sug: null, cal: null, calStart: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
+// Stop: playStopPick (playvariants.js) says what to keep, if anything: one variant's texts, or nothing (the design as it was at ▶).
 async function playEnd() {
-  const snap = A.play.snap, now = playTexts(), d = RuntimeOverlay.forkDiff(snap.files, now);
-  const layChanged = JSON.stringify(A.canvasLayout ?? null) !== JSON.stringify(snap.layout ?? null), n = d.count + (layChanged ? 1 : 0);
-  let choice = 'discard';
-  if (n) {
-    const where = [...d.files.map(f => f.path), ...(layChanged ? ['the canvas layout'] : [])].join(', ');
-    choice = await askChoice(`The sandbox has ${n} change${n === 1 ? '' : 's'} (${where}). Keep them, or go back to the design as it was when you pressed Play?`,
-      [{ value: 'keep', label: `Keep ${n} change${n === 1 ? '' : 's'}`, primary: true }, { value: 'discard', label: 'Discard' }, { label: 'Cancel', value: null }]);
-    if (!choice) return;   // Cancel: it keeps running
-  }
+  const pick = await playStopPick();
+  if (!pick) return;   // Cancel: it keeps running
+  const snap = A.play.snap, variants = A.play.variants;
   playHalt(); A.play = { on: false, snap: null };
-  if (choice === 'keep') {
-    for (const f of d.files) { if (A.buffers.get(f.path)) await save(f.path); else await host.write(f.path, now[f.path]); }
-    if (layChanged) host.write(layoutPathFor(A.cfg.model), JSON.stringify(A.canvasLayout)).catch(() => {});
-    toast(`Kept ${n} change${n === 1 ? '' : 's'}.`);
-  } else {
-    for (const [p, text] of Object.entries(snap.files)) {
-      const b = A.buffers.get(p);
-      if (b) { if (b.model.getValue() !== text) b.model.setValue(text); } else if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
-    }
-    A.canvasLayout = snap.layout;
-    if (n) toast('Discarded the sandbox: the design is as it was when you pressed Play.');
-  }
+  if (pick.keep) await playKeepVariant(pick.keep, snap, pick.n);
+  else { playWriteTexts(snap.files, snap.layout); if (pick.n) toast('Discarded the sandbox: the design is as it was when you pressed Play.'); }
   playButton(); recompile(); renderAll({ keepEditor: true }); renderTabs(); renderStatus();
+  if (pick.keep) playRecordWhy(pick.keep, variants);
+}
+// Put a set of file texts (and a canvas layout) into the buffers: ■ Discard, and switching variants. Monaco's setValue clears the editor's undo history.
+function playWriteText(p, text) {
+  const b = A.buffers.get(p);
+  if (b) { if (b.model.getValue() !== text) b.model.setValue(text); } else if (p === A.cfg.model) A.modelText = text; else (A.modelFiles = A.modelFiles || {})[p] = text;
+}
+function playWriteTexts(files, layout) {
+  for (const [p, text] of Object.entries(files)) playWriteText(p, text);
+  A.canvasLayout = layout;
 }
 const playToggle = () => (A.play.on ? playEnd() : playBegin());
 document.addEventListener('keydown', ev => { if (ev.key === 'F5' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) { ev.preventDefault(); playToggle(); } });
