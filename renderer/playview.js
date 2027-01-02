@@ -5,7 +5,7 @@
 // disk is written only by save(), which is blocked while playing. ▶ snapshots the text of the model files; ■ either keeps the edits (save) or puts the snapshot back.
 const PlayView = { rt: null, model: null, timer: null, drawAt: 0, ov: null, base: null, start: null, rows: 50, sel: null, popHtml: '',
   ex: null, exJob: null, exTimer: null, exBusy: false, clock: PLAY_CLOCK0(), live: true, case: null, appliedKey: null, barKey: '',
-  sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false };
+  sug: null, cal: null, calStart: null, calKey: '', calWarn: '', beginning: false, model0: null };
 A.play = { on: false, snap: null };
 A.calibration = { files: [], bad: [], sources: [], notes: [], live: [] };   // play/calibration/*.json as main read them (calibration-io.js); validated against the model in playLoad
 function PLAY_CLOCK0() { return 9 * 60; }   // a run starts at 09:00 of the simulated day
@@ -338,11 +338,12 @@ async function playBegin() {
   V.beginning = true; await playCalLoad(); V.beginning = false;
   if (A.play.on) return;
   A.play = { on: true, snap: { files: playTexts(), layout: playLayout() } };
-  V.calStart = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
+  V.calStart = null; V.model0 = null; V.cal = null; V.calKey = ''; V.calWarn = ''; V.sug = null;
   V.rt = null; V.model = null; V.ov = null; V.base = null; V.start = null; V.sel = null; V.popHtml = '';
   V.ex = null; V.exJob = null; V.case = null; V.live = true; V.clock = PLAY_CLOCK0(); V.appliedKey = null; V.barKey = '';
   V.rows = Math.max(50, ...(A.scenarios || []).map(s => (s.measure && s.measure.items) || 0));   // the largest drop a scenario names, so its ✗ and time are on show
   if (!playSync()) { A.play = { on: false, snap: null }; return toast('The model does not load for Play yet.', 'warning'); }
+  V.model0 = A.model;   // the design as it stood at ▶: the backtest's Today
   { const ov0 = playCollect(); V.start = { m: { ...V.rt.metrics() }, values: { ...ov0.values }, perItem: ov0.perItem, held: ov0.held }; }   // how the design stood at ▶: the popovers' before, with no pinned baseline
   document.body.classList.add('playing');
   playButton(); renderTabs(); renderStatus();
@@ -353,7 +354,7 @@ async function playBegin() {
 function playHalt() {
   playStop(); PlayApp.halt(); if (PlayView.exTimer) clearTimeout(PlayView.exTimer);
   const stage = playStage(); if (stage) for (const id of ['plBar', 'plPop']) { const el = stage.querySelector('#' + id); if (el) el.remove(); }
-  Object.assign(PlayView, { sug: null, cal: null, calStart: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
+  Object.assign(PlayView, { sug: null, cal: null, calStart: null, model0: null, calKey: '', calWarn: '', rt: null, model: null, ov: null, base: null, start: null, sel: null, popHtml: '', ex: null, exJob: null, exTimer: null, case: null, appliedKey: null, barKey: '' });
   document.body.classList.remove('playing');
 }
 async function playEnd() {
