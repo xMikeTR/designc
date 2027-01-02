@@ -9,6 +9,7 @@ const RuntimeEngine = (() => {
   const C = typeof module === 'object' && module.exports ? require('../core.js') : Core;
   const K = typeof module === 'object' && module.exports ? require('./kinds.js') : RuntimeKinds;
   const D = typeof module === 'object' && module.exports ? require('./duration.js') : RuntimeDuration;
+  const CA = typeof module === 'object' && module.exports ? require('./cache.js') : RuntimeCache;
   const get = C._shared.get;
 
   const DT = 0.1, MAXMS = 5000;
@@ -45,8 +46,9 @@ const RuntimeEngine = (() => {
       const dst = byId.get(r.dst), retryOff = get(r, 'd.retry') === 'none';
       const async = get(r, 'd.interaction') === 'async' || !!dst.rule.buffers;
       const starts = !!dst.rule.duration;   // a relationship into a long run starts it: the call returns once the run is accepted
-      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), duration: D.edge(get(r, 'd.duration')), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0 };
+      return { id: r.id, src: r.src, dst: r.dst, async, starts, handoff: async || starts || !!byId.get(r.src).rule.buffers, label: r.description || '', calls: get(r, 'd.calls') === 'per-item' ? 'per-item' : 'once', fanout: get(r, 'd.fanout') || null, notify: get(r, 'd.notify') || null, pollEvery: get(r, 'd.poll.interval') != null ? Number(get(r, 'd.poll.interval')) : null, timeout: get(r, 'd.timeout'), duration: D.edge(get(r, 'd.duration')), retries: retryOff ? 0 : get(r, 'd.retry.max') || 0, cache: CA.read(get, r, CA.context(get, rels, m.elements, r, async || starts || !!byId.get(r.src).rule.buffers)) };
     });
+    edges.push(...edges.flatMap(e => CA.attach(e.cache, e, nodes, edges) || []));   // a cache the design draws (d.cache.in) is looked up by a call of its own
     const out = id => edges.filter(e => e.src === id), col = {}, cyc = new Set();
     const dfs = id => { col[id] = 1; for (const e of out(id)) { if (col[e.dst] === 1) cyc.add(e); else if (!col[e.dst]) dfs(e.dst); } col[id] = 2; };
     const sources = nodes.filter(n => n.rule.source);
@@ -92,9 +94,9 @@ const RuntimeEngine = (() => {
           const a = late ? 0 : c.S, f = 1 - a, tries = sumTries(f, e.retries);
           long = long || !!c.long;
           attempt[e.id] = { fail: f, tries, late, L: late ? cm.L : c.L };
-          const t = tries * (e.timeout != null ? Math.min(c.L, e.timeout) : c.L);
+          const x = CA.apply(e, state.e[e.id], tries * (e.timeout != null ? Math.min(c.L, e.timeout) : c.L), 1 - f ** (e.retries + 1)), t = x.t;
           times.push(t); if (!slow || t > slow.t) slow = { t, to: e.dst };
-          S *= 1 - f ** (e.retries + 1);
+          S *= x.S;
         }
         if (slow) worst.set(id, slow.to);
         const kidMs = n.parallel ? times.reduce((x, y) => Math.max(x, y), 0) : times.reduce((x, y) => x + y, 0);
@@ -155,7 +157,7 @@ const RuntimeEngine = (() => {
         if (at) es.fail = ema(es.fail, at.fail, 0.2);
         // A failed call is retried: the callee sees 1 + f + f^2 ... calls for every one that was made.
         const amp = !e.handoff && e.retries ? sumTries(es.fail, e.retries) : 1;
-        arr[e.dst] += ok * amp;
+        arr[e.dst] += ok * amp * CA.miss(e, es, ok, dt);   // a cache on the call lets only its misses through
       }
       s.inR = ema(s.inR, a / dt);
       s.util = cap === Infinity ? 0 : ema(s.util, cap > 0 ? proc / cap : (a > 0 ? 1 : 0));
@@ -217,7 +219,7 @@ const RuntimeEngine = (() => {
   }
 
   // The first user of the morning: every node whose rule can go cold does, the next call pays for it.
-  function coldStart(g, state) { for (const n of g.nodes) if (n.rule.coldStart) n.rule.coldStart(state.s[n.id]); }
+  function coldStart(g, state) { for (const n of g.nodes) if (n.rule.coldStart) n.rule.coldStart(state.s[n.id]); CA.coldAll(g, state); }
 
   // Better or worse than a pinned baseline. dir: +1 higher is better, -1 lower is better.
   const BETTER = { lat: -1, ok: 1, thr: 1, lag: -1, cost: -1 };

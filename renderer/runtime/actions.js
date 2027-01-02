@@ -8,6 +8,7 @@
 const RuntimeActions = (() => {
   const E = typeof module === 'object' && module.exports ? require('./engine.js') : RuntimeEngine;
   const D = typeof module === 'object' && module.exports ? require('./duration.js') : RuntimeDuration;
+  const CA = typeof module === 'object' && module.exports ? require('./cache.js') : RuntimeCache;
   const { p, MAXMS } = E;
   const DEFAULT_ROWS = [1, 10, 50, 100, 500, 1000];
   const DEFAULT_POLL_S = 10;   // d.poll.interval when the relationship says nothing
@@ -45,7 +46,7 @@ const RuntimeActions = (() => {
         calls += rows * one.calls; touched.push(...one.touched);
       } else {
         const k = timeCall(g, state, e.dst, rows, o, next, D.ms(e.duration, o.dur));
-        times.push(k.ms); calls += k.calls; touched.push(...k.touched);
+        times.push(CA.action(e, k.ms, o.hit)); calls += k.calls; touched.push(...k.touched);
       }
     }
     const kids = n.parallel ? times.reduce((x, y) => Math.max(x, y), 0) : times.reduce((x, y) => x + y, 0);
@@ -60,7 +61,7 @@ const RuntimeActions = (() => {
     const range = D.range(g, (k) => timeCall(g, state, n.id, items, { batch, hold, dur: k }).ms);   // d.duration: the shortest and the longest case
     const path = [n.name]; let at = n.id;
     for (const seen = new Set([at]); ;) { const e = g.kids(at).find(x => !x.handoff && !seen.has(x.dst)); if (!e) break; at = e.dst; seen.add(at); path.push(g.byId.get(at).name); }
-    return { from: n.id, items, ms: r.ms, calls: r.calls, path, ...(range || {}) };
+    return { from: n.id, items, ms: r.ms, cachedMs: CA.cachedMs(g, () => timeCall(g, state, n.id, items, { batch, hold, hit: true }).ms), calls: r.calls, path, ...(range || {}) };
   }
 
   // The per-item edges on the path an action takes, as "A → B" (what the batch alternative flips).

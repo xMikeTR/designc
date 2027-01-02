@@ -107,6 +107,42 @@
    "d.poll.interval": {
     "k": "int"
    },
+   "d.cache": {
+    "k": "enum",
+    "v": [
+     "memory",
+     "shared",
+     "browser"
+    ]
+   },
+   "d.cache.ttl": {
+    "k": "int"
+   },
+   "d.cache.keys": {
+    "k": "int"
+   },
+   "d.cache.hit": {
+    "k": "int"
+   },
+   "d.cache.in": {
+    "k": "str"
+   },
+   "d.cache.key": {
+    "k": "str"
+   },
+   "d.cache.keep": {
+    "k": "int"
+   },
+   "d.cache.keys.each": {
+    "k": "int"
+   },
+   "d.cache.clear": {
+    "k": "enum",
+    "v": [
+     "on-write",
+     "ttl-only"
+    ]
+   },
    "d.items": {
     "k": "range"
    },
@@ -116,6 +152,9 @@
   },
   "element": {
    "d.instances": {
+    "k": "int"
+   },
+   "d.people": {
     "k": "int"
    },
    "d.critical": {
@@ -438,6 +477,94 @@
    "source": "designc"
   },
   {
+   "key": "d.cache",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "memory",
+    "shared",
+    "browser"
+   ],
+   "group": "Design",
+   "doc": "Play: the caller keeps answers to this call. memory = in each instance, shared = in a store all instances use (name it in d.cache.in), browser = on the person's screen.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.ttl",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Seconds an answer is kept (memory, shared).",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.keys",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "How many different answers the call can have (the keys). Without it the hit rate is unknown.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.hit",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Measured hit rate in percent (0-100). Wins over the estimate.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.in",
+   "target": "relationship",
+   "kind": "str",
+   "values": null,
+   "group": "Design",
+   "doc": "The element (name or id) that holds a shared cache. Its latency is the lookup cost.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.key",
+   "target": "relationship",
+   "kind": "str",
+   "values": null,
+   "group": "Design",
+   "doc": "What the answer is keyed by. For the coding agent; Play ignores it.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.keep",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Browser: seconds the answer is kept after the last screen using it closes.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.keys.each",
+   "target": "relationship",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Browser: how many keys one person works with.",
+   "source": "designc"
+  },
+  {
+   "key": "d.cache.clear",
+   "target": "relationship",
+   "kind": "enum",
+   "values": [
+    "on-write",
+    "ttl-only"
+   ],
+   "group": "Design",
+   "doc": "What empties the cache when something is written: on-write = a write clears it, ttl-only = it waits for the ttl.",
+   "source": "designc"
+  },
+  {
    "key": "d.items",
    "target": "relationship",
    "kind": "range",
@@ -462,6 +589,15 @@
    "values": null,
    "group": "Design",
    "doc": "Running instances.",
+   "source": "designc"
+  },
+  {
+   "key": "d.people",
+   "target": "element",
+   "kind": "int",
+   "values": null,
+   "group": "Design",
+   "doc": "Play: how many people use this at the same time (on the person). A browser cache needs it.",
    "source": "designc"
   },
   {

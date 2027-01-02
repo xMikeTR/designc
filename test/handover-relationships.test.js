@@ -41,7 +41,7 @@ test('the pinned example validates against the schema', () => {
 });
 
 test('the metamodel flags exactly the carried properties', () => {
-  assert.deepEqual([...Metamodel.load().HANDOVER].sort(), ['d.authenticated', 'd.calls', 'd.concurrency', 'd.delivery', 'd.duration', 'd.encrypted', 'd.fanout', 'd.idempotent', 'd.interaction',
+  assert.deepEqual([...Metamodel.load().HANDOVER].sort(), ['d.authenticated', 'd.cache', 'd.cache.clear', 'd.cache.hit', 'd.cache.in', 'd.cache.keep', 'd.cache.key', 'd.cache.keys', 'd.cache.keys.each', 'd.cache.ttl', 'd.calls', 'd.concurrency', 'd.delivery', 'd.duration', 'd.encrypted', 'd.fanout', 'd.idempotent', 'd.interaction',
     'd.notify', 'd.poll.interval', 'd.retry', 'd.retry.max', 'd.timeout', 'd.why', 'd.writes']);
 });
 

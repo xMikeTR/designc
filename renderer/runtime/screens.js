@@ -23,6 +23,7 @@ const RuntimeScreens = (() => {
   const node = typeof module === 'object' && module.exports;
   const E = node ? require('./engine.js') : RuntimeEngine;
   const O = node ? require('./overlay.js') : RuntimeOverlay;
+  const CA = node ? require('./cache.js') : RuntimeCache;
   const { fmt: f } = E;
   const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const t = O.fmtTime;
@@ -78,7 +79,7 @@ const RuntimeScreens = (() => {
       }
     } else {
       const a = rt.action({ from: e.src, items: rows }), bad = failure(rt, e), wait = bad ? bad.ms : a ? a.ms : 0;
-      steps.push({ kind: 'loading', atMs: 0, ms: wait, why: a ? `${f(rows)} row${rows === 1 ? '' : 's'}${e.calls === 'per-item' ? `, ${f(a.calls)} calls` : ''}` : '' });
+      steps.push({ kind: 'loading', atMs: 0, ms: wait, cachedMs: CA.cachedOf(a), why: a ? `${f(rows)} row${rows === 1 ? '' : 's'}${e.calls === 'per-item' ? `, ${f(a.calls)} calls` : ''}` : '' });
       if (bad) { reason = bad.reason; steps.push({ kind: 'error', atMs: wait, ms: 0, why: bad.reason }); }
       else {
         steps.push({ kind: 'ready', atMs: wait, ms: 0, why: '' });
@@ -114,7 +115,7 @@ const RuntimeScreens = (() => {
   function headline(tl) { if (!tl || !tl.steps.length) return null; return tl.totalMs > PATIENCE_MS ? tl.steps[0] : tl.steps[tl.steps.length - 1]; }
   function chip(tl, step) {
     if (!tl || !step) return '';
-    if (step.kind === 'loading') return `loading · ${t(step.ms)}`;
+    if (step.kind === 'loading') return `loading · ${t(step.ms)}${CA.chipNote(step, t)}`;
     if (step.kind === 'waiting') return `waiting · ${f(step.ms / 60000, 1)} min${tl.mustStayOpen ? ' · keep this window open' : ''}`;
     if (step.kind === 'error') return `error · ${tl.reason || 'the call failed'}`;
     return `${tl.edge && tl.steps.some(s => s.kind === 'waiting') ? 'told' : 'ready'} after ${t(step.atMs)}`;

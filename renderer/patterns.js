@@ -348,6 +348,7 @@ const Patterns = (() => {
     DC013: ['API-first means the contract exists before the caller.', 'Which operation in the API does this call use?'],
     DC014: ['A thin UI keeps rules in one place.', 'Is this logic the UI\'s job, or does another client need it too?'],
     DC016: ['Starting a job twice for the same item wastes a run or corrupts it.', 'If two people press start on the same item, what happens to the second?'],
+    DC017: ['A cache can hand out an answer that is no longer true, or skip a call that had to happen.', 'How old can the answer be before someone acts on the wrong number?'],
     AG001: ['Never give one agent untrusted input, private data and a way out together.', 'If an attacker controls the input, what can leave?'],
     AG002: ['An agent should have the least agency that does the job.', 'Who approves this write before it happens?'],
     AG003: ['Loops need a stop.', 'What stops this agent if it keeps going?'],

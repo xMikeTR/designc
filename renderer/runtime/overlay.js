@@ -15,6 +15,7 @@ const RuntimeOverlay = (() => {
   const X = node ? require('./actions.js') : RuntimeActions;
   const W = node ? require('./wait.js') : RuntimeWait;
   const D = node ? require('./duration.js') : RuntimeDuration, F4 = node ? require('./fourways.js') : RuntimeFourWays;
+  const CA = node ? require('./cache.js') : RuntimeCache;
   const { p, fmt: f } = E;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t = ms => (!Number.isFinite(ms) ? '-' : ms >= 1000 ? `${f(ms / 1000, ms < 10000 ? 1 : 0)} s` : `${f(ms)} ms`);
@@ -107,6 +108,7 @@ const RuntimeOverlay = (() => {
         const w = j && W.wait(rt, { id: j.id }); if (w && w.present) parts.push(`${w.starter.name} held ${f(w.heldS / 60, 1)} min`);
       } else {
         const flow = (st.s[e.src] || {}).flow || 0; if (flow > 0.05) parts.push(`${f(flow)} req/s`);
+        parts.push(...CA.label(e, st.e[e.id], flow));
         if (e.calls === 'per-item') { const a = rt.action({ from: e.src, items: rows }); if (a) parts.push(`×${f(rows)} calls · ${t(a.ms)}`); }
       }
       edges[e.id] = { label: parts.join(' · '), mark: mark('edge', e.id) };
@@ -183,7 +185,7 @@ const RuntimeOverlay = (() => {
         <p class="note"><span style="color:var(--warn)">&#9632;</span> as modelled &nbsp;<span style="color:var(--accent)">&#9632;</span> one batch call &nbsp;<span style="color:var(--err)">&#9632;</span> scenario limit &nbsp;· d.calls ${esc(e.calls)}${fixed && e.calls !== 'per-item' ? ' (was per-item)' : ''}, d.fanout ${esc(e.fanout || 'sequential')}</p>`;
     }
     if (e.notify) body += waitHtml(rt, { edge: e.id }) + F4.html(rt, { edge: e.id }) + jobHtml(rt.job({ edge: e.id }));
-    return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>
+    return `<h3>${esc(name)}</h3>${e.label ? `<div class="note">${esc(e.label)}</div>` : ''}<div class="note">${esc(res.edges[e.id].label)}</div>${CA.popover(e, rt.state.e[e.id], (rt.state.s[e.src] || {}).flow || 0, rt.action({ from: e.src, items: 1 }), esc)}
       ${mine.length ? `<ul class="pl-checks">${mine.map(c => checkHtml(c, base)).join('')}</ul>` : ''}${body}`;
   }
 

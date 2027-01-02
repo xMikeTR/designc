@@ -121,6 +121,6 @@ test('the chips and the help say what they must', () => {
   const full = V.entries(snap, Array.from({ length: 5 }, (_, i) => ({ id: `v${i + 1}`, name: `n${i}`, files: {}, layout: null })));
   assert.match(V.chipsHtml(full, 'base'), /data-plv="add" disabled/);
   const help = V.helpHtml();
-  for (const t of [/model/, /Caching shows no effect/, /two algorithms inside one service/, /Mockup drafts are not in the sandbox/, /Undo does not cross variants/]) assert.match(help, t);
+  for (const t of [/model/, /Caching is compared as the design says it/, /two algorithms inside one service/, /Mockup drafts are not in the sandbox/, /Undo does not cross variants/]) assert.match(help, t);
   assert.match(V.chipsHtml(list.map(v => ({ ...v, name: '<b>' })), 'base'), /&lt;b&gt;/);
 });
