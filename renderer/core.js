@@ -1512,7 +1512,7 @@ function gateRecord({ modelText, modelIncludes = [], diags, gate, source, git })
 if (typeof module !== 'undefined') {
   module.exports = Core;
   require('./core-drift.js');
-  require('./core-refs.js'); require('./core-double-start.js');
+  require('./core-refs.js'); require('./core-double-start.js'); require('./core-cache.js');
   require('./core-deployment.js');
   require('./core-scenarios.js');
   require('./core-blast.js');

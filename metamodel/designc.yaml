@@ -32,10 +32,20 @@ relationship:
   d.fanout: {kind: enum, values: [sequential, parallel], group: Design, doc: "Play: per-item calls one after another (time adds up) or all at once (bounded by the callee's slots).", handover: true}
   d.notify: {kind: enum, values: [poll, push], group: Design, doc: "Play: how the caller learns a long job is done (a relationship into a job starts it; this one tells about it). poll = it calls this relationship every d.poll.interval seconds (each poll is a real call to the callee); push = the callee tells it.", handover: true}
   d.poll.interval: {kind: int, group: Design, doc: "Play: seconds between polls on a d.notify poll relationship (default 10).", handover: true}
+  d.cache: {kind: enum, values: [memory, shared, browser], group: Design, doc: "Play: the caller keeps answers to this call. memory = in each instance, shared = in a store all instances use (name it in d.cache.in), browser = on the person's screen.", handover: true}
+  d.cache.ttl: {kind: int, group: Design, doc: "Seconds an answer is kept (memory, shared).", handover: true}
+  d.cache.keys: {kind: int, group: Design, doc: "How many different answers the call can have (the keys). Without it the hit rate is unknown.", handover: true}
+  d.cache.hit: {kind: int, group: Design, doc: "Measured hit rate in percent (0-100). Wins over the estimate.", handover: true}
+  d.cache.in: {kind: str, group: Design, doc: "The element (name or id) that holds a shared cache. Its latency is the lookup cost.", handover: true}
+  d.cache.key: {kind: str, group: Design, doc: "What the answer is keyed by. For the coding agent; Play ignores it.", handover: true}
+  d.cache.keep: {kind: int, group: Design, doc: "Browser: seconds the answer is kept after the last screen using it closes.", handover: true}
+  d.cache.keys.each: {kind: int, group: Design, doc: "Browser: how many keys one person works with.", handover: true}
+  d.cache.clear: {kind: enum, values: [on-write, ttl-only], group: Design, doc: "What empties the cache when something is written: on-write = a write clears it, ttl-only = it waits for the ttl.", handover: true}
   d.items: {kind: range, group: Design, doc: "Play: how many items one action carries on this per-item relationship, as A..B (e.g. 1..5000). Play explores both ends and the steps between."}
 
 element:
   d.instances: {kind: int, group: Design, doc: "Running instances."}
+  d.people: {kind: int, group: Design, doc: "Play: how many people use this at the same time (on the person). A browser cache needs it."}
   d.critical: {kind: enum, values: [yes, no], group: Design, doc: "On a critical path."}
   d.zone: {kind: str, group: Design, doc: "Trust zone; children inherit it."}
   d.availability: {kind: float, group: Design, doc: "Availability as a fraction, e.g. 0.999."}
@@ -63,7 +73,7 @@ element:
   d.ui: {kind: enum, values: [thin, none], principle: true, note: "N5 principle, inherited"}
   d.idempotent: {kind: enum, values: [yes, no]}
   d.guard: {kind: enum, values: [single-run]}
-  d.cached: {kind: str}
+  d.cached: {kind: str, note: "legacy: still accepted, its meaning is not guessed; use d.cache"}
   d.p.machine: {kind: list, note: "the P machine(s) in behaviour/*.p that model this element (comma list); a proof in P goes stale when the element or its relationships change"}
   d.idempotent.p: {kind: str, note: "the P test case that proves d.idempotent in the model"}
   d.idempotency.key: {kind: str, note: "the request header carrying the idempotency key"}

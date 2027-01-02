@@ -16,6 +16,6 @@ Date: 2027-01-01
 - The "uncalibrated numbers are assumptions" note did not exist in the UI; it is in the compare panel.
 
 ## Not done
-- No caching effect until Slice 6. No slow-calculation variants until Slice 7.
+- No caching effect until Slice 6 (done: see 2027-01-02-play-cache.md). No slow-calculation variants until Slice 7.
 - Switching does not carry toolbox-activated scenarios.
 - Variants are not saved between Play sessions.
